@@ -189,6 +189,21 @@ function buildWheelGroup(bp: KolmogorovCarBlueprint, nodeName: string, isLeft: b
     const hubMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.45, metalness: 0.55 });
     grp.add(new THREE.Mesh(hubGeo, hubMat));
 
+    const spokeCrossGeo = new THREE.BoxGeometry(0.04, rimRadius * 0.28, rimRadius * 1.5);
+    spokeCrossGeo.translate((isLeft ? 1 : -1) * (w * 0.51), 0, 0);
+    grp.add(new THREE.Mesh(spokeCrossGeo, hubMat));
+
+    const rotorGeo = new THREE.CylinderGeometry(rimRadius * 0.72, rimRadius * 0.72, w * 0.16, 12, 1);
+    rotorGeo.rotateZ(Math.PI * 0.5);
+    rotorGeo.translate((isLeft ? -1 : 1) * (w * 0.16), 0, 0);
+    const rotorMat = new THREE.MeshStandardMaterial({ color: 0x9ca3af, roughness: 0.28, metalness: 0.82 });
+    grp.add(new THREE.Mesh(rotorGeo, rotorMat));
+
+    const caliperGeo = new THREE.BoxGeometry(w * 0.22, rimRadius * 0.42, rimRadius * 0.28);
+    caliperGeo.translate((isLeft ? -1 : 1) * (w * 0.16), rimRadius * 0.42, -rimRadius * 0.34);
+    const caliperMat = new THREE.MeshStandardMaterial({ color: 0xdc2626, roughness: 0.36, metalness: 0.45 });
+    grp.add(new THREE.Mesh(caliperGeo, caliperMat));
+
     return grp;
 }
 
@@ -324,24 +339,48 @@ export function compileKolmogorovCarBundle(
     roofMesh.castShadow = true;
     chassisGroup.add(roofMesh);
 
-    const glassBlock = new THREE.Mesh(
-        new THREE.BoxGeometry(cabTopW * 0.96, cabH * 0.88, bp.cabLenM * 0.86),
-        glassMat,
-    );
-    glassBlock.position.set(0, yBelt + cabH * 0.45, (zCowl + zCabRear) * 0.5);
-    chassisGroup.add(glassBlock);
+    const wsAngle = Math.atan2(roofInsetFront, cabH);
+    const wsSlopeLen = Math.hypot(roofInsetFront, cabH);
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(cabTopW * 0.93, wsSlopeLen * 0.96, 0.04), glassMat);
+    windshield.position.set(0, yBelt + cabH * 0.48, zCowl - roofInsetFront * 0.52);
+    windshield.rotation.x = wsAngle;
+    chassisGroup.add(windshield);
 
+    const blAngle = -Math.atan2(roofInsetRear, cabH);
+    const blSlopeLen = Math.hypot(roofInsetRear, cabH);
+    const backlight = new THREE.Mesh(new THREE.BoxGeometry(cabTopW * 0.92, blSlopeLen * 0.95, 0.04), glassMat);
+    backlight.position.set(0, yBelt + cabH * 0.48, zCabRear + roofInsetRear * 0.52);
+    backlight.rotation.x = blAngle;
+    chassisGroup.add(backlight);
+
+    const sideGlassLen = Math.max(0.36, roofLen * 0.98);
     for (const side of [-1, 1] as const) {
-        const aPillar = new THREE.Mesh(new THREE.BoxGeometry(0.07, cabH * 1.04, 0.09), bodyMat);
+        const sideGlass = new THREE.Mesh(new THREE.BoxGeometry(0.03, cabH * 0.84, sideGlassLen), glassMat);
+        sideGlass.position.set(side * (cabTopW * 0.475), yBelt + cabH * 0.46, zRoofCenter);
+        chassisGroup.add(sideGlass);
+
+        const aPillar = new THREE.Mesh(new THREE.BoxGeometry(0.065, wsSlopeLen * 1.02, 0.085), bodyMat);
         aPillar.position.set(side * (cabTopW * 0.47), yBelt + cabH * 0.5, zCowl - roofInsetFront * 0.5);
-        aPillar.rotation.x = 0.42;
+        aPillar.rotation.x = wsAngle;
         chassisGroup.add(aPillar);
 
-        const cPillar = new THREE.Mesh(new THREE.BoxGeometry(0.08, cabH * 1.04, 0.11), bodyMat);
+        const bPillar = new THREE.Mesh(new THREE.BoxGeometry(0.055, cabH * 0.94, 0.08), darkTrimMat);
+        bPillar.position.set(side * (cabTopW * 0.475), yBelt + cabH * 0.47, zRoofCenter);
+        chassisGroup.add(bPillar);
+
+        const cPillar = new THREE.Mesh(new THREE.BoxGeometry(0.08, blSlopeLen * 1.02, 0.11), bodyMat);
         cPillar.position.set(side * (cabTopW * 0.47), yBelt + cabH * 0.5, zCabRear + roofInsetRear * 0.5);
-        cPillar.rotation.x = -Math.atan2(roofInsetRear, cabH);
+        cPillar.rotation.x = blAngle;
         chassisGroup.add(cPillar);
     }
+
+    const grilleMesh = new THREE.Mesh(new THREE.BoxGeometry(W * 0.44, sillH * 0.34, 0.05), darkTrimMat);
+    grilleMesh.position.set(0, yBelt - 0.16, zFront + 0.008);
+    chassisGroup.add(grilleMesh);
+
+    const splitterMesh = new THREE.Mesh(new THREE.BoxGeometry(effectiveW * 0.96, 0.045, 0.14), darkTrimMat);
+    splitterMesh.position.set(0, yBase + 0.03, zFront + 0.06);
+    chassisGroup.add(splitterMesh);
 
     for (const side of [-1, 1] as const) {
         const hl = new THREE.Mesh(new THREE.BoxGeometry(W * 0.18, 0.11, 0.05), headlampMat);
@@ -411,6 +450,17 @@ export function compileKolmogorovCarBundle(
         pMesh.castShadow = true;
         pMesh.receiveShadow = true;
         pGroup.add(pMesh);
+
+        if (nodeName === "door_fl" || nodeName === "door_fr") {
+            const sideSign = nodeName === "door_fl" ? 1 : -1;
+            const handleMesh = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.045, 0.16), darkTrimMat);
+            handleMesh.position.set(sideSign * (boxSize[0] * 0.55), boxSize[1] * 0.28, boxOffset[2] - boxSize[2] * 0.26);
+            pGroup.add(handleMesh);
+
+            const mirrorMesh = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.09, 0.11), darkTrimMat);
+            mirrorMesh.position.set(sideSign * (boxSize[0] * 0.5 + 0.07), boxSize[1] * 0.46, boxOffset[2] + boxSize[2] * 0.34);
+            pGroup.add(mirrorMesh);
+        }
 
         const drive =
             kind === "revolute"
@@ -625,7 +675,7 @@ export function compileKolmogorovCarBundle(
             const pGrp = new THREE.Group();
             pGrp.name = pName;
             const px = sx * (W * 0.26);
-            const py = yBase + sillH * 0.62;
+            const py = r4(Math.max(yBase + 0.12, centerOfMass[1]));
             const pz = zRear - 0.06;
             pGrp.position.set(px, py, pz);
             pGrp.quaternion.set(Math.SQRT1_2, 0, 0, Math.SQRT1_2);
@@ -756,6 +806,26 @@ export async function exportKolmogorovCarGlb(
             });
         } else {
             const firstCol = b.colliders[0];
+            const hasColOffset =
+                Boolean(firstCol) &&
+                Math.hypot(firstCol!.localPosition[0], firstCol!.localPosition[1], firstCol!.localPosition[2]) > 1e-5;
+            if (firstCol && firstCol.shape.type === "box" && hasColOffset) {
+                const colNodeName = `${b.nodeName}_Col_0`;
+                const existingColNode = b.object.getObjectByName(colNodeName);
+                const colNode = existingColNode ?? new THREE.Object3D();
+                colNode.name = colNodeName;
+                colNode.position.fromArray(firstCol.localPosition);
+                colNode.quaternion.fromArray(firstCol.localQuaternion);
+                if (!existingColNode) b.object.add(colNode);
+                exportNodes.push({
+                    nodeName: colNodeName,
+                    collider: {
+                        shape: firstCol.shape,
+                        friction: firstCol.friction,
+                        restitution: firstCol.restitution,
+                    },
+                });
+            }
             exportNodes.push({
                 nodeName: b.nodeName,
                 motion: {
@@ -765,7 +835,7 @@ export async function exportKolmogorovCarGlb(
                     inertiaDiagonal: b.inertiaDiagonal,
                     inertiaOrientation: b.inertiaOrientation,
                 },
-                ...(firstCol && firstCol.shape.type === "box"
+                ...(firstCol && firstCol.shape.type === "box" && !hasColOffset
                     ? {
                           collider: {
                               shape: firstCol.shape,

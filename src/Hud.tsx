@@ -55,13 +55,13 @@ function formatHudStrings(
         const actorEnt = world.queryFirst(ActorTrait);
         const vEnt = actorEnt && actorEnt.isAlive() ? actorEnt.targetFor(PilotLink) : undefined;
         const hlOn = vEnt && vEnt.isAlive() ? vEnt.get(VehicleTrait)?.headlightsOn ?? true : true;
-        lightsTag = ` · [L] Lights:${hlOn ? "ON" : "OFF"}`;
+        lightsTag = ` / [L] Lights:${hlOn ? "ON" : "OFF"}`;
     }
 
     const modeLabel =
         live.mode === "foot"
             ? session?.nearVehicleLabel
-                ? `${persp} FOOT · [F] ${session.nearVehicleLabel}`
+                ? `${persp} FOOT / [F] ${session.nearVehicleLabel}`
                 : `${persp} FOOT`
             : `${persp} ${(live.vehicleLabel || session?.pilotedVehicleLabel || live.mode).toUpperCase()}`;
 
@@ -69,9 +69,9 @@ function formatHudStrings(
     const rpmGearText =
         live.mode === "foot"
             ? `ON FOOT`
-            : `${Math.max(0, Math.round(smoothRpm))} RPM · G${live.gear}`;
-    const gun = armed && live.mode === "foot" ? ` · [T/RMB] ${armed}` : "";
-    const controlsText = `[V] View · [N] ${sky}${lightsTag}${gun}`;
+            : `${Math.max(0, Math.round(smoothRpm))} RPM / G${live.gear}`;
+    const gun = armed && live.mode === "foot" ? ` / [T/RMB] ${armed}` : "";
+    const controlsText = `[V] View / [N] ${sky}${lightsTag}${gun}`;
     const showCrosshair = (session?.mode ?? "foot") === "foot" && (session?.perspective ?? "fps") === "fps";
     const throttlePct = Math.max(0, Math.min(100, Math.round(Math.abs(live.throttle) * 100)));
 

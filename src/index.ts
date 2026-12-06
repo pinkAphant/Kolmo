@@ -57,6 +57,8 @@ export {
 export { Vehicle, ensureVehicleHeadlights, type VehicleProps } from "./Vehicle.js";
 export { Prop, type PropProps } from "./Prop.js";
 export {
+    C12HingedDoorLeaf,
+    C12SinglePiece,
     Radar,
     RoadRibbon,
     Settlement,
@@ -68,12 +70,27 @@ export {
     type TerrainProps,
     type WaterProps,
 } from "./Terrain.js";
-export { Toolgun, type KolmoArmedAsset, type ToolgunProps } from "./Toolgun.js";
+export {
+    createKolmoFacadeTexture,
+    createKolmoPaverTexture,
+    createKolmoRoadTexture,
+    createKolmoTerrainTexture,
+    writeDitheredPixel,
+} from "./textures.js";
+export {
+    Toolgun,
+    computeToolgunSnapPose,
+    type KolmoArmedAsset,
+    type ToolgunProps,
+    type ToolgunSnapPose,
+} from "./Toolgun.js";
 export { Hud, type HudProps } from "./Hud.js";
 export { SkyTrait, ToolgunTrait, type KolmoSky } from "./playContext.js";
 export {
     KOLMO_CHARACTER_PRESETS,
     MPFB_53_BONES,
+    actorHalfHeightForStature,
+    createKolmoPilotAvatar,
     detectMpfb53Rig,
     loadKolmoCharacter,
     preserveNearestTextures,

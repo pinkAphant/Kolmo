@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#1e2028" />
+    <meta name="description" content="Tugline: tow a line of floats across a rolling Gerstner sea and haul in drifting crates on @pinkaphant/kolmo." />
+    <title>Tugline</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500;600&family=Space+Grotesk:wght@500;600;700&display=swap"
+      rel="stylesheet"
+    />
+    <style>
+      html, body, #root {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: oklch(13.5% 0.007 265);
+        font-family: "Space Grotesk", system-ui, sans-serif;
+        font-variant-numeric: tabular-nums;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="root"><p class="loading">INITIALIZING SEA…</p></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

@@ -27,6 +27,7 @@ export function createEmptyVehicleCmd(brake = false): VehicleInput {
         steerLeft: false,
         steerRight: false,
         brake,
+        throttle: undefined,
         throttleUp: false,
         throttleDown: false,
         yawLeft: false,
@@ -36,6 +37,8 @@ export function createEmptyVehicleCmd(brake = false): VehicleInput {
         rollLeft: false,
         rollRight: false,
         boost: false,
+        joystickL: { x: 0, y: 0 },
+        joystickR: { x: 0, y: 0 },
     };
 }
 
@@ -47,6 +50,7 @@ export function createEmptyFootCmd(): MovementInput {
         rightward: false,
         run: false,
         jump: false,
+        joystick: { x: 0, y: 0 },
     };
 }
 
@@ -280,6 +284,13 @@ export const kolmoActions = createActions((world: World) => ({
                         if (relHeight < 0.65) _exitWorld.addScaledVector(_upAxis, 0.65 - relHeight);
                         if (!actorBody.isEnabled()) actorBody.setEnabled(true);
                         actorBody.setTranslation({ x: _exitWorld.x, y: _exitWorld.y, z: _exitWorld.z }, true);
+                        _backAxis.set(0, 0, 1).applyQuaternion(_vehQuat);
+                        const exitYaw = Math.atan2(_backAxis.x, _backAxis.z);
+                        const halfYaw = exitYaw * 0.5;
+                        const qy = Math.sin(halfYaw);
+                        const qw = Math.cos(halfYaw);
+                        actorBody.setRotation({ x: 0, y: qy, z: 0, w: qw }, true);
+                        aData.handle.currQuat.set(0, qy, 0, qw);
                         const vUp = vl.x * _upAxis.x + vl.y * _upAxis.y + vl.z * _upAxis.z;
                         const k = 0.35 - 0.5;
                         actorBody.setLinvel(

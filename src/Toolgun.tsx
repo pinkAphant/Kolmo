@@ -1,7 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useKhrGlb } from "@khr3/core";
+import { useRapier } from "@react-three/rapier";
+import type RAPIER from "@dimforge/rapier3d-compat";
+import { isLiveRapierBody, useKhrGlb } from "@khr3/core";
 import type { HeldItemHandle, HeldItemProps } from "@khr3/body/react";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import { type World } from "koota";
@@ -9,7 +11,7 @@ import { usePilotSession, useWorld } from "./ecs/index.js";
 import { ACTOR_GROUND_CLEARANCE } from "./Actor.js";
 import { Vehicle } from "./Vehicle.js";
 import { Prop } from "./Prop.js";
-import { ToolgunTrait, typingTarget, useClonedKhrBundle, usePlay } from "./playContext.js";
+import { KolmoAssetBoundary, ToolgunTrait, typingTarget, useClonedKhrBundle, usePlay } from "./playContext.js";
 
 const LazyHeldItem = React.lazy(async () => {
     const mod = await import("@khr3/body/react");
@@ -23,10 +25,18 @@ export interface KolmoArmedAsset {
     readonly kind: "vehicle" | "prop";
 }
 
+export interface ToolgunSnapPose {
+    readonly spawnPosition: [number, number, number];
+    readonly spawnQuaternion: [number, number, number, number];
+    readonly ghostPosition: [number, number, number];
+    readonly ghostQuaternion: [number, number, number, number];
+}
+
 interface SpawnedAsset {
     readonly key: string;
     readonly asset: KolmoArmedAsset;
     readonly position: [number, number, number];
+    readonly quaternion: [number, number, number, number];
 }
 
 function setToolgunArmedName(world: World, armedName: string): void {
@@ -43,10 +53,79 @@ const spawnForward = new THREE.Vector3();
 const spawnQuat = new THREE.Quaternion();
 const handOffset = new THREE.Vector3();
 const handQuat = new THREE.Quaternion();
+const _snapEx = new THREE.Vector3();
+const _snapNegEx = new THREE.Vector3();
+const _snapEy = new THREE.Vector3();
+const _snapEz = new THREE.Vector3();
+const _snapMat = new THREE.Matrix4();
+const _snapQuat = new THREE.Quaternion();
+const _ghostQuat = new THREE.Quaternion();
 
-function spawnPoint(actorRef: React.RefObject<EcctrlHandle | null>, camera?: THREE.Camera): [number, number, number] {
+/**
+ * Computes an orthonormal right-handed $SO(3)$ surface-tangent spawn pose (`+Y` normal, `+Z` forward)
+ * AND a flush XY `PlaneGeometry` ghost-pad pose (`+X` width = `-e_x`, `+Y` length = `+e_z`, `+Z` normal = `+e_y`)
+ * that never rolls onto its side edge at any heading `0..2π` and conforms to terrain slopes.
+ */
+export function computeToolgunSnapPose(
+    groundPoint: readonly [number, number, number],
+    groundNormal: readonly [number, number, number],
+    forwardXZ: readonly [number, number, number],
+    kind: "vehicle" | "prop",
+): ToolgunSnapPose {
+    _snapEy.set(groundNormal[0], groundNormal[1], groundNormal[2]);
+    if (_snapEy.lengthSq() < 1e-6) _snapEy.set(0, 1, 0);
+    else _snapEy.normalize();
+
+    _snapEz.set(forwardXZ[0], 0, forwardXZ[2]);
+    if (_snapEz.lengthSq() < 1e-6) _snapEz.set(0, 0, 1);
+    _snapEz.addScaledVector(_snapEy, -_snapEz.dot(_snapEy));
+    if (_snapEz.lengthSq() < 1e-8) {
+        _snapEz.set(0, 0, 1).addScaledVector(_snapEy, -_snapEy.z);
+    }
+    _snapEz.normalize();
+
+    _snapEx.crossVectors(_snapEy, _snapEz).normalize();
+    _snapEz.crossVectors(_snapEx, _snapEy).normalize();
+
+    _snapMat.makeBasis(_snapEx, _snapEy, _snapEz);
+    _snapQuat.setFromRotationMatrix(_snapMat).normalize();
+
+    // PlaneGeometry lies in local XY: map +X -> -e_x, +Y (4.2 m length) -> +e_z, +Z (normal) -> +e_y (det = +1).
+    _snapNegEx.copy(_snapEx).negate();
+    _snapMat.makeBasis(_snapNegEx, _snapEz, _snapEy);
+    _ghostQuat.setFromRotationMatrix(_snapMat).normalize();
+
+    const spawnLift = kind === "vehicle" ? 0.68 : 0.05;
+    const ghostLift = 0.025;
+    return {
+        spawnPosition: [
+            groundPoint[0] + _snapEy.x * spawnLift,
+            groundPoint[1] + _snapEy.y * spawnLift,
+            groundPoint[2] + _snapEy.z * spawnLift,
+        ],
+        spawnQuaternion: [_snapQuat.x, _snapQuat.y, _snapQuat.z, _snapQuat.w],
+        ghostPosition: [
+            groundPoint[0] + _snapEy.x * ghostLift,
+            groundPoint[1] + _snapEy.y * ghostLift,
+            groundPoint[2] + _snapEy.z * ghostLift,
+        ],
+        ghostQuaternion: [_ghostQuat.x, _ghostQuat.y, _ghostQuat.z, _ghostQuat.w],
+    };
+}
+
+let _cachedDownRay: RAPIER.Ray | null = null;
+
+function sampleToolgunGround(
+    actorRef: React.RefObject<EcctrlHandle | null>,
+    camera: THREE.Camera | undefined,
+    rapier: typeof RAPIER,
+    rapierWorld: RAPIER.World,
+    kind: "vehicle" | "prop",
+): ToolgunSnapPose {
     const actor = actorRef.current;
-    if (!actor) return [0, 1.4, 0];
+    if (!actor) {
+        return computeToolgunSnapPose([0, 0.72, 0], [0, 1, 0], [0, 0, 1], kind);
+    }
     if (camera) {
         camera.getWorldDirection(spawnForward);
         spawnForward.y = 0;
@@ -59,11 +138,43 @@ function spawnPoint(actorRef: React.RefObject<EcctrlHandle | null>, camera?: THR
         spawnQuat.copy(actor.currQuat);
         spawnForward.set(0, 0, 1).applyQuaternion(spawnQuat);
     }
-    return [
-        actor.currPos.x + spawnForward.x * 4,
-        actor.currPos.y - ACTOR_GROUND_CLEARANCE + 0.05,
-        actor.currPos.z + spawnForward.z * 4,
-    ];
+
+    const px = actor.currPos.x + spawnForward.x * 4.2;
+    const pz = actor.currPos.z + spawnForward.z * 4.2;
+    const fallbackGroundY = actor.currPos.y - ACTOR_GROUND_CLEARANCE;
+    let gy = fallbackGroundY;
+    let nx = 0;
+    let ny = 1;
+    let nz = 0;
+
+    const actorBody = isLiveRapierBody(rapierWorld, actor.body) ? actor.body : null;
+    const actorHandleId = actorBody?.handle;
+    const rayY = actor.currPos.y + 4.0;
+    if (!_cachedDownRay) {
+        _cachedDownRay = new rapier.Ray({ x: px, y: rayY, z: pz }, { x: 0, y: -1, z: 0 });
+    } else {
+        _cachedDownRay.origin.x = px;
+        _cachedDownRay.origin.y = rayY;
+        _cachedDownRay.origin.z = pz;
+    }
+    const hit = rapierWorld.castRayAndGetNormal(
+        _cachedDownRay,
+        18.0,
+        true,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        (col) => !col.isSensor() && col.parent()?.handle !== actorHandleId,
+    );
+    if (hit && hit.normal.y > 0.25) {
+        gy = rayY - hit.timeOfImpact;
+        nx = hit.normal.x;
+        ny = hit.normal.y;
+        nz = hit.normal.z;
+    }
+
+    return computeToolgunSnapPose([px, gy, pz], [nx, ny, nz], [spawnForward.x, 0, spawnForward.z], kind);
 }
 
 function ToolgunHeldItem({
@@ -193,16 +304,31 @@ export interface ToolgunProps {
     readonly src?: string;
     readonly actorRef: React.RefObject<EcctrlHandle | null>;
     readonly defaultArmedAsset: KolmoArmedAsset;
+    /** Show a `#38bdf8` `0.20`-opacity ghost snap preview pad on foot (`default: true`). */
+    readonly ghostPreview?: boolean;
 }
 
-export function Toolgun({ src, actorRef, defaultArmedAsset }: ToolgunProps): React.JSX.Element {
+const NOOP_RAYCAST = (): null => null;
+
+export function Toolgun({ src, actorRef, defaultArmedAsset, ghostPreview = true }: ToolgunProps): React.JSX.Element {
     usePlay();
     const world = useWorld();
+    const session = usePilotSession();
     const { gl, camera } = useThree();
+    const { rapier, world: rapierWorld } = useRapier();
     const [spawned, setSpawned] = useState<readonly SpawnedAsset[]>([]);
     const serial = useRef(0);
     const assetRef = useRef(defaultArmedAsset);
     assetRef.current = defaultArmedAsset;
+    const ghostRef = useRef<THREE.Mesh | null>(null);
+
+    useFrame(() => {
+        const g = ghostRef.current;
+        if (!g || !ghostPreview || session.mode !== "foot") return;
+        const snap = sampleToolgunGround(actorRef, camera, rapier, rapierWorld, assetRef.current.kind);
+        g.position.set(snap.ghostPosition[0], snap.ghostPosition[1], snap.ghostPosition[2]);
+        g.quaternion.set(snap.ghostQuaternion[0], snap.ghostQuaternion[1], snap.ghostQuaternion[2], snap.ghostQuaternion[3]);
+    });
 
     useEffect(() => {
         setToolgunArmedName(world, defaultArmedAsset.name);
@@ -217,6 +343,7 @@ export function Toolgun({ src, actorRef, defaultArmedAsset }: ToolgunProps): Rea
         const place = (): void => {
             if (typingTarget()) return;
             const asset = assetRef.current;
+            const snap = sampleToolgunGround(actorRef, camera, rapier, rapierWorld, asset.kind);
             const n = serial.current + 1;
             serial.current = n;
             setSpawned((prev) => [
@@ -224,7 +351,8 @@ export function Toolgun({ src, actorRef, defaultArmedAsset }: ToolgunProps): Rea
                 {
                     key: `${asset.id}-${n}`,
                     asset,
-                    position: spawnPoint(actorRef, camera),
+                    position: snap.spawnPosition,
+                    quaternion: snap.spawnQuaternion,
                 },
             ]);
         };
@@ -245,14 +373,26 @@ export function Toolgun({ src, actorRef, defaultArmedAsset }: ToolgunProps): Rea
             gl.domElement.removeEventListener("pointerdown", onPointer);
             gl.domElement.removeEventListener("contextmenu", onContext);
         };
-    }, [actorRef, gl, camera]);
+    }, [actorRef, gl, camera, rapier, rapierWorld]);
 
+    const isVehGhost = defaultArmedAsset.kind === "vehicle";
     return (
         <>
+            {ghostPreview ? (
+                <mesh
+                    ref={ghostRef}
+                    name="Kolmo_GhostSnapPreview"
+                    visible={session.mode === "foot"}
+                    raycast={NOOP_RAYCAST}
+                >
+                    <planeGeometry args={isVehGhost ? [1.85, 4.2] : [1.4, 1.4]} />
+                    <meshBasicMaterial color="#38bdf8" transparent opacity={0.2} depthWrite={false} side={THREE.DoubleSide} />
+                </mesh>
+            ) : null}
             {src ? (
-                <React.Suspense fallback={null}>
+                <KolmoAssetBoundary>
                     <ToolgunHeldItem src={src} actorRef={actorRef} />
-                </React.Suspense>
+                </KolmoAssetBoundary>
             ) : null}
             {spawned.map((item) =>
                 item.asset.kind === "vehicle" ? (
@@ -262,9 +402,16 @@ export function Toolgun({ src, actorRef, defaultArmedAsset }: ToolgunProps): Rea
                         label={item.asset.name}
                         src={item.asset.src}
                         position={item.position}
+                        quaternion={item.quaternion}
                     />
                 ) : (
-                    <Prop key={item.key} id={item.key} src={item.asset.src} position={item.position} />
+                    <Prop
+                        key={item.key}
+                        id={item.key}
+                        src={item.asset.src}
+                        position={item.position}
+                        quaternion={item.quaternion}
+                    />
                 ),
             )}
         </>

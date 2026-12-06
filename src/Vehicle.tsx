@@ -4,7 +4,14 @@ import { useKhrGlb, type KhrAssetBundle } from "@khr3/core";
 import { KhrVehicle, type KhrVehicleJointsHandle } from "@khr3/core/vehicle";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import { useVehicleEntity } from "./ecs/index.js";
-import { assignHandle, useClonedKhrBundle, usePlay, usePlayBuoyancy } from "./playContext.js";
+import { preserveNearestTextures } from "./character.js";
+import {
+    KolmoAssetBoundary,
+    assignHandle,
+    useClonedKhrBundle,
+    usePlay,
+    usePlayBuoyancy,
+} from "./playContext.js";
 
 const _hlBox = new THREE.Box3();
 const _hlMeshBox = new THREE.Box3();
@@ -129,6 +136,9 @@ const WHEELED_BOOSTER_FLIGHT_CONFIG = Object.freeze({
     baseControlTorque: 0,
     linearDamping6DOF: 0,
 });
+const WHEELED_BOOSTER_WATER_CONFIG = Object.freeze({
+    airThrustScale: 1,
+});
 
 function MountedVehicle({
     id,
@@ -143,7 +153,10 @@ function MountedVehicle({
     jointsRef: externalJointsRef,
 }: Omit<VehicleProps, "src" | "bundle"> & { readonly raw: KhrAssetBundle }): React.JSX.Element {
     const bundle = useClonedKhrBundle(raw);
-    const lights = useMemo(() => ensureVehicleHeadlights(bundle), [bundle]);
+    const lights = useMemo(() => {
+        preserveNearestTextures(bundle.scene, false);
+        return ensureVehicleHeadlights(bundle);
+    }, [bundle]);
     const vehicleRef = useRef<EcctrlVehicleHandle | null>(null);
     const jointsRef = useRef<KhrVehicleJointsHandle | null>(null);
     const vehEnt = useVehicleEntity({
@@ -178,7 +191,12 @@ function MountedVehicle({
             position={position}
             {...(rotation ? { rotation } : {})}
             {...(quaternion ? { quaternion } : {})}
-            {...(isWheeledBooster ? { flightConfig: { ...WHEELED_BOOSTER_FLIGHT_CONFIG, ...bundle.flightTune } } : {})}
+            {...(isWheeledBooster
+                ? {
+                      waterConfig: WHEELED_BOOSTER_WATER_CONFIG,
+                      flightConfig: { ...WHEELED_BOOSTER_FLIGHT_CONFIG, ...bundle.flightTune },
+                  }
+                : {})}
         />
     );
 }
@@ -199,5 +217,9 @@ export function Vehicle(props: VehicleProps): React.JSX.Element {
         throw new Error(`Kolmo <Vehicle id="${props.id}"> requires either "src" or "bundle".`);
     }
     const { src, bundle: _bundle, ...rest } = props;
-    return <LoadedVehicle {...rest} src={src} />;
+    return (
+        <KolmoAssetBoundary>
+            <LoadedVehicle {...rest} src={src} />
+        </KolmoAssetBoundary>
+    );
 }

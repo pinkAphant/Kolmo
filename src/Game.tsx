@@ -2,15 +2,13 @@ import React, { useEffect, useMemo, useRef, useState, type ReactNode } from "rea
 import * as THREE from "three";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Bvh } from "@react-three/drei";
-import { CuboidCollider, RigidBody } from "@react-three/rapier";
-import { PhysicsWorld, loadKhrGlb, type KhrAssetBundle } from "@khr3/core";
+import { PhysicsWorld, disposeKhrBundle, type KhrAssetBundle } from "@khr3/core";
 import { BODY_SI, BODY_SOCKET_IDS, type BodySocketId } from "@khr3/body";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 import { type World } from "koota";
 import {
     ActorTrait,
     WorldProvider,
-    kolmoActions,
     kolmoWorld,
     usePilotSession,
     useWorld,
@@ -18,8 +16,8 @@ import {
 } from "./ecs/index.js";
 import { compileKolmogorovCarBundle } from "./cars/index.js";
 import { loadR2CarBundle } from "./vault/index.js";
-import { C12_MODULE_METRES, C12_STOREY_METRES, createC12PieceGeometry } from "./world.js";
-import { KolmoWebMcpRegistrar, takePreloadedR2Bundle, useKolmoMcpStore, type McpPlacedC12Module, type McpSpawnedR2Car } from "./mcp/index.js";
+import { KolmoWebMcpRegistrar, takePreloadedR2Bundle, useKolmoMcpStore, type McpSpawnedR2Car } from "./mcp/index.js";
+import { C12SinglePiece } from "./Settlement.js";
 import { Vehicle } from "./Vehicle.js";
 import {
     PlayContext,
@@ -28,6 +26,7 @@ import {
     bindKeys,
     readKeys,
     syncSkyTrait,
+    typingTarget,
     type ActiveWaterState,
     type KolmoSky,
     type PlayContextValue,
@@ -142,17 +141,19 @@ function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef }: Perspec
 
     return (
         <>
-            <LazyEcctrlCameraControls
-                ref={(handle) => {
-                    camRef.current = handle;
-                    if (handle && prevPerspRef.current === null) {
-                        applyPerspectiveDolly(handle, session.perspective);
-                    }
-                }}
-                minDistance={isFps ? BODY_SI.firstPersonDistance : 1.4}
-                maxDistance={isFps ? BODY_SI.firstPersonDistance : 18}
-                smoothTime={isFps ? 0 : 0.08}
-            />
+            <React.Suspense fallback={null}>
+                <LazyEcctrlCameraControls
+                    ref={(handle) => {
+                        camRef.current = handle;
+                        if (handle && prevPerspRef.current === null) {
+                            applyPerspectiveDolly(handle, session.perspective);
+                        }
+                    }}
+                    minDistance={isFps ? BODY_SI.firstPersonDistance : 1.4}
+                    maxDistance={isFps ? BODY_SI.firstPersonDistance : 18}
+                    smoothTime={isFps ? 0 : 0.08}
+                />
+            </React.Suspense>
             <group ref={vmGroupRef} name="KhrBody_ViewModel" visible={isFps && session.mode === "foot"}>
                 {BODY_SOCKET_IDS.map((id) => (
                     <primitive key={id} object={socketGroups[id]} dispose={null} />
@@ -168,6 +169,7 @@ interface DroppedVehicleEntry {
     readonly label: string;
     readonly template: KhrAssetBundle;
     readonly position: [number, number, number];
+    readonly rotation: [number, number, number];
 }
 
 const _dropFwd = new THREE.Vector3();
@@ -182,7 +184,8 @@ function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Elem
         const spawnGlbFile = async (file: File): Promise<void> => {
             try {
                 const bytes = await file.arrayBuffer();
-                const bundle = await loadKhrGlb(bytes);
+                const { ingestPlayableGlb } = await import("./autoRigCar.js");
+                const bundle = await ingestPlayableGlb(bytes);
                 const actorEnt = world.queryFirst(ActorTrait);
                 const actor = actorEnt?.isAlive() ? actorEnt.get(ActorTrait)?.handle : null;
                 camera.getWorldDirection(_dropFwd);
@@ -195,20 +198,35 @@ function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Elem
                 const basePos = actor ? actor.currPos : camera.position;
                 const pos: [number, number, number] = [
                     basePos.x + _dropFwd.x * 4.5,
-                    basePos.y + 0.6,
+                    basePos.y + 0.35,
                     basePos.z + _dropFwd.z * 4.5,
                 ];
+                const rot: [number, number, number] = [0, Math.atan2(_dropFwd.x, _dropFwd.z), 0];
                 const n = ++serialRef.current;
                 const cleanName = file.name.replace(/\.[^.]+$/, "");
                 setDropped((prev) => [
                     ...prev,
-                    { key: `drop-${n}`, id: `drop-${n}`, label: cleanName, template: bundle, position: pos },
+                    { key: `drop-${n}`, id: `drop-${n}`, label: cleanName, template: bundle, position: pos, rotation: rot },
                 ]);
             } catch {
                 // Ignore invalid GLB drops.
             }
         };
 
+        const openPicker = (): void => {
+            const input = document.createElement("input");
+            input.type = "file";
+            input.accept = ".glb,.gltf";
+            input.onchange = () => {
+                const file = input.files?.[0];
+                if (file) void spawnGlbFile(file);
+            };
+            input.click();
+        };
+
+        const onKeyDown = (e: KeyboardEvent): void => {
+            if (e.code === "KeyO" && !e.repeat && !typingTarget()) openPicker();
+        };
         const onDragOver = (e: DragEvent): void => e.preventDefault();
         const onDrop = (e: DragEvent): void => {
             e.preventDefault();
@@ -216,9 +234,11 @@ function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Elem
             if (file && /\.(glb|gltf)$/i.test(file.name)) void spawnGlbFile(file);
         };
         const dom = gl.domElement;
+        window.addEventListener("keydown", onKeyDown);
         dom.addEventListener("dragover", onDragOver);
         dom.addEventListener("drop", onDrop);
         return () => {
+            window.removeEventListener("keydown", onKeyDown);
             dom.removeEventListener("dragover", onDragOver);
             dom.removeEventListener("drop", onDrop);
         };
@@ -227,7 +247,7 @@ function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Elem
     return (
         <>
             {dropped.map((d) => (
-                <Vehicle key={d.key} id={d.id} label={d.label} bundle={d.template} position={d.position} />
+                <Vehicle key={d.key} id={d.id} label={d.label} bundle={d.template} position={d.position} rotation={d.rotation} />
             ))}
         </>
     );
@@ -254,24 +274,6 @@ function McpSpawnedR2Vehicle({ item }: { readonly item: McpSpawnedR2Car }): Reac
     return <Vehicle id={item.instanceId} label={item.name} bundle={bundle} position={item.position} />;
 }
 
-function McpC12Module({ item }: { readonly item: McpPlacedC12Module }): React.JSX.Element {
-    const geo = useMemo(() => createC12PieceGeometry(item.kind), [item.kind]);
-    useEffect(() => () => geo.dispose(), [geo]);
-    const rotY = (item.yawStep * Math.PI) / 6;
-    const isWall = item.kind === "Wall" || item.kind === "Doorway";
-    return (
-        <RigidBody type="fixed" colliders={false} position={item.position} rotation={[0, rotY, 0]}>
-            <CuboidCollider
-                args={[C12_MODULE_METRES * 0.5, isWall ? C12_STOREY_METRES * 0.5 : 0.14, isWall ? 0.11 : C12_MODULE_METRES * 0.5]}
-                position={[0, isWall ? C12_STOREY_METRES * 0.5 : 0, 0]}
-            />
-            <mesh geometry={geo} castShadow receiveShadow>
-                <meshStandardMaterial color="#e8e3d9" roughness={0.72} metalness={0.08} />
-            </mesh>
-        </RigidBody>
-    );
-}
-
 function McpSceneLayer(): React.JSX.Element {
     const world = useWorld();
     const r2Cars = useKolmoMcpStore((s) => s.spawnedR2Cars);
@@ -294,6 +296,21 @@ function McpSceneLayer(): React.JSX.Element {
             })),
         [geneCars, tuneVersion, activeTuneByte],
     );
+
+    const geneMountsRef = useRef(0);
+    useEffect(() => {
+        geneMountsRef.current += 1;
+        return () => {
+            geneMountsRef.current -= 1;
+            queueMicrotask(() => {
+                if (geneMountsRef.current === 0) {
+                    for (const entry of compiledGenes) {
+                        disposeKhrBundle(entry.bundle, { disposeTemplate: true });
+                    }
+                }
+            });
+        };
+    }, [compiledGenes]);
 
     useFrame((_, rawDelta) => {
         const dt = Math.min(Math.max(rawDelta, 0), 0.1);
@@ -320,7 +337,12 @@ function McpSceneLayer(): React.JSX.Element {
                 />
             ))}
             {c12Modules.map((mod) => (
-                <McpC12Module key={mod.instanceId} item={mod} />
+                <C12SinglePiece
+                    key={mod.instanceId}
+                    kind={mod.kind}
+                    position={mod.position}
+                    yawStep={mod.yawStep}
+                />
             ))}
         </>
     );
@@ -331,7 +353,7 @@ export interface GameProps {
     readonly world?: World;
     readonly gravity?: [number, number, number];
     readonly timeScale?: number | React.RefObject<number>;
-    /** Opt-in sandbox `.glb` canvas drag-and-drop (`default: false`). */
+    /** Opt-in `[O]` / drag-and-drop `.glb` auto-rig spawner (`default: false`). */
     readonly dropSpawn?: boolean;
     /** Register W3C WebMCP (`navigator.modelContext`) tools + Vite bridge sync (`default: true`). */
     readonly webMcp?: boolean;
@@ -364,7 +386,7 @@ export function Game({
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent): void => {
-            if (event.code === "KeyN" && !event.repeat && document.activeElement?.tagName !== "INPUT") {
+            if (event.code === "KeyN" && !event.repeat && !typingTarget()) {
                 setActiveSky((prev) => SKY_ORDER[(SKY_ORDER.indexOf(prev) + 1) % SKY_ORDER.length]!);
             }
         };
@@ -390,10 +412,23 @@ export function Game({
 
     return (
         <WorldProvider world={world}>
-            <Canvas shadows dpr={[1, 2]} camera={{ fov: 70, near: 0.04, far: 1400, position: [0, 6, 14] }}>
+            <Canvas shadows dpr={[1, 2]} camera={{ fov: 70, near: 0.04, far: 4000, position: [0, 6, 14] }}>
                 <color attach="background" args={[sky.background]} />
-                <ambientLight intensity={sky.ambient} />
-                <directionalLight position={[40, 60, 24]} intensity={sky.sun} castShadow />
+                <hemisphereLight args={[sky.background, "#2c2924", sky.ambient * 0.85]} />
+                <ambientLight intensity={sky.ambient * 0.45} />
+                <directionalLight
+                    position={[40, 60, 24]}
+                    intensity={sky.sun}
+                    castShadow
+                    shadow-mapSize={[2048, 2048]}
+                    shadow-bias={-0.0004}
+                    shadow-camera-left={-96}
+                    shadow-camera-right={96}
+                    shadow-camera-top={96}
+                    shadow-camera-bottom={-96}
+                    shadow-camera-near={1}
+                    shadow-camera-far={220}
+                />
                 <React.Suspense fallback={null}>
                     <PhysicsWorld gravity={gravity} {...(timeScale !== undefined ? { timeScale } : {})}>
                         <Bvh firstHitOnly>

@@ -262,7 +262,7 @@ window.addEventListener("message", (ev) => {
 async function initHost() {
   try {
     await rpcRequest("ui/initialize", {
-      appInfo: { name: "kolmo-studio", version: "0.21.0" },
+      appInfo: { name: "kolmo-studio", version: "0.22.0" },
       appCapabilities: {},
       protocolVersion: "2026-01-26"
     });

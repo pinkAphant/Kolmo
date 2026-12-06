@@ -6,12 +6,18 @@ import {
     ensureHeadlessFileReader,
     exportKhrGlb,
     loadKhrGlb,
-    type CurveData,
     type EcctrlWheelTag,
     type KhrAssetBundle,
     type KhrExportNodeSpec,
 } from "@khr3/core";
 import { solveWheelLoads } from "@khr3/core/vehicle";
+import {
+    ENGINE_TORQUE_CURVE,
+    PACEJKA_LAT_SLIP_CURVE,
+    PACEJKA_LNG_SLIP_CURVE,
+    STEER_ANGLE_CURVE,
+} from "./cars/curves.js";
+import { preserveNearestTextures } from "./character.js";
 
 export interface IngestPlayableGlbOptions {
     /** Target vehicle length in SI metres when raw mesh dimensions fall outside `[2.0 .. 9.0] m` (`default: 4.4`). */
@@ -23,47 +29,6 @@ export interface IngestPlayableGlbOptions {
 }
 
 const WHEEL_NAME_RE = /(?:^|[_.\-\s])(wheel|tire|tyre|rim|wheen)(?:[_.\-\s\d]|$)/i;
-
-function samplePacejkaCurve(B: number, C: number, E: number, physicalSlipAtOne: number): CurveData {
-    const segments = 64;
-    const points = Array.from({ length: segments + 1 }, (_, i) => {
-        const x = i / segments;
-        const s = x * physicalSlipAtOne;
-        const bs = B * s;
-        const inner = bs - E * (bs - Math.atan(bs));
-        const y = Math.sin(C * Math.atan(inner));
-        const dInner = B * (1 - E + E / (1 + bs * bs));
-        const dyDx = (Math.cos(C * Math.atan(inner)) * C * dInner) / (1 + inner * inner);
-        const tangent = Math.atan(dyDx * physicalSlipAtOne);
-        return { x, y, r_in: tangent, r_out: tangent };
-    });
-    return { samples: 128, points };
-}
-
-const DEFAULT_ENGINE_TORQUE_CURVE: CurveData = {
-    samples: 64,
-    points: [
-        { x: 0.0, y: 0.68, r_out: 0.45 },
-        { x: 0.22, y: 0.86, r_in: 0.35, r_out: 0.32 },
-        { x: 0.58, y: 1.0, r_in: 0.0, r_out: 0.0 },
-        { x: 0.84, y: 0.92, r_in: -0.25, r_out: -0.45 },
-        { x: 0.94, y: 0.73, r_in: -1.177, w_out: 0 },
-        { x: 1.0, y: 0.0, w_in: 0 },
-    ],
-};
-
-const DEFAULT_STEER_ANGLE_CURVE: CurveData = {
-    samples: 64,
-    points: [
-        { x: 0.0, y: 1.0, r_out: 0.0 },
-        { x: 0.18, y: 0.96, r_in: -0.15, r_out: -0.35 },
-        { x: 0.55, y: 0.56, r_in: -0.45, r_out: -0.32 },
-        { x: 1.0, y: 0.34, r_in: -0.15 },
-    ],
-};
-
-const DEFAULT_LNG_SLIP_CURVE = samplePacejkaCurve(10, 1.9, 0.97, 1);
-const DEFAULT_LAT_SLIP_CURVE = samplePacejkaCurve(12, 1.65, 0.95, Math.PI / 2);
 
 function isHeadlessEnv(): boolean {
     return typeof document === "undefined" && (typeof createImageBitmap === "undefined" || typeof self === "undefined");
@@ -200,6 +165,7 @@ export async function ingestPlayableGlb(
 
     const loader = createRawGltfLoader();
     const gltf = await loader.parseAsync(ab, "");
+    preserveNearestTextures(gltf.scene, false);
     gltf.scene.updateMatrixWorld(true);
 
     // 2. Bake all mesh world matrices into vertex coordinates and measure raw bounds
@@ -656,7 +622,7 @@ export async function ingestPlayableGlb(
     for (const { tag, cornerMassKg, springK, dampingC } of solved) {
         const meta = wheelMetaByName.get(tag.nodeName)!;
         const sk = r2(springK);
-        const dc = r2(dampingC);
+        const dampC = r2(dampingC);
         const maxForce = r2(cornerMassKg * 9.81);
         const maxBrakeTorque = r2(cornerMassKg * 9.81 * meta.radius);
         specs.push({
@@ -668,8 +634,8 @@ export async function ingestPlayableGlb(
                 propulsion: meta.drive,
                 suspensionTravel: meta.travel,
                 suspensionStiffness: sk,
-                suspensionDampingCompression: dc,
-                suspensionDampingRebound: dc,
+                suspensionDampingCompression: dampC,
+                suspensionDampingRebound: dampC,
                 maxForce,
                 ...(meta.steer ? { maxSteeringAngle: maxSteerAngle } : {}),
             },
@@ -679,10 +645,10 @@ export async function ingestPlayableGlb(
                     ...meta,
                     driveTorqueWeight: 0.25,
                     tireGripFactor: 1.05,
-                    lngSlipRatioCurveData: DEFAULT_LNG_SLIP_CURVE,
-                    latSlipRatioCurveData: DEFAULT_LAT_SLIP_CURVE,
+                    lngSlipRatioCurveData: PACEJKA_LNG_SLIP_CURVE,
+                    latSlipRatioCurveData: PACEJKA_LAT_SLIP_CURVE,
                     springK: sk,
-                    dampingC: dc,
+                    dampingC: dampC,
                     maxBrakeTorque,
                     ...(meta.steer ? { maxSteeringAngle: maxSteerAngle } : {}),
                 },
@@ -706,8 +672,8 @@ export async function ingestPlayableGlb(
             maxSteerAngle,
             reverseTorqueScale: 1,
             reverseRPMScale: 0.45,
-            engineTorqueCurveData: DEFAULT_ENGINE_TORQUE_CURVE,
-            steerAngleCurveData: DEFAULT_STEER_ANGLE_CURVE,
+            engineTorqueCurveData: ENGINE_TORQUE_CURVE,
+            steerAngleCurveData: STEER_ANGLE_CURVE,
         },
     });
 

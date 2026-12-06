@@ -52,6 +52,24 @@ export function assignHandle<T>(ref: Ref<T> | undefined, value: T | null): void 
 }
 
 /**
+ * Isolates individual `<Vehicle src>` / `<Prop src>` / `<Toolgun src>` streaming boundaries so a slow
+ * or offline remote `.glb` never suspends or crashes the surrounding `<Game>` / `<PhysicsWorld>`.
+ */
+export class KolmoAssetBoundary extends React.Component<
+    { readonly children: React.ReactNode },
+    { readonly failed: boolean }
+> {
+    override state = { failed: false };
+    static getDerivedStateFromError(): { readonly failed: boolean } {
+        return { failed: true };
+    }
+    override render(): React.ReactNode {
+        if (this.state.failed) return null;
+        return React.createElement(React.Suspense, { fallback: null }, this.props.children);
+    }
+}
+
+/**
  * StrictMode-safe `cloneKhrBundle` wrapper: defers `disposeKhrBundle` to a microtask so
  * React 19 StrictMode's synchronous unmount-remount check never marks a live clone disposed.
  */
@@ -99,13 +117,13 @@ export function usePlayBuoyancy(
         entry.controller.beforeStep(world, body);
         const vh = getVehicleHandle?.() as
             | (EcctrlVehicleHandle & {
-                  setWaterState?: (state: { submergedFraction: number; nozzleSubmerged: boolean }) => void;
+                  setWaterState?: (state: { submergedFraction: number; nozzleSubmerged?: number }) => void;
               })
             | null
             | undefined;
         if (vh && typeof vh.setWaterState === "function") {
             const sub = entry.controller.stats.submergedFraction;
-            vh.setWaterState({ submergedFraction: sub, nozzleSubmerged: sub > 0.15 });
+            vh.setWaterState({ submergedFraction: sub, nozzleSubmerged: sub });
         }
     });
 

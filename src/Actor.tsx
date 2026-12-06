@@ -1,9 +1,11 @@
-import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
-import { BODY_MOVE_TUNE, BODY_SI, bodyRestCenterY } from "@khr3/body";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { BODY_MOVE_TUNE, BODY_SI, bodyEyeOffsetY, bodyRestCenterY } from "@khr3/body";
 import { Ecctrl, type EcctrlHandle } from "@pinkaphant/ecctrl";
 import { kolmoActions, usePilotDriver, usePilotSession, useWorld, type KolmoPerspectiveMode } from "./ecs/index.js";
 import { assignHandle, usePlay } from "./playContext.js";
 import {
+    actorHalfHeightForStature,
+    createKolmoPilotAvatar,
     loadKolmoCharacter,
     type KolmoCharacterArchetype,
     type LoadedKolmoCharacter,
@@ -14,6 +16,7 @@ export const ACTOR_HALF_HEIGHT = BODY_SI.capsuleHalfHeight;
 export const ACTOR_RADIUS = BODY_SI.capsuleRadius;
 export const ACTOR_FLOAT_HEIGHT = BODY_SI.floatHeight;
 export const ACTOR_GROUND_CLEARANCE = bodyRestCenterY(BODY_SI);
+const BASE_EYE_ABOVE_HALF_HEIGHT = bodyEyeOffsetY(BODY_SI) - ACTOR_HALF_HEIGHT;
 
 export interface ActorProps {
     readonly position?: [number, number, number];
@@ -36,6 +39,18 @@ export const Actor = React.forwardRef<EcctrlHandle, ActorProps>(function Actor(
     const session = usePilotSession();
     const ecctrlRef = useRef<EcctrlHandle | null>(null);
     const [loadedChar, setLoadedChar] = useState<LoadedKolmoCharacter | null>(null);
+    const fallbackAvatar = useMemo(() => createKolmoPilotAvatar(), []);
+    const avatarMountsRef = useRef(0);
+
+    useEffect(() => {
+        avatarMountsRef.current += 1;
+        return () => {
+            avatarMountsRef.current -= 1;
+            queueMicrotask(() => {
+                if (avatarMountsRef.current === 0) fallbackAvatar.dispose();
+            });
+        };
+    }, [fallbackAvatar]);
 
     const resolvedModelSrc = modelUrl ?? characterPreset ?? null;
     useEffect(() => {
@@ -60,10 +75,15 @@ export const Actor = React.forwardRef<EcctrlHandle, ActorProps>(function Actor(
         kolmoActions(world).setPerspective(view);
     }, [world, view]);
 
+    const activeHalfHeight = loadedChar ? actorHalfHeightForStature(loadedChar.heightM) : ACTOR_HALF_HEIGHT;
+    const activeGroundClearance = activeHalfHeight + ACTOR_RADIUS + ACTOR_FLOAT_HEIGHT;
+    const activeEyeOffsetY = activeHalfHeight + BASE_EYE_ABOVE_HALF_HEIGHT;
+
     const actorEnt = usePilotDriver({
         ecctrlRef,
         camCtrlRef: play.camRef,
         getKeys: play.getKeys,
+        footEyeOffsetY: activeEyeOffsetY,
     });
 
     const showAvatar = session.mode === "foot" && session.perspective !== "fps";
@@ -76,7 +96,7 @@ export const Actor = React.forwardRef<EcctrlHandle, ActorProps>(function Actor(
                 return actorEnt.attachRef(handle);
             }}
             position={position}
-            capsuleHalfHeight={ACTOR_HALF_HEIGHT}
+            capsuleHalfHeight={activeHalfHeight}
             capsuleRadius={ACTOR_RADIUS}
             floatHeight={ACTOR_FLOAT_HEIGHT}
             maxWalkVel={BODY_MOVE_TUNE.maxWalkVel}
@@ -92,14 +112,13 @@ export const Actor = React.forwardRef<EcctrlHandle, ActorProps>(function Actor(
             {children ? (
                 <group visible={showAvatar}>{children}</group>
             ) : loadedChar ? (
-                <group visible={showAvatar} position={[0, -ACTOR_GROUND_CLEARANCE + loadedChar.soleOffsetY, 0]}>
+                <group visible={showAvatar} position={[0, -activeGroundClearance + loadedChar.soleOffsetY, 0]}>
                     <primitive object={loadedChar.scene} dispose={null} />
                 </group>
             ) : (
-                <mesh castShadow visible={showAvatar}>
-                    <capsuleGeometry args={[ACTOR_RADIUS, ACTOR_HALF_HEIGHT * 2, 2, 8]} />
-                    <meshStandardMaterial color="#c4b49a" />
-                </mesh>
+                <group visible={showAvatar} position={[0, -activeGroundClearance, 0]}>
+                    <primitive object={fallbackAvatar.group} dispose={null} />
+                </group>
             )}
         </Ecctrl>
     );

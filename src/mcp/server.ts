@@ -59,7 +59,7 @@ async function readLiveGameState(): Promise<Record<string, unknown> | null> {
 export function createKolmoMcpServer(): McpServer {
     const server = new McpServer({
         name: "kolmo-studio",
-        version: "0.21.0",
+        version: "0.22.0",
     });
 
     const localState = {
@@ -385,10 +385,14 @@ function isExecutedAsMain(): boolean {
     }
 }
 
-if (isExecutedAsMain()) {
+export async function startKolmoMcpServer(): Promise<void> {
     const server = createKolmoMcpServer();
     const transport = new StdioServerTransport();
-    server.connect(transport).catch((err) => {
+    await server.connect(transport);
+}
+
+if (isExecutedAsMain()) {
+    startKolmoMcpServer().catch((err) => {
         console.error("kolmo-mcp server error:", err);
         process.exit(1);
     });

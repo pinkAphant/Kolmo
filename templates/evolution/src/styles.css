@@ -1,0 +1,237 @@
+:root {
+  --surface-canvas: oklch(13.5% 0.007 265);
+  --surface-dock: oklch(16.5% 0.008 265);
+  --surface-control: oklch(21% 0.009 265);
+  --surface-hover: oklch(25% 0.01 265);
+  --border-hairline: oklch(27% 0.01 265);
+  --ink-primary: oklch(94% 0.008 85);
+  --ink-muted: oklch(66% 0.01 265);
+  --accent-signal: oklch(80% 0.165 78);
+  --accent-gizmo: oklch(78% 0.135 205);
+  --accent-valid: oklch(79% 0.15 158);
+  --accent-alert: oklch(68% 0.19 28);
+  --font-sans: "Space Grotesk", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  color-scheme: dark;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--surface-canvas);
+  color: var(--ink-primary);
+  font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.evo-stage {
+  position: fixed;
+  inset: 0;
+}
+
+.evo-topbar {
+  position: fixed;
+  top: 10px;
+  left: 12px;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-height: 36px;
+  padding: 4px 10px;
+  background: var(--surface-dock);
+  border: 1px solid var(--border-hairline);
+  border-radius: 3px;
+  font: 600 11px/1.3 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.evo-label {
+  color: var(--ink-muted);
+  letter-spacing: 0.06em;
+}
+
+.evo-val {
+  color: var(--accent-signal);
+  min-width: 34px;
+}
+
+.evo-cyan {
+  color: var(--accent-gizmo);
+  min-width: 58px;
+}
+
+.evo-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--border-hairline);
+}
+
+.evo-dock {
+  position: fixed;
+  top: 10px;
+  right: 12px;
+  width: min(352px, calc(100vw - 24px));
+  z-index: 10;
+  background: var(--surface-dock);
+  border: 1px solid var(--border-hairline);
+  border-radius: 3px;
+  font: 500 11px/1.35 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.evo-dock-section {
+  padding: 8px 10px;
+  border-bottom: 1px solid var(--border-hairline);
+}
+
+.evo-dock-section:last-child {
+  border-bottom: 0;
+}
+
+.evo-controls {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.evo-btn {
+  min-height: 28px;
+  padding: 4px 8px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 2px;
+  background: var(--surface-control);
+  color: var(--ink-primary);
+  font: 600 11px/1.2 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.evo-btn:hover {
+  background: var(--surface-hover);
+  border-color: var(--ink-muted);
+}
+
+.evo-btn:focus-visible,
+.evo-input:focus-visible,
+.evo-row:focus-visible {
+  outline: 1px solid var(--accent-signal);
+  outline-offset: 1px;
+}
+
+.evo-btn.active {
+  border-color: var(--accent-signal);
+  color: var(--accent-signal);
+}
+
+.evo-btn.primary {
+  background: var(--accent-signal);
+  border-color: var(--accent-signal);
+  color: var(--surface-canvas);
+}
+
+.evo-standings {
+  display: flex;
+  flex-direction: column;
+}
+
+.evo-row {
+  display: grid;
+  grid-template-columns: 24px 90px 1fr 66px;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  min-height: 28px;
+  padding: 3px 6px;
+  border: 0;
+  border-bottom: 1px solid var(--border-hairline);
+  background: transparent;
+  color: var(--ink-primary);
+  font: 600 11px/1.25 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+  cursor: pointer;
+}
+
+.evo-row:last-child {
+  border-bottom: 0;
+}
+
+.evo-row:hover {
+  background: var(--surface-control);
+}
+
+.evo-row.selected {
+  background: var(--surface-control);
+  color: var(--accent-signal);
+}
+
+.evo-slot {
+  color: var(--ink-muted);
+}
+
+.evo-gene {
+  color: var(--accent-valid);
+}
+
+.evo-row.selected .evo-gene {
+  color: var(--accent-signal);
+}
+
+.evo-dist {
+  color: var(--ink-primary);
+  text-align: right;
+}
+
+.evo-fit {
+  color: var(--accent-gizmo);
+  text-align: right;
+}
+
+.evo-spec {
+  color: var(--ink-muted);
+  font-size: 10px;
+  line-height: 1.4;
+  min-height: 28px;
+}
+
+.evo-inject {
+  display: grid;
+  grid-template-columns: 1fr auto auto;
+  gap: 5px;
+}
+
+.evo-input {
+  min-width: 0;
+  min-height: 28px;
+  padding: 4px 7px;
+  border: 1px solid var(--border-hairline);
+  border-radius: 2px;
+  background: var(--surface-control);
+  color: var(--ink-primary);
+  font: 600 11px/1.2 var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.evo-error {
+  margin-top: 5px;
+  color: var(--accent-alert);
+  font-size: 10px;
+}
+
+@media (pointer: coarse) {
+  .evo-btn,
+  .evo-input,
+  .evo-row {
+    min-height: 44px;
+  }
+}

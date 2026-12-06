@@ -1,0 +1,40 @@
+{
+  "name": "kolmo-demolition",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Demolition: 128 m sunken concave KHR demolition derby bowl with breakaway panels, 6DOF boosters, and deterministic AI rivals on @pinkaphant/kolmo.",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "mcp": "kolmo-mcp"
+  },
+  "dependencies": {
+    "@dimforge/rapier3d-compat": "0.19.2",
+    "@khr3/core": "^0.2.27",
+    "@pinkaphant/ecctrl": "2.0.4-beta.13",
+    "@pinkaphant/kolmo": "^0.22.0",
+    "@react-three/drei": "^10.7.7",
+    "@react-three/fiber": "^9.6.1",
+    "@react-three/rapier": "^2.2.0",
+    "koota": "^0.6.6",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "three": "0.184.0"
+  },
+  "overrides": {
+    "@dimforge/rapier3d-compat": "0.19.2",
+    "@pinkaphant/ecctrl": "2.0.4-beta.13",
+    "three": "0.184.0"
+  },
+  "devDependencies": {
+    "@types/react": "^19.2.16",
+    "@types/react-dom": "^19.2.3",
+    "@types/three": "0.184.0",
+    "@vitejs/plugin-react": "^6.3.1",
+    "typescript": "^5.8.3",
+    "vite": "^8.4.1"
+  }
+}

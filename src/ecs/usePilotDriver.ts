@@ -302,6 +302,7 @@ export function usePilotDriver({
                     cmd.steerLeft = false;
                     cmd.steerRight = false;
                     cmd.brake = Boolean(keys.brake || btns.brake);
+                    cmd.throttle = undefined;
                     cmd.throttleUp = Boolean(keys.jump || btns.jump);
                     cmd.throttleDown = Boolean(keys.descend || keys.brake || btns.descend);
                     cmd.pitchForward = Boolean(keys.forward);
@@ -313,11 +314,14 @@ export function usePilotDriver({
                     cmd.boost = Boolean(keys.run || btns.run);
                 } else {
                     const boostHeld = Boolean(keys.run || btns.run);
+                    const isWheeledBooster =
+                        vData.handle.wheelsInfo.size > 0 && vData.handle.propellersInfo.size > 0;
                     cmd.forward = Boolean(keys.forward);
                     cmd.backward = Boolean(keys.backward);
                     cmd.steerLeft = Boolean(keys.leftward);
                     cmd.steerRight = Boolean(keys.rightward);
                     cmd.brake = Boolean(keys.brake || keys.jump || btns.brake);
+                    cmd.throttle = isWheeledBooster ? (boostHeld ? 1 : 0) : undefined;
                     cmd.throttleUp = boostHeld;
                     cmd.throttleDown = false;
                     cmd.pitchForward = false;

@@ -1,7 +1,7 @@
 {
   "name": "@pinkaphant/kolmo",
-  "version": "0.21.0",
-  "description": "Composable Koota ECS pilot/vehicle engine, 86-car R2 vault + BoxCar 3D evolution, UIKit signal HUD, WebMCP + MCP App studio, and Khronos glTF 2.0 scene replay.",
+  "version": "0.22.0",
+  "description": "Minimal Koota ECS pilot/vehicle 3D physics game engine, 6 built-in npx game templates, 86-car R2 vault + BoxCar 3D evolution, UIKit signal HUD, WebMCP + MCP App studio, and Khronos glTF 2.0 scene replay.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -11,6 +11,8 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
+    "kolmo": "./bin/kolmo.mjs",
+    "create-kolmo": "./bin/kolmo.mjs",
     "kolmo-mcp": "./dist/mcp-server.js"
   },
   "exports": {
@@ -73,7 +75,9 @@
     "./package.json": "./package.json"
   },
   "files": [
+    "bin",
     "dist",
+    "templates",
     "LICENSE",
     "README.md"
   ],
@@ -96,13 +100,13 @@
   "scripts": {
     "test": "node --import tsx --test \"test/**/*.test.ts\"",
     "typecheck": "tsc --noEmit",
-    "build": "node -e \"import('node:fs').then(fs => fs.rmSync('dist',{recursive:true,force:true}))\" && vite build && tsc -p tsconfig.build.json && node -e \"import('node:fs').then(fs => fs.chmodSync('dist/mcp-server.js', 0o755))\"",
+    "build": "node -e \"import('node:fs').then(fs => fs.rmSync('dist',{recursive:true,force:true}))\" && vite build && tsc -p tsconfig.build.json && node -e \"import('node:fs').then(fs => { fs.chmodSync('dist/mcp-server.js', 0o755); fs.chmodSync('bin/kolmo.mjs', 0o755); })\"",
     "prepack": "npm run build >&2",
     "pack:dry": "npm pack --dry-run"
   },
   "peerDependencies": {
     "@dimforge/rapier3d-compat": "^0.19.2",
-    "@khr3/core": "^0.2.26",
+    "@khr3/core": "^0.2.27",
     "@pinkaphant/ecctrl": ">=2.0.4-beta.13",
     "@react-three/drei": ">=10.7.7",
     "@react-three/fiber": "^9.6.1",
@@ -126,7 +130,7 @@
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.19.2",
-    "@khr3/core": "^0.2.26",
+    "@khr3/core": "^0.2.27",
     "@pinkaphant/ecctrl": "2.0.4-beta.13",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
