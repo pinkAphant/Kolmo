@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Container, Fullscreen, Text } from "@react-three/uikit";
-import { signal } from "@preact/signals-core";
+import { batch, signal } from "@preact/signals-core";
 import { damp } from "maath/easing";
 import { type World } from "koota";
 import {
@@ -95,8 +95,8 @@ export function formatHudStrings(
 
 /**
  * Inside `<Game>` (`<Canvas>`): `@react-three/uikit` `<Fullscreen>` HUD driven directly by
- * `@preact/signals-core` `signal(...)` instances and `maath/easing` `damp` inside `useFrame`.
- * Zero React `useState` re-renders.
+ * `@preact/signals-core` `signal(...)` + `batch(...)` and fixed-width containers so proportional
+ * digit widths never shift adjacent telemetry columns horizontally.
  */
 function UiKitHud({ world }: { readonly world: World }): React.JSX.Element {
     const scratch = useMemo(createHudScratch, []);
@@ -107,7 +107,7 @@ function UiKitHud({ world }: { readonly world: World }): React.JSX.Element {
             modeSig: signal("FPS FOOT"),
             speedKmhSig: signal("0.0 KM/H"),
             rpmGearSig: signal("ON FOOT"),
-            controlsSig: signal("[V] View · [N] day"),
+            controlsSig: signal("[V] View / [N] day"),
             barWidthSig: signal<`${number}%`>("0%"),
             crosshairOpacitySig: signal(1),
         }),
@@ -122,12 +122,17 @@ function UiKitHud({ world }: { readonly world: World }): React.JSX.Element {
         damp(smoothState.current, "throttlePct", Math.abs(live.throttle) * 100, 0.06, dt);
 
         const next = formatHudStrings(world, live, smoothState.current.speed, smoothState.current.rpm, formatted);
-        signals.modeSig.value = next.modeLabel;
-        signals.speedKmhSig.value = next.speedText;
-        signals.rpmGearSig.value = next.rpmGearText;
-        signals.controlsSig.value = next.controlsText;
-        signals.barWidthSig.value = `${Math.round(Math.max(0, Math.min(100, smoothState.current.throttlePct)))}%`;
-        signals.crosshairOpacitySig.value = next.showCrosshair ? 0.92 : 0;
+        const nextBar: `${number}%` = `${Math.round(Math.max(0, Math.min(100, smoothState.current.throttlePct)))}%`;
+        const nextOpacity = next.showCrosshair ? 0.92 : 0;
+
+        batch(() => {
+            if (signals.modeSig.value !== next.modeLabel) signals.modeSig.value = next.modeLabel;
+            if (signals.speedKmhSig.value !== next.speedText) signals.speedKmhSig.value = next.speedText;
+            if (signals.rpmGearSig.value !== next.rpmGearText) signals.rpmGearSig.value = next.rpmGearText;
+            if (signals.controlsSig.value !== next.controlsText) signals.controlsSig.value = next.controlsText;
+            if (signals.barWidthSig.value !== nextBar) signals.barWidthSig.value = nextBar;
+            if (signals.crosshairOpacitySig.value !== nextOpacity) signals.crosshairOpacitySig.value = nextOpacity;
+        });
     });
 
     return (
@@ -145,17 +150,23 @@ function UiKitHud({ world }: { readonly world: World }): React.JSX.Element {
                 pointerEvents="none"
             >
                 <Container flexDirection="row" alignItems="center" gap={10}>
-                    <Text fontSize={12} fontWeight="bold" color="#f59e0b">
-                        {signals.modeSig}
-                    </Text>
-                    <Text fontSize={13} fontWeight="bold" color="#f3f4f6">
-                        {signals.speedKmhSig}
-                    </Text>
-                    <Text fontSize={11} color="#38bdf8">
-                        {signals.rpmGearSig}
-                    </Text>
+                    <Container minWidth={112}>
+                        <Text fontSize={12} fontWeight="bold" color="#f59e0b">
+                            {signals.modeSig}
+                        </Text>
+                    </Container>
+                    <Container minWidth={88}>
+                        <Text fontSize={13} fontWeight="bold" color="#f3f4f6">
+                            {signals.speedKmhSig}
+                        </Text>
+                    </Container>
+                    <Container minWidth={108}>
+                        <Text fontSize={11} color="#38bdf8">
+                            {signals.rpmGearSig}
+                        </Text>
+                    </Container>
                 </Container>
-                <Container width={260} height={3} backgroundColor="rgba(255, 255, 255, 0.10)" borderRadius={1}>
+                <Container width={328} height={3} backgroundColor="rgba(255, 255, 255, 0.10)" borderRadius={1}>
                     <Container width={signals.barWidthSig} height={3} backgroundColor="#f59e0b" borderRadius={1} />
                 </Container>
                 <Text fontSize={10} color="#9ca3af">
@@ -183,7 +194,6 @@ function UiKitHud({ world }: { readonly world: World }): React.JSX.Element {
 
 /**
  * Fallback DOM HUD when `<Hud />` is mounted outside `<Game>` (`<Canvas>`).
- * Uses `@preact/signals-core` + `maath/easing` `damp` with zero React re-renders.
  */
 function DomSignalHud({ world }: { readonly world: World }): React.JSX.Element {
     const nodeRef = useRef<HTMLDivElement | null>(null);
@@ -214,7 +224,7 @@ function DomSignalHud({ world }: { readonly world: World }): React.JSX.Element {
         };
         frame = window.requestAnimationFrame(paint);
         return () => window.cancelAnimationFrame(frame);
-    }, [world, scratch, speedSig]);
+    }, [world, scratch, formatted, speedSig]);
 
     return (
         <>

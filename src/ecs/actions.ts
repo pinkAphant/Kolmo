@@ -1,12 +1,11 @@
 import * as THREE from "three";
 import type RAPIER from "@dimforge/rapier3d-compat";
-import { createActions, getStore, type Entity, type World } from "koota";
+import { createActions, getStore, unpackEntity, type Entity, type World } from "koota";
 import type { MovementInput } from "@pinkaphant/ecctrl";
 import type { VehicleInput } from "@pinkaphant/ecctrl/vehicle";
 import { isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
 import {
     ActorTrait,
-    ENTITY_ID_MASK,
     PilotLink,
     PilotedTag,
     VehicleTelemetryTrait,
@@ -153,7 +152,7 @@ export function readPilotTelemetry(
         const v = pilotedEnt.get(VehicleTrait);
         target.mode = v?.isFlight ? "flight" : "car";
         target.vehicleLabel = v ? v.label || v.id : "";
-        const id = pilotedEnt & ENTITY_ID_MASK;
+        const { entityId: id } = unpackEntity(pilotedEnt);
         target.speedKmh = pilotedEnt.has(VelocityTrait) ? getStore(world, VelocityTrait).speedKmh[id] ?? 0 : 0;
         if (pilotedEnt.has(VehicleTelemetryTrait)) {
             const tel = getStore(world, VehicleTelemetryTrait);
@@ -178,7 +177,7 @@ export function readPilotTelemetry(
     target.slip = 0;
     target.speedKmh =
         actorEnt && actorEnt.isAlive() && actorEnt.has(VelocityTrait)
-            ? getStore(world, VelocityTrait).speedKmh[actorEnt & ENTITY_ID_MASK] ?? 0
+            ? getStore(world, VelocityTrait).speedKmh[unpackEntity(actorEnt).entityId] ?? 0
             : 0;
     return target;
 }
@@ -213,13 +212,16 @@ export const kolmoActions = createActions((world: World) => ({
         if (vehicleEntity.has(PilotedTag) && pilotOf(world, vehicleEntity) !== actorEntity) return false;
         const prev = actorEntity.targetFor(PilotLink);
         if (prev && prev !== vehicleEntity && prev.isAlive()) {
-            prev.get(VehicleTrait)?.handle?.setMovement(createEmptyVehicleCmd(true));
+            const prevHandle = prev.get(VehicleTrait)?.handle;
+            prevHandle?.resetMovement?.();
+            prevHandle?.setMovement(createEmptyVehicleCmd(true));
             actorEntity.remove(PilotLink(prev));
             if (prev.has(PilotedTag)) prev.remove(PilotedTag);
         }
 
         const aData = actorEntity.get(ActorTrait);
         if (aData?.handle) {
+            aData.handle.resetMovement?.();
             aData.handle.setMovement(createEmptyFootCmd());
             const actorBody =
                 rapierWorld && isLiveRapierBody(rapierWorld, aData.handle.body) ? aData.handle.body : null;
@@ -261,8 +263,10 @@ export const kolmoActions = createActions((world: World) => ({
         const aData = actorEntity.get(ActorTrait);
 
         if (vData?.handle) {
+            vData.handle.resetMovement?.();
             vData.handle.setMovement(createEmptyVehicleCmd(true));
             if (aData?.handle && rapierWorld) {
+                aData.handle.resetMovement?.();
                 const actorBody = isLiveRapierBody(rapierWorld, aData.handle.body) ? aData.handle.body : null;
                 const chassisBody = isLiveRapierBody(rapierWorld, vData.handle.body) ? vData.handle.body : null;
                 if (actorBody) {

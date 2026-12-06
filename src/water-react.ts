@@ -1,31 +1,44 @@
 /**
- * @pinkaphant/kolmo/water/react: stateless hooks that float a Rapier body. They wrap no component and set no React
- * state: the work happens in react-three-rapier's before/after physics-step callbacks.
+ * @pinkaphant/kolmo/water/react: stateless `useFrame`-native buoyancy and ocean clock hooks
+ * aligned with `@pinkaphant/ecctrl` (`TimeControl`) and `@khr3/core` (`PhysicsWorld`).
+ *
+ * Frame order inside `<PhysicsWorld>`:
+ * 1. `<TimestepPresync>` publishes `world.timestep` in `useFrame`.
+ * 2. Scene children (`Ecctrl`, `EcctrlVehicle`, `useBuoyancy`, `usePhysicsClock`) run in `useFrame`.
+ *    `useBuoyancy` releases the previous step's held fluid wrench first, solves and holds the new
+ *    fluid force/torque for `world.timestep`, and feeds hull + per-propeller immersion
+ *    (`nozzleSubmergedByName`) to `EcctrlVehicle.setWaterState`.
+ * 3. `<TimeControl>` steps Rapier (`step(dt)`) at the end of the frame.
  */
-import { useLayoutEffect, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 import * as THREE from "three";
-import { useAfterPhysicsStep, useBeforePhysicsStep, type RapierRigidBody } from "@react-three/rapier";
+import { useFrame } from "@react-three/fiber";
+import { useRapier, type RapierRigidBody } from "@react-three/rapier";
 import { useCustomGravity } from "@pinkaphant/ecctrl/gravity";
+import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
+import { isLiveRapierBody } from "@khr3/core";
 import { BuoyancyController, type BuoyancyControllerOptions } from "./water/controller.js";
+import { WaterSurfaceSample } from "./water/surface.js";
 import type { GravityFn } from "./water/solver.js";
 
-/** The physics clock: water time as the sum of the steps the world has taken. */
+/** The physics clock: water time as the sum of the `world.timestep` intervals taken. */
 export interface PhysicsClock {
     time: number;
 }
 
 /**
- * One clock for the water: it advances by `world.timestep` after every physics step, so it stops when the world is
- * paused and follows ecctrl's `TimeControl` pause and time scale. Make one where the ocean lives, pass it to every `useBuoyancy` and read the same
- * `clock.time` for the shader's wave uniforms, so the hulls and the visible waves never drift apart. Between two
- * steps `time` is the time of the next step's start.
+ * Advances `clock.time` by `world.timestep` each frame inside `<PhysicsWorld>`, pausing automatically
+ * when `world.timestep <= 0` (`TimeControl` paused or `timeScale === 0`).
  */
 export function usePhysicsClock(start = 0): PhysicsClock {
+    const { world } = useRapier();
     const ref = useRef<PhysicsClock | null>(null);
     ref.current ??= { time: start };
     const clock = ref.current;
-    useAfterPhysicsStep((world) => {
-        clock.time += world.timestep;
+    useFrame(() => {
+        if (world.timestep > 0) {
+            clock.time += world.timestep;
+        }
     });
     return clock;
 }
@@ -34,26 +47,29 @@ export interface UseBuoyancyOptions extends Omit<BuoyancyControllerOptions, "tim
     /** Water time: a clock from `usePhysicsClock`, or a function that returns seconds. */
     clock: { readonly time: number } | (() => number);
     /**
-     * "world" (the default): the physics world's own gravity. "custom": the field of ecctrl's `useCustomGravity`,
-     * read from the store every step. Or any gravity function. With "custom" or a function the weight is applied by
-     * the hook, so the world's gravity must be zero (`<Physics gravity={[0, 0, 0]}>`) and `applyGravityField` must
-     * not be called for this body.
+     * `"world"` (default): the physics world's own gravity. `"custom"`: `ecctrl`'s `useCustomGravity` field.
      */
     gravity?: "world" | "custom" | GravityFn;
+    /** Enable or disable buoyancy evaluation (`default: true`). */
+    enabled?: boolean;
+    /** Optional `EcctrlVehicleHandle` ref/getter to receive hull + per-propeller `setWaterState` immersion. */
+    vehicle?: RefObject<EcctrlVehicleHandle | null> | (() => EcctrlVehicleHandle | null);
 }
 
-const probe = new THREE.Vector3();
+const _probe = new THREE.Vector3();
+const _propWorldPos = new THREE.Vector3();
+const _vehQuat = new THREE.Quaternion();
+const _surfaceSample = new WaterSurfaceSample();
 
-/** ecctrl's gravity field as a gravity function. The store is read on every call, so `setGravityField` takes effect at once. */
 const customGravity: GravityFn = (x, y, z, out) => {
-    const g = useCustomGravity.getState().gravityField(probe.set(x, y, z));
+    const g = useCustomGravity.getState().gravityField(_probe.set(x, y, z));
     out.x = g.x;
     out.y = g.y;
     out.z = g.z;
 };
 
 function toControllerOptions(options: UseBuoyancyOptions): BuoyancyControllerOptions {
-    const { clock, gravity, ...rest } = options;
+    const { clock, gravity, enabled: _enabled, vehicle: _vehicle, ...rest } = options;
     return {
         ...rest,
         time: typeof clock === "function" ? clock : () => clock.time,
@@ -61,36 +77,132 @@ function toControllerOptions(options: UseBuoyancyOptions): BuoyancyControllerOpt
     };
 }
 
+function syncVehicleWaterState(
+    vh: EcctrlVehicleHandle,
+    body: RapierRigidBody,
+    submergedFraction: number,
+    surface: BuoyancyControllerOptions["surface"],
+    waterTime: number,
+): void {
+    if (typeof vh.setWaterState !== "function") return;
+    if (vh.propellersInfo.size === 0) {
+        vh.setWaterState({ submergedFraction, nozzleSubmerged: submergedFraction });
+        return;
+    }
+
+    const t = body.translation();
+    const r = body.rotation();
+    _vehQuat.set(r.x, r.y, r.z, r.w).normalize();
+
+    const nozzleSubmergedByName: Record<string, number> = {};
+    let sumImmersion = 0;
+    let count = 0;
+    for (const [mapKey, propRef] of vh.propellersInfo.entries()) {
+        const p = propRef.current;
+        if (!p) continue;
+        if (p.worldThrustPos && p.worldThrustPos.lengthSq() > 1e-12) {
+            _propWorldPos.copy(p.worldThrustPos);
+        } else {
+            _propWorldPos.copy(p.thrustPos).applyQuaternion(_vehQuat);
+            _propWorldPos.x += t.x;
+            _propWorldPos.y += t.y;
+            _propWorldPos.z += t.z;
+        }
+        let diskImmersion = submergedFraction;
+        if (surface.sample(_propWorldPos.x, _propWorldPos.y, _propWorldPos.z, waterTime, _surfaceSample)) {
+            const distAbove =
+                _surfaceSample.nx * _propWorldPos.x +
+                _surfaceSample.ny * _propWorldPos.y +
+                _surfaceSample.nz * _propWorldPos.z -
+                _surfaceSample.offset;
+            const diskRadius = 0.25;
+            diskImmersion = Math.max(0, Math.min(1, 0.5 - distAbove / (2 * diskRadius)));
+        }
+        const key = p.name || p.id || mapKey;
+        nozzleSubmergedByName[key] = diskImmersion;
+        if (p.id && p.id !== key) nozzleSubmergedByName[p.id] = diskImmersion;
+        sumImmersion += diskImmersion;
+        count += 1;
+    }
+
+    vh.setWaterState({
+        submergedFraction,
+        nozzleSubmerged: count > 0 ? sumImmersion / count : submergedFraction,
+        nozzleSubmergedByName,
+    });
+}
+
 /**
- * Floats a dynamic body: each physics step it adds the buoyancy, drag and added-mass force of the water under the
- * body's colliders before the world steps, and takes it back after. Balls, cuboids, capsules, cylinders and convex
- * hulls are displaced exactly; any other collider throws.
- *
- * The returned controller is stable across renders. Read `controller.stats` (submerged volume, waterplane area,
- * centre of buoyancy, relative speed) from `useFrame` for splashes and sound; it is never React state. While any part
- * of the body is in the water the force is applied with a wake-up, so a floating body never sleeps (with a gravity
- * function the weight is applied the same way when dry too). Call `controller.rebuild()` after changing a collider's
- * shape or density.
- *
- * Under stock `@react-three/rapier` `<Physics>`, give `<Physics>` a fixed `timeStep` and pass the same number as
- * `timeStep` here (`<Physics>` writes `world.timestep` after `beforeStep`). Under `@khr3/core`'s `<PhysicsWorld>`,
- * omit `timeStep`: `<PhysicsWorld>` publishes `world.timestep` before stepping, so `beforeStep` and `afterStep` share
- * the exact interval automatically.
+ * Floats a dynamic Rapier body in `useFrame` (`world.timestep`), matching `ecctrl` (`TimeControl`) without
+ * `useBeforePhysicsStep` or `useAfterPhysicsStep`.
  */
-export function useBuoyancy(bodyRef: RefObject<RapierRigidBody | null>, options: UseBuoyancyOptions): BuoyancyController {
+export function useBuoyancy(
+    bodyOrGetter: RefObject<RapierRigidBody | null> | (() => RapierRigidBody | null),
+    options: UseBuoyancyOptions,
+): BuoyancyController {
+    const { world } = useRapier();
+    const enabled = options.enabled ?? true;
     const config = toControllerOptions(options);
     const ref = useRef<BuoyancyController | null>(null);
     const controller = (ref.current ??= new BuoyancyController(config));
+    const heldBodyRef = useRef<RapierRigidBody | null>(null);
+
     useLayoutEffect(() => {
         controller.configure(config);
+    }, [
+        controller,
+        options.surface,
+        options.clock,
+        options.gravity,
+        options.timeStep,
+        options.fluidDensity,
+        options.drag?.linear,
+        options.drag?.quadratic,
+        options.drag?.angular,
+        options.slamming,
+        options.addedMass,
+        options.buoyancyDirection,
+        options.implicit,
+        options.cells?.sides,
+        options.cells?.capRings,
+        options.cells?.slices,
+    ]);
+
+    useEffect(() => {
+        return () => {
+            const prev = heldBodyRef.current;
+            heldBodyRef.current = null;
+            if (prev && isLiveRapierBody(world, prev)) {
+                controller.solver?.release(prev);
+            }
+        };
+    }, [world, controller]);
+
+    useFrame(() => {
+        const prevBody = heldBodyRef.current;
+        if (prevBody) {
+            heldBodyRef.current = null;
+            if (isLiveRapierBody(world, prevBody)) {
+                controller.solver?.release(prevBody);
+            }
+        }
+
+        if (!enabled || !(world.timestep > 0)) return;
+        const body = typeof bodyOrGetter === "function" ? bodyOrGetter() : bodyOrGetter.current;
+        if (!body || !isLiveRapierBody(world, body) || !body.isDynamic()) return;
+
+        controller.beforeStep(world, body);
+        heldBodyRef.current = body;
+
+        const vh =
+            typeof options.vehicle === "function"
+                ? options.vehicle()
+                : options.vehicle?.current ?? null;
+        if (vh) {
+            const tNow = typeof options.clock === "function" ? options.clock() : options.clock.time;
+            syncVehicleWaterState(vh, body, controller.stats.submergedFraction, options.surface, tNow);
+        }
     });
-    useBeforePhysicsStep((world) => {
-        const body = bodyRef.current;
-        if (body !== null) controller.beforeStep(world, body);
-    });
-    useAfterPhysicsStep((world) => {
-        const body = bodyRef.current;
-        if (body !== null) controller.afterStep(world, body);
-    });
+
     return controller;
 }

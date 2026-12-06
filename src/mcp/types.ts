@@ -2,15 +2,14 @@ import type { KolmoC12PieceKind } from "../world.js";
 
 export const KOLMO_STUDIO_RESOURCE_URI = "ui://kolmo/studio.html";
 
-export interface McpSpawnedR2Car {
+export interface McpSpawnedVaultAsset {
     readonly instanceId: string;
-    readonly carKey: string;
+    readonly assetKey: string;
     readonly name: string;
+    readonly kind: "vehicle" | "prop";
     readonly position: [number, number, number];
-    readonly tuneByte: number;
-    readonly r2Uploaded?: boolean;
-    readonly source?: "r2" | "procedural";
-    readonly fallbackReason?: string;
+    readonly baseUrl?: string;
+    readonly url?: string;
 }
 
 export interface KolmoWebMcpDiagnostics {
@@ -66,7 +65,7 @@ export interface KolmoSceneStateSnapshot {
     readonly rpm: number;
     readonly gear: number;
     readonly activeTuneByte: number;
-    readonly spawnedR2Cars: readonly McpSpawnedR2Car[];
+    readonly spawnedVaultAssets: readonly McpSpawnedVaultAsset[];
     readonly spawnedGeneCars: readonly McpSpawnedGeneCar[];
     readonly placedC12Modules: readonly McpPlacedC12Module[];
     readonly evolution: McpEvolutionState;

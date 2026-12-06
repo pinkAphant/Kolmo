@@ -8,14 +8,14 @@ export {
     type McpEvolutionState,
     type McpPlacedC12Module,
     type McpSpawnedGeneCar,
-    type McpSpawnedR2Car,
+    type McpSpawnedVaultAsset,
 } from "./types.js";
 export {
     KolmoWebMcpRegistrar,
     createKolmoWebMcpTools,
     installKolmoWebMcp,
     snapshotKolmoSceneState,
-    takePreloadedR2Bundle,
+    takePreloadedVaultBundle,
     useKolmoMcpStore,
     type KolmoMcpRuntimeStoreState,
 } from "./webmcp.js";

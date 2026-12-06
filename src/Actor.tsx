@@ -1,81 +1,110 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import React, { useCallback, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
+import * as THREE from "three";
 import { BODY_MOVE_TUNE, BODY_SI, bodyEyeOffsetY, bodyRestCenterY } from "@khr3/body";
+import { assertSceneIdentityWorldScale, useKhrGlb, type KhrAssetBundle } from "@khr3/core";
 import { Ecctrl, type EcctrlHandle } from "@pinkaphant/ecctrl";
 import { kolmoActions, usePilotDriver, usePilotSession, useWorld, type KolmoPerspectiveMode } from "./ecs/index.js";
-import { assignHandle, usePlay } from "./playContext.js";
-import {
-    actorHalfHeightForStature,
-    createKolmoPilotAvatar,
-    loadKolmoCharacter,
-    type KolmoCharacterArchetype,
-    type LoadedKolmoCharacter,
-} from "./character.js";
+import { KolmoAssetBoundary, assignHandle, useClonedKhrBundle, usePlay } from "./playContext.js";
+import { preserveNearestTextures } from "./textures.js";
 
-/** SI 1.75 m standing body dimensions (`@khr3/body` `BODY_SI`: `2*0.50 + 2*0.30 + 0.15 = 1.75 m`, eye `1.62 m`). */
+/** Default SI 1.75 m standing capsule dimensions (`@khr3/body` `BODY_SI`: `2*0.50 + 2*0.30 + 0.15 = 1.75 m`, eye `1.62 m`). */
 export const ACTOR_HALF_HEIGHT = BODY_SI.capsuleHalfHeight;
 export const ACTOR_RADIUS = BODY_SI.capsuleRadius;
 export const ACTOR_FLOAT_HEIGHT = BODY_SI.floatHeight;
 export const ACTOR_GROUND_CLEARANCE = bodyRestCenterY(BODY_SI);
 const BASE_EYE_ABOVE_HALF_HEIGHT = bodyEyeOffsetY(BODY_SI) - ACTOR_HALF_HEIGHT;
 
+/**
+ * Computes `Ecctrl` `capsuleHalfHeight` for any measured `[1, 1, 1]` `.glb` stature `heightM` while keeping
+ * `capsuleRadius` (`0.30 m`) and `floatHeight` (`0.15 m`) fixed in SI metres (`H = 2*halfHeight + 0.75 m`).
+ */
+export function actorHalfHeightForStature(heightM: number): number {
+    const raw = (heightM - 2 * BODY_SI.capsuleRadius - BODY_SI.floatHeight) * 0.5;
+    return Math.max(0.25, Math.round(raw * 1000) / 1000);
+}
+
 export interface ActorProps {
     readonly position?: [number, number, number];
     /** Initial camera perspective (`"fps"` by default; toggle live with `[V]`). */
     readonly view?: KolmoPerspectiveMode;
-    /** Optional character `.glb` URL or preset (`"female"` / `"male"` for `kolmo-{female,male}-tpose.glb`). */
+    /** Optional `[1, 1, 1]` SI character `.glb` URL loaded via `@khr3/core` `useKhrGlb`. */
+    readonly src?: string;
+    /** Alias for `src` kept for caller convenience. */
     readonly modelUrl?: string;
-    readonly characterPreset?: KolmoCharacterArchetype;
+    /** Optional pre-loaded `[1, 1, 1]` SI `KhrAssetBundle` character model. */
+    readonly bundle?: KhrAssetBundle;
     readonly children?: ReactNode;
 }
 
 const ACTOR_USER_DATA = Object.freeze({ ecctrl: { excludeVehicleRay: true } });
 
-export const Actor = React.forwardRef<EcctrlHandle, ActorProps>(function Actor(
-    { position, view = "fps", modelUrl, characterPreset, children },
-    ref,
-) {
+interface MeasuredActorModel {
+    readonly heightM: number;
+    readonly soleOffsetY: number;
+    readonly headRoot: THREE.Object3D | null;
+}
+
+function measureActorBundle(bundle: KhrAssetBundle): MeasuredActorModel {
+    assertSceneIdentityWorldScale(bundle.scene);
+    bundle.scene.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(bundle.scene);
+    const minY = !box.isEmpty() && Number.isFinite(box.min.y) ? box.min.y : 0;
+    const maxY = !box.isEmpty() && Number.isFinite(box.max.y) ? box.max.y : 1.75;
+    let headRoot: THREE.Object3D | null = null;
+    bundle.scene.traverse((obj) => {
+        if ((obj as THREE.Mesh).isMesh) {
+            obj.castShadow = true;
+            obj.receiveShadow = true;
+        }
+        if (!headRoot && /^(?:head|socket_head)$/i.test(obj.name)) {
+            headRoot = obj;
+        }
+    });
+    preserveNearestTextures(bundle.scene, false);
+    return {
+        heightM: Math.max(0.5, maxY - minY),
+        soleOffsetY: -minY,
+        headRoot,
+    };
+}
+
+interface MountedActorProps {
+    readonly position?: [number, number, number];
+    readonly view: KolmoPerspectiveMode;
+    readonly bundle: KhrAssetBundle | null;
+    readonly forwardedRef: React.ForwardedRef<EcctrlHandle>;
+    readonly children?: ReactNode;
+}
+
+function MountedActor({ position, view, bundle, forwardedRef, children }: MountedActorProps): React.JSX.Element {
     const play = usePlay();
     const world = useWorld();
     const session = usePilotSession();
     const ecctrlRef = useRef<EcctrlHandle | null>(null);
-    const [loadedChar, setLoadedChar] = useState<LoadedKolmoCharacter | null>(null);
-    const fallbackAvatar = useMemo(() => createKolmoPilotAvatar(), []);
-    const avatarMountsRef = useRef(0);
 
-    useEffect(() => {
-        avatarMountsRef.current += 1;
-        return () => {
-            avatarMountsRef.current -= 1;
-            queueMicrotask(() => {
-                if (avatarMountsRef.current === 0) fallbackAvatar.dispose();
-            });
-        };
-    }, [fallbackAvatar]);
-
-    const resolvedModelSrc = modelUrl ?? characterPreset ?? null;
-    useEffect(() => {
-        if (!resolvedModelSrc) {
-            setLoadedChar(null);
-            return;
-        }
-        let cancelled = false;
-        loadKolmoCharacter(resolvedModelSrc)
-            .then((c) => {
-                if (!cancelled) setLoadedChar(c);
-            })
-            .catch(() => {
-                if (!cancelled) setLoadedChar(null);
-            });
-        return () => {
-            cancelled = true;
-        };
-    }, [resolvedModelSrc]);
+    const metrics = useMemo(() => (bundle ? measureActorBundle(bundle) : null), [bundle]);
 
     useLayoutEffect(() => {
         kolmoActions(world).setPerspective(view);
     }, [world, view]);
 
-    const activeHalfHeight = loadedChar ? actorHalfHeightForStature(loadedChar.heightM) : ACTOR_HALF_HEIGHT;
+    useLayoutEffect(() => {
+        const head = metrics?.headRoot;
+        if (!head) return;
+        let cancelled = false;
+        const culled = session.mode === "foot" && session.perspective === "fps";
+        void import("@khr3/body/react").then((mod) => {
+            if (!cancelled) mod.setFirstPersonHeadCull(head, culled);
+        });
+        return () => {
+            cancelled = true;
+            void import("@khr3/body/react").then((mod) => {
+                mod.setFirstPersonHeadCull(head, false);
+            });
+        };
+    }, [metrics, session.mode, session.perspective]);
+
+    const activeHalfHeight = metrics ? actorHalfHeightForStature(metrics.heightM) : ACTOR_HALF_HEIGHT;
     const activeGroundClearance = activeHalfHeight + ACTOR_RADIUS + ACTOR_FLOAT_HEIGHT;
     const activeEyeOffsetY = activeHalfHeight + BASE_EYE_ABOVE_HALF_HEIGHT;
 
@@ -86,15 +115,27 @@ export const Actor = React.forwardRef<EcctrlHandle, ActorProps>(function Actor(
         footEyeOffsetY: activeEyeOffsetY,
     });
 
+    const handleRef = useCallback(
+        (handle: EcctrlHandle | null) => {
+            ecctrlRef.current = handle;
+            const extCleanup = assignHandle(forwardedRef, handle);
+            const entCleanup = actorEnt.attachRef(handle);
+            if (!handle) return;
+            return () => {
+                if (ecctrlRef.current === handle) ecctrlRef.current = null;
+                extCleanup?.();
+                entCleanup?.();
+            };
+        },
+        [forwardedRef, actorEnt],
+    );
+
     const showAvatar = session.mode === "foot" && session.perspective !== "fps";
 
     return (
         <Ecctrl
-            ref={(handle) => {
-                ecctrlRef.current = handle;
-                assignHandle(ref, handle);
-                return actorEnt.attachRef(handle);
-            }}
+            ref={handleRef}
+            enable={session.mode === "foot"}
             position={position}
             capsuleHalfHeight={activeHalfHeight}
             capsuleRadius={ACTOR_RADIUS}
@@ -111,15 +152,58 @@ export const Actor = React.forwardRef<EcctrlHandle, ActorProps>(function Actor(
         >
             {children ? (
                 <group visible={showAvatar}>{children}</group>
-            ) : loadedChar ? (
-                <group visible={showAvatar} position={[0, -activeGroundClearance + loadedChar.soleOffsetY, 0]}>
-                    <primitive object={loadedChar.scene} dispose={null} />
+            ) : bundle && metrics ? (
+                <group visible={showAvatar} position={[0, -activeGroundClearance + metrics.soleOffsetY, 0]}>
+                    <primitive object={bundle.scene} dispose={null} />
                 </group>
-            ) : (
-                <group visible={showAvatar} position={[0, -activeGroundClearance, 0]}>
-                    <primitive object={fallbackAvatar.group} dispose={null} />
-                </group>
-            )}
+            ) : null}
         </Ecctrl>
+    );
+}
+
+function ClonedBundleActor(
+    props: Omit<MountedActorProps, "bundle"> & { readonly rawBundle: KhrAssetBundle },
+): React.JSX.Element {
+    const { rawBundle, ...rest } = props;
+    const cloned = useClonedKhrBundle(rawBundle);
+    return <MountedActor {...rest} bundle={cloned} />;
+}
+
+function SrcLoadedActor(
+    props: Omit<MountedActorProps, "bundle"> & { readonly src: string },
+): React.JSX.Element {
+    const { src, ...rest } = props;
+    const bundle = useKhrGlb(src);
+    return <MountedActor {...rest} bundle={bundle} />;
+}
+
+export const Actor = React.forwardRef<EcctrlHandle, ActorProps>(function Actor(
+    { position, view = "fps", src, modelUrl, bundle, children },
+    ref,
+) {
+    const play = usePlay();
+    const effectiveBundle = play.actorOverrideBundle ?? bundle ?? null;
+    const resolvedSrc = effectiveBundle ? undefined : (src ?? modelUrl);
+
+    if (effectiveBundle) {
+        return (
+            <ClonedBundleActor position={position} view={view} rawBundle={effectiveBundle} forwardedRef={ref}>
+                {children}
+            </ClonedBundleActor>
+        );
+    }
+    if (resolvedSrc) {
+        return (
+            <KolmoAssetBoundary>
+                <SrcLoadedActor position={position} view={view} src={resolvedSrc} forwardedRef={ref}>
+                    {children}
+                </SrcLoadedActor>
+            </KolmoAssetBoundary>
+        );
+    }
+    return (
+        <MountedActor position={position} view={view} bundle={null} forwardedRef={ref}>
+            {children}
+        </MountedActor>
     );
 });

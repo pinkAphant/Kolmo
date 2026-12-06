@@ -52,6 +52,7 @@ export {
     ACTOR_HALF_HEIGHT,
     ACTOR_RADIUS,
     Actor,
+    actorHalfHeightForStature,
     type ActorProps,
 } from "./Actor.js";
 export { Vehicle, ensureVehicleHeadlights, type VehicleProps } from "./Vehicle.js";
@@ -59,11 +60,16 @@ export { Prop, type PropProps } from "./Prop.js";
 export {
     C12HingedDoorLeaf,
     C12SinglePiece,
+    OCEAN_PALETTE,
     Radar,
     RoadRibbon,
     Settlement,
     Terrain,
+    WATER_SUN,
     Water,
+    createOceanGridGeometry,
+    createOceanMaterial,
+    type OceanMaterialUniforms,
     type RadarProps,
     type RoadRibbonProps,
     type SettlementProps,
@@ -75,31 +81,21 @@ export {
     createKolmoPaverTexture,
     createKolmoRoadTexture,
     createKolmoTerrainTexture,
+    preserveNearestTextures,
     writeDitheredPixel,
 } from "./textures.js";
 export {
     Toolgun,
     computeToolgunSnapPose,
+    sampleToolgunGround,
     type KolmoArmedAsset,
+    type ToolgunMode,
     type ToolgunProps,
     type ToolgunSnapPose,
 } from "./Toolgun.js";
+export type { ToolgunStudioProps } from "./ToolgunStudio.js";
 export { Hud, type HudProps } from "./Hud.js";
 export { SkyTrait, ToolgunTrait, type KolmoSky } from "./playContext.js";
-export {
-    KOLMO_CHARACTER_PRESETS,
-    MPFB_53_BONES,
-    actorHalfHeightForStature,
-    createKolmoPilotAvatar,
-    detectMpfb53Rig,
-    loadKolmoCharacter,
-    preserveNearestTextures,
-    type KolmoCharacterArchetype,
-    type KolmoCharacterPreset,
-    type LoadedKolmoCharacter,
-    type MpfbBoneName,
-    type MpfbRigSummary,
-} from "./character.js";
 export {
     KolmoRadar,
     RADAR_BLIP_PROP_DYNAMIC,

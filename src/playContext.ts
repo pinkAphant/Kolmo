@@ -1,14 +1,14 @@
 import React, { createContext, useContext, useEffect, useMemo, useRef, type Ref } from "react";
 import * as THREE from "three";
-import { useAfterPhysicsStep, useBeforePhysicsStep, type RapierRigidBody } from "@react-three/rapier";
+import type { RapierRigidBody } from "@react-three/rapier";
 import { trait, type World } from "koota";
-import { cloneKhrBundle, disposeKhrBundle, isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
+import { cloneKhrBundle, disposeKhrBundle, type KhrAssetBundle } from "@khr3/core";
 import type { BodySocketId } from "@khr3/body";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import type { KolmoDriverKeys } from "./ecs/index.js";
-import { BuoyancyController, type WaterSurface } from "./water.js";
-import type { PhysicsClock } from "./water-react.js";
+import type { WaterSurface } from "./water.js";
+import { useBuoyancy, type PhysicsClock } from "./water-react.js";
 
 export type KolmoSky = "day" | "dusk" | "night";
 export const SKY_ORDER: readonly KolmoSky[] = ["day", "dusk", "night"];
@@ -31,6 +31,14 @@ export interface PlayContextValue {
     readonly getKeys: () => KolmoDriverKeys;
     readonly camRef: React.RefObject<EcctrlCameraControlsHandle | null>;
     readonly waterRef: React.RefObject<ActiveWaterState | null>;
+    /** Mutable array passed directly to `<EcctrlCameraControls colliderMeshes={...} />` so terrain/roads block camera ground-clipping. */
+    readonly cameraColliderMeshes: THREE.Object3D[];
+    readonly registerCameraCollider: (obj: THREE.Object3D | null) => (() => void) | void;
+    /** DOM container mounted right outside `<Canvas>` so `<ToolgunStudio>` overlays cleanly. */
+    readonly overlayHostRef: React.RefObject<HTMLDivElement | null>;
+    /** Allows `[Tab]` `<ToolgunStudio>` Asset Gate to swap the live `<Actor>` `.glb` bundle on the fly. */
+    readonly actorOverrideBundle: KhrAssetBundle | null;
+    readonly setActorOverrideBundle: (bundle: KhrAssetBundle | null) => void;
     readonly getViewModelSocket: (id: BodySocketId) => THREE.Group | null;
     readonly triggerWeaponRecoil: () => void;
 }
@@ -45,14 +53,14 @@ export function usePlay(): PlayContextValue {
     return play;
 }
 
-export function assignHandle<T>(ref: Ref<T> | undefined, value: T | null): void {
+export function assignHandle<T>(ref: Ref<T> | undefined, value: T | null): (() => void) | void {
     if (!ref) return;
-    if (typeof ref === "function") ref(value);
-    else (ref as React.MutableRefObject<T | null>).current = value;
+    if (typeof ref === "function") return ref(value);
+    (ref as React.MutableRefObject<T | null>).current = value;
 }
 
 /**
- * Isolates individual `<Vehicle src>` / `<Prop src>` / `<Toolgun src>` streaming boundaries so a slow
+ * Isolates individual `<Actor src>` / `<Vehicle src>` / `<Prop src>` / `<Toolgun src>` streaming boundaries so a slow
  * or offline remote `.glb` never suspends or crashes the surrounding `<Game>` / `<PhysicsWorld>`.
  */
 export class KolmoAssetBoundary extends React.Component<
@@ -88,52 +96,31 @@ export function useClonedKhrBundle(raw: KhrAssetBundle): KhrAssetBundle {
     return bundle;
 }
 
+/**
+ * Thin `PlayContext` adapter around the single canonical `useBuoyancy` (`useFrame` + `world.timestep`) hook.
+ */
 export function usePlayBuoyancy(
     enabled: boolean,
     getBody: () => RapierRigidBody | null,
     getVehicleHandle?: () => EcctrlVehicleHandle | null,
 ): void {
     const play = usePlay();
-    const ctrlRef = useRef<{ controller: BuoyancyController; surface: WaterSurface; clock: PhysicsClock } | null>(null);
-
-    useBeforePhysicsStep((world) => {
-        if (!enabled) return;
-        const water = play.waterRef.current;
-        if (!water) return;
-        const body = getBody();
-        if (!body || !isLiveRapierBody(world, body) || !body.isDynamic()) return;
-        let entry = ctrlRef.current;
-        if (!entry || entry.surface !== water.surface || entry.clock !== water.clock) {
-            entry = {
-                controller: new BuoyancyController({
-                    surface: water.surface,
-                    time: () => water.clock.time,
-                }),
-                surface: water.surface,
-                clock: water.clock,
-            };
-            ctrlRef.current = entry;
-        }
-        entry.controller.beforeStep(world, body);
-        const vh = getVehicleHandle?.() as
-            | (EcctrlVehicleHandle & {
-                  setWaterState?: (state: { submergedFraction: number; nozzleSubmerged?: number }) => void;
-              })
-            | null
-            | undefined;
-        if (vh && typeof vh.setWaterState === "function") {
-            const sub = entry.controller.stats.submergedFraction;
-            vh.setWaterState({ submergedFraction: sub, nozzleSubmerged: sub });
-        }
-    });
-
-    useAfterPhysicsStep((world) => {
-        if (!enabled) return;
-        const entry = ctrlRef.current;
-        if (!entry) return;
-        const body = getBody();
-        if (!body || !isLiveRapierBody(world, body)) return;
-        entry.controller.afterStep(world, body);
+    const proxySurface = useMemo<WaterSurface>(
+        () => ({
+            sample(x, y, z, t, out) {
+                const active = play.waterRef.current;
+                if (!active) return false;
+                return active.surface.sample(x, y, z, t, out);
+            },
+        }),
+        [play],
+    );
+    const readTime = useMemo(() => () => play.waterRef.current?.clock.time ?? 0, [play]);
+    useBuoyancy(getBody, {
+        enabled,
+        surface: proxySurface,
+        clock: readTime,
+        vehicle: getVehicleHandle,
     });
 }
 
@@ -164,6 +151,7 @@ export function bindKeys(): () => void {
 }
 
 export function typingTarget(): boolean {
+    if (typeof document === "undefined") return false;
     const node = document.activeElement;
     if (!node) return false;
     const tag = node.tagName;

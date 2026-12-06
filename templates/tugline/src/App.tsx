@@ -1,7 +1,7 @@
 import { Canvas } from "@react-three/fiber";
 import { Component, Suspense, useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { OCEAN_PALETTE } from "@pinkaphant/kolmo";
 import { Hud } from "./components/Hud.js";
-import { PALETTE } from "./components/ocean-material.js";
 import { Scene } from "./components/Scene.js";
 import { attachKeyboard, type Helm } from "./game/input.js";
 import type { Game } from "./game/store.js";
@@ -35,7 +35,7 @@ export function App({ game, helm }: { game: Game; helm: Helm }) {
             <div className="stage">
                 <CanvasBoundary>
                     <Canvas flat dpr={[1, 2]} camera={{ fov: 58, near: 0.1, far: 600, position: [0, 8, 16] }}>
-                        <color attach="background" args={[PALETTE.horizon]} />
+                        <color attach="background" args={[OCEAN_PALETTE.horizon]} />
                         <Suspense fallback={null}>
                             <Scene key={snap.runId} sea={snap.sea} runId={snap.runId} paused={snap.paused} game={game} helm={helm} />
                         </Suspense>

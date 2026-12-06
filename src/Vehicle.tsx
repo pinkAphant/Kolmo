@@ -1,10 +1,10 @@
-import React, { useMemo, useRef, type Ref } from "react";
+import React, { useCallback, useMemo, useRef, type Ref } from "react";
 import * as THREE from "three";
 import { useKhrGlb, type KhrAssetBundle } from "@khr3/core";
 import { KhrVehicle, type KhrVehicleJointsHandle } from "@khr3/core/vehicle";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import { useVehicleEntity } from "./ecs/index.js";
-import { preserveNearestTextures } from "./character.js";
+import { preserveNearestTextures } from "./textures.js";
 import {
     KolmoAssetBoundary,
     assignHandle,
@@ -130,19 +130,13 @@ export interface VehicleProps {
     readonly jointsRef?: Ref<KhrVehicleJointsHandle | null>;
 }
 
-const WHEELED_BOOSTER_FLIGHT_CONFIG = Object.freeze({
-    controlMode: "6DOF" as const,
-    rateP: 0,
-    baseControlTorque: 0,
-    linearDamping6DOF: 0,
-});
 const WHEELED_BOOSTER_WATER_CONFIG = Object.freeze({
     airThrustScale: 1,
 });
 
 function MountedVehicle({
     id,
-    raw,
+    bundle,
     position,
     rotation,
     quaternion,
@@ -151,8 +145,7 @@ function MountedVehicle({
     headlights = true,
     vehicleRef: externalVehicleRef,
     jointsRef: externalJointsRef,
-}: Omit<VehicleProps, "src" | "bundle"> & { readonly raw: KhrAssetBundle }): React.JSX.Element {
-    const bundle = useClonedKhrBundle(raw);
+}: Omit<VehicleProps, "src" | "bundle"> & { readonly bundle: KhrAssetBundle }): React.JSX.Element {
     const lights = useMemo(() => {
         preserveNearestTextures(bundle.scene, false);
         return ensureVehicleHeadlights(bundle);
@@ -168,50 +161,72 @@ function MountedVehicle({
         lights,
         headlightsOn: headlights,
     });
-    usePlayBuoyancy(
-        buoyant,
-        () => vehicleRef.current?.body ?? null,
-        () => vehicleRef.current,
+    const getBody = useCallback(() => vehicleRef.current?.body ?? null, []);
+    const getVehicle = useCallback(() => vehicleRef.current, []);
+    usePlayBuoyancy(buoyant, getBody, getVehicle);
+
+    const handleVehicleRef = useCallback(
+        (h: EcctrlVehicleHandle | null) => {
+            vehicleRef.current = h;
+            const c1 = assignHandle(externalVehicleRef, h);
+            const c2 = vehEnt.attachRef(h);
+            if (!h) return;
+            return () => {
+                if (vehicleRef.current === h) vehicleRef.current = null;
+                c1?.();
+                c2?.();
+            };
+        },
+        [externalVehicleRef, vehEnt],
     );
+
+    const handleJointsRef = useCallback(
+        (jh: KhrVehicleJointsHandle | null) => {
+            jointsRef.current = jh;
+            const c1 = assignHandle(externalJointsRef, jh);
+            const c2 = vehEnt.attachJointsRef(jh);
+            if (!jh) return;
+            return () => {
+                if (jointsRef.current === jh) jointsRef.current = null;
+                c1?.();
+                c2?.();
+            };
+        },
+        [externalJointsRef, vehEnt],
+    );
+
     const isWheeledBooster = bundle.wheels.length > 0 && bundle.propellers.length > 0 && !bundle.droneTune;
 
     return (
         <KhrVehicle
             bundle={bundle}
-            vehicleRef={(h) => {
-                vehicleRef.current = h;
-                assignHandle(externalVehicleRef, h);
-                return vehEnt.attachRef(h);
-            }}
-            jointsRef={(jh) => {
-                jointsRef.current = jh;
-                assignHandle(externalJointsRef, jh);
-                return vehEnt.attachJointsRef(jh);
-            }}
+            vehicleRef={handleVehicleRef}
+            jointsRef={handleJointsRef}
             position={position}
             {...(rotation ? { rotation } : {})}
             {...(quaternion ? { quaternion } : {})}
-            {...(isWheeledBooster
-                ? {
-                      waterConfig: WHEELED_BOOSTER_WATER_CONFIG,
-                      flightConfig: { ...WHEELED_BOOSTER_FLIGHT_CONFIG, ...bundle.flightTune },
-                  }
-                : {})}
+            {...(isWheeledBooster ? { waterConfig: WHEELED_BOOSTER_WATER_CONFIG } : {})}
         />
     );
 }
 
+function ClonedBundleVehicle(props: Omit<VehicleProps, "src" | "bundle"> & { readonly raw: KhrAssetBundle }): React.JSX.Element {
+    const { raw, ...rest } = props;
+    const bundle = useClonedKhrBundle(raw);
+    return <MountedVehicle {...rest} bundle={bundle} />;
+}
+
 function LoadedVehicle(props: Omit<VehicleProps, "src" | "bundle"> & { readonly src: string }): React.JSX.Element {
     const { src, ...rest } = props;
-    const raw = useKhrGlb(src);
-    return <MountedVehicle {...rest} raw={raw} />;
+    const bundle = useKhrGlb(src);
+    return <MountedVehicle {...rest} bundle={bundle} />;
 }
 
 export function Vehicle(props: VehicleProps): React.JSX.Element {
     usePlay();
     if (props.bundle) {
         const { bundle, src: _src, ...rest } = props;
-        return <MountedVehicle {...rest} raw={bundle} />;
+        return <ClonedBundleVehicle {...rest} raw={bundle} />;
     }
     if (!props.src) {
         throw new Error(`Kolmo <Vehicle id="${props.id}"> requires either "src" or "bundle".`);

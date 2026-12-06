@@ -1,28 +1,37 @@
-import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
-import { useRapier } from "@react-three/rapier";
+import { ConvexHullCollider, RigidBody, useRapier } from "@react-three/rapier";
 import type RAPIER from "@dimforge/rapier3d-compat";
-import { isLiveRapierBody, useKhrGlb } from "@khr3/core";
-import type { HeldItemHandle, HeldItemProps } from "@khr3/body/react";
+import { damp } from "maath/easing";
+import { isLiveRapierBody, useKhrGlb, type KhrAssetBundle } from "@khr3/core";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import { type World } from "koota";
 import { usePilotSession, useWorld } from "./ecs/index.js";
 import { ACTOR_GROUND_CLEARANCE } from "./Actor.js";
 import { Vehicle } from "./Vehicle.js";
 import { Prop } from "./Prop.js";
+import { C12SinglePiece } from "./Settlement.js";
+import { KolmoDecalPool } from "./decals.js";
+import { shatterGeometryIntoOctants, type ShatterShard } from "./shatter.js";
+import { DEFAULT_SUIKA_TIERS, SuikaBody, SuikaMergeArbiter } from "./suika.js";
+import { C12_MODULE_METRES, type KolmoC12PieceKind } from "./world.js";
 import { KolmoAssetBoundary, ToolgunTrait, typingTarget, useClonedKhrBundle, usePlay } from "./playContext.js";
+import type { ToolgunStudioProps } from "./ToolgunStudio.js";
 
-const LazyHeldItem = React.lazy(async () => {
-    const mod = await import("@khr3/body/react");
-    return { default: mod.HeldItem as React.ComponentType<HeldItemProps> };
-});
+const LazyToolgunStudio = React.lazy(async () => import("./ToolgunStudio.js")) as React.LazyExoticComponent<
+    React.ComponentType<ToolgunStudioProps>
+>;
+
+export type ToolgunMode = "spawn" | "c12" | "suika" | "shatter" | "decal" | "inspect";
 
 export interface KolmoArmedAsset {
     readonly id: string;
     readonly name: string;
-    readonly src: string;
+    readonly src?: string;
+    readonly bundle?: KhrAssetBundle;
     readonly kind: "vehicle" | "prop";
+    readonly fixed?: boolean;
 }
 
 export interface ToolgunSnapPose {
@@ -37,6 +46,29 @@ interface SpawnedAsset {
     readonly asset: KolmoArmedAsset;
     readonly position: [number, number, number];
     readonly quaternion: [number, number, number, number];
+}
+
+interface PlacedC12Item {
+    readonly key: string;
+    readonly kind: KolmoC12PieceKind;
+    readonly position: [number, number, number];
+    readonly yawStep: number;
+}
+
+interface SpawnedSuikaItem {
+    readonly id: string;
+    readonly tier: number;
+    readonly position: [number, number, number];
+    readonly linearVelocity: [number, number, number];
+}
+
+interface ActiveShardItem {
+    readonly key: string;
+    readonly shard: ShatterShard;
+    readonly material: THREE.Material;
+    readonly position: [number, number, number];
+    readonly quaternion: [number, number, number, number];
+    readonly linearVelocity: [number, number, number];
 }
 
 function setToolgunArmedName(world: World, armedName: string): void {
@@ -59,10 +91,16 @@ const _snapEy = new THREE.Vector3();
 const _snapEz = new THREE.Vector3();
 const _snapMat = new THREE.Matrix4();
 const _snapQuat = new THREE.Quaternion();
+const _yawQuat = new THREE.Quaternion();
 const _ghostQuat = new THREE.Quaternion();
 const _sampleGroundPoint: [number, number, number] = [0, 0, 0];
 const _sampleGroundNormal: [number, number, number] = [0, 1, 0];
 const _sampleForwardXZ: [number, number, number] = [0, 0, 1];
+const _aimOrigin = new THREE.Vector3();
+const _aimDir = new THREE.Vector3();
+const _worldNormal = new THREE.Vector3();
+const _normalMatrix = new THREE.Matrix3();
+const _raycaster = new THREE.Raycaster();
 
 /**
  * Computes an orthonormal right-handed $SO(3)$ surface-tangent spawn pose (`+Y` normal, `+Z` forward)
@@ -94,7 +132,6 @@ export function computeToolgunSnapPose(
     _snapMat.makeBasis(_snapEx, _snapEy, _snapEz);
     _snapQuat.setFromRotationMatrix(_snapMat).normalize();
 
-    // PlaneGeometry lies in local XY: map +X -> -e_x, +Y (4.2 m length) -> +e_z, +Z (normal) -> +e_y (det = +1).
     _snapNegEx.copy(_snapEx).negate();
     _snapMat.makeBasis(_snapNegEx, _snapEz, _snapEy);
     _ghostQuat.setFromRotationMatrix(_snapMat).normalize();
@@ -205,84 +242,128 @@ export function sampleToolgunGround(
     return computeToolgunSnapPose(_sampleGroundPoint, _sampleGroundNormal, _sampleForwardXZ, kind, out);
 }
 
-function ToolgunHeldItem({
-    src,
+interface DrivenVisualJoint {
+    readonly object: THREE.Object3D;
+    readonly kind: "revolute" | "prismatic";
+    readonly axis: THREE.Vector3;
+    readonly basePos: THREE.Vector3;
+    readonly baseQuat: THREE.Quaternion;
+    readonly fireTarget: number;
+    current: number;
+    target: number;
+}
+
+/**
+ * Pure visual held viewmodel (`cloneKhrBundle` mounted directly on `Socket_Hand_R` / `tpsSocket` with
+ * spring-damped joint recoil in `useFrame` and **zero** Rapier colliders overlapping `<Actor>`'s `0.30 m` capsule).
+ */
+function MountedVisualHeldToolgun({
+    bundle,
     actorRef,
 }: {
-    readonly src: string;
+    readonly bundle: KhrAssetBundle;
     readonly actorRef: React.RefObject<EcctrlHandle | null>;
 }): React.JSX.Element {
     const play = usePlay();
-    const { gl } = useThree();
-    const raw = useKhrGlb(src);
-    const bundle = useClonedKhrBundle(raw);
-    const heldRef = useRef<HeldItemHandle | null>(null);
+    const gl = useThree((s) => s.gl);
+    const session = usePilotSession();
+    const flashTimerRef = useRef(0);
+    const fireRecoverTimerRef = useRef(0);
+
+    const gripHolder = useMemo(() => {
+        const g = new THREE.Group();
+        g.name = "Kolmo_VisualHeldGrip";
+        return g;
+    }, []);
+
     const tpsSocket = useMemo(() => {
         const g = new THREE.Group();
         g.name = "Kolmo_TpsHandSocket";
         return g;
     }, []);
+
     const muzzleLight = useMemo(() => {
         const light = new THREE.PointLight("#ffdca8", 0, 9, 2);
         light.name = "Kolmo_MuzzleFlash";
         return light;
     }, []);
-    const flashTimerRef = useRef(0);
-    const session = usePilotSession();
 
-    const drivenJoints = useMemo(
-        () =>
-            bundle.bodies
-                .filter((b) => b.joint && b.joint.kind !== "fixed" && b.joint.drive?.stiffness !== undefined)
-                .map((b) => {
-                    const lim = b.joint!.limits;
-                    const fireTarget = lim ? (Math.abs(lim[0]) >= Math.abs(lim[1]) ? lim[0] : lim[1]) : -0.05;
-                    return { nodeName: b.nodeName, fireTarget };
-                }),
-        [bundle],
-    );
-
-    const muzzlePos = useMemo<[number, number, number]>(() => {
-        const s = bundle.sockets.Socket_Muzzle ?? bundle.sockets.muzzle;
-        return s ? [s[0], s[1], s[2]] : [0, 0.04, 0.22];
+    const drivenJoints = useMemo<DrivenVisualJoint[]>(() => {
+        const out: DrivenVisualJoint[] = [];
+        for (const b of bundle.bodies) {
+            if (!b.joint || b.joint.kind === "fixed") continue;
+            const lim = b.joint.limits;
+            const fireTarget = lim ? (Math.abs(lim[0]) >= Math.abs(lim[1]) ? lim[0] : lim[1]) : -0.04;
+            out.push({
+                object: b.object,
+                kind: b.joint.kind,
+                axis: new THREE.Vector3(b.joint.axis[0], b.joint.axis[1], b.joint.axis[2]).normalize(),
+                basePos: b.object.position.clone(),
+                baseQuat: b.object.quaternion.clone(),
+                fireTarget,
+                current: 0,
+                target: 0,
+            });
+        }
+        return out;
     }, [bundle]);
 
     useLayoutEffect(() => {
-        muzzleLight.position.set(muzzlePos[0], muzzlePos[1], muzzlePos[2]);
+        const gripPose = bundle.socketPoses.Socket_Hand_R ?? bundle.socketPoses.grip_primary;
+        bundle.scene.position.set(0, 0, 0);
+        bundle.scene.quaternion.set(0, 0, 0, 1);
+        if (gripPose) {
+            const gq = new THREE.Quaternion(
+                gripPose.quaternion[0],
+                gripPose.quaternion[1],
+                gripPose.quaternion[2],
+                gripPose.quaternion[3],
+            ).invert();
+            const gp = new THREE.Vector3(gripPose.position[0], gripPose.position[1], gripPose.position[2])
+                .negate()
+                .applyQuaternion(gq);
+            bundle.scene.position.copy(gp);
+            bundle.scene.quaternion.copy(gq);
+        }
+        const mPos = bundle.sockets.Socket_Muzzle ?? bundle.sockets.muzzle ?? [0, 0.04, 0.22];
+        muzzleLight.position.set(mPos[0], mPos[1], mPos[2]);
         bundle.scene.add(muzzleLight);
+        gripHolder.add(bundle.scene);
         return () => {
             bundle.scene.remove(muzzleLight);
+            gripHolder.remove(bundle.scene);
             muzzleLight.dispose();
         };
-    }, [bundle, muzzleLight, muzzlePos]);
+    }, [bundle, gripHolder, muzzleLight]);
+
+    const activeSocket = session.perspective === "fps" ? play.getViewModelSocket("Socket_Hand_R") : tpsSocket;
+
+    useLayoutEffect(() => {
+        if (!activeSocket) return;
+        activeSocket.add(gripHolder);
+        return () => {
+            activeSocket.remove(gripHolder);
+        };
+    }, [activeSocket, gripHolder]);
+
+    useEffect(() => {
+        gripHolder.visible = session.mode === "foot";
+    }, [gripHolder, session.mode]);
 
     useEffect(() => {
         if (session.mode !== "foot") return;
-        let releaseTimer = 0;
         const onPointerDown = (e: PointerEvent): void => {
-            if (e.button !== 0 || typingTarget()) return;
+            if ((e.button !== 0 && e.button !== 2) || typingTarget()) return;
             play.triggerWeaponRecoil();
             flashTimerRef.current = 0.055;
-            muzzleLight.intensity = 18;
-            const handle = heldRef.current;
-            if (handle && drivenJoints.length > 0) {
-                for (let i = 0; i < drivenJoints.length; i++) {
-                    const j = drivenJoints[i]!;
-                    handle.setJointTarget(j.nodeName, j.fireTarget);
-                }
-                window.clearTimeout(releaseTimer);
-                releaseTimer = window.setTimeout(() => {
-                    const h = heldRef.current;
-                    if (!h) return;
-                    for (let i = 0; i < drivenJoints.length; i++) {
-                        h.setJointTarget(drivenJoints[i]!.nodeName, 0);
-                    }
-                }, 85);
+            fireRecoverTimerRef.current = 0.085;
+            muzzleLight.intensity = 16;
+            for (let i = 0; i < drivenJoints.length; i++) {
+                drivenJoints[i]!.target = drivenJoints[i]!.fireTarget;
             }
         };
         gl.domElement.addEventListener("pointerdown", onPointerDown);
         return () => {
-            window.clearTimeout(releaseTimer);
             gl.domElement.removeEventListener("pointerdown", onPointerDown);
         };
     }, [gl, play, session.mode, drivenJoints, muzzleLight]);
@@ -292,6 +373,24 @@ function ToolgunHeldItem({
         if (flashTimerRef.current > 0) {
             flashTimerRef.current = Math.max(0, flashTimerRef.current - dt);
             if (flashTimerRef.current === 0) muzzleLight.intensity = 0;
+        }
+        if (fireRecoverTimerRef.current > 0) {
+            fireRecoverTimerRef.current = Math.max(0, fireRecoverTimerRef.current - dt);
+            if (fireRecoverTimerRef.current === 0) {
+                for (let i = 0; i < drivenJoints.length; i++) {
+                    drivenJoints[i]!.target = 0;
+                }
+            }
+        }
+        for (let i = 0; i < drivenJoints.length; i++) {
+            const j = drivenJoints[i]!;
+            damp(j, "current", j.target, 0.035, dt);
+            if (j.kind === "prismatic") {
+                j.object.position.copy(j.basePos).addScaledVector(j.axis, j.current);
+            } else {
+                _yawQuat.setFromAxisAngle(j.axis, j.current);
+                j.object.quaternion.copy(j.baseQuat).multiply(_yawQuat);
+            }
         }
         if (session.perspective === "fps") return;
         const actor = actorRef.current;
@@ -306,48 +405,93 @@ function ToolgunHeldItem({
         tpsSocket.quaternion.copy(handQuat);
     });
 
-    const activeSocket = session.perspective === "fps" ? play.getViewModelSocket("Socket_Hand_R") : tpsSocket;
-    useEffect(() => {
-        bundle.scene.visible = session.mode === "foot";
-    }, [bundle, session.mode]);
-
     return (
-        <>
-            <primitive
-                object={tpsSocket}
-                visible={session.mode === "foot" && session.perspective !== "fps"}
-                dispose={null}
-            />
-            <LazyHeldItem
-                ref={heldRef}
-                bundle={bundle}
-                socket="Socket_Hand_R"
-                parentSocketObject={activeSocket}
-            />
-        </>
+        <primitive
+            object={tpsSocket}
+            visible={session.mode === "foot" && session.perspective !== "fps"}
+            dispose={null}
+        />
     );
+}
+
+function SrcHeldToolgun({
+    src,
+    actorRef,
+}: {
+    readonly src: string;
+    readonly actorRef: React.RefObject<EcctrlHandle | null>;
+}): React.JSX.Element {
+    const bundle = useKhrGlb(src);
+    return <MountedVisualHeldToolgun bundle={bundle} actorRef={actorRef} />;
+}
+
+function ClonedHeldToolgun({
+    raw,
+    actorRef,
+}: {
+    readonly raw: KhrAssetBundle;
+    readonly actorRef: React.RefObject<EcctrlHandle | null>;
+}): React.JSX.Element {
+    const bundle = useClonedKhrBundle(raw);
+    return <MountedVisualHeldToolgun bundle={bundle} actorRef={actorRef} />;
 }
 
 export interface ToolgunProps {
     readonly src?: string;
+    readonly bundle?: KhrAssetBundle;
     readonly actorRef: React.RefObject<EcctrlHandle | null>;
-    readonly defaultArmedAsset: KolmoArmedAsset;
+    readonly defaultArmedAsset?: KolmoArmedAsset;
+    readonly defaultMode?: ToolgunMode;
     /** Show a `#38bdf8` `0.20`-opacity ghost snap preview pad on foot (`default: true`). */
     readonly ghostPreview?: boolean;
 }
 
 const NOOP_RAYCAST = (): null => null;
 
-export function Toolgun({ src, actorRef, defaultArmedAsset, ghostPreview = true }: ToolgunProps): React.JSX.Element {
-    usePlay();
+export function Toolgun({
+    src,
+    bundle: initialHeldBundle,
+    actorRef,
+    defaultArmedAsset,
+    defaultMode = "spawn",
+    ghostPreview = true,
+}: ToolgunProps): React.JSX.Element {
+    const play = usePlay();
     const world = useWorld();
     const session = usePilotSession();
-    const { gl, camera } = useThree();
+    const gl = useThree((s) => s.gl);
+    const camera = useThree((s) => s.camera);
+    const scene = useThree((s) => s.scene);
     const { rapier, world: rapierWorld } = useRapier();
+
+    const [studioOpen, setStudioOpen] = useState(false);
+    const [mode, setMode] = useState<ToolgunMode>(defaultMode);
+    const [armedAsset, setArmedAsset] = useState<KolmoArmedAsset | null>(defaultArmedAsset ?? null);
+    const [heldOverrideBundle, setHeldOverrideBundle] = useState<KhrAssetBundle | null>(null);
+    const [c12Piece, setC12Piece] = useState<KolmoC12PieceKind>("Wall");
+    const [yawStep, setYawStep] = useState(0);
+    const [suikaTier, setSuikaTier] = useState(0);
+
     const [spawned, setSpawned] = useState<readonly SpawnedAsset[]>([]);
-    const serial = useRef(0);
-    const assetRef = useRef(defaultArmedAsset);
-    assetRef.current = defaultArmedAsset;
+    const [placedC12, setPlacedC12] = useState<readonly PlacedC12Item[]>([]);
+    const [suikaItems, setSuikaItems] = useState<readonly SpawnedSuikaItem[]>([]);
+    const [shards, setShards] = useState<readonly ActiveShardItem[]>([]);
+
+    const suikaArbiter = useMemo(() => new SuikaMergeArbiter(), []);
+    const decalPool = useMemo(() => new KolmoDecalPool(64), []);
+    useEffect(() => () => decalPool.dispose(), [decalPool]);
+
+    // Sync caller updates when defaultArmedAsset changes
+    useEffect(() => {
+        if (defaultArmedAsset) {
+            setArmedAsset(defaultArmedAsset);
+        }
+    }, [defaultArmedAsset]);
+
+    const serialRef = useRef(0);
+    const stateRef = useRef({ mode, armedAsset, c12Piece, yawStep, suikaTier, studioOpen });
+    stateRef.current = { mode, armedAsset, c12Piece, yawStep, suikaTier, studioOpen };
+
     const ghostRef = useRef<THREE.Mesh | null>(null);
     const ghostPoseRef = useRef<ToolgunSnapPose>({
         spawnPosition: [0, 0, 0],
@@ -356,45 +500,240 @@ export function Toolgun({ src, actorRef, defaultArmedAsset, ghostPreview = true 
         ghostQuaternion: [0, 0, 0, 1],
     });
 
+    const handleSuikaMerges = useCallback((merges: ReturnType<SuikaMergeArbiter["step"]>) => {
+        const removeSet = new Set<string>();
+        const additions: SpawnedSuikaItem[] = [];
+        for (const m of merges) {
+            removeSet.add(m.removeIds[0]);
+            removeSet.add(m.removeIds[1]);
+            serialRef.current += 1;
+            additions.push({
+                id: `suika-merge-${serialRef.current}`,
+                tier: m.nextTier,
+                position: m.position,
+                linearVelocity: m.linearVelocity,
+            });
+        }
+        setSuikaItems((prev) => [...prev.filter((it) => !removeSet.has(it.id)), ...additions]);
+    }, []);
+    const mergeScheduledRef = useRef(false);
+
+    const clearWorldSpawns = useCallback(() => {
+        setSpawned([]);
+        setPlacedC12([]);
+        setSuikaItems([]);
+        setShards((prev) => {
+            for (const s of prev) s.shard.geometry.dispose();
+            return [];
+        });
+        suikaArbiter.clear();
+        decalPool.clear();
+    }, [suikaArbiter, decalPool]);
+
     useFrame(() => {
+        if (suikaArbiter.size >= 2 && !mergeScheduledRef.current) {
+            const merges = suikaArbiter.step(DEFAULT_SUIKA_TIERS, (b) => isLiveRapierBody(rapierWorld, b));
+            if (merges.length > 0) {
+                mergeScheduledRef.current = true;
+                queueMicrotask(() => {
+                    mergeScheduledRef.current = false;
+                    handleSuikaMerges(merges);
+                });
+            }
+        }
+
         const g = ghostRef.current;
         if (!g || !ghostPreview || session.mode !== "foot") return;
-        const snap = sampleToolgunGround(actorRef, camera, rapier, rapierWorld, assetRef.current.kind, ghostPoseRef.current);
+        const kind = stateRef.current.mode === "spawn" && stateRef.current.armedAsset?.kind === "vehicle" ? "vehicle" : "prop";
+        const snap = sampleToolgunGround(actorRef, camera, rapier, rapierWorld, kind, ghostPoseRef.current);
         g.position.set(snap.ghostPosition[0], snap.ghostPosition[1], snap.ghostPosition[2]);
         g.quaternion.set(snap.ghostQuaternion[0], snap.ghostQuaternion[1], snap.ghostQuaternion[2], snap.ghostQuaternion[3]);
     });
 
+    const hudLabel = useMemo(() => {
+        if (mode === "spawn") return armedAsset?.name ?? "TAB -> SI GATE";
+        if (mode === "c12") return `C12:${c12Piece}`;
+        if (mode === "suika") return `Suika:T${suikaTier}`;
+        return mode.toUpperCase();
+    }, [mode, armedAsset, c12Piece, suikaTier]);
+
     useEffect(() => {
-        setToolgunArmedName(world, defaultArmedAsset.name);
+        setToolgunArmedName(world, hudLabel);
         return () => {
-            if (world.has(ToolgunTrait) && world.get(ToolgunTrait)?.armedName === defaultArmedAsset.name) {
+            if (world.has(ToolgunTrait) && world.get(ToolgunTrait)?.armedName === hudLabel) {
                 setToolgunArmedName(world, "");
             }
         };
-    }, [world, defaultArmedAsset.name]);
+    }, [world, hudLabel]);
 
     useEffect(() => {
-        const place = (): void => {
-            if (typingTarget()) return;
-            const asset = assetRef.current;
-            const snap = sampleToolgunGround(actorRef, camera, rapier, rapierWorld, asset.kind);
-            const n = serial.current + 1;
-            serial.current = n;
-            setSpawned((prev) => [
-                ...prev,
-                {
-                    key: `${asset.id}-${n}`,
-                    asset,
-                    position: snap.spawnPosition,
-                    quaternion: snap.spawnQuaternion,
-                },
-            ]);
+        const fireToolgun = (): void => {
+            const st = stateRef.current;
+            if (st.studioOpen || typingTarget()) return;
+
+            if (st.mode === "spawn") {
+                const asset = st.armedAsset;
+                if (!asset || (!asset.src && !asset.bundle)) {
+                    if (typeof document !== "undefined") document.exitPointerLock?.();
+                    setStudioOpen(true);
+                    return;
+                }
+                const snap = sampleToolgunGround(actorRef, camera, rapier, rapierWorld, asset.kind);
+                const n = ++serialRef.current;
+                const sq = new THREE.Quaternion(
+                    snap.spawnQuaternion[0],
+                    snap.spawnQuaternion[1],
+                    snap.spawnQuaternion[2],
+                    snap.spawnQuaternion[3],
+                );
+                if (st.yawStep !== 0) {
+                    _yawQuat.setFromAxisAngle(new THREE.Vector3(0, 1, 0), (st.yawStep * Math.PI) / 6);
+                    sq.multiply(_yawQuat);
+                }
+                setSpawned((prev) => [
+                    ...prev,
+                    {
+                        key: `${asset.id}-${n}`,
+                        asset,
+                        position: [...snap.spawnPosition],
+                        quaternion: [sq.x, sq.y, sq.z, sq.w],
+                    },
+                ]);
+                return;
+            }
+
+            if (st.mode === "c12") {
+                const snap = sampleToolgunGround(actorRef, camera, rapier, rapierWorld, "prop");
+                const grid = C12_MODULE_METRES * 0.5;
+                const gx = Math.round(snap.ghostPosition[0] / grid) * grid;
+                const gz = Math.round(snap.ghostPosition[2] / grid) * grid;
+                const gy = snap.ghostPosition[1] - 0.025;
+                const n = ++serialRef.current;
+                setPlacedC12((prev) => [
+                    ...prev,
+                    { key: `c12-${n}`, kind: st.c12Piece, position: [gx, gy, gz], yawStep: st.yawStep },
+                ]);
+                return;
+            }
+
+            if (st.mode === "suika") {
+                camera.getWorldPosition(_aimOrigin);
+                camera.getWorldDirection(_aimDir).normalize();
+                const n = ++serialRef.current;
+                setSuikaItems((prev) => [
+                    ...prev,
+                    {
+                        id: `suika-${n}`,
+                        tier: st.suikaTier,
+                        position: [
+                            _aimOrigin.x + _aimDir.x * 1.6,
+                            _aimOrigin.y + _aimDir.y * 1.6,
+                            _aimOrigin.z + _aimDir.z * 1.6,
+                        ],
+                        linearVelocity: [_aimDir.x * 9.5, _aimDir.y * 9.5 + 1.8, _aimDir.z * 9.5],
+                    },
+                ]);
+                return;
+            }
+
+            // Raycast scene meshes for `decal`, `shatter`, or `inspect`
+            camera.getWorldPosition(_aimOrigin);
+            camera.getWorldDirection(_aimDir).normalize();
+            _raycaster.set(_aimOrigin, _aimDir);
+            _raycaster.far = 48;
+            const hits = _raycaster.intersectObjects(scene.children, true);
+            const hit = hits.find((h) => {
+                const m = h.object as THREE.Mesh;
+                if (!m.isMesh || m.name === "Kolmo_GhostSnapPreview" || m.name.startsWith("Kolmo_Decal_")) return false;
+                return true;
+            });
+            if (!hit) return;
+            const hitMesh = hit.object as THREE.Mesh;
+
+            if (st.mode === "decal") {
+                if (hit.face) {
+                    _normalMatrix.getNormalMatrix(hitMesh.matrixWorld);
+                    _worldNormal.copy(hit.face.normal).applyMatrix3(_normalMatrix).normalize();
+                } else {
+                    _worldNormal.copy(_aimDir).negate();
+                }
+                decalPool.stamp(hitMesh, hit.point, _worldNormal, {
+                    rollRad: ((serialRef.current += 1) * 1.618) % (Math.PI * 2),
+                });
+                return;
+            }
+
+            if (st.mode === "shatter") {
+                // Never shatter terrain heightfields or ocean water planes
+                if (play.cameraColliderMeshes.includes(hitMesh)) return;
+                const octants = shatterGeometryIntoOctants(hitMesh.geometry, { decimateCellM: 0.08 });
+                if (octants.length === 0) return;
+                hitMesh.visible = false;
+                const worldPos = new THREE.Vector3();
+                const worldQuat = new THREE.Quaternion();
+                hitMesh.getWorldPosition(worldPos);
+                hitMesh.getWorldQuaternion(worldQuat);
+                const mat = (Array.isArray(hitMesh.material) ? hitMesh.material[0] : hitMesh.material) ??
+                    new THREE.MeshStandardMaterial({ color: "#94a3b8", flatShading: true });
+                const offsetVec = new THREE.Vector3();
+                const newShards: ActiveShardItem[] = octants.map((sh) => {
+                    offsetVec.set(sh.localOffset[0], sh.localOffset[1], sh.localOffset[2]).applyQuaternion(worldQuat);
+                    const n = ++serialRef.current;
+                    return {
+                        key: `shard-${n}`,
+                        shard: sh,
+                        material: mat,
+                        position: [worldPos.x + offsetVec.x, worldPos.y + offsetVec.y, worldPos.z + offsetVec.z],
+                        quaternion: [worldQuat.x, worldQuat.y, worldQuat.z, worldQuat.w],
+                        linearVelocity: [
+                            offsetVec.x * 4.5 + _aimDir.x * 3.0,
+                            Math.max(1.5, offsetVec.y * 4.5 + 2.2),
+                            offsetVec.z * 4.5 + _aimDir.z * 3.0,
+                        ],
+                    };
+                });
+                setShards((prev) => [...prev.slice(-40), ...newShards]);
+                return;
+            }
+
+            if (st.mode === "inspect") {
+                if (typeof document !== "undefined") document.exitPointerLock?.();
+                setStudioOpen(true);
+            }
         };
+
         const onKey = (event: KeyboardEvent): void => {
-            if (event.code === "KeyT" && !event.repeat) place();
+            if (event.code === "Tab") {
+                if (typingTarget() && !stateRef.current.studioOpen) return;
+                event.preventDefault();
+                setStudioOpen((prev) => {
+                    const next = !prev;
+                    if (next && typeof document !== "undefined") {
+                        document.exitPointerLock?.();
+                    }
+                    return next;
+                });
+                return;
+            }
+            if (stateRef.current.studioOpen || typingTarget()) return;
+            if (event.code === "KeyT" && !event.repeat) {
+                fireToolgun();
+            } else if (event.code === "KeyR" && !event.repeat && session.mode === "foot") {
+                setYawStep((s) => (s + 1) % 12);
+            }
         };
         const onPointer = (event: PointerEvent): void => {
-            if (event.button === 2) place();
+            if (stateRef.current.studioOpen) return;
+            if (event.button === 2) {
+                fireToolgun();
+            } else if (
+                event.button === 0 &&
+                session.mode === "foot" &&
+                typeof document !== "undefined" &&
+                document.pointerLockElement === gl.domElement
+            ) {
+                fireToolgun();
+            }
         };
         const onContext = (event: MouseEvent): void => {
             event.preventDefault();
@@ -407,27 +746,41 @@ export function Toolgun({ src, actorRef, defaultArmedAsset, ghostPreview = true 
             gl.domElement.removeEventListener("pointerdown", onPointer);
             gl.domElement.removeEventListener("contextmenu", onContext);
         };
-    }, [actorRef, gl, camera, rapier, rapierWorld]);
+    }, [actorRef, gl, camera, scene, rapier, rapierWorld, decalPool, play.cameraColliderMeshes, session.mode]);
 
-    const isVehGhost = defaultArmedAsset.kind === "vehicle";
+    const effectiveHeldBundle = heldOverrideBundle ?? initialHeldBundle ?? null;
+    const isVehGhost = mode === "spawn" && armedAsset?.kind === "vehicle";
+
     return (
         <>
             {ghostPreview ? (
                 <mesh
                     ref={ghostRef}
                     name="Kolmo_GhostSnapPreview"
-                    visible={session.mode === "foot"}
+                    visible={session.mode === "foot" && (mode === "spawn" || mode === "c12")}
                     raycast={NOOP_RAYCAST}
                 >
-                    <planeGeometry args={isVehGhost ? [1.85, 4.2] : [1.4, 1.4]} />
+                    <planeGeometry
+                        args={
+                            isVehGhost
+                                ? [1.85, 4.2]
+                                : mode === "c12"
+                                  ? [C12_MODULE_METRES, C12_MODULE_METRES]
+                                  : [1.4, 1.4]
+                        }
+                    />
                     <meshBasicMaterial color="#38bdf8" transparent opacity={0.2} depthWrite={false} side={THREE.DoubleSide} />
                 </mesh>
             ) : null}
-            {src ? (
+
+            {effectiveHeldBundle ? (
+                <ClonedHeldToolgun raw={effectiveHeldBundle} actorRef={actorRef} />
+            ) : src ? (
                 <KolmoAssetBoundary>
-                    <ToolgunHeldItem src={src} actorRef={actorRef} />
+                    <SrcHeldToolgun src={src} actorRef={actorRef} />
                 </KolmoAssetBoundary>
             ) : null}
+
             {spawned.map((item) =>
                 item.asset.kind === "vehicle" ? (
                     <Vehicle
@@ -435,6 +788,7 @@ export function Toolgun({ src, actorRef, defaultArmedAsset, ghostPreview = true 
                         id={item.key}
                         label={item.asset.name}
                         src={item.asset.src}
+                        bundle={item.asset.bundle}
                         position={item.position}
                         quaternion={item.quaternion}
                     />
@@ -443,11 +797,67 @@ export function Toolgun({ src, actorRef, defaultArmedAsset, ghostPreview = true 
                         key={item.key}
                         id={item.key}
                         src={item.asset.src}
+                        bundle={item.asset.bundle}
+                        fixed={item.asset.fixed}
                         position={item.position}
                         quaternion={item.quaternion}
                     />
                 ),
             )}
+
+            {placedC12.map((item) => (
+                <C12SinglePiece key={item.key} kind={item.kind} position={item.position} yawStep={item.yawStep} />
+            ))}
+
+            {suikaItems.map((item) => (
+                <SuikaBody
+                    key={item.id}
+                    id={item.id}
+                    tier={item.tier}
+                    arbiter={suikaArbiter}
+                    position={item.position}
+                    linearVelocity={item.linearVelocity}
+                />
+            ))}
+
+            {shards.map((item) => (
+                <RigidBody
+                    key={item.key}
+                    type="dynamic"
+                    colliders={false}
+                    position={item.position}
+                    quaternion={item.quaternion}
+                    linearVelocity={item.linearVelocity}
+                    mass={Math.max(0.4, item.shard.volumeApproxM3 * 350)}
+                >
+                    <ConvexHullCollider args={[item.shard.hullVertices]} friction={0.68} restitution={0.18} />
+                    <mesh geometry={item.shard.geometry} material={item.material} castShadow receiveShadow />
+                </RigidBody>
+            ))}
+
+            {studioOpen ? (
+                <React.Suspense fallback={null}>
+                    <LazyToolgunStudio
+                        open={studioOpen}
+                        onClose={() => setStudioOpen(false)}
+                        portalTarget={play.overlayHostRef.current}
+                        world={world}
+                        mode={mode}
+                        onModeChange={setMode}
+                        armedAsset={armedAsset}
+                        onArmAsset={setArmedAsset}
+                        onMountActorBundle={play.setActorOverrideBundle}
+                        onEquipHeldBundle={setHeldOverrideBundle}
+                        c12Piece={c12Piece}
+                        onC12PieceChange={setC12Piece}
+                        yawStep={yawStep}
+                        onYawStepChange={setYawStep}
+                        suikaTier={suikaTier}
+                        onSuikaTierChange={setSuikaTier}
+                        onClearWorldSpawns={clearWorldSpawns}
+                    />
+                </React.Suspense>
+            ) : null}
         </>
     );
 }

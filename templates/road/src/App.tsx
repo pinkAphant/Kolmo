@@ -1,10 +1,9 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ACTOR_GROUND_CLEARANCE,
   Actor,
   Game,
   Hud,
-  Prop,
   Radar,
   RoadRibbon,
   Settlement,
@@ -27,16 +26,14 @@ import {
   runBoxCarTournament,
 } from "@pinkaphant/kolmo/cars";
 import {
-  R2_CAR_CATEGORIES,
-  filterR2Cars,
-  loadR2CarBundle,
-  type R2CarCategory,
+  createAssetVault,
+  loadVaultGlbBundle,
+  resolveVaultBaseUrl,
+  type VaultAssetEntry,
 } from "@pinkaphant/kolmo/vault";
 import { instanceBatches, planSettlement } from "@khr3/c12";
-import { sampleRapierHeightfield, type KhrAssetBundle } from "@khr3/core";
-import { frontage, makeTerrain, roadFromPoints, type V3 } from "@khr3/roads";
-
-const VAULT = "https://khr3.optimuspi.workers.dev/assets";
+import { disposeKhrBundle, sampleRapierHeightfield, type KhrAssetBundle } from "@khr3/core";
+import { makeTerrain, roadFromPoints, type V3 } from "@khr3/roads";
 
 interface ActiveSpawn {
   readonly id: string;
@@ -77,14 +74,9 @@ export default function App() {
     });
     const hf = sampleRapierHeightfield(land.height, -288, -288, 576, 576, 160);
     const spawnPose = computeSplineSpawnPose(builtRoad, 24, 0, -0.64, 0.04);
-    const altPose = computeSplineSpawnPose(builtRoad, 48, 3.2, -0.64, 0.05);
     const s0 = builtRoad.at(24);
-    const lx = s0.left[0];
-    const lz = s0.left[2];
-    const lots = frontage(builtRoad, { spacing: 28, setback: 8 });
-    const clearLots = lots.filter((l) => Math.abs(l.s - 120) > 150);
-    const lotA = clearLots[0] ?? lots[0];
-    const lotB = clearLots[1] ?? lots[1];
+    const lx = s0.left?.[0] ?? 1;
+    const lz = s0.left?.[2] ?? 0;
     const spec = {
       range: 144,
       headingUp: true,
@@ -96,42 +88,47 @@ export default function App() {
       heights: hf,
       batches: c12Batches,
       radarSpec: spec,
-      r34Pose: spawnPose,
-      altPose,
+      spawnPose,
       actorPos: [
         s0.pos[0] + lx * 4.0,
         s0.pos[1] + ACTOR_GROUND_CLEARANCE,
         s0.pos[2] + lz * 4.0,
       ] as [number, number, number],
-      canopyPos: lotA
-        ? ([lotA.front[0], lotA.groundY, lotA.front[2]] as [number, number, number])
-        : ([18, 2, -160] as [number, number, number]),
-      pumpPos: lotB
-        ? ([lotB.front[0], lotB.groundY, lotB.front[2]] as [number, number, number])
-        : ([18, 2, -132] as [number, number, number]),
     };
   }, []);
 
-  const [category, setCategory] = useState<R2CarCategory | "All">("All");
-  const [search, setSearch] = useState("");
-  const [selectedR2Key, setSelectedR2Key] = useState("nissan_skyline_gt_r_v_spec_ii_r34_2002");
+  const [vaultUrl] = useState(() => resolveVaultBaseUrl());
+  const [vaultCars, setVaultCars] = useState<readonly VaultAssetEntry[]>([]);
+  const [selectedVaultKey, setSelectedVaultKey] = useState("");
   const [geneInput, setGeneInput] = useState("0xBFA4D5AC");
   const [torqueIdx, setTorqueIdx] = useState(2);
   const [gripIdx, setGripIdx] = useState(1);
   const [evoGen, setEvoGen] = useState(0);
   const [evoPop, setEvoPop] = useState<Uint32Array>(() => createInitialPopulation(777, 8, [0xbfa4d5ac]));
-  const [evoChampInfo, setEvoChampInfo] = useState("GEN 0 · 0xBFA4D5AC");
+  const [statusInfo, setStatusInfo] = useState("GEN 0 · 0xBFA4D5AC · [TAB] SI GATE");
+
+  useEffect(() => {
+    let cancelled = false;
+    const client = createAssetVault(vaultUrl);
+    client
+      .list("cars")
+      .then((entries) => {
+        if (cancelled) return;
+        const glbs = entries.filter((e) => /\.glb$/i.test(e.key));
+        setVaultCars(glbs);
+        if (glbs[0]) setSelectedVaultKey(glbs[0].key);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [vaultUrl]);
 
   const tuneByte = useMemo(
     () => encodeCurveLutByte(torqueIdx & 3, ((gripIdx & 3) << 2) & 0x0f),
     [torqueIdx, gripIdx],
   );
   const tuneInfo = useMemo(() => decodeCurveLutByte(tuneByte), [tuneByte]);
-
-  const filteredCars = useMemo(
-    () => filterR2Cars({ category, query: search }).slice(0, 18),
-    [category, search],
-  );
 
   const [activeCar, setActiveCar] = useState<ActiveSpawn>(() => {
     const g = parseKolmogorovGene("0xBFA4D5AC") ?? 0xbfa4d5ac;
@@ -142,22 +139,39 @@ export default function App() {
     };
   });
 
-  const handleSpawnR2 = useCallback(
-    async (carKey: string) => {
-      setSelectedR2Key(carKey);
-      const res = await loadR2CarBundle(carKey, { tuneByteOverride: tuneByte });
-      setEvoChampInfo(
-        res.source === "r2"
-          ? `R2 LIVE · ${res.entry.name}`
-          : `PROC · ${res.entry.name} (${res.fallbackReason ?? "fallback"})`,
-      );
-      setActiveCar({
-        id: `r2-${res.entry.key}-${Date.now()}`,
-        label: res.entry.name,
-        bundle: res.bundle,
+  const activeCarMountsRef = useRef(0);
+  useEffect(() => {
+    const prevBundle = activeCar.bundle;
+    activeCarMountsRef.current += 1;
+    return () => {
+      activeCarMountsRef.current -= 1;
+      queueMicrotask(() => {
+        if (activeCarMountsRef.current === 0) {
+          disposeKhrBundle(prevBundle, { disposeTemplate: true });
+        }
       });
+    };
+  }, [activeCar.bundle]);
+
+  const handleSpawnVault = useCallback(
+    async (key: string) => {
+      if (!key) return;
+      setSelectedVaultKey(key);
+      setStatusInfo(`Loading ${key}...`);
+      try {
+        const res = await loadVaultGlbBundle(key, { baseUrl: vaultUrl, kind: "vehicle" });
+        const label = key.split("/").pop()?.replace(/\.glb$/i, "") || key;
+        setStatusInfo(`VAULT · ${label}`);
+        setActiveCar({
+          id: `vault-${label}-${Date.now()}`,
+          label,
+          bundle: res.bundle,
+        });
+      } catch (err) {
+        setStatusInfo(`Vault error: ${err instanceof Error ? err.message : String(err)}`);
+      }
     },
-    [tuneByte],
+    [vaultUrl],
   );
 
   const handleSpawnGene = useCallback(
@@ -165,6 +179,7 @@ export default function App() {
       const parsed = parseKolmogorovGene(geneStr) ?? 0xbfa4d5ac;
       const hex = formatKolmogorovGene(parsed);
       setGeneInput(hex);
+      setStatusInfo(`GENE · ${hex}`);
       setActiveCar({
         id: `gene-${hex}-${Date.now()}`,
         label: `Gene ${hex}`,
@@ -179,7 +194,7 @@ export default function App() {
     setEvoGen(res.generation);
     setEvoPop(res.nextGenes);
     setGeneInput(res.championHex);
-    setEvoChampInfo(`GEN ${res.generation} · ${res.championHex} (${res.championFitness} pts)`);
+    setStatusInfo(`GEN ${res.generation} · ${res.championHex} (${res.championFitness} pts)`);
     setActiveCar({
       id: `evo-${res.generation}-${res.championHex}`,
       label: `Champ ${res.championHex}`,
@@ -194,32 +209,14 @@ export default function App() {
         <RoadRibbon road={world.road} />
         <Settlement batches={world.batches} />
         <Vehicle
-          id="r34"
-          label="Skyline R34"
-          src={`${VAULT}/cars/nissan_skyline_r34.glb`}
-          position={world.r34Pose.position}
-          quaternion={world.r34Pose.quaternion}
-        />
-        <Vehicle
           id={activeCar.id}
           label={activeCar.label}
           bundle={activeCar.bundle}
-          position={world.altPose.position}
-          quaternion={world.altPose.quaternion}
+          position={world.spawnPose.position}
+          quaternion={world.spawnPose.quaternion}
         />
-        <Prop id="canopy" src={`${VAULT}/city/gas-canopy-roof.glb`} position={world.canopyPos} fixed />
-        <Prop id="pump" src={`${VAULT}/city/gas-pump-twin.glb`} position={world.pumpPos} fixed />
         <Actor ref={actorRef} position={world.actorPos} />
-        <Toolgun
-          src={`${VAULT}/weapons/kolmogorov_pistol.glb`}
-          actorRef={actorRef}
-          defaultArmedAsset={{
-            id: "supra",
-            name: "Supra A80",
-            src: `${VAULT}/cars/toyota_supra_a80.glb`,
-            kind: "vehicle",
-          }}
-        />
+        <Toolgun actorRef={actorRef} />
         <Hud />
       </Game>
 
@@ -243,88 +240,51 @@ export default function App() {
         }}
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span style={{ color: "oklch(80% 0.165 78)", fontWeight: 700 }}>MILE HIGH SPEEDWAY // 86 R2 + EVO</span>
-          <span style={{ color: "oklch(78% 0.135 205)" }}>[F] DRIVE</span>
+          <span style={{ color: "oklch(80% 0.165 78)", fontWeight: 700 }}>MILE HIGH SPEEDWAY // KHR3</span>
+          <span style={{ color: "oklch(78% 0.135 205)" }}>[TAB] STUDIO · [E] DRIVE</span>
         </div>
+
+        {vaultCars.length > 0 ? (
+          <div style={{ display: "flex", gap: 4 }}>
+            <select
+              value={selectedVaultKey}
+              onChange={(e) => void handleSpawnVault(e.target.value)}
+              style={{
+                flex: 1,
+                minWidth: 0,
+                padding: "4px 6px",
+                borderRadius: 2,
+                border: "1px solid oklch(27% 0.010 265)",
+                background: "oklch(21% 0.009 265)",
+                color: "oklch(94% 0.008 85)",
+                font: "inherit",
+              }}
+            >
+              {vaultCars.map((c) => (
+                <option key={c.key} value={c.key}>
+                  {c.key}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => void handleSpawnVault(selectedVaultKey)}
+              style={{
+                padding: "4px 8px",
+                borderRadius: 2,
+                border: "1px solid oklch(80% 0.165 78)",
+                background: "oklch(21% 0.009 265)",
+                color: "oklch(80% 0.165 78)",
+                font: "inherit",
+                cursor: "pointer",
+              }}
+            >
+              VAULT
+            </button>
+          </div>
+        ) : null}
 
         <div style={{ display: "flex", gap: 4 }}>
-          <input
-            type="text"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search 86 R2 cars..."
-            style={{
-              flex: 1,
-              minWidth: 0,
-              padding: "4px 6px",
-              borderRadius: 2,
-              border: "1px solid oklch(27% 0.010 265)",
-              background: "oklch(21% 0.009 265)",
-              color: "oklch(94% 0.008 85)",
-              font: "inherit",
-            }}
-          />
-          <select
-            value={category}
-            onChange={(e) => setCategory(e.target.value as R2CarCategory | "All")}
-            style={{
-              width: 118,
-              padding: "4px 4px",
-              borderRadius: 2,
-              border: "1px solid oklch(27% 0.010 265)",
-              background: "oklch(21% 0.009 265)",
-              color: "oklch(94% 0.008 85)",
-              font: "inherit",
-            }}
-          >
-            <option value="All">All (86)</option>
-            {R2_CAR_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div style={{ display: "flex", gap: 4 }}>
-          <select
-            value={selectedR2Key}
-            onChange={(e) => void handleSpawnR2(e.target.value)}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              padding: "4px 6px",
-              borderRadius: 2,
-              border: "1px solid oklch(27% 0.010 265)",
-              background: "oklch(21% 0.009 265)",
-              color: "oklch(94% 0.008 85)",
-              font: "inherit",
-            }}
-          >
-            {filteredCars.map((c) => (
-              <option key={c.key} value={c.key}>
-                {c.year} {c.name} ({c.hp}hp)
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={() => void handleSpawnR2(selectedR2Key)}
-            style={{
-              padding: "4px 8px",
-              borderRadius: 2,
-              border: "1px solid oklch(80% 0.165 78)",
-              background: "oklch(21% 0.009 265)",
-              color: "oklch(80% 0.165 78)",
-              font: "inherit",
-              cursor: "pointer",
-            }}
-          >
-            SPAWN R2
-          </button>
-        </div>
-
-        <div style={{ borderTop: "1px solid oklch(27% 0.010 265)", paddingTop: 6, display: "flex", gap: 4 }}>
           <input
             type="text"
             value={geneInput}
@@ -412,7 +372,7 @@ export default function App() {
         </div>
 
         <div style={{ color: "oklch(66% 0.010 265)", fontSize: 10 }}>
-          {evoChampInfo} · LUT 0x{tuneByte.toString(16).toUpperCase().padStart(2, "0")} ({tuneInfo.tractionLabel})
+          {statusInfo} · LUT 0x{tuneByte.toString(16).toUpperCase().padStart(2, "0")} ({tuneInfo.tractionLabel})
         </div>
       </aside>
 

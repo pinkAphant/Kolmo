@@ -1,4 +1,4 @@
-import { R2_CAR_CATALOG } from "../vault/r2CarsData.js";
+import { DEFAULT_VAULT_URL } from "@khr3/assets";
 import { KOLMO_STUDIO_RESOURCE_URI } from "./types.js";
 
 /**
@@ -7,19 +7,6 @@ import { KOLMO_STUDIO_RESOURCE_URI } from "./types.js";
  * `postMessage` bridge (`ui/initialize`, `tools/call`, `ui/notifications/tool-result`).
  */
 export function buildKolmoStudioHtml(): string {
-    const compactCars = R2_CAR_CATALOG.map((c) => ({
-        key: c.key,
-        name: c.name,
-        year: c.year,
-        category: c.category,
-        drive: c.drive,
-        hp: c.hp,
-        massKg: c.massKg,
-        geneHex: `0x${(c.gene >>> 0).toString(16).toUpperCase().padStart(8, "0")}`,
-        tuneByte: c.tuneByte,
-        r2Uploaded: c.r2Uploaded,
-    }));
-
     return `<!doctype html>
 <html lang="en">
 <head>
@@ -81,7 +68,6 @@ export function buildKolmoStudioHtml(): string {
     padding: 5px 8px;
     font: inherit;
   }
-  input[type="text"], input[type="number"] { min-width: 0; }
   button.btn {
     background: var(--ctrl);
     color: var(--ink);
@@ -128,28 +114,28 @@ export function buildKolmoStudioHtml(): string {
 </head>
 <body>
 <header>
-  <span class="brand">KOLMO STUDIO // KHR3</span>
+  <span class="brand">KOLMO STUDIO // KHR3 [1,1,1 SI]</span>
   <span class="pill" id="connStatus">BRIDGE: READY</span>
 </header>
 <nav>
-  <button class="active" data-tab="r2">86 R2 Cars</button>
+  <button class="active" data-tab="vault">Live R2 Vault</button>
   <button data-tab="evo">BoxCar 3D + CurveLUT</button>
   <button data-tab="c12">C12 Snap</button>
   <button data-tab="scene">Scene &amp; Replay</button>
 </nav>
 <main>
-  <section id="tab-r2" class="panel active">
+  <section id="tab-vault" class="panel active">
     <div class="row">
-      <input id="r2Search" type="text" placeholder="Search 86 R2 cars (Supra, GT-R, Miata...)" style="flex:1" />
-      <select id="r2Cat"><option value="All">All Categories</option></select>
-      <select id="r2Drive">
-        <option value="All">All Drive</option>
-        <option value="RWD">RWD</option>
-        <option value="AWD">AWD</option>
-        <option value="FWD">FWD</option>
-      </select>
+      <input id="vaultBaseUrl" type="text" value="${DEFAULT_VAULT_URL}" style="flex:1" />
+      <input id="vaultPrefix" type="text" placeholder="Prefix (e.g. cars/)" value="cars/" style="width:120px" />
+      <button class="btn primary" id="queryVaultBtn">Query Live Vault</button>
     </div>
-    <div id="r2Grid" class="grid"></div>
+    <div class="row">
+      <input id="directKey" type="text" placeholder="Direct key or .glb URL (e.g. cars/coupe.glb)" style="flex:1" />
+      <button class="btn primary" id="spawnDirectVeh">Spawn Vehicle</button>
+      <button class="btn" id="spawnDirectProp">Spawn Prop</button>
+    </div>
+    <div id="vaultGrid" class="grid"></div>
   </section>
 
   <section id="tab-evo" class="panel">
@@ -222,7 +208,6 @@ export function buildKolmoStudioHtml(): string {
 <div id="log">MCP App ui://kolmo/studio.html initialized.</div>
 
 <script>
-const R2_CARS = ${JSON.stringify(compactCars)};
 let nextRpcId = 1;
 const pending = new Map();
 
@@ -262,12 +247,16 @@ window.addEventListener("message", (ev) => {
 async function initHost() {
   try {
     await rpcRequest("ui/initialize", {
-      appInfo: { name: "kolmo-studio", version: "0.22.0" },
+      appInfo: { name: "kolmo-studio", version: "0.23.0" },
       appCapabilities: {},
       protocolVersion: "2026-01-26"
     });
     rpcNotify("ui/notifications/initialized", {});
     document.getElementById("connStatus").textContent = "MCP APP: LIVE";
+    callTool("list_vault_assets", {
+      baseUrl: document.getElementById("vaultBaseUrl").value,
+      prefix: document.getElementById("vaultPrefix").value
+    });
   } catch {
     document.getElementById("connStatus").textContent = "LOCAL PREVIEW";
   }
@@ -287,11 +276,29 @@ async function callTool(name, args) {
   }
 }
 
+function renderVaultItems(items, baseUrl) {
+  const grid = document.getElementById("vaultGrid");
+  grid.innerHTML = "";
+  for (const item of items) {
+    const card = document.createElement("div");
+    card.className = "card";
+    const kb = item.size ? (item.size / 1024).toFixed(1) + " KB" : "R2 .glb";
+    card.innerHTML =
+      '<div class="card-title">' + item.key + '</div>' +
+      '<div class="card-meta">' + kb + '</div>' +
+      '<div class="row"><button class="btn primary" data-kind="vehicle">Vehicle</button><button class="btn" data-kind="prop">Prop</button></div>';
+    card.querySelectorAll("button").forEach((b) => {
+      b.addEventListener("click", () => {
+        callTool("spawn_vault_asset", { key: item.key, kind: b.dataset.kind, baseUrl });
+      });
+    });
+    grid.appendChild(card);
+  }
+}
+
 function handleStructuredUpdate(data) {
-  if (data.carKey && data.source) {
-    const reason = data.fallbackReason ? " (" + data.fallbackReason + ")" : "";
-    document.getElementById("log").textContent =
-      "spawn_r2_car [" + data.source + "] " + (data.name || data.carKey) + reason;
+  if (Array.isArray(data.items)) {
+    renderVaultItems(data.items, data.baseUrl || document.getElementById("vaultBaseUrl").value);
   }
   if (data.entries && data.championHex) {
     document.getElementById("evoOut").textContent =
@@ -314,42 +321,20 @@ document.querySelectorAll("nav button").forEach((btn) => {
   });
 });
 
-const catSel = document.getElementById("r2Cat");
-[...new Set(R2_CARS.map((c) => c.category))].sort().forEach((cat) => {
-  const opt = document.createElement("option");
-  opt.value = cat;
-  opt.textContent = cat;
-  catSel.appendChild(opt);
+document.getElementById("queryVaultBtn").addEventListener("click", () => {
+  callTool("list_vault_assets", {
+    baseUrl: document.getElementById("vaultBaseUrl").value,
+    prefix: document.getElementById("vaultPrefix").value
+  });
 });
-
-function renderR2Grid() {
-  const q = document.getElementById("r2Search").value.trim().toLowerCase();
-  const cat = catSel.value;
-  const drv = document.getElementById("r2Drive").value;
-  const list = R2_CARS.filter((c) =>
-    (cat === "All" || c.category === cat) &&
-    (drv === "All" || c.drive === drv) &&
-    (!q || c.name.toLowerCase().includes(q) || c.key.toLowerCase().includes(q))
-  );
-  const grid = document.getElementById("r2Grid");
-  grid.innerHTML = "";
-  for (const c of list) {
-    const card = document.createElement("div");
-    card.className = "card";
-    card.innerHTML =
-      '<div class="card-title">' + c.year + " " + c.name + (c.r2Uploaded ? " [R2]" : " [PROC]") + "</div>" +
-      '<div class="card-meta">' + c.category + " · " + c.drive + " · " + c.hp + " hp · " + c.massKg + " kg</div>" +
-      '<button class="btn primary">Spawn (' + c.geneHex + ")</button>";
-    card.querySelector("button").addEventListener("click", () => {
-      callTool("spawn_r2_car", { key: c.key, tuneByte: c.tuneByte });
-    });
-    grid.appendChild(card);
-  }
-}
-document.getElementById("r2Search").addEventListener("input", renderR2Grid);
-catSel.addEventListener("change", renderR2Grid);
-document.getElementById("r2Drive").addEventListener("change", renderR2Grid);
-renderR2Grid();
+document.getElementById("spawnDirectVeh").addEventListener("click", () => {
+  const key = document.getElementById("directKey").value.trim();
+  if (key) callTool("spawn_vault_asset", { key, kind: "vehicle", baseUrl: document.getElementById("vaultBaseUrl").value });
+});
+document.getElementById("spawnDirectProp").addEventListener("click", () => {
+  const key = document.getElementById("directKey").value.trim();
+  if (key) callTool("spawn_vault_asset", { key, kind: "prop", baseUrl: document.getElementById("vaultBaseUrl").value });
+});
 
 function currentTuneByte() {
   const t = Number(document.getElementById("lutTorque").value) & 3;

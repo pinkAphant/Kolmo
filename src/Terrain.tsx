@@ -1,14 +1,21 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useRef } from "react";
+import type * as THREE from "three";
 import { KhrHeightfield, createHeightfieldGeometry } from "@khr3/core";
 import { usePlay } from "./playContext.js";
 import { createKolmoRoadTexture, createKolmoTerrainTexture } from "./textures.js";
 import { buildRoadRibbonGeometry, type KolmoRoadLike } from "./world.js";
 
-export { Water, type WaterProps } from "./OceanWater.js";
+export {
+    OCEAN_PALETTE,
+    WATER_SUN,
+    Water,
+    createOceanGridGeometry,
+    createOceanMaterial,
+    type OceanMaterialUniforms,
+    type WaterProps,
+} from "./OceanWater.js";
 export { C12HingedDoorLeaf, C12SinglePiece, Settlement, type SettlementProps } from "./Settlement.js";
 export { Radar, type RadarProps } from "./RadarView.js";
-
-const NOOP_RAYCAST = (): null => null;
 
 export interface TerrainProps {
     readonly heights: Float32Array;
@@ -25,7 +32,7 @@ export function Terrain({
     position = [0, 0, 0],
     color = "#3f4d38",
 }: TerrainProps): React.JSX.Element {
-    usePlay();
+    const play = usePlay();
     const nrows = typeof segments === "number" ? segments : segments[0];
     const ncols = typeof segments === "number" ? segments : segments[1];
     const geometry = useMemo(
@@ -52,9 +59,14 @@ export function Terrain({
         };
     }, [geometry, detailTex]);
 
+    const attachTerrainMesh = useCallback(
+        (mesh: THREE.Mesh | null) => play.registerCameraCollider(mesh),
+        [play],
+    );
+
     return (
         <KhrHeightfield heights={heights} segments={segments} size={size} position={position}>
-            <mesh geometry={geometry} receiveShadow>
+            <mesh ref={attachTerrainMesh} geometry={geometry} receiveShadow>
                 <meshStandardMaterial color={color} map={detailTex} roughness={0.92} />
             </mesh>
         </KhrHeightfield>
@@ -69,7 +81,7 @@ export interface RoadRibbonProps {
 }
 
 export function RoadRibbon({ road, markings = true, yOffset = 0.012 }: RoadRibbonProps): React.JSX.Element {
-    usePlay();
+    const play = usePlay();
     const geometry = useMemo(() => buildRoadRibbonGeometry(road), [road]);
     const texture = useMemo(() => createKolmoRoadTexture(markings), [markings]);
     const mountsRef = useRef(0);
@@ -87,8 +99,13 @@ export function RoadRibbon({ road, markings = true, yOffset = 0.012 }: RoadRibbo
         };
     }, [geometry, texture]);
 
+    const attachRibbonMesh = useCallback(
+        (mesh: THREE.Mesh | null) => play.registerCameraCollider(mesh),
+        [play],
+    );
+
     return (
-        <mesh geometry={geometry} position={[0, yOffset, 0]} receiveShadow raycast={NOOP_RAYCAST}>
+        <mesh ref={attachRibbonMesh} geometry={geometry} position={[0, yOffset, 0]} receiveShadow>
             <meshStandardMaterial
                 color="#ffffff"
                 map={texture}

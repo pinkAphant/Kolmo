@@ -5,6 +5,16 @@ import { createWaveSpectrum, createWaveSurface, WaveField } from "./water.js";
 import { usePhysicsClock } from "./water-react.js";
 import { usePlay, type ActiveWaterState } from "./playContext.js";
 
+export const OCEAN_PALETTE = Object.freeze({
+    deep: "#062f4d",
+    shallow: "#1597a6",
+    horizon: "#b9dbea",
+    zenith: "#4f93c9",
+    foam: "#f2f8fb",
+});
+
+export const WATER_SUN = new THREE.Vector3(40, 60, 24).normalize();
+
 const WATER_VERTEX_SHADER = /* glsl */ `
 uniform float uTime;
 uniform vec2 uOrigin;
@@ -38,6 +48,7 @@ uniform vec3 uFoam;
 uniform vec3 uSun;
 uniform float uLevel;
 uniform float uCrest;
+uniform float uFoamAmount;
 varying vec3 vWorld;
 
 void main() {
@@ -48,14 +59,114 @@ void main() {
     float heightBand = floor(lift * 5.0) / 4.0;
     float lightBand = floor(diffuse * 4.0) / 3.0;
     vec3 col = mix(uDeep, uShallow, clamp(heightBand * 0.65 + lightBand * 0.25, 0.0, 1.0));
-    float foam = step(0.88, lift) * step(0.35, diffuse);
+    float foam = step(0.88, lift) * step(0.35, diffuse) * uFoamAmount;
     col = mix(col, uFoam, foam);
     gl_FragColor = vec4(col, 1.0);
     #include <colorspace_fragment>
 }
 `;
 
-const WATER_SUN = new THREE.Vector3(40, 60, 24).normalize();
+/**
+ * Builds an unrotated XZ rest grid (`Y = 0`, `+Y` normal) directly from `Float32Array` attributes
+ * without `PlaneGeometry.rotateX(-Math.PI / 2)`.
+ */
+export function createOceanGridGeometry(
+    sizeX: number,
+    sizeZ: number,
+    segX: number,
+    segZ: number,
+): THREE.BufferGeometry {
+    const nx = Math.max(1, Math.trunc(segX));
+    const nz = Math.max(1, Math.trunc(segZ));
+    const cols = nx + 1;
+    const rows = nz + 1;
+    const positions = new Float32Array(cols * rows * 3);
+    const normals = new Float32Array(cols * rows * 3);
+    const uvs = new Float32Array(cols * rows * 2);
+
+    let v = 0;
+    for (let iz = 0; iz <= nz; iz++) {
+        const tz = iz / nz;
+        const z = (tz - 0.5) * sizeZ;
+        for (let ix = 0; ix <= nx; ix++) {
+            const tx = ix / nx;
+            const x = (tx - 0.5) * sizeX;
+            positions[v * 3] = x;
+            positions[v * 3 + 1] = 0;
+            positions[v * 3 + 2] = z;
+            normals[v * 3 + 1] = 1;
+            uvs[v * 2] = tx;
+            uvs[v * 2 + 1] = tz;
+            v += 1;
+        }
+    }
+
+    const indices = new Uint32Array(nx * nz * 6);
+    let k = 0;
+    for (let iz = 0; iz < nz; iz++) {
+        for (let ix = 0; ix < nx; ix++) {
+            const a = iz * cols + ix;
+            const b = a + cols;
+            const c = b + 1;
+            const d = a + 1;
+            indices[k++] = a;
+            indices[k++] = b;
+            indices[k++] = d;
+            indices[k++] = b;
+            indices[k++] = c;
+            indices[k++] = d;
+        }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geo.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+    geo.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
+    geo.setIndex(new THREE.BufferAttribute(indices, 1));
+    geo.computeBoundingSphere();
+    return geo;
+}
+
+export interface OceanMaterialUniforms {
+    [name: string]: THREE.IUniform;
+    uTime: THREE.IUniform<number>;
+    uOrigin: THREE.IUniform<THREE.Vector2>;
+}
+
+export function createOceanMaterial(
+    field: WaveField,
+    foamAmount = 1.0,
+    sunDir: THREE.Vector3 = WATER_SUN,
+): THREE.ShaderMaterial & { uniforms: OceanMaterialUniforms } {
+    const dirVecs = Array.from({ length: 16 }, () => new THREE.Vector4());
+    const ampVecs = Array.from({ length: 16 }, () => new THREE.Vector4());
+    const ds = new Float32Array(16 * 4);
+    const as = new Float32Array(16 * 4);
+    field.writeUniformBuffers(ds, as);
+    for (let i = 0; i < field.count; i++) {
+        const o = i * 4;
+        dirVecs[i]!.set(ds[o]!, ds[o + 1]!, ds[o + 2]!, ds[o + 3]!);
+        ampVecs[i]!.set(as[o]!, as[o + 1]!, as[o + 2]!, as[o + 3]!);
+    }
+    return new THREE.ShaderMaterial({
+        vertexShader: WATER_VERTEX_SHADER,
+        fragmentShader: WATER_FRAGMENT_SHADER,
+        uniforms: {
+            uTime: { value: 0 },
+            uOrigin: { value: new THREE.Vector2(0, 0) },
+            uLevel: { value: field.level },
+            uDirKW: { value: dirVecs },
+            uAmp: { value: ampVecs },
+            uWaveCount: { value: field.count },
+            uCrest: { value: field.maxCrest },
+            uFoamAmount: { value: foamAmount },
+            uDeep: { value: new THREE.Color(OCEAN_PALETTE.deep) },
+            uShallow: { value: new THREE.Color(OCEAN_PALETTE.shallow) },
+            uFoam: { value: new THREE.Color(OCEAN_PALETTE.foam) },
+            uSun: { value: sunDir },
+        },
+    }) as THREE.ShaderMaterial & { uniforms: OceanMaterialUniforms };
+}
 
 export interface WaterProps {
     readonly level?: number;
@@ -66,6 +177,7 @@ export interface WaterProps {
     readonly wavelength?: number;
     readonly amplitude?: number;
     readonly steepness?: number;
+    readonly foam?: number;
 }
 
 export function Water({
@@ -77,6 +189,7 @@ export function Water({
     wavelength = 24,
     amplitude = 0.42,
     steepness = 0.75,
+    foam = 1.0,
 }: WaterProps): React.JSX.Element {
     const play = usePlay();
     const clock = usePhysicsClock();
@@ -98,41 +211,8 @@ export function Water({
         };
     }, [play, surface, clock]);
 
-    const geometry = useMemo(() => {
-        const g = new THREE.PlaneGeometry(size[0], size[1], segX, segZ);
-        g.rotateX(-Math.PI / 2);
-        return g;
-    }, [size[0], size[1], segX, segZ]);
-
-    const material = useMemo(() => {
-        const dirVecs = Array.from({ length: 16 }, () => new THREE.Vector4());
-        const ampVecs = Array.from({ length: 16 }, () => new THREE.Vector4());
-        const ds = new Float32Array(16 * 4);
-        const as = new Float32Array(16 * 4);
-        field.writeUniformBuffers(ds, as);
-        for (let i = 0; i < field.count; i++) {
-            const o = i * 4;
-            dirVecs[i]!.set(ds[o]!, ds[o + 1]!, ds[o + 2]!, ds[o + 3]!);
-            ampVecs[i]!.set(as[o]!, as[o + 1]!, as[o + 2]!, as[o + 3]!);
-        }
-        return new THREE.ShaderMaterial({
-            vertexShader: WATER_VERTEX_SHADER,
-            fragmentShader: WATER_FRAGMENT_SHADER,
-            uniforms: {
-                uTime: { value: 0 },
-                uOrigin: { value: new THREE.Vector2(0, 0) },
-                uLevel: { value: field.level },
-                uDirKW: { value: dirVecs },
-                uAmp: { value: ampVecs },
-                uWaveCount: { value: field.count },
-                uCrest: { value: field.maxCrest },
-                uDeep: { value: new THREE.Color("#062f4d") },
-                uShallow: { value: new THREE.Color("#1597a6") },
-                uFoam: { value: new THREE.Color("#f2f8fb") },
-                uSun: { value: WATER_SUN },
-            },
-        });
-    }, [field]);
+    const geometry = useMemo(() => createOceanGridGeometry(size[0], size[1], segX, segZ), [size[0], size[1], segX, segZ]);
+    const material = useMemo(() => createOceanMaterial(field, foam), [field, foam]);
 
     const mountsRef = useRef(0);
     useEffect(() => {
@@ -152,11 +232,11 @@ export function Water({
         const cellX = size[0] / segX;
         const cellZ = size[1] / segZ;
         const cam = state.camera.position;
-        (material.uniforms.uOrigin!.value as THREE.Vector2).set(
+        material.uniforms.uOrigin.value.set(
             Math.round(cam.x / cellX) * cellX,
             Math.round(cam.z / cellZ) * cellZ,
         );
-        material.uniforms.uTime!.value = clock.time;
+        material.uniforms.uTime.value = clock.time;
     });
 
     return <mesh geometry={geometry} material={material} frustumCulled={false} />;

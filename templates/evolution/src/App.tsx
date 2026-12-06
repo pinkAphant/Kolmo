@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import { useBeforePhysicsStep } from "@react-three/rapier";
+import { useRapier } from "@react-three/rapier";
 import { damp3 } from "maath/easing";
 import {
   Game,
@@ -136,6 +136,7 @@ function GauntletRunner({
   distRefs: React.RefObject<Array<HTMLSpanElement | null>>;
   fitRefs: React.RefObject<Array<HTMLSpanElement | null>>;
 }) {
+  const { world } = useRapier();
   const stateRef = useRef<{
     generation: number;
     elapsedS: number;
@@ -178,7 +179,7 @@ function GauntletRunner({
     };
   }
 
-  useBeforePhysicsStep((world) => {
+  useFrame(() => {
     const st = stateRef.current;
     if (!st || st.bred) return;
     const dt = world.timestep > 0 ? world.timestep : 0.016;
@@ -510,7 +511,6 @@ export default function App() {
               position={slot.pose.position}
               quaternion={slot.pose.quaternion}
               waterConfig={slot.hasBoosters ? { airThrustScale: 1 } : undefined}
-              flightConfig={slot.hasBoosters ? { controlMode: "6DOF", rateP: 0, baseControlTorque: 0, linearDamping6DOF: 0 } : undefined}
               vehicleRef={(h) => {
                 vehicleRefs.current[idx] = h;
               }}

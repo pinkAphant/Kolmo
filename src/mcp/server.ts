@@ -17,7 +17,7 @@ import {
     parseKolmogorovGene,
     runBoxCarTournament,
 } from "../cars/index.js";
-import { findR2Car, resolveR2CarUrl } from "../vault/index.js";
+import { createAssetVault, normalizeVaultKey, resolveVaultBaseUrl } from "../vault/index.js";
 import { buildKolmoStudioHtml } from "./studioHtml.js";
 import { KOLMO_STUDIO_RESOURCE_URI } from "./types.js";
 
@@ -35,7 +35,7 @@ async function callLiveGameBridge(tool: string, args: Record<string, unknown>): 
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ tool, args }),
-            signal: AbortSignal.timeout(4500),
+            signal: AbortSignal.timeout(6000),
         });
         if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
         return (await res.json()) as BridgeResult;
@@ -59,7 +59,7 @@ async function readLiveGameState(): Promise<Record<string, unknown> | null> {
 export function createKolmoMcpServer(): McpServer {
     const server = new McpServer({
         name: "kolmo-studio",
-        version: "0.22.0",
+        version: "0.23.0",
     });
 
     const localState = {
@@ -99,7 +99,7 @@ export function createKolmoMcpServer(): McpServer {
         "open_kolmo_studio",
         {
             title: "Open Kolmo Studio",
-            description: "Opens the interactive Kolmo Studio MCP App for 86 R2 cars, BoxCar 3D Evolution, CurveLUT tuning, and C12 snapping.",
+            description: "Opens the interactive Kolmo Studio MCP App for live @khr3/assets R2 vaults, BoxCar 3D Evolution, CurveLUT tuning, and C12 snapping.",
             inputSchema: {},
             _meta: uiMeta,
         },
@@ -107,56 +107,119 @@ export function createKolmoMcpServer(): McpServer {
             const state = await readLiveGameState();
             return {
                 content: [{ type: "text", text: "Kolmo Studio MCP App ready." }],
-                structuredContent: state ?? { connected: false, mode: "offline" },
+                structuredContent: state ?? { connected: false, mode: "offline", defaultVaultUrl: resolveVaultBaseUrl() },
             };
         },
     );
 
-    const spawnR2Schema = z.object({
-        key: z.string().describe("R2 car key or search term (e.g. nissan_skyline_gt_r_v_spec_ii_r34_2002)"),
-        tuneByte: z.number().int().min(0).max(255).optional(),
+    const listVaultSchema = z.object({
+        baseUrl: z.string().optional(),
+        prefix: z.string().optional(),
+    });
+    registerAppTool(
+        server,
+        "list_vault_assets",
+        {
+            title: "List R2 Vault Assets",
+            description: "Query live .glb keys from a @khr3/assets Cloudflare R2 vault.",
+            inputSchema: listVaultSchema,
+            _meta: uiMeta,
+        },
+        async (args: z.infer<typeof listVaultSchema>) => {
+            const client = createAssetVault(args.baseUrl);
+            const pfx = args.prefix ?? "";
+            try {
+                const tree = await client.listPrefix(pfx);
+                const items = tree.items.filter((it) => /\.glb$/i.test(it.key));
+                const payload = { baseUrl: client.baseUrl, prefix: tree.prefix, folders: tree.folders, items };
+                return {
+                    content: [{ type: "text", text: `Found ${items.length} .glb assets in ${client.baseUrl}/${tree.prefix}` }],
+                    structuredContent: payload,
+                };
+            } catch {
+                const all = await client.list();
+                const items = all.filter((it) => /\.glb$/i.test(it.key) && (!pfx || it.key.startsWith(pfx)));
+                const payload = { baseUrl: client.baseUrl, prefix: pfx, folders: [], items };
+                return {
+                    content: [{ type: "text", text: `Found ${items.length} .glb assets in ${client.baseUrl}` }],
+                    structuredContent: payload,
+                };
+            }
+        },
+    );
+
+    const spawnVaultSchema = z.object({
+        key: z.string().describe("Vault .glb key (e.g. cars/coupe.glb) or direct .glb URL"),
+        kind: z.enum(["vehicle", "prop"]).optional(),
+        baseUrl: z.string().optional(),
         x: z.number().optional(),
         y: z.number().optional(),
         z: z.number().optional(),
     });
     registerAppTool(
         server,
-        "spawn_r2_car",
+        "spawn_vault_asset",
         {
-            title: "Spawn R2 Car",
-            description: "Spawn one of the 86 tagged Cloudflare R2 cars into the running Kolmo world.",
-            inputSchema: spawnR2Schema,
+            title: "Spawn R2 Vault Asset",
+            description: "Spawn any [1, 1, 1] SI .glb vehicle or prop from a live @khr3/assets R2 vault into the running Kolmo world.",
+            inputSchema: spawnVaultSchema,
             _meta: uiMeta,
         },
-        async (args: z.infer<typeof spawnR2Schema>) => {
-            const live = await callLiveGameBridge("spawn_r2_car", args);
+        async (args: z.infer<typeof spawnVaultSchema>) => {
+            const live = await callLiveGameBridge("spawn_vault_asset", args);
             if (live.ok && live.result) {
                 return {
-                    content: [{ type: "text", text: `Spawned R2 car in live game: ${JSON.stringify(live.result)}` }],
+                    content: [{ type: "text", text: `Spawned vault asset in live game: ${JSON.stringify(live.result)}` }],
                     structuredContent: live.result as Record<string, unknown>,
                 };
             }
-            const entry = findR2Car(args.key) ?? findR2Car("lexus_is_300_xe10_nfsmw_2004")!;
-            const source = entry.r2Uploaded ? "r2" : "procedural";
-            const fallbackReason = entry.r2Uploaded
-                ? "Offline stdio preview (start Vite dev server for live browser spawn)"
-                : `Pending R2 upload (${entry.r2Key}); calibrated procedural bundle will be used`;
+            const client = createAssetVault(args.baseUrl);
+            const cleanKey = /^https?:\/\//i.test(args.key)
+                ? args.key
+                : normalizeVaultKey(/\.glb$/i.test(args.key) ? args.key : `cars/${args.key}.glb`);
             const payload = {
-                offlineFallback: true,
-                carKey: entry.key,
-                name: entry.name,
-                category: entry.category,
-                drive: entry.drive,
-                hp: entry.hp,
-                massKg: entry.massKg,
-                r2Url: resolveR2CarUrl(entry),
-                r2Uploaded: entry.r2Uploaded,
-                source,
-                fallbackReason,
-                tuneByte: args.tuneByte ?? entry.tuneByte,
+                offlinePreview: true,
+                assetKey: cleanKey,
+                url: /^https?:\/\//i.test(cleanKey) ? cleanKey : client.url(cleanKey),
+                kind: args.kind ?? (cleanKey.startsWith("cars/") ? "vehicle" : "prop"),
             };
             return {
-                content: [{ type: "text", text: `Resolved R2 car (${entry.name}) [${source}]: ${fallbackReason}` }],
+                content: [{ type: "text", text: `Resolved vault asset ${payload.url} (start Vite dev server for live spawn).` }],
+                structuredContent: payload,
+            };
+        },
+    );
+
+    registerAppTool(
+        server,
+        "spawn_r2_car",
+        {
+            title: "Spawn R2 Car",
+            description: "Alias of spawn_vault_asset for vehicle .glb keys in a live R2 vault.",
+            inputSchema: spawnVaultSchema,
+            _meta: uiMeta,
+        },
+        async (args: z.infer<typeof spawnVaultSchema>) => {
+            const nextArgs = { ...args, kind: "vehicle" as const };
+            const live = await callLiveGameBridge("spawn_vault_asset", nextArgs);
+            if (live.ok && live.result) {
+                return {
+                    content: [{ type: "text", text: `Spawned R2 vehicle in live game: ${JSON.stringify(live.result)}` }],
+                    structuredContent: live.result as Record<string, unknown>,
+                };
+            }
+            const client = createAssetVault(args.baseUrl);
+            const cleanKey = /^https?:\/\//i.test(args.key)
+                ? args.key
+                : normalizeVaultKey(/\.glb$/i.test(args.key) ? args.key : `cars/${args.key}.glb`);
+            const payload = {
+                offlinePreview: true,
+                assetKey: cleanKey,
+                url: /^https?:\/\//i.test(cleanKey) ? cleanKey : client.url(cleanKey),
+                kind: "vehicle",
+            };
+            return {
+                content: [{ type: "text", text: `Resolved R2 vehicle ${payload.url} (start Vite dev server for live spawn).` }],
                 structuredContent: payload,
             };
         },
@@ -189,13 +252,13 @@ export function createKolmoMcpServer(): McpServer {
             }
             const g = parseKolmogorovGene(args.gene) ?? 0xbfa4d5ac;
             const payload = {
-                offlineFallback: true,
+                offlinePreview: true,
                 gene: g,
                 geneHex: formatKolmogorovGene(g),
                 tuneByte: args.tuneByte ?? localState.tuneByte,
             };
             return {
-                content: [{ type: "text", text: `Compiled gene ${payload.geneHex} (offline fallback).` }],
+                content: [{ type: "text", text: `Compiled gene ${payload.geneHex}.` }],
                 structuredContent: payload,
             };
         },
@@ -313,7 +376,7 @@ export function createKolmoMcpServer(): McpServer {
         },
         async (args: z.infer<typeof c12Schema>) => {
             const live = await callLiveGameBridge("place_c12_module", args);
-            const payload = live.ok && live.result ? (live.result as Record<string, unknown>) : { offlineFallback: true, ...args };
+            const payload = live.ok && live.result ? (live.result as Record<string, unknown>) : { offlinePreview: true, ...args };
             return {
                 content: [{ type: "text", text: `C12 module ${args.kind}: ${JSON.stringify(payload)}` }],
                 structuredContent: payload,
@@ -332,7 +395,7 @@ export function createKolmoMcpServer(): McpServer {
         },
         async () => {
             const live = await callLiveGameBridge("export_replay_glb", {});
-            const payload = live.ok && live.result ? (live.result as Record<string, unknown>) : { offlineFallback: true, byteLength: 0 };
+            const payload = live.ok && live.result ? (live.result as Record<string, unknown>) : { offlinePreview: true, byteLength: 0 };
             return {
                 content: [{ type: "text", text: `Replay GLB export: ${JSON.stringify(payload)}` }],
                 structuredContent: payload,
@@ -345,7 +408,7 @@ export function createKolmoMcpServer(): McpServer {
         "get_scene_state",
         {
             title: "Get Scene State",
-            description: "Read live Koota ECS pilot telemetry, active vehicle, spawned R2/gene cars, and evolution state.",
+            description: "Read live Koota ECS pilot telemetry, active vehicle, spawned vault/gene assets, and evolution state.",
             inputSchema: {},
             _meta: uiMeta,
         },

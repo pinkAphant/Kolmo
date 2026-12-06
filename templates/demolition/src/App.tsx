@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { useBeforePhysicsStep, useRapier } from "@react-three/rapier";
+import { useFrame } from "@react-three/fiber";
+import { useRapier } from "@react-three/rapier";
 import {
   ACTOR_GROUND_CLEARANCE,
   Actor,
@@ -10,6 +11,7 @@ import {
   PilotLink,
   Radar,
   Terrain,
+  Toolgun,
   Vehicle,
   VehicleTrait,
   computeSurfaceSpawnPose,
@@ -32,7 +34,7 @@ import {
   type DerbyAutopilotMemory,
   type DerbyCarKinematics,
 } from "@pinkaphant/kolmo/cars";
-import { isLiveRapierBody, sampleRapierHeightfield, type KhrAssetBundle } from "@khr3/core";
+import { disposeKhrBundle, isLiveRapierBody, sampleRapierHeightfield, type KhrAssetBundle } from "@khr3/core";
 import type { KhrVehicleJointsHandle } from "@khr3/core/vehicle";
 import type { EcctrlVehicleHandle, VehicleInput } from "@pinkaphant/ecctrl/vehicle";
 
@@ -205,7 +207,8 @@ function DerbyReferee({
     };
   }
 
-  useBeforePhysicsStep((steppingWorld) => {
+  useFrame(() => {
+    const steppingWorld = rapierWorld;
     const sim = simRef.current;
     if (!sim) return;
     const dt = steppingWorld.timestep > 0 ? steppingWorld.timestep : 0.016;
@@ -505,6 +508,20 @@ export default function App() {
   }, []);
 
   const lineup = useMemo(() => createBoutLineup(boutId), [boutId]);
+  const lineupMountsRef = useRef(0);
+  useEffect(() => {
+    lineupMountsRef.current += 1;
+    return () => {
+      lineupMountsRef.current -= 1;
+      queueMicrotask(() => {
+        if (lineupMountsRef.current === 0) {
+          for (const slot of lineup) {
+            disposeKhrBundle(slot.bundle, { disposeTemplate: true });
+          }
+        }
+      });
+    };
+  }, [lineup]);
 
   const startNewBout = useCallback(() => {
     setBoutId((b) => b + 1);
@@ -566,6 +583,7 @@ export default function App() {
           />
         ))}
         <Actor key={`actor-${boutId}`} ref={actorRef} view="tps" position={actorStart} />
+        <Toolgun actorRef={actorRef} />
         <Hud />
       </Game>
 

@@ -1,26 +1,24 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { useWorld } from "koota/react";
-import { type World } from "koota";
+import { getStore, unpackEntity, type World } from "koota";
+import type { KhrAssetBundle } from "@khr3/core";
 import {
     ActorTrait,
-    ENTITY_ID_MASK,
     TransformTrait,
     WorldSessionTrait,
     kolmoWorld,
     readPilotTelemetry,
 } from "../ecs/index.js";
-import { getStore } from "koota";
 import {
+    bakeDriveCurveLuts,
     createInitialPopulation,
+    decodeCurveLutByte,
     formatKolmogorovGene,
     parseKolmogorovGene,
     runBoxCarTournament,
-    bakeDriveCurveLuts,
-    decodeCurveLutByte,
 } from "../cars/index.js";
-import { findR2Car, loadR2CarBundle, resolveR2CarUrl } from "../vault/index.js";
-import type { KhrAssetBundle } from "@khr3/core";
+import { createAssetVault, loadVaultGlbBundle, normalizeVaultKey } from "../vault/index.js";
 import type { KolmoC12PieceKind } from "../world.js";
 import { KolmoSceneReplay } from "../replay/index.js";
 import type {
@@ -32,18 +30,17 @@ import type {
     McpEvolutionState,
     McpPlacedC12Module,
     McpSpawnedGeneCar,
-    McpSpawnedR2Car,
+    McpSpawnedVaultAsset,
 } from "./types.js";
 
 export interface KolmoMcpRuntimeStoreState {
-    readonly spawnedR2Cars: readonly McpSpawnedR2Car[];
+    readonly spawnedVaultAssets: readonly McpSpawnedVaultAsset[];
     readonly spawnedGeneCars: readonly McpSpawnedGeneCar[];
     readonly placedC12Modules: readonly McpPlacedC12Module[];
     readonly curveTune: McpCurveTuneState;
     readonly evolution: McpEvolutionState;
     readonly replay: KolmoSceneReplay;
-    readonly spawnR2Car: (args: Record<string, unknown>, world: World) => McpSpawnedR2Car;
-    readonly updateR2CarLoadStatus: (instanceId: string, source: "r2" | "procedural", fallbackReason?: string) => void;
+    readonly spawnVaultAsset: (args: Record<string, unknown>, world: World) => McpSpawnedVaultAsset;
     spawnGeneCar: (args: Record<string, unknown>, world: World) => McpSpawnedGeneCar;
     tuneCurveLut: (args: Record<string, unknown>) => McpCurveTuneState;
     evolveGeneration: (args: Record<string, unknown>, world: World) => Record<string, unknown>;
@@ -52,11 +49,11 @@ export interface KolmoMcpRuntimeStoreState {
 }
 
 let serial = 0;
-const preloadedR2Bundles = new Map<string, KhrAssetBundle>();
+const preloadedVaultBundles = new Map<string, KhrAssetBundle>();
 
-export function takePreloadedR2Bundle(instanceId: string): KhrAssetBundle | undefined {
-    const bundle = preloadedR2Bundles.get(instanceId);
-    if (bundle) preloadedR2Bundles.delete(instanceId);
+export function takePreloadedVaultBundle(instanceId: string): KhrAssetBundle | undefined {
+    const bundle = preloadedVaultBundles.get(instanceId);
+    if (bundle) preloadedVaultBundles.delete(instanceId);
     return bundle;
 }
 
@@ -64,17 +61,21 @@ function actorAheadPose(world: World): [number, number, number] {
     const actor = world.queryFirst(ActorTrait);
     if (actor && actor.isAlive() && actor.has(TransformTrait)) {
         const xf = getStore(world, TransformTrait);
-        const id = actor & ENTITY_ID_MASK;
-        const x = xf.x[id] ?? 0;
-        const y = xf.y[id] ?? 1.2;
-        const z = xf.z[id] ?? 0;
-        return [Math.round((x + 3.5) * 100) / 100, Math.round(Math.max(0.2, y - 0.5) * 100) / 100, Math.round((z + 4.5) * 100) / 100];
+        const { entityId } = unpackEntity(actor);
+        const x = xf.x[entityId] ?? 0;
+        const y = xf.y[entityId] ?? 1.2;
+        const z = xf.z[entityId] ?? 0;
+        return [
+            Math.round((x + 3.5) * 100) / 100,
+            Math.round(Math.max(0.2, y - 0.5) * 100) / 100,
+            Math.round((z + 4.5) * 100) / 100,
+        ];
     }
     return [3.5, 0.8, 4.5];
 }
 
 export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set, get) => ({
-    spawnedR2Cars: [],
+    spawnedVaultAssets: [],
     spawnedGeneCars: [],
     placedC12Modules: [],
     curveTune: { targetId: "all", tuneByte: 0x00, version: 0 },
@@ -87,36 +88,35 @@ export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set, get) => 
     },
     replay: new KolmoSceneReplay(),
 
-    spawnR2Car: (args, world) => {
-        const query = String(args.key ?? args.id ?? args.query ?? "lexus_is_300_xe10_nfsmw_2004");
-        const entry = findR2Car(query) ?? findR2Car("lexus_is_300_xe10_nfsmw_2004")!;
+    spawnVaultAsset: (args, world) => {
+        const rawKey = String(args.key ?? args.assetKey ?? args.url ?? "").trim();
+        if (!rawKey) {
+            throw new Error("spawn_vault_asset requires a non-empty `key` or `url`");
+        }
+        const isDirectUrl = /^https?:\/\//i.test(rawKey) || rawKey.startsWith("/");
+        const assetKey = isDirectUrl
+            ? rawKey
+            : normalizeVaultKey(/\.glb$/i.test(rawKey) ? rawKey : `cars/${rawKey}.glb`);
+        const kind: "vehicle" | "prop" =
+            args.kind === "prop" ? "prop" : args.kind === "vehicle" || assetKey.startsWith("cars/") ? "vehicle" : "prop";
+        const baseUrl = typeof args.baseUrl === "string" && args.baseUrl.trim() ? args.baseUrl.trim() : undefined;
         const fallbackPos = actorAheadPose(world);
         const position: [number, number, number] = [
             typeof args.x === "number" ? args.x : fallbackPos[0],
             typeof args.y === "number" ? args.y : fallbackPos[1],
             typeof args.z === "number" ? args.z : fallbackPos[2],
         ];
-        const tuneByte = typeof args.tuneByte === "number" ? args.tuneByte & 0xff : entry.tuneByte;
-        const item: McpSpawnedR2Car = {
-            instanceId: `mcp_r2_${++serial}_${entry.key}`,
-            carKey: entry.key,
-            name: entry.name,
+        const label = assetKey.split("/").pop()?.replace(/\.glb$/i, "") || assetKey;
+        const item: McpSpawnedVaultAsset = {
+            instanceId: `mcp_vault_${++serial}`,
+            assetKey,
+            name: label,
+            kind,
             position,
-            tuneByte,
-            r2Uploaded: entry.r2Uploaded,
+            ...(baseUrl ? { baseUrl } : {}),
         };
-        set((s) => ({ spawnedR2Cars: [...s.spawnedR2Cars, item] }));
+        set((s) => ({ spawnedVaultAssets: [...s.spawnedVaultAssets, item] }));
         return item;
-    },
-
-    updateR2CarLoadStatus: (instanceId, source, fallbackReason) => {
-        set((s) => ({
-            spawnedR2Cars: s.spawnedR2Cars.map((car) =>
-                car.instanceId === instanceId
-                    ? { ...car, source, ...(fallbackReason ? { fallbackReason } : {}) }
-                    : car,
-            ),
-        }));
     },
 
     spawnGeneCar: (args, world) => {
@@ -173,12 +173,11 @@ export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set, get) => 
 
     evolveGeneration: (args, world) => {
         const cur = get().evolution;
-        const popSize = typeof args.popSize === "number" ? Math.max(4, Math.min(24, Math.trunc(args.popSize))) : cur.genes.length || 8;
+        const popSize =
+            typeof args.popSize === "number" ? Math.max(4, Math.min(24, Math.trunc(args.popSize))) : cur.genes.length || 8;
         const seed = typeof args.seed === "number" ? args.seed >>> 0 : cur.seed;
         const currentGenes =
-            cur.genes.length === popSize
-                ? Uint32Array.from(cur.genes)
-                : createInitialPopulation(seed, popSize);
+            cur.genes.length === popSize ? Uint32Array.from(cur.genes) : createInitialPopulation(seed, popSize);
 
         const res = runBoxCarTournament(currentGenes, cur.generation + 1, seed, {
             tuneByte: get().curveTune.tuneByte,
@@ -210,7 +209,7 @@ export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set, get) => 
     },
 
     placeC12Module: (args) => {
-        const kind = (String(args.kind ?? "FoundationSquare") as KolmoC12PieceKind);
+        const kind = String(args.kind ?? "FoundationSquare") as KolmoC12PieceKind;
         const item: McpPlacedC12Module = {
             instanceId: `mcp_c12_${++serial}`,
             kind,
@@ -244,11 +243,11 @@ export function snapshotKolmoSceneState(world: World = kolmoWorld): KolmoSceneSt
     let actorPosition: [number, number, number] = [0, 0, 0];
     if (actor && actor.isAlive() && actor.has(TransformTrait)) {
         const xf = getStore(world, TransformTrait);
-        const id = actor & ENTITY_ID_MASK;
+        const { entityId } = unpackEntity(actor);
         actorPosition = [
-            Math.round((xf.x[id] ?? 0) * 100) / 100,
-            Math.round((xf.y[id] ?? 0) * 100) / 100,
-            Math.round((xf.z[id] ?? 0) * 100) / 100,
+            Math.round((xf.x[entityId] ?? 0) * 100) / 100,
+            Math.round((xf.y[entityId] ?? 0) * 100) / 100,
+            Math.round((xf.z[entityId] ?? 0) * 100) / 100,
         ];
     }
 
@@ -263,7 +262,7 @@ export function snapshotKolmoSceneState(world: World = kolmoWorld): KolmoSceneSt
         rpm: Math.round(tel.rpm),
         gear: tel.gear,
         activeTuneByte: store.curveTune.tuneByte,
-        spawnedR2Cars: store.spawnedR2Cars,
+        spawnedVaultAssets: store.spawnedVaultAssets,
         spawnedGeneCars: store.spawnedGeneCars,
         placedC12Modules: store.placedC12Modules,
         evolution: store.evolution,
@@ -273,41 +272,84 @@ export function snapshotKolmoSceneState(world: World = kolmoWorld): KolmoSceneSt
 }
 
 export function createKolmoWebMcpTools(world: World = kolmoWorld): KolmoMcpToolDefinition[] {
+    const executeVaultSpawn = async (args: Record<string, unknown>): Promise<Record<string, unknown>> => {
+        const loaded = await loadVaultGlbBundle(String(args.key ?? args.assetKey ?? args.url ?? ""), {
+            baseUrl: typeof args.baseUrl === "string" ? args.baseUrl : undefined,
+            kind: args.kind === "prop" ? "prop" : args.kind === "vehicle" ? "vehicle" : "auto",
+        });
+        const spawned = useKolmoMcpStore.getState().spawnVaultAsset({ ...args, key: loaded.key }, world);
+        preloadedVaultBundles.set(spawned.instanceId, loaded.bundle);
+        return {
+            ...spawned,
+            url: loaded.url,
+        };
+    };
+
     return [
         {
-            name: "spawn_r2_car",
-            description: "Spawn one of the 86 tagged Cloudflare R2 cars into the running Kolmo world.",
+            name: "list_vault_assets",
+            description: "Query live .glb assets from a @khr3/assets Cloudflare R2 vault.",
             inputSchema: {
                 type: "object",
                 properties: {
-                    key: { type: "string", description: "R2 car key or name query (e.g. nissan_skyline_gt_r_v_spec_ii_r34_2002)" },
-                    tuneByte: { type: "number", description: "Optional 1-byte CurveLUT tune (0..255)" },
+                    baseUrl: { type: "string", description: "Optional R2 worker base URL" },
+                    prefix: { type: "string", description: "Optional folder prefix (e.g. cars/)" },
+                },
+            },
+            execute: async (args) => {
+                const client = createAssetVault(typeof args.baseUrl === "string" ? args.baseUrl : undefined);
+                const prefix = typeof args.prefix === "string" ? args.prefix : "";
+                try {
+                    const tree = await client.listPrefix(prefix);
+                    return {
+                        baseUrl: client.baseUrl,
+                        prefix: tree.prefix,
+                        folders: tree.folders,
+                        items: tree.items.filter((it) => /\.glb$/i.test(it.key)),
+                    };
+                } catch {
+                    const items = await client.list();
+                    return {
+                        baseUrl: client.baseUrl,
+                        prefix,
+                        folders: [],
+                        items: items.filter((it) => /\.glb$/i.test(it.key) && (!prefix || it.key.startsWith(prefix))),
+                    };
+                }
+            },
+        },
+        {
+            name: "spawn_vault_asset",
+            description: "Fetch and spawn any [1, 1, 1] SI .glb vehicle or prop from an R2 vault or URL into the live Kolmo world.",
+            inputSchema: {
+                type: "object",
+                properties: {
+                    key: { type: "string", description: "Vault key (e.g. cars/coupe.glb) or direct .glb URL" },
+                    kind: { type: "string", enum: ["vehicle", "prop"] },
+                    baseUrl: { type: "string" },
                     x: { type: "number" },
                     y: { type: "number" },
                     z: { type: "number" },
                 },
                 required: ["key"],
             },
-            execute: async (args) => {
-                const spawned = useKolmoMcpStore.getState().spawnR2Car(args, world);
-                const entry = findR2Car(spawned.carKey)!;
-                const loaded = await loadR2CarBundle(entry, {
-                    tuneByteOverride: spawned.tuneByte,
-                });
-                preloadedR2Bundles.set(spawned.instanceId, loaded.bundle);
-                useKolmoMcpStore
-                    .getState()
-                    .updateR2CarLoadStatus(spawned.instanceId, loaded.source, loaded.fallbackReason);
-                return {
-                    ...spawned,
-                    r2Url: resolveR2CarUrl(entry),
-                    r2Uploaded: entry.r2Uploaded,
-                    source: loaded.source,
-                    ...(loaded.fallbackReason ? { fallbackReason: loaded.fallbackReason } : {}),
-                    category: entry.category,
-                    hp: entry.hp,
-                };
+            execute: executeVaultSpawn,
+        },
+        {
+            name: "spawn_r2_car",
+            description: "Alias of spawn_vault_asset for vehicle keys in a live R2 vault.",
+            inputSchema: {
+                type: "object",
+                properties: {
+                    key: { type: "string" },
+                    baseUrl: { type: "string" },
+                    x: { type: "number" },
+                    y: { type: "number" },
+                    z: { type: "number" },
+                },
+                required: ["key"],
             },
+            execute: (args) => executeVaultSpawn({ ...args, kind: "vehicle" }),
         },
         {
             name: "spawn_gene_car",
@@ -390,7 +432,7 @@ export function createKolmoWebMcpTools(world: World = kolmoWorld): KolmoMcpToolD
         },
         {
             name: "get_scene_state",
-            description: "Inspect live Koota ECS pilot telemetry, spawned R2/gene cars, C12 modules, and evolution state.",
+            description: "Inspect live Koota ECS pilot telemetry, spawned vault/gene assets, C12 modules, and evolution state.",
             inputSchema: { type: "object", properties: {} },
             execute: () => snapshotKolmoSceneState(world),
         },
@@ -413,11 +455,6 @@ declare global {
     }
 }
 
-/**
- * Registers W3C WebMCP (`navigator.modelContext` + `document.modelContext`) tools in the browser
- * and syncs live with the Vite dev bridge (`/__kolmo_mcp`) ONLY in dev mode (`import.meta.env.DEV`)
- * or when `options.enableDevBridge === true`.
- */
 export function installKolmoWebMcp(
     world: World = kolmoWorld,
     bridgeOrOptions: string | InstallKolmoWebMcpOptions = "/__kolmo_mcp",

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import {
+    attachStandardGltfDecoders,
     computeShapeInertia,
     ensureHeadlessFileReader,
     exportKhrGlb,
@@ -17,7 +17,7 @@ import {
     PACEJKA_LNG_SLIP_CURVE,
     STEER_ANGLE_CURVE,
 } from "./cars/curves.js";
-import { preserveNearestTextures } from "./character.js";
+import { preserveNearestTextures } from "./textures.js";
 
 export interface IngestPlayableGlbOptions {
     /** Target vehicle length in SI metres when raw mesh dimensions fall outside `[2.0 .. 9.0] m` (`default: 4.4`). */
@@ -36,12 +36,7 @@ function isHeadlessEnv(): boolean {
 
 function createRawGltfLoader(): GLTFLoader {
     const loader = new GLTFLoader();
-    try {
-        loader.setMeshoptDecoder(MeshoptDecoder);
-    }
-    catch {
-        // Optional decoder in environments without WASM support
-    }
+    attachStandardGltfDecoders(loader);
     if (isHeadlessEnv()) {
         loader.register((parser: GLTFParser) => ({
             name: "kolmo_headless_tex",
@@ -136,18 +131,19 @@ function buildFallbackWheelGeometry(radius: number, width: number): THREE.Buffer
     return geo;
 }
 
+export interface RiggedVehicleGlbResult {
+    readonly glb: ArrayBuffer;
+    readonly bundle: KhrAssetBundle;
+}
+
 /**
  * Ingests ANY `.glb` binary (already-tagged KHR vehicle/assembly OR raw untagged Blender/Sketchfab/Tripo car mesh)
- * and returns a validated, immediately driveable `@khr3/core` `KhrAssetBundle` with:
- * - Baked `[1, 1, 1]` SI metre node transforms (`+Y` up, `+Z` forward),
- * - Auto-separated 4-corner wheel meshes (or cylindrical wheel cuts on single-mesh fused cars),
- * - Tire crowns seated at `Y = 0` (`wheel.position[1] = -radius`, `<ShapeCastWheel>` origin at `[x, 0, z]`),
- * - Exact chassis compound box colliders, `solveWheelLoads` springs/dampers, and KHR Pacejka `CurveLUT` drive curves.
+ * and returns both the `[1, 1, 1]` SI KHR `.glb` binary AND its validated `@khr3/core` `KhrAssetBundle`.
  */
-export async function ingestPlayableGlb(
+export async function rigPlayableVehicleGlb(
     input: ArrayBuffer | Uint8Array,
     options: IngestPlayableGlbOptions = {},
-): Promise<KhrAssetBundle> {
+): Promise<RiggedVehicleGlbResult> {
     ensureHeadlessFileReader();
     const ab: ArrayBuffer = input instanceof Uint8Array
         ? (input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength) as ArrayBuffer)
@@ -157,7 +153,7 @@ export async function ingestPlayableGlb(
     try {
         const existing = await loadKhrGlb(ab);
         if (existing.wheels.length > 0 || existing.propellers.length > 0)
-            return existing;
+            return { glb: ab, bundle: existing };
     }
     catch {
         // Raw untagged or non-unit-scale GLB: proceed through headless auto-gate + wheel rigger
@@ -689,5 +685,18 @@ export async function ingestPlayableGlb(
         }
     });
 
-    return loadKhrGlb(riggedGlb);
+    const bundle = await loadKhrGlb(riggedGlb);
+    return { glb: riggedGlb, bundle };
+}
+
+/**
+ * Ingests ANY `.glb` binary (already-tagged KHR vehicle/assembly OR raw untagged car mesh)
+ * and returns a validated, immediately driveable `@khr3/core` `KhrAssetBundle`.
+ */
+export async function ingestPlayableGlb(
+    input: ArrayBuffer | Uint8Array,
+    options: IngestPlayableGlbOptions = {},
+): Promise<KhrAssetBundle> {
+    const res = await rigPlayableVehicleGlb(input, options);
+    return res.bundle;
 }

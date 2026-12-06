@@ -42,16 +42,18 @@ export function useActorEntity({
     const rapierRef = useRef(rapierWorld);
     rapierRef.current = rapierWorld;
     const entityRef = useRef<Entity | null>(null);
+    const pendingHandleRef = useRef<EcctrlHandle | null>(null);
 
     useEffect(() => {
         ensureWorldSession(world);
+        const initialHandle = pendingHandleRef.current ?? ecctrlRef.current;
         const ent = world.spawn(
-            ActorTrait({ id, handle: ecctrlRef.current }),
+            ActorTrait({ id, handle: initialHandle }),
             TransformTrait,
             VelocityTrait,
         );
-        if (ecctrlRef.current && ent.isAlive()) {
-            ent.add(Ref(ecctrlRef.current));
+        if (initialHandle && ent.isAlive()) {
+            ent.add(Ref(initialHandle));
         }
         entityRef.current = ent;
         return () => {
@@ -67,17 +69,21 @@ export function useActorEntity({
 
     const attachRef = useCallback(
         (obj: EcctrlHandle | null) => {
+            pendingHandleRef.current = obj;
             if (!obj) return;
             const entity = entityRef.current;
-            if (!entity || !entity.isAlive()) return;
-            entity.add(Ref(obj));
-            const cur = entity.get(ActorTrait);
-            if (cur) entity.set(ActorTrait, { ...cur, handle: obj });
+            if (entity && entity.isAlive()) {
+                entity.add(Ref(obj));
+                const cur = entity.get(ActorTrait);
+                if (cur) entity.set(ActorTrait, { ...cur, handle: obj });
+            }
             return () => {
-                if (!entity.isAlive()) return;
-                entity.remove(Ref);
-                const c = entity.get(ActorTrait);
-                if (c && c.handle === obj) entity.set(ActorTrait, { ...c, handle: null });
+                if (pendingHandleRef.current === obj) pendingHandleRef.current = null;
+                const live = entityRef.current;
+                if (!live || !live.isAlive()) return;
+                live.remove(Ref);
+                const c = live.get(ActorTrait);
+                if (c && c.handle === obj) live.set(ActorTrait, { ...c, handle: null });
             };
         },
         [],
@@ -124,6 +130,9 @@ export function useVehicleEntity({
     const rapierRef = useRef(rapierWorld);
     rapierRef.current = rapierWorld;
     const entityRef = useRef<Entity | null>(null);
+    const pendingVehRef = useRef<EcctrlVehicleHandle | null>(null);
+    const pendingJointsRef = useRef<KhrVehicleJointsHandle | null>(null);
+
     const sx = explicitSeatOffset?.[0];
     const sy = explicitSeatOffset?.[1];
     const sz = explicitSeatOffset?.[2];
@@ -146,12 +155,14 @@ export function useVehicleEntity({
         for (let i = 0; i < ownedLights.length; i++) {
             ownedLights[i]!.visible = headlightsOn;
         }
+        const initialHandle = pendingVehRef.current ?? vehicleRef.current;
+        const initialJoints = pendingJointsRef.current ?? jointsRef?.current ?? null;
         const ent = world.spawn(
             VehicleTrait({
                 id,
                 label: label ?? id,
-                handle: vehicleRef.current,
-                jointsHandle: jointsRef?.current ?? null,
+                handle: initialHandle,
+                jointsHandle: initialJoints,
                 seatOffset,
                 exitOffset,
                 isFlight: sockets.isFlight,
@@ -163,8 +174,8 @@ export function useVehicleEntity({
             VelocityTrait,
             VehicleTelemetryTrait,
         );
-        if (vehicleRef.current && ent.isAlive()) {
-            ent.add(Ref(vehicleRef.current));
+        if (initialHandle && ent.isAlive()) {
+            ent.add(Ref(initialHandle));
         }
         entityRef.current = ent;
         return () => {
@@ -179,17 +190,21 @@ export function useVehicleEntity({
 
     const attachRef = useCallback(
         (obj: EcctrlVehicleHandle | null) => {
+            pendingVehRef.current = obj;
             if (!obj) return;
             const entity = entityRef.current;
-            if (!entity || !entity.isAlive()) return;
-            entity.add(Ref(obj));
-            const cur = entity.get(VehicleTrait);
-            if (cur) entity.set(VehicleTrait, { ...cur, handle: obj });
+            if (entity && entity.isAlive()) {
+                entity.add(Ref(obj));
+                const cur = entity.get(VehicleTrait);
+                if (cur) entity.set(VehicleTrait, { ...cur, handle: obj });
+            }
             return () => {
-                if (!entity.isAlive()) return;
-                entity.remove(Ref);
-                const c = entity.get(VehicleTrait);
-                if (c && c.handle === obj) entity.set(VehicleTrait, { ...c, handle: null });
+                if (pendingVehRef.current === obj) pendingVehRef.current = null;
+                const live = entityRef.current;
+                if (!live || !live.isAlive()) return;
+                live.remove(Ref);
+                const c = live.get(VehicleTrait);
+                if (c && c.handle === obj) live.set(VehicleTrait, { ...c, handle: null });
             };
         },
         [],
@@ -197,15 +212,19 @@ export function useVehicleEntity({
 
     const attachJointsRef = useCallback(
         (joints: KhrVehicleJointsHandle | null) => {
+            pendingJointsRef.current = joints;
             if (!joints) return;
             const entity = entityRef.current;
-            if (!entity || !entity.isAlive()) return;
-            const cur = entity.get(VehicleTrait);
-            if (cur) entity.set(VehicleTrait, { ...cur, jointsHandle: joints });
+            if (entity && entity.isAlive()) {
+                const cur = entity.get(VehicleTrait);
+                if (cur) entity.set(VehicleTrait, { ...cur, jointsHandle: joints });
+            }
             return () => {
-                if (!entity.isAlive()) return;
-                const c = entity.get(VehicleTrait);
-                if (c && c.jointsHandle === joints) entity.set(VehicleTrait, { ...c, jointsHandle: null });
+                if (pendingJointsRef.current === joints) pendingJointsRef.current = null;
+                const live = entityRef.current;
+                if (!live || !live.isAlive()) return;
+                const c = live.get(VehicleTrait);
+                if (c && c.jointsHandle === joints) live.set(VehicleTrait, { ...c, jointsHandle: null });
             };
         },
         [],
@@ -237,6 +256,7 @@ export function useAssemblyEntity({
 }: UseAssemblyEntityOptions): EntityRefHandle<KhrAssemblyHandle> {
     const world = useWorld();
     const entityRef = useRef<Entity | null>(null);
+    const pendingAsmRef = useRef<KhrAssemblyHandle | null>(null);
     const resolvedRootName =
         rootBodyName ??
         bundle?.bodies.find((b) => b.joint === null)?.nodeName ??
@@ -248,18 +268,19 @@ export function useAssemblyEntity({
 
     useEffect(() => {
         ensureWorldSession(world);
+        const initialHandle = pendingAsmRef.current ?? assemblyRef.current;
         const ent = world.spawn(
             AssemblyTrait({
                 id,
                 rootBodyName: resolvedRootName,
-                handle: assemblyRef.current,
+                handle: initialHandle,
                 fixed,
             }),
             TransformTrait({ x: px, y: py, z: pz, qx: 0, qy: 0, qz: 0, qw: 1 }),
             VelocityTrait,
         );
-        if (assemblyRef.current && ent.isAlive()) {
-            ent.add(Ref(assemblyRef.current));
+        if (initialHandle && ent.isAlive()) {
+            ent.add(Ref(initialHandle));
         }
         entityRef.current = ent;
         return () => {
@@ -270,17 +291,21 @@ export function useAssemblyEntity({
 
     const attachRef = useCallback(
         (obj: KhrAssemblyHandle | null) => {
+            pendingAsmRef.current = obj;
             if (!obj) return;
             const entity = entityRef.current;
-            if (!entity || !entity.isAlive()) return;
-            entity.add(Ref(obj));
-            const cur = entity.get(AssemblyTrait);
-            if (cur) entity.set(AssemblyTrait, { ...cur, handle: obj });
+            if (entity && entity.isAlive()) {
+                entity.add(Ref(obj));
+                const cur = entity.get(AssemblyTrait);
+                if (cur) entity.set(AssemblyTrait, { ...cur, handle: obj });
+            }
             return () => {
-                if (!entity.isAlive()) return;
-                entity.remove(Ref);
-                const c = entity.get(AssemblyTrait);
-                if (c && c.handle === obj) entity.set(AssemblyTrait, { ...c, handle: null });
+                if (pendingAsmRef.current === obj) pendingAsmRef.current = null;
+                const live = entityRef.current;
+                if (!live || !live.isAlive()) return;
+                live.remove(Ref);
+                const c = live.get(AssemblyTrait);
+                if (c && c.handle === obj) live.set(AssemblyTrait, { ...c, handle: null });
             };
         },
         [],

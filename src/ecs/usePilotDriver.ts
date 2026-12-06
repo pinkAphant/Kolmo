@@ -3,7 +3,7 @@ import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
 import { damp3 } from "maath/easing";
-import { getStore, type Entity } from "koota";
+import { getStore, unpackEntity, type Entity } from "koota";
 import { useWorld } from "koota/react";
 import type { EcctrlHandle, MovementInput } from "@pinkaphant/ecctrl";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
@@ -13,7 +13,6 @@ import { isLiveRapierBody } from "@khr3/core";
 import { BODY_SI, bodyEyeOffsetY, stepCameraSync } from "@khr3/body";
 import {
     AssemblyTrait,
-    ENTITY_ID_MASK,
     PilotLink,
     PilotedTag,
     TransformTrait,
@@ -134,7 +133,7 @@ export function usePilotDriver({
                 const r = liveActorBody.rotation();
                 const v = liveActorBody.linvel();
                 actorPos = _liveActorPos.set(t.x, t.y, t.z);
-                const entityId = actorEnt & ENTITY_ID_MASK;
+                const { entityId } = unpackEntity(actorEnt);
                 xfStore.x[entityId] = t.x;
                 xfStore.y[entityId] = t.y;
                 xfStore.z[entityId] = t.z;
@@ -167,7 +166,7 @@ export function usePilotDriver({
             const t = rawBody.translation();
             const r = rawBody.rotation();
             const lv = rawBody.linvel();
-            const entityId = ent & ENTITY_ID_MASK;
+            const { entityId } = unpackEntity(ent);
 
             xfStore.x[entityId] = t.x;
             xfStore.y[entityId] = t.y;
@@ -221,7 +220,7 @@ export function usePilotDriver({
             const t = body.translation();
             const r = body.rotation();
             const lv = body.linvel();
-            const entityId = ent & ENTITY_ID_MASK;
+            const { entityId } = unpackEntity(ent);
             xfStore.x[entityId] = t.x;
             xfStore.y[entityId] = t.y;
             xfStore.z[entityId] = t.z;
@@ -363,7 +362,7 @@ export function usePilotDriver({
                         actorHandle.currPos.copy(_seatWorld);
                         actorHandle.currQuat.copy(_tmpQuat);
                     }
-                    const entityId = actorEnt & ENTITY_ID_MASK;
+                    const { entityId } = unpackEntity(actorEnt);
                     xfStore.x[entityId] = _seatWorld.x;
                     xfStore.y[entityId] = _seatWorld.y;
                     xfStore.z[entityId] = _seatWorld.z;

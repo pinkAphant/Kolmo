@@ -1,7 +1,7 @@
 {
   "name": "@pinkaphant/kolmo",
-  "version": "0.22.1",
-  "description": "Minimal Koota ECS pilot/vehicle 3D physics game engine, 6 built-in npx game templates, 86-car R2 vault + BoxCar 3D evolution, UIKit signal HUD, WebMCP + MCP App studio, and Khronos glTF 2.0 scene replay.",
+  "version": "0.23.0",
+  "description": "Minimal Koota ECS pilot/vehicle 3D physics game engine, 6 built-in npx game templates, live R2 asset vault + BoxCar 3D evolution, Garry's Mod Toolgun Studio + [1,1,1] SI Asset Gate, Suika/Shatter/Decals, UIKit signal HUD, WebMCP + MCP App studio, and Khronos glTF 2.0 scene replay.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -28,9 +28,17 @@
       "types": "./dist/cars/index.d.ts",
       "import": "./dist/cars.js"
     },
+    "./decals": {
+      "types": "./dist/decals.d.ts",
+      "import": "./dist/decals.js"
+    },
     "./ecs": {
       "types": "./dist/ecs/index.d.ts",
       "import": "./dist/ecs.js"
+    },
+    "./gate": {
+      "types": "./dist/gate.d.ts",
+      "import": "./dist/gate.js"
     },
     "./mcp": {
       "types": "./dist/mcp/index.d.ts",
@@ -48,6 +56,14 @@
       "types": "./dist/replay/index.d.ts",
       "import": "./dist/replay.js"
     },
+    "./shatter": {
+      "types": "./dist/shatter.d.ts",
+      "import": "./dist/shatter.js"
+    },
+    "./suika": {
+      "types": "./dist/suika.d.ts",
+      "import": "./dist/suika.js"
+    },
     "./vault": {
       "types": "./dist/vault/index.d.ts",
       "import": "./dist/vault.js"
@@ -59,10 +75,6 @@
     "./water": {
       "types": "./dist/water.d.ts",
       "import": "./dist/water.js"
-    },
-    "./water/gpu": {
-      "types": "./dist/water-gpu.d.ts",
-      "import": "./dist/water-gpu.js"
     },
     "./water/react": {
       "types": "./dist/water-react.d.ts",
@@ -78,6 +90,8 @@
     "bin",
     "dist",
     "templates",
+    "AGENTS.md",
+    "SKILL.md",
     "LICENSE",
     "README.md"
   ],
@@ -85,6 +99,7 @@
     "access": "public"
   },
   "dependencies": {
+    "@khr3/assets": "^0.2.9",
     "@khr3/body": "^0.2.1",
     "@khr3/c12": "^0.4.0",
     "@khr3/launchers": "^0.3.2",
@@ -107,7 +122,7 @@
   },
   "peerDependencies": {
     "@dimforge/rapier3d-compat": "^0.19.2",
-    "@khr3/core": "^0.2.28",
+    "@khr3/core": "^0.2.29",
     "@pinkaphant/ecctrl": ">=2.0.4-beta.13",
     "@react-three/drei": ">=10.7.7",
     "@react-three/fiber": "^9.6.1",
@@ -131,7 +146,7 @@
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.19.2",
-    "@khr3/core": "^0.2.28",
+    "@khr3/core": "^0.2.29",
     "@pinkaphant/ecctrl": "2.0.4-beta.13",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",

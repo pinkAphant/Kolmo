@@ -6,13 +6,13 @@ import { spawn, spawnSync } from "node:child_process";
 import { test } from "node:test";
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
-import { ensureHeadlessFileReader, loadKhrGlb } from "@khr3/core";
+import { assertSceneIdentityWorldScale, ensureHeadlessFileReader, loadKhrGlb } from "@khr3/core";
 import { ingestPlayableGlb } from "../src/autorig.js";
-import {
-    actorHalfHeightForStature,
-    createKolmoPilotAvatar,
-    loadKolmoCharacter,
-} from "../src/character.js";
+import { actorHalfHeightForStature } from "../src/Actor.js";
+import { bakeGateAssetGlb } from "../src/gate.js";
+import { DEFAULT_SUIKA_TIERS, SuikaMergeArbiter, buildSuikaPolyhedronData } from "../src/suika.js";
+import { shatterGeometryIntoOctants, splitGlbSheetToBundles } from "../src/shatter.js";
+import { KolmoDecalPool } from "../src/decals.js";
 import { computeToolgunSnapPose } from "../src/Toolgun.js";
 import {
     DERBY_PANEL_ROLES,
@@ -26,12 +26,7 @@ import {
     packKolmogorovDriveTune,
     runBoxCarTournament,
 } from "../src/cars/index.js";
-import {
-    LIVE_R2_UPLOADED_CAR_KEYS,
-    R2_CAR_CATALOG,
-    findR2Car,
-    loadR2CarBundle,
-} from "../src/vault/index.js";
+import { createAssetVault, loadVaultGlbBundle } from "../src/vault/index.js";
 import { installKolmoWebMcp } from "../src/mcp/index.js";
 import {
     BuoyancySolver,
@@ -68,33 +63,10 @@ function collectFiles(dir: string, re: RegExp): string[] {
     return out;
 }
 
-test("R2 catalog preserves 86 cars and aligns r2Uploaded with live manifest keys", () => {
-    assert.equal(R2_CAR_CATALOG.length, 86);
+test("vault client + loadVaultGlbBundle load live .glb assets, abort stalling requests, and reject 404s without fake fallbacks", async () => {
+    const vault = createAssetVault("https://khr3.optimuspi.workers.dev/");
+    assert.equal(vault.url("cars/nissan_skyline_r34.glb"), "https://khr3.optimuspi.workers.dev/assets/cars/nissan_skyline_r34.glb");
 
-    const expectedManifestKeys = [
-        "cars/lexus_is300.glb",
-        "cars/nissan_silvia_s15.glb",
-        "cars/nissan_skyline_r34.glb",
-        "cars/toyota_supra_a80.glb",
-        "cars/kolmogorov_hatchback.glb",
-        "cars/crotch_rocket.glb",
-        "cars/starfox_rocket.glb",
-    ];
-    for (const key of expectedManifestKeys) {
-        assert.equal(LIVE_R2_UPLOADED_CAR_KEYS.has(key), true, `missing live manifest key ${key}`);
-        const slug = key.replace(/^cars\//, "").replace(/\.glb$/, "");
-        const car = findR2Car(slug);
-        assert.ok(car, `findR2Car("${slug}") should resolve`);
-        assert.equal(car.r2Key, key);
-        assert.equal(car.r2Uploaded, true);
-    }
-
-    const pending = findR2Car("nissan_350z_z33_custom_2003");
-    assert.ok(pending);
-    assert.equal(pending.r2Uploaded, false);
-});
-
-test("loadR2CarBundle aborts stalling requests after timeoutMs and reports fallbackReason", async () => {
     let signalAborted = false;
     const stallingFetch: typeof globalThis.fetch = (_url, init) =>
         new Promise((_resolve, reject) => {
@@ -109,54 +81,108 @@ test("loadR2CarBundle aborts stalling requests after timeoutMs and reports fallb
         });
 
     const started = performance.now();
-    const res = await loadR2CarBundle("lexus_is300", {
-        timeoutMs: 30,
-        fetch: stallingFetch,
-    });
-    const elapsed = performance.now() - started;
+    await assert.rejects(
+        () => loadVaultGlbBundle("cars/lexus_is300.glb", { timeoutMs: 30, fetch: stallingFetch }),
+        /Timeout|Aborted/i,
+    );
+    assert.equal(signalAborted, true);
+    assert.ok(performance.now() - started < 1000);
 
-    assert.equal(signalAborted, true, "AbortSignal.timeout should abort stalling fetch");
-    assert.ok(elapsed < 1000, `Expected quick timeout fallback, took ${elapsed.toFixed(1)}ms`);
-    assert.equal(res.source, "procedural");
-    assert.ok(res.fallbackReason && res.fallbackReason.length > 0, "fallbackReason must be populated");
-    assert.ok(res.bundle.bodies.length > 0);
-});
-
-test("loadR2CarBundle loads HTTP 200 .glb as source='r2' and propagates errors when fallbackToProcedural=false", async () => {
     const glbBytes = await exportKolmogorovCarGlb(0xbfa4d5ac, { label: "SkylineR34Test" });
-    assert.ok(glbBytes.byteLength > 256);
-
     const okFetch: typeof globalThis.fetch = async () =>
         new Response(Buffer.from(glbBytes), {
             status: 200,
             headers: { "Content-Type": "model/gltf-binary" },
         });
-
-    const loaded = await loadR2CarBundle("nissan_skyline_r34", {
-        fetch: okFetch,
-    });
-    assert.equal(loaded.source, "r2");
-    assert.equal(loaded.fallbackReason, undefined);
-    assert.equal(loaded.entry.r2Key, "cars/nissan_skyline_r34.glb");
-    assert.equal(loaded.entry.r2Uploaded, true);
-    assert.ok(loaded.bundle.bodies.length > 0);
+    const loaded = await loadVaultGlbBundle("cars/nissan_skyline_r34.glb", { fetch: okFetch });
+    assert.equal(loaded.key, "cars/nissan_skyline_r34.glb");
+    assert.ok(loaded.bundle.wheels.length === 4);
 
     const notFoundFetch: typeof globalThis.fetch = async () => new Response("Not Found", { status: 404 });
     await assert.rejects(
-        () =>
-            loadR2CarBundle("nissan_350z_z33_custom_2003", {
-                fetch: notFoundFetch,
-                fallbackToProcedural: false,
-            }),
+        () => loadVaultGlbBundle("cars/missing_car.glb", { fetch: notFoundFetch }),
         /HTTP 404/,
     );
+});
 
-    const fallbackRes = await loadR2CarBundle("nissan_350z_z33_custom_2003", {
-        fetch: notFoundFetch,
-        fallbackToProcedural: true,
-    });
-    assert.equal(fallbackRes.source, "procedural");
-    assert.match(fallbackRes.fallbackReason ?? "", /HTTP 404/);
+test("SI Asset Gate, Suika 3-body merge arbiter, octant shatter/junk splitter, and local-space DecalPool", async () => {
+    ensureHeadlessFileReader();
+    const exporter = new GLTFExporter();
+
+    // 1. SI Gate: scaled/rotated character or handheld mesh bakes to exact [1, 1, 1] scale with minY = 0
+    const rawGroup = new THREE.Group();
+    const rawMesh = new THREE.Mesh(new THREE.BoxGeometry(40, 180, 30), new THREE.MeshStandardMaterial({ color: 0x38bdf8 }));
+    rawMesh.scale.set(0.5, 1.0, 0.5);
+    rawMesh.position.set(12, 90, -8);
+    rawGroup.add(rawMesh);
+    rawGroup.updateMatrixWorld(true);
+    const rawGlb = (await exporter.parseAsync(rawGroup, { binary: true })) as ArrayBuffer;
+
+    const charBaked = await bakeGateAssetGlb(rawGlb, { kind: "character", sizeAxis: "y", targetMetres: 1.75 });
+    assertSceneIdentityWorldScale(charBaked.bundle.scene);
+    const charBox = new THREE.Box3().setFromObject(charBaked.bundle.scene);
+    assert.ok(Math.abs(charBox.min.y) < 1e-3);
+    assert.ok(Math.abs(charBox.max.y - 1.75) < 1e-2);
+
+    const gunBaked = await bakeGateAssetGlb(rawGlb, { kind: "handheld", sizeAxis: "z", targetMetres: 0.42 });
+    assertSceneIdentityWorldScale(gunBaked.bundle.scene);
+    assert.ok(gunBaked.bundle.sockets.grip_primary || gunBaked.bundle.sockets.Socket_Hand_R);
+    assert.ok(gunBaked.bundle.sockets.muzzle || gunBaked.bundle.sockets.Socket_Muzzle);
+
+    // 2. Junk sheet splitter: 2 disconnected boxes -> 2 independent [1, 1, 1] KHR bundles
+    const junkGroup = new THREE.Group();
+    const boxA = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.4, 0.4), new THREE.MeshStandardMaterial());
+    boxA.name = "CrateA";
+    boxA.position.set(-2, 0.2, 0);
+    const boxB = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.3, 0.5), new THREE.MeshStandardMaterial());
+    boxB.name = "CrateB";
+    boxB.position.set(2, 0.15, 0);
+    junkGroup.add(boxA, boxB);
+    junkGroup.updateMatrixWorld(true);
+    const junkGlb = (await exporter.parseAsync(junkGroup, { binary: true })) as ArrayBuffer;
+    const split = await splitGlbSheetToBundles(junkGlb);
+    assert.equal(split.length, 2);
+    assertSceneIdentityWorldScale(split[0]!.bundle.scene);
+
+    // 3. Octant shatter produces volumetric convex shards
+    const shards = shatterGeometryIntoOctants(new THREE.BoxGeometry(1.2, 1.2, 1.2));
+    assert.equal(shards.length, 8);
+    for (const s of shards) {
+        assert.ok(s.hullVertices.length >= 12);
+        s.geometry.dispose();
+    }
+
+    // 4. Suika 3-body cluster merges deterministically into 1 nextTier + 1 untouched survivor
+    const poly0 = buildSuikaPolyhedronData(DEFAULT_SUIKA_TIERS[0]!);
+    assert.ok(poly0.hullVertices.length >= 12);
+    poly0.geometry.dispose();
+    const arbiter = new SuikaMergeArbiter();
+    const mockBody = (x: number) =>
+        ({
+            translation: () => ({ x, y: 1, z: 0 }),
+            linvel: () => ({ x: 0, y: 0, z: 0 }),
+        }) as never;
+    arbiter.register({ id: "b_2", tier: 0, getBody: () => mockBody(0.05) });
+    arbiter.register({ id: "b_1", tier: 0, getBody: () => mockBody(0.0) });
+    arbiter.register({ id: "b_3", tier: 0, getBody: () => mockBody(0.1) });
+    const merges = arbiter.step(DEFAULT_SUIKA_TIERS);
+    assert.equal(merges.length, 1);
+    assert.deepEqual(merges[0]!.removeIds, ["b_1", "b_2"]);
+    assert.equal(merges[0]!.nextTier, 1);
+
+    // 5. DecalPool stamps in targetMesh local space and ring-evicts
+    const pool = new KolmoDecalPool(2);
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 0.4), new THREE.MeshStandardMaterial());
+    wall.position.set(5, 2, -3);
+    wall.updateMatrixWorld(true);
+    const d1 = pool.stamp(wall, new THREE.Vector3(5, 2, -2.8), new THREE.Vector3(0, 0, 1));
+    const d2 = pool.stamp(wall, new THREE.Vector3(5.5, 2, -2.8), new THREE.Vector3(0, 0, 1));
+    const d3 = pool.stamp(wall, new THREE.Vector3(4.5, 2, -2.8), new THREE.Vector3(0, 0, 1));
+    assert.ok(d1 && d2 && d3);
+    assert.equal(pool.count, 2);
+    assert.equal(d3.parent, wall);
+    pool.dispose();
+    wall.geometry.dispose();
 });
 
 test("CurveLUT 1-byte nibble round-trip, real articulated car doors, and BoxCar 3D Evolution determinism", () => {
@@ -267,26 +293,10 @@ test("exportKolmogorovCarGlb round-trips exact panel collider localPosition offs
         }
     }
 
-    // Actor stature math & CAD pilot avatar SI bounds ([0, 1.75 m], zero toy capsule)
+    // Actor stature math (capsuleRadius=0.30 m and floatHeight=0.15 m fixed)
     assert.equal(actorHalfHeightForStature(1.75), 0.5);
     assert.equal(actorHalfHeightForStature(1.704), 0.477);
     assert.equal(actorHalfHeightForStature(1.826), 0.538);
-    const pilot = createKolmoPilotAvatar();
-    pilot.group.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(pilot.group);
-    assert.ok(Math.abs(box.min.y - 0) < 1e-4, `Pilot sole min.y=${box.min.y} must sit at 0`);
-    assert.ok(Math.abs(box.max.y - 1.75) < 1e-3, `Pilot crown max.y=${box.max.y} must sit at 1.75 m`);
-    pilot.dispose();
-
-    const femaleGlbPath = "/Users/nate/Documents/GitHub/threejs-khr-body/public/models/kolmo/kolmo-female-tpose.glb";
-    if (fs.existsSync(femaleGlbPath)) {
-        const url = `data:model/gltf-binary;base64,${fs.readFileSync(femaleGlbPath).toString("base64")}`;
-        const [charA, charB] = await Promise.all([loadKolmoCharacter(url), loadKolmoCharacter(url)]);
-        assert.notEqual(charA.scene, charB.scene, "loadKolmoCharacter must return independent cloned Group instances");
-        assert.equal(charA.rig.isMpfb53, true);
-        assert.notEqual(charA.rig.bones.pelvis, charB.rig.bones.pelvis, "Cloned skeletons must have independent Bone nodes");
-        assert.ok(Math.abs(charA.heightM - 1.704) < 0.02);
-    }
 });
 
 test("engine + template anti-slop invariants: zero fog, zero fake DoorLeaf fallback, zero setState in useFrame, zero hardcoded 1/60", () => {
@@ -302,6 +312,7 @@ test("engine + template anti-slop invariants: zero fog, zero fake DoorLeaf fallb
         assert.doesNotMatch(src, /\bmaxHingedDoors\b/, `${rel}: static fake DoorLeaf fallback is forbidden`);
         assert.doesNotMatch(src, /\bFIXED_STEP_DT\b/, `${rel}: hardcoded 1/60 FIXED_STEP_DT is forbidden`);
         assert.doesNotMatch(src, /\b(?:dreamcast|psx|ps2|dc)\b/i, `${rel}: console brand names are forbidden`);
+        assert.doesNotMatch(src, /\buse(?:Before|After)PhysicsStep\s*\(/, `${rel}: useBeforePhysicsStep/useAfterPhysicsStep is forbidden`);
         if (rel === "src/Actor.tsx") {
             assert.doesNotMatch(src, /<capsuleGeometry\b/, "Actor.tsx must not render a beige toy capsuleGeometry");
         }
@@ -355,8 +366,8 @@ test("built-in npx kolmo CLI scaffolds all 6 templates + lonedrive alias directl
                 dependencies: Record<string, string>;
             };
             assert.equal(pkg.name, `app-${tpl}`);
-            assert.equal(pkg.dependencies["@pinkaphant/kolmo"], "^0.22.0");
-            assert.equal(pkg.dependencies["@khr3/core"], "^0.2.27");
+            assert.equal(pkg.dependencies["@pinkaphant/kolmo"], "^0.23.0");
+            assert.equal(pkg.dependencies["@khr3/core"], "^0.2.29");
             assert.ok(fs.existsSync(path.join(target, ".mcp.json")));
         }
 
@@ -438,13 +449,14 @@ test("installKolmoWebMcp gates /__kolmo_mcp bridge on DEV/enableDevBridge and ex
         assert.equal(mcpProd.diagnostics.isSecureContext, true);
         assert.equal(mcpProd.diagnostics.webMcpHostAvailable, true);
         assert.equal(mcpProd.diagnostics.devBridgeActive, false);
-        assert.equal(mcpProd.diagnostics.registeredTools.length, 7);
+        assert.equal(mcpProd.diagnostics.registeredTools.length, 9);
         assert.equal(esUrls.length, 0, "EventSource must not connect when dev bridge is inactive");
         assert.equal(fetchUrls.filter((u) => u.includes("/__kolmo_mcp")).length, 0);
 
-        const spawnResult = await mcpProd.call("spawn_r2_car", { key: "nissan_350z_z33_custom_2003" });
-        assert.equal(spawnResult.source, "procedural");
-        assert.match(String(spawnResult.fallbackReason ?? ""), /HTTP 404/);
+        await assert.rejects(
+            () => mcpProd.call("spawn_r2_car", { key: "missing_car" }),
+            /HTTP 404/,
+        );
         stopProd();
 
         const stopDev = installKolmoWebMcp(kolmoWorld, { enableDevBridge: true });
@@ -539,7 +551,7 @@ test("bin/kolmo.mjs mcp starts stdio MCP server and completes JSON-RPC initializ
 
     const parsed = JSON.parse(reply) as { result: { serverInfo: { name: string; version: string } } };
     assert.equal(parsed.result.serverInfo.name, "kolmo-studio");
-    assert.equal(parsed.result.serverInfo.version, "0.22.0");
+    assert.equal(parsed.result.serverInfo.version, "0.23.0");
 });
 
 test("@pinkaphant/kolmo/water exports WaveField, hydrostatics cells, and BuoyancySolver cleanly", () => {
