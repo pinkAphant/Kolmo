@@ -32,23 +32,23 @@ Templates (`--list` to print):
 
 ## Release Pipeline (`@khr3/core` → `@pinkaphant/kolmo` → `create-kolmo`)
 
-Publish packages in strict upstream-first order so every scaffolded `npx` template resolves live npm versions on a cold cache:
+Publish packages in strict upstream-first order — waiting for each `npm publish` to succeed on `https://registry.npmjs.org` **before** testing/pushing downstream dependents — so every scaffolded `npx` template and GitHub Actions CI run resolves live npm versions on a cold cache:
 
 1. **`@khr3/core` (`../khr3`)**:
    ```bash
    cd ../khr3
    npm run typecheck && npm test && npm run build
-   git commit -am "feat(core): ... (vX.Y.Z)" && git tag vX.Y.Z && git push origin main --tags
    npm publish --access public
+   git commit -am "feat(core): ... (vX.Y.Z)" && git tag vX.Y.Z && git push origin main --tags
    ```
 2. **`@pinkaphant/kolmo` (`.` — includes unified `./templates/` + `./bin/kolmo.mjs`)**:
    ```bash
    npm run typecheck && npm test && npm run build && npm run pack:dry
-   git commit -am "feat: Kolmo vX.Y.Z" && git tag vX.Y.Z && git push origin main --tags
    npm publish --access public
+   git commit -am "feat: Kolmo vX.Y.Z" && git tag vX.Y.Z && git push origin main --tags
    ```
 3. **`@pinkaphant/create-kolmo` + unscoped `create-kolmo` (`../create-kolmo`)**:
-   Keep `./templates/` synced with `../create-kolmo/templates/`, then run the dual publisher (which runs `npm test` across all 6 templates and publishes both scoped `@pinkaphant/create-kolmo` and unscoped `create-kolmo` from an isolated temp staging directory without dirtying `package.json`):
+   Keep `./templates/` synced with `../create-kolmo/templates/`, then run the dual publisher (`npm run release:both` sets `CREATE_KOLMO_TEST_REGISTRY=1` to verify all 6 templates install from the **live npm registry** without local tarball overrides, and publishes both scoped `@pinkaphant/create-kolmo` and unscoped `create-kolmo` cleanly):
    ```bash
    cd ../create-kolmo
    npm run release:both
