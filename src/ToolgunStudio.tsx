@@ -1,5 +1,4 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import * as THREE from "three";
 import { createAssetVault, resolveVaultBaseUrl, type VaultAssetEntry } from "@khr3/assets";
 import { loadKhrGlb, type KhrAssetBundle } from "@khr3/core";
@@ -48,7 +47,6 @@ const TOOLGUN_MODES: readonly ToolgunMode[] = ["spawn", "c12", "suika", "shatter
 export interface ToolgunStudioProps {
     readonly open: boolean;
     readonly onClose: () => void;
-    readonly portalTarget: HTMLElement | null;
     readonly world: World;
     readonly mode: ToolgunMode;
     readonly onModeChange: (mode: ToolgunMode) => void;
@@ -229,7 +227,6 @@ function GatePreviewCanvas({
 export default function ToolgunStudio({
     open,
     onClose,
-    portalTarget,
     world,
     mode,
     onModeChange,
@@ -498,9 +495,8 @@ export default function ToolgunStudio({
 
     const vehicles = world.query(vehicleSimQuery);
     const props = world.query(assemblySimQuery);
-    const host = portalTarget ?? document.body;
 
-    return createPortal(
+    return (
         <div
             style={S_BACKDROP}
             onKeyDown={(e) => {
@@ -1097,7 +1093,6 @@ export default function ToolgunStudio({
                     </div>
                 ) : null}
             </div>
-        </div>,
-        host,
+        </div>
     );
 }

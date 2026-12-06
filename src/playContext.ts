@@ -7,6 +7,7 @@ import type { BodySocketId } from "@khr3/body";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import type { KolmoDriverKeys } from "./ecs/index.js";
+import type { ToolgunStudioProps } from "./ToolgunStudio.js";
 import type { WaterSurface } from "./water.js";
 import { useBuoyancy, type PhysicsClock } from "./water-react.js";
 
@@ -39,6 +40,8 @@ export interface PlayContextValue {
     /** Allows `[Tab]` `<ToolgunStudio>` Asset Gate to swap the live `<Actor>` `.glb` bundle on the fly. */
     readonly actorOverrideBundle: KhrAssetBundle | null;
     readonly setActorOverrideBundle: (bundle: KhrAssetBundle | null) => void;
+    /** Mounts `<ToolgunStudio>` in `Game.tsx`'s `react-dom` tree outside R3F's `<Canvas>` reconciler. */
+    readonly setToolgunStudioProps: (props: ToolgunStudioProps | null) => void;
     readonly getViewModelSocket: (id: BodySocketId) => THREE.Group | null;
     readonly triggerWeaponRecoil: () => void;
 }

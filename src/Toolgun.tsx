@@ -17,11 +17,6 @@ import { shatterGeometryIntoOctants, type ShatterShard } from "./shatter.js";
 import { DEFAULT_SUIKA_TIERS, SuikaBody, SuikaMergeArbiter } from "./suika.js";
 import { C12_MODULE_METRES, type KolmoC12PieceKind } from "./world.js";
 import { KolmoAssetBoundary, ToolgunTrait, typingTarget, useClonedKhrBundle, usePlay } from "./playContext.js";
-import type { ToolgunStudioProps } from "./ToolgunStudio.js";
-
-const LazyToolgunStudio = React.lazy(async () => import("./ToolgunStudio.js")) as React.LazyExoticComponent<
-    React.ComponentType<ToolgunStudioProps>
->;
 
 export type ToolgunMode = "spawn" | "c12" | "suika" | "shatter" | "decal" | "inspect";
 
@@ -748,6 +743,47 @@ export function Toolgun({
         };
     }, [actorRef, gl, camera, scene, rapier, rapierWorld, decalPool, play.cameraColliderMeshes, session.mode]);
 
+    const closeStudio = useCallback(() => setStudioOpen(false), []);
+
+    useEffect(() => {
+        if (!studioOpen) {
+            play.setToolgunStudioProps(null);
+            return;
+        }
+        play.setToolgunStudioProps({
+            open: true,
+            onClose: closeStudio,
+            world,
+            mode,
+            onModeChange: setMode,
+            armedAsset,
+            onArmAsset: setArmedAsset,
+            onMountActorBundle: play.setActorOverrideBundle,
+            onEquipHeldBundle: setHeldOverrideBundle,
+            c12Piece,
+            onC12PieceChange: setC12Piece,
+            yawStep,
+            onYawStepChange: setYawStep,
+            suikaTier,
+            onSuikaTierChange: setSuikaTier,
+            onClearWorldSpawns: clearWorldSpawns,
+        });
+    }, [
+        studioOpen,
+        closeStudio,
+        world,
+        mode,
+        armedAsset,
+        play.setActorOverrideBundle,
+        play.setToolgunStudioProps,
+        c12Piece,
+        yawStep,
+        suikaTier,
+        clearWorldSpawns,
+    ]);
+
+    useEffect(() => () => play.setToolgunStudioProps(null), [play.setToolgunStudioProps]);
+
     const effectiveHeldBundle = heldOverrideBundle ?? initialHeldBundle ?? null;
     const isVehGhost = mode === "spawn" && armedAsset?.kind === "vehicle";
 
@@ -834,30 +870,6 @@ export function Toolgun({
                     <mesh geometry={item.shard.geometry} material={item.material} castShadow receiveShadow />
                 </RigidBody>
             ))}
-
-            {studioOpen ? (
-                <React.Suspense fallback={null}>
-                    <LazyToolgunStudio
-                        open={studioOpen}
-                        onClose={() => setStudioOpen(false)}
-                        portalTarget={play.overlayHostRef.current}
-                        world={world}
-                        mode={mode}
-                        onModeChange={setMode}
-                        armedAsset={armedAsset}
-                        onArmAsset={setArmedAsset}
-                        onMountActorBundle={play.setActorOverrideBundle}
-                        onEquipHeldBundle={setHeldOverrideBundle}
-                        c12Piece={c12Piece}
-                        onC12PieceChange={setC12Piece}
-                        yawStep={yawStep}
-                        onYawStepChange={setYawStep}
-                        suikaTier={suikaTier}
-                        onSuikaTierChange={setSuikaTier}
-                        onClearWorldSpawns={clearWorldSpawns}
-                    />
-                </React.Suspense>
-            ) : null}
         </>
     );
 }

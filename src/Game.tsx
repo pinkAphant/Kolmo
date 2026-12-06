@@ -18,6 +18,7 @@ import { compileKolmogorovCarBundle } from "./cars/index.js";
 import { loadVaultGlbBundle } from "./vault/index.js";
 import { KolmoWebMcpRegistrar, takePreloadedVaultBundle, useKolmoMcpStore, type McpSpawnedVaultAsset } from "./mcp/index.js";
 import { C12SinglePiece } from "./Settlement.js";
+import type { ToolgunStudioProps } from "./ToolgunStudio.js";
 import { Vehicle } from "./Vehicle.js";
 import { Prop } from "./Prop.js";
 import {
@@ -38,6 +39,8 @@ const LazyEcctrlCameraControls = React.lazy(async () => {
     const mod = await import("@pinkaphant/ecctrl/camera");
     return { default: mod.EcctrlCameraControls };
 });
+
+const LazyToolgunStudio = React.lazy(async () => import("./ToolgunStudio.js"));
 
 const VIEWMODEL_SOCKET_OFFSETS: Record<BodySocketId, [number, number, number]> = {
     Socket_Hand_R: [0.22, -0.18, -0.44],
@@ -387,6 +390,7 @@ export function Game({
 }: GameProps): React.JSX.Element {
     const [activeSky, setActiveSky] = useState<KolmoSky>(skybox);
     const [actorOverrideBundle, setActorOverrideBundle] = useState<KhrAssetBundle | null>(null);
+    const [toolgunStudioProps, setToolgunStudioProps] = useState<ToolgunStudioProps | null>(null);
     const sky = SKY_PALETTE[activeSky];
     const camRef = useRef<EcctrlCameraControlsHandle | null>(null);
     const waterRef = useRef<ActiveWaterState | null>(null);
@@ -437,6 +441,7 @@ export function Game({
             overlayHostRef,
             actorOverrideBundle,
             setActorOverrideBundle,
+            setToolgunStudioProps,
             getViewModelSocket: (id: BodySocketId) => socketGroups[id] ?? null,
             triggerWeaponRecoil: () => {
                 recoilRef.current.velZ += 0.42;
@@ -486,6 +491,11 @@ export function Game({
                 </React.Suspense>
             </Canvas>
             <div ref={overlayHostRef} style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 120 }} />
+            {toolgunStudioProps ? (
+                <React.Suspense fallback={null}>
+                    <LazyToolgunStudio {...toolgunStudioProps} />
+                </React.Suspense>
+            ) : null}
         </WorldProvider>
     );
 }
