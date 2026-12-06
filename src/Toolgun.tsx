@@ -60,6 +60,9 @@ const _snapEz = new THREE.Vector3();
 const _snapMat = new THREE.Matrix4();
 const _snapQuat = new THREE.Quaternion();
 const _ghostQuat = new THREE.Quaternion();
+const _sampleGroundPoint: [number, number, number] = [0, 0, 0];
+const _sampleGroundNormal: [number, number, number] = [0, 1, 0];
+const _sampleForwardXZ: [number, number, number] = [0, 0, 1];
 
 /**
  * Computes an orthonormal right-handed $SO(3)$ surface-tangent spawn pose (`+Y` normal, `+Z` forward)
@@ -71,6 +74,7 @@ export function computeToolgunSnapPose(
     groundNormal: readonly [number, number, number],
     forwardXZ: readonly [number, number, number],
     kind: "vehicle" | "prop",
+    out?: ToolgunSnapPose,
 ): ToolgunSnapPose {
     _snapEy.set(groundNormal[0], groundNormal[1], groundNormal[2]);
     if (_snapEy.lengthSq() < 1e-6) _snapEy.set(0, 1, 0);
@@ -97,34 +101,51 @@ export function computeToolgunSnapPose(
 
     const spawnLift = kind === "vehicle" ? 0.68 : 0.05;
     const ghostLift = 0.025;
-    return {
-        spawnPosition: [
-            groundPoint[0] + _snapEy.x * spawnLift,
-            groundPoint[1] + _snapEy.y * spawnLift,
-            groundPoint[2] + _snapEy.z * spawnLift,
-        ],
-        spawnQuaternion: [_snapQuat.x, _snapQuat.y, _snapQuat.z, _snapQuat.w],
-        ghostPosition: [
-            groundPoint[0] + _snapEy.x * ghostLift,
-            groundPoint[1] + _snapEy.y * ghostLift,
-            groundPoint[2] + _snapEy.z * ghostLift,
-        ],
-        ghostQuaternion: [_ghostQuat.x, _ghostQuat.y, _ghostQuat.z, _ghostQuat.w],
+    const target = out ?? {
+        spawnPosition: [0, 0, 0],
+        spawnQuaternion: [0, 0, 0, 1],
+        ghostPosition: [0, 0, 0],
+        ghostQuaternion: [0, 0, 0, 1],
     };
+    target.spawnPosition[0] = groundPoint[0] + _snapEy.x * spawnLift;
+    target.spawnPosition[1] = groundPoint[1] + _snapEy.y * spawnLift;
+    target.spawnPosition[2] = groundPoint[2] + _snapEy.z * spawnLift;
+    target.spawnQuaternion[0] = _snapQuat.x;
+    target.spawnQuaternion[1] = _snapQuat.y;
+    target.spawnQuaternion[2] = _snapQuat.z;
+    target.spawnQuaternion[3] = _snapQuat.w;
+    target.ghostPosition[0] = groundPoint[0] + _snapEy.x * ghostLift;
+    target.ghostPosition[1] = groundPoint[1] + _snapEy.y * ghostLift;
+    target.ghostPosition[2] = groundPoint[2] + _snapEy.z * ghostLift;
+    target.ghostQuaternion[0] = _ghostQuat.x;
+    target.ghostQuaternion[1] = _ghostQuat.y;
+    target.ghostQuaternion[2] = _ghostQuat.z;
+    target.ghostQuaternion[3] = _ghostQuat.w;
+    return target;
 }
 
 let _cachedDownRay: RAPIER.Ray | null = null;
 
-function sampleToolgunGround(
+export function sampleToolgunGround(
     actorRef: React.RefObject<EcctrlHandle | null>,
     camera: THREE.Camera | undefined,
     rapier: typeof RAPIER,
     rapierWorld: RAPIER.World,
     kind: "vehicle" | "prop",
+    out?: ToolgunSnapPose,
 ): ToolgunSnapPose {
     const actor = actorRef.current;
     if (!actor) {
-        return computeToolgunSnapPose([0, 0.72, 0], [0, 1, 0], [0, 0, 1], kind);
+        _sampleGroundPoint[0] = 0;
+        _sampleGroundPoint[1] = 0.72;
+        _sampleGroundPoint[2] = 0;
+        _sampleGroundNormal[0] = 0;
+        _sampleGroundNormal[1] = 1;
+        _sampleGroundNormal[2] = 0;
+        _sampleForwardXZ[0] = 0;
+        _sampleForwardXZ[1] = 0;
+        _sampleForwardXZ[2] = 1;
+        return computeToolgunSnapPose(_sampleGroundPoint, _sampleGroundNormal, _sampleForwardXZ, kind, out);
     }
     if (camera) {
         camera.getWorldDirection(spawnForward);
@@ -148,7 +169,6 @@ function sampleToolgunGround(
     let nz = 0;
 
     const actorBody = isLiveRapierBody(rapierWorld, actor.body) ? actor.body : null;
-    const actorHandleId = actorBody?.handle;
     const rayY = actor.currPos.y + 4.0;
     if (!_cachedDownRay) {
         _cachedDownRay = new rapier.Ray({ x: px, y: rayY, z: pz }, { x: 0, y: -1, z: 0 });
@@ -161,11 +181,10 @@ function sampleToolgunGround(
         _cachedDownRay,
         18.0,
         true,
+        rapier.QueryFilterFlags.EXCLUDE_SENSORS,
         undefined,
         undefined,
-        undefined,
-        undefined,
-        (col) => !col.isSensor() && col.parent()?.handle !== actorHandleId,
+        actorBody ?? undefined,
     );
     if (hit && hit.normal.y > 0.25) {
         gy = rayY - hit.timeOfImpact;
@@ -174,7 +193,16 @@ function sampleToolgunGround(
         nz = hit.normal.z;
     }
 
-    return computeToolgunSnapPose([px, gy, pz], [nx, ny, nz], [spawnForward.x, 0, spawnForward.z], kind);
+    _sampleGroundPoint[0] = px;
+    _sampleGroundPoint[1] = gy;
+    _sampleGroundPoint[2] = pz;
+    _sampleGroundNormal[0] = nx;
+    _sampleGroundNormal[1] = ny;
+    _sampleGroundNormal[2] = nz;
+    _sampleForwardXZ[0] = spawnForward.x;
+    _sampleForwardXZ[1] = 0;
+    _sampleForwardXZ[2] = spawnForward.z;
+    return computeToolgunSnapPose(_sampleGroundPoint, _sampleGroundNormal, _sampleForwardXZ, kind, out);
 }
 
 function ToolgunHeldItem({
@@ -321,11 +349,17 @@ export function Toolgun({ src, actorRef, defaultArmedAsset, ghostPreview = true 
     const assetRef = useRef(defaultArmedAsset);
     assetRef.current = defaultArmedAsset;
     const ghostRef = useRef<THREE.Mesh | null>(null);
+    const ghostPoseRef = useRef<ToolgunSnapPose>({
+        spawnPosition: [0, 0, 0],
+        spawnQuaternion: [0, 0, 0, 1],
+        ghostPosition: [0, 0, 0],
+        ghostQuaternion: [0, 0, 0, 1],
+    });
 
     useFrame(() => {
         const g = ghostRef.current;
         if (!g || !ghostPreview || session.mode !== "foot") return;
-        const snap = sampleToolgunGround(actorRef, camera, rapier, rapierWorld, assetRef.current.kind);
+        const snap = sampleToolgunGround(actorRef, camera, rapier, rapierWorld, assetRef.current.kind, ghostPoseRef.current);
         g.position.set(snap.ghostPosition[0], snap.ghostPosition[1], snap.ghostPosition[2]);
         g.quaternion.set(snap.ghostQuaternion[0], snap.ghostQuaternion[1], snap.ghostQuaternion[2], snap.ghostQuaternion[3]);
     });

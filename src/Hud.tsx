@@ -31,22 +31,33 @@ function createHudScratch(): PilotLiveTelemetry {
     };
 }
 
-function formatHudStrings(
-    world: World,
-    scratch: PilotLiveTelemetry,
-    smoothSpeed: number,
-    smoothRpm: number,
-): {
+interface FormattedHudStrings {
     modeLabel: string;
     speedText: string;
     rpmGearText: string;
     controlsText: string;
     showCrosshair: boolean;
-    throttlePct: number;
-} {
+}
+
+function createFormattedHudStrings(): FormattedHudStrings {
+    return {
+        modeLabel: "FPS FOOT",
+        speedText: "0.0 KM/H",
+        rpmGearText: "ON FOOT",
+        controlsText: "[V] View / [N] day",
+        showCrosshair: true,
+    };
+}
+
+export function formatHudStrings(
+    world: World,
+    live: PilotLiveTelemetry,
+    smoothSpeed: number,
+    smoothRpm: number,
+    out: FormattedHudStrings,
+): FormattedHudStrings {
     const session = world.get(WorldSessionTrait);
     const persp = (session?.perspective ?? "fps").toUpperCase();
-    const live = readPilotTelemetry(world, scratch);
     const armed = world.has(ToolgunTrait) ? world.get(ToolgunTrait)?.armedName ?? "" : "";
     const sky = world.has(SkyTrait) ? world.get(SkyTrait)?.sky ?? "day" : "day";
 
@@ -73,9 +84,13 @@ function formatHudStrings(
     const gun = armed && live.mode === "foot" ? ` / [T/RMB] ${armed}` : "";
     const controlsText = `[V] View / [N] ${sky}${lightsTag}${gun}`;
     const showCrosshair = (session?.mode ?? "foot") === "foot" && (session?.perspective ?? "fps") === "fps";
-    const throttlePct = Math.max(0, Math.min(100, Math.round(Math.abs(live.throttle) * 100)));
 
-    return { modeLabel, speedText, rpmGearText, controlsText, showCrosshair, throttlePct };
+    out.modeLabel = modeLabel;
+    out.speedText = speedText;
+    out.rpmGearText = rpmGearText;
+    out.controlsText = controlsText;
+    out.showCrosshair = showCrosshair;
+    return out;
 }
 
 /**
@@ -85,6 +100,7 @@ function formatHudStrings(
  */
 function UiKitHud({ world }: { readonly world: World }): React.JSX.Element {
     const scratch = useMemo(createHudScratch, []);
+    const formatted = useMemo(createFormattedHudStrings, []);
     const smoothState = useRef({ speed: 0, rpm: 0, throttlePct: 0 });
     const signals = useMemo(
         () => ({
@@ -105,7 +121,7 @@ function UiKitHud({ world }: { readonly world: World }): React.JSX.Element {
         damp(smoothState.current, "rpm", live.rpm, 0.08, dt);
         damp(smoothState.current, "throttlePct", Math.abs(live.throttle) * 100, 0.06, dt);
 
-        const next = formatHudStrings(world, scratch, smoothState.current.speed, smoothState.current.rpm);
+        const next = formatHudStrings(world, live, smoothState.current.speed, smoothState.current.rpm, formatted);
         signals.modeSig.value = next.modeLabel;
         signals.speedKmhSig.value = next.speedText;
         signals.rpmGearSig.value = next.rpmGearText;
@@ -173,6 +189,7 @@ function DomSignalHud({ world }: { readonly world: World }): React.JSX.Element {
     const nodeRef = useRef<HTMLDivElement | null>(null);
     const xhairRef = useRef<HTMLDivElement | null>(null);
     const scratch = useMemo(createHudScratch, []);
+    const formatted = useMemo(createFormattedHudStrings, []);
     const smoothState = useRef({ speed: 0, rpm: 0 });
     const speedSig = useMemo(() => signal("0.0 KM/H"), []);
 
@@ -185,7 +202,7 @@ function DomSignalHud({ world }: { readonly world: World }): React.JSX.Element {
             const live = readPilotTelemetry(world, scratch);
             damp(smoothState.current, "speed", live.speedKmh, 0.08, dt);
             damp(smoothState.current, "rpm", live.rpm, 0.08, dt);
-            const next = formatHudStrings(world, scratch, smoothState.current.speed, smoothState.current.rpm);
+            const next = formatHudStrings(world, live, smoothState.current.speed, smoothState.current.rpm, formatted);
             speedSig.value = next.speedText;
             if (nodeRef.current) {
                 nodeRef.current.textContent = `${next.modeLabel} · ${speedSig.value} · ${next.rpmGearText} · ${next.controlsText}`;

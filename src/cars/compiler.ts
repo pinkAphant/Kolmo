@@ -854,7 +854,7 @@ export async function exportKolmogorovCarGlb(
                 },
                 extras: {
                     role: b.role,
-                    ...(b.breakaway ? { khrBreakaway: b.breakaway } : {}),
+                    ...(b.breakaway ? { breakaway: b.breakaway } : {}),
                 },
             });
         }
@@ -888,13 +888,15 @@ export async function exportKolmogorovCarGlb(
 
     bundle.scene.userData = {
         ...bundle.scene.userData,
-        ecctrlCarTune: bundle.tune,
-        ...(bundle.flightTune ? { ecctrlFlightTune: bundle.flightTune } : {}),
         kolmogorovGene: formatKolmogorovGene(gene),
     };
     bundle.scene.updateMatrixWorld(true);
 
-    const bytes = await exportKhrGlb(bundle.scene, exportNodes);
+    const bytes = await exportKhrGlb(bundle.scene, exportNodes, {
+        tune: bundle.tune,
+        ...(bundle.droneTune ? { droneTune: bundle.droneTune } : {}),
+        ...(bundle.flightTune ? { flightTune: bundle.flightTune } : {}),
+    });
     return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
 }
 

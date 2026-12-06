@@ -29,7 +29,11 @@ export default defineConfig({
       fileName: (_format, entryName) => `${entryName}.js`,
     },
     rollupOptions: {
-      external: (id) => !id.startsWith(".") && !path.isAbsolute(id),
+      external: (id) =>
+        !id.startsWith(".") &&
+        !path.isAbsolute(id) &&
+        id !== "maath" &&
+        !id.startsWith("maath/"),
     },
   },
 });

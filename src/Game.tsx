@@ -274,7 +274,7 @@ function McpSpawnedR2Vehicle({ item }: { readonly item: McpSpawnedR2Car }): Reac
     return <Vehicle id={item.instanceId} label={item.name} bundle={bundle} position={item.position} />;
 }
 
-function McpSceneLayer(): React.JSX.Element {
+export function McpSceneLayer(): React.JSX.Element {
     const world = useWorld();
     const r2Cars = useKolmoMcpStore((s) => s.spawnedR2Cars);
     const geneCars = useKolmoMcpStore((s) => s.spawnedGeneCars);
@@ -317,7 +317,7 @@ function McpSceneLayer(): React.JSX.Element {
         elapsedRef.current += dt;
         sampleAccumRef.current += dt;
         if (sampleAccumRef.current >= 1 / 30) {
-            sampleAccumRef.current = 0;
+            sampleAccumRef.current -= 1 / 30;
             replay.captureWorld(world, elapsedRef.current);
         }
     });
@@ -433,14 +433,14 @@ export function Game({
                     <PhysicsWorld gravity={gravity} {...(timeScale !== undefined ? { timeScale } : {})}>
                         <Bvh firstHitOnly>
                             <PlayContext.Provider value={play}>
+                                {webMcp ? <KolmoWebMcpRegistrar /> : null}
+                                {children}
                                 <PerspectiveAndViewModelRig
                                     camRef={camRef}
                                     socketGroups={socketGroups}
                                     recoilRef={recoilRef}
                                 />
-                                {webMcp ? <KolmoWebMcpRegistrar /> : null}
                                 <McpSceneLayer />
-                                {children}
                                 {dropSpawn ? <ZeroUiDropSpawner world={world} /> : null}
                             </PlayContext.Provider>
                         </Bvh>
