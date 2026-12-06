@@ -1,0 +1,151 @@
+{
+  "name": "@pinkaphant/kolmo",
+  "version": "0.21.0",
+  "description": "Composable Koota ECS pilot/vehicle engine, 86-car R2 vault + BoxCar 3D evolution, UIKit signal HUD, WebMCP + MCP App studio, and Khronos glTF 2.0 scene replay.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "kolmo-mcp": "./dist/mcp-server.js"
+  },
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./autorig": {
+      "types": "./dist/autorig.d.ts",
+      "import": "./dist/autorig.js"
+    },
+    "./cars": {
+      "types": "./dist/cars/index.d.ts",
+      "import": "./dist/cars.js"
+    },
+    "./ecs": {
+      "types": "./dist/ecs/index.d.ts",
+      "import": "./dist/ecs.js"
+    },
+    "./mcp": {
+      "types": "./dist/mcp/index.d.ts",
+      "import": "./dist/mcp.js"
+    },
+    "./mcp-server": {
+      "types": "./dist/mcp/server.d.ts",
+      "import": "./dist/mcp-server.js"
+    },
+    "./radar": {
+      "types": "./dist/radar.d.ts",
+      "import": "./dist/radar.js"
+    },
+    "./replay": {
+      "types": "./dist/replay/index.d.ts",
+      "import": "./dist/replay.js"
+    },
+    "./vault": {
+      "types": "./dist/vault/index.d.ts",
+      "import": "./dist/vault.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "import": "./dist/vite.js"
+    },
+    "./water": {
+      "types": "./dist/water.d.ts",
+      "import": "./dist/water.js"
+    },
+    "./water/gpu": {
+      "types": "./dist/water-gpu.d.ts",
+      "import": "./dist/water-gpu.js"
+    },
+    "./water/react": {
+      "types": "./dist/water-react.d.ts",
+      "import": "./dist/water-react.js"
+    },
+    "./world": {
+      "types": "./dist/world.d.ts",
+      "import": "./dist/world.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "dist",
+    "LICENSE",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@khr3/body": "^0.2.1",
+    "@khr3/c12": "^0.4.0",
+    "@khr3/launchers": "^0.3.1",
+    "@khr3/roads": "^0.1.3",
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@preact/signals-core": "^1.14.5",
+    "@react-three/uikit": "^1.0.78",
+    "maath": "^0.10.8",
+    "zod": "^4.2.0",
+    "zustand": "^5.0.0"
+  },
+  "scripts": {
+    "test": "node --import tsx --test \"test/**/*.test.ts\"",
+    "typecheck": "tsc --noEmit",
+    "build": "node -e \"import('node:fs').then(fs => fs.rmSync('dist',{recursive:true,force:true}))\" && vite build && tsc -p tsconfig.build.json && node -e \"import('node:fs').then(fs => fs.chmodSync('dist/mcp-server.js', 0o755))\"",
+    "prepack": "npm run build >&2",
+    "pack:dry": "npm pack --dry-run"
+  },
+  "peerDependencies": {
+    "@dimforge/rapier3d-compat": "^0.19.2",
+    "@khr3/core": "^0.2.26",
+    "@pinkaphant/ecctrl": ">=2.0.4-beta.13",
+    "@react-three/drei": ">=10.7.7",
+    "@react-three/fiber": "^9.6.1",
+    "@react-three/rapier": "^2.2.0",
+    "@types/three": ">=0.184.0",
+    "koota": "^0.6.6",
+    "react": ">=19.2.0",
+    "react-dom": ">=19.2.0",
+    "three": ">=0.184.0"
+  },
+  "peerDependenciesMeta": {
+    "@react-three/drei": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "@types/three": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@dimforge/rapier3d-compat": "0.19.2",
+    "@khr3/core": "^0.2.26",
+    "@pinkaphant/ecctrl": "2.0.4-beta.13",
+    "@react-three/drei": "^10.7.7",
+    "@react-three/fiber": "^9.6.1",
+    "@react-three/rapier": "^2.2.0",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.2.16",
+    "@types/react-dom": "^19.2.3",
+    "@types/three": "0.184.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "koota": "^0.6.6",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "three": "0.184.0",
+    "tsx": "^4.23.15",
+    "typescript": "^5.8.3",
+    "vite": "^8.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pinkAphant/Kolmo.git"
+  }
+}

@@ -1,0 +1,215 @@
+import React, { createContext, useContext, useEffect, useMemo, useRef, type Ref } from "react";
+import * as THREE from "three";
+import { useAfterPhysicsStep, useBeforePhysicsStep, type RapierRigidBody } from "@react-three/rapier";
+import { trait, type World } from "koota";
+import { cloneKhrBundle, disposeKhrBundle, isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
+import type { BodySocketId } from "@khr3/body";
+import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
+import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
+import type { KolmoDriverKeys } from "./ecs/index.js";
+import { BuoyancyController, type WaterSurface } from "./water.js";
+import type { PhysicsClock } from "./water-react.js";
+
+export type KolmoSky = "day" | "dusk" | "night";
+export const SKY_ORDER: readonly KolmoSky[] = ["day", "dusk", "night"];
+
+export const SKY_PALETTE: Record<KolmoSky, { background: string; ambient: number; sun: number }> = {
+    day: { background: "#87a7c9", ambient: 0.55, sun: 2.1 },
+    dusk: { background: "#c47a4a", ambient: 0.35, sun: 1.2 },
+    night: { background: "#070b14", ambient: 0.12, sun: 0.25 },
+};
+
+export const SkyTrait = trait({ sky: "day" as KolmoSky });
+export const ToolgunTrait = trait({ armedName: "" });
+
+export interface ActiveWaterState {
+    readonly surface: WaterSurface;
+    readonly clock: PhysicsClock;
+}
+
+export interface PlayContextValue {
+    readonly getKeys: () => KolmoDriverKeys;
+    readonly camRef: React.RefObject<EcctrlCameraControlsHandle | null>;
+    readonly waterRef: React.RefObject<ActiveWaterState | null>;
+    readonly getViewModelSocket: (id: BodySocketId) => THREE.Group | null;
+    readonly triggerWeaponRecoil: () => void;
+}
+
+export const PlayContext = createContext<PlayContextValue | null>(null);
+
+export function usePlay(): PlayContextValue {
+    const play = useContext(PlayContext);
+    if (!play) {
+        throw new Error("Kolmo Actor, Vehicle, Prop, Terrain, Water, and Toolgun must render inside <Game>.");
+    }
+    return play;
+}
+
+export function assignHandle<T>(ref: Ref<T> | undefined, value: T | null): void {
+    if (!ref) return;
+    if (typeof ref === "function") ref(value);
+    else (ref as React.MutableRefObject<T | null>).current = value;
+}
+
+/**
+ * StrictMode-safe `cloneKhrBundle` wrapper: defers `disposeKhrBundle` to a microtask so
+ * React 19 StrictMode's synchronous unmount-remount check never marks a live clone disposed.
+ */
+export function useClonedKhrBundle(raw: KhrAssetBundle): KhrAssetBundle {
+    const bundle = useMemo(() => cloneKhrBundle(raw), [raw]);
+    const mountsRef = useRef(0);
+    useEffect(() => {
+        mountsRef.current += 1;
+        return () => {
+            mountsRef.current -= 1;
+            queueMicrotask(() => {
+                if (mountsRef.current === 0) disposeKhrBundle(bundle);
+            });
+        };
+    }, [bundle]);
+    return bundle;
+}
+
+export function usePlayBuoyancy(
+    enabled: boolean,
+    getBody: () => RapierRigidBody | null,
+    getVehicleHandle?: () => EcctrlVehicleHandle | null,
+): void {
+    const play = usePlay();
+    const ctrlRef = useRef<{ controller: BuoyancyController; surface: WaterSurface; clock: PhysicsClock } | null>(null);
+
+    useBeforePhysicsStep((world) => {
+        if (!enabled) return;
+        const water = play.waterRef.current;
+        if (!water) return;
+        const body = getBody();
+        if (!body || !isLiveRapierBody(world, body) || !body.isDynamic()) return;
+        let entry = ctrlRef.current;
+        if (!entry || entry.surface !== water.surface || entry.clock !== water.clock) {
+            entry = {
+                controller: new BuoyancyController({
+                    surface: water.surface,
+                    time: () => water.clock.time,
+                }),
+                surface: water.surface,
+                clock: water.clock,
+            };
+            ctrlRef.current = entry;
+        }
+        entry.controller.beforeStep(world, body);
+        const vh = getVehicleHandle?.() as
+            | (EcctrlVehicleHandle & {
+                  setWaterState?: (state: { submergedFraction: number; nozzleSubmerged: boolean }) => void;
+              })
+            | null
+            | undefined;
+        if (vh && typeof vh.setWaterState === "function") {
+            const sub = entry.controller.stats.submergedFraction;
+            vh.setWaterState({ submergedFraction: sub, nozzleSubmerged: sub > 0.15 });
+        }
+    });
+
+    useAfterPhysicsStep((world) => {
+        if (!enabled) return;
+        const entry = ctrlRef.current;
+        if (!entry) return;
+        const body = getBody();
+        if (!body || !isLiveRapierBody(world, body)) return;
+        entry.controller.afterStep(world, body);
+    });
+}
+
+const pressed = new Set<string>();
+let keyUsers = 0;
+
+export function bindKeys(): () => void {
+    const down = (event: KeyboardEvent): void => {
+        pressed.add(event.code);
+    };
+    const up = (event: KeyboardEvent): void => {
+        pressed.delete(event.code);
+    };
+    const blur = (): void => {
+        pressed.clear();
+    };
+    window.addEventListener("keydown", down);
+    window.addEventListener("keyup", up);
+    window.addEventListener("blur", blur);
+    keyUsers += 1;
+    return () => {
+        keyUsers -= 1;
+        window.removeEventListener("keydown", down);
+        window.removeEventListener("keyup", up);
+        window.removeEventListener("blur", blur);
+        if (keyUsers === 0) pressed.clear();
+    };
+}
+
+export function typingTarget(): boolean {
+    const node = document.activeElement;
+    if (!node) return false;
+    const tag = node.tagName;
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON";
+}
+
+const keysScratch: KolmoDriverKeys = {
+    forward: false,
+    backward: false,
+    leftward: false,
+    rightward: false,
+    jump: false,
+    run: false,
+    brake: false,
+    interact: false,
+    flip: false,
+    toggleView: false,
+    toggleLights: false,
+    yawLeft: false,
+    yawRight: false,
+    descend: false,
+};
+
+export function readKeys(): KolmoDriverKeys {
+    if (typingTarget()) {
+        keysScratch.forward = false;
+        keysScratch.backward = false;
+        keysScratch.leftward = false;
+        keysScratch.rightward = false;
+        keysScratch.jump = false;
+        keysScratch.run = false;
+        keysScratch.brake = false;
+        keysScratch.interact = false;
+        keysScratch.flip = false;
+        keysScratch.toggleView = false;
+        keysScratch.toggleLights = false;
+        keysScratch.yawLeft = false;
+        keysScratch.yawRight = false;
+        keysScratch.descend = false;
+        return keysScratch;
+    }
+    keysScratch.forward = pressed.has("KeyW") || pressed.has("ArrowUp");
+    keysScratch.backward = pressed.has("KeyS") || pressed.has("ArrowDown");
+    keysScratch.leftward = pressed.has("KeyA") || pressed.has("ArrowLeft");
+    keysScratch.rightward = pressed.has("KeyD") || pressed.has("ArrowRight");
+    keysScratch.jump = pressed.has("Space");
+    keysScratch.run = pressed.has("ShiftLeft") || pressed.has("ShiftRight");
+    keysScratch.brake = pressed.has("KeyC");
+    keysScratch.interact = pressed.has("KeyE") || pressed.has("KeyF");
+    keysScratch.flip = pressed.has("KeyR");
+    keysScratch.toggleView = pressed.has("KeyV");
+    keysScratch.toggleLights = pressed.has("KeyL");
+    keysScratch.yawLeft = pressed.has("KeyQ");
+    keysScratch.yawRight = pressed.has("KeyZ");
+    keysScratch.descend = pressed.has("ControlLeft") || pressed.has("ControlRight");
+    return keysScratch;
+}
+
+export function syncSkyTrait(world: World, sky: KolmoSky): void {
+    if (!world.has(SkyTrait)) {
+        world.add(SkyTrait({ sky }));
+        return;
+    }
+    if (world.get(SkyTrait)?.sky !== sky) {
+        world.set(SkyTrait, { sky });
+    }
+}

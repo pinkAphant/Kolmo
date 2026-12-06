@@ -1,0 +1,831 @@
+import * as THREE from "three";
+import {
+    ATTACHED_PANEL_INTERACTION_GROUPS,
+    computeLumpedMassProps,
+    computeShapeInertia,
+    exportKhrGlb,
+    loadKhrGlb,
+    type EcctrlPropellerTag,
+    type EcctrlWheelTag,
+    type KhrAssetBundle,
+    type KhrBodySpec,
+    type KhrCarConfig,
+    type KhrColliderSpec,
+    type KhrExportNodeSpec,
+    type KhrFlightConfig,
+    type KhrJointSpec,
+    type KhrSocketPose,
+} from "@khr3/core";
+import { solveWheelLoads } from "@khr3/core/vehicle";
+import {
+    formatKolmogorovGene,
+    unpackKolmogorovGene,
+    type KolmogorovCarBlueprint,
+} from "./gene.js";
+import {
+    bakeDriveCurveLuts,
+    unpackKolmogorovDriveTune,
+} from "./curves.js";
+
+export const DERBY_PANEL_ROLES = [
+    "door_fl",
+    "door_fr",
+    "hood",
+    "rear_gate",
+    "bumper_front",
+    "bumper_rear",
+] as const;
+
+export type DerbyPanelRole = (typeof DERBY_PANEL_ROLES)[number];
+
+export interface CompileKolmogorovCarOptions {
+    /** Optional 1-byte CurveLUT torque/steer/split/traction tune override (`0..255`). */
+    readonly tuneByte?: number;
+    /** Multiplier on breakaway latch & sever impulse thresholds (`default: 1.0`; use `0.65` for extra-explosive derby). */
+    readonly armorScale?: number;
+    /** Optional mass override in kg (e.g., from one of the 86 tagged R2 cars). */
+    readonly massKgOverride?: number;
+    /** Optional horsepower override (e.g., from one of the 86 tagged R2 cars). */
+    readonly engineHpOverride?: number;
+    /** Optional max RPM override. */
+    readonly maxRpmOverride?: number;
+    /** Optional display name stamped onto scene. */
+    readonly label?: string;
+}
+
+const HARLEQUIN_PANEL_COLORS: Record<DerbyPanelRole, number> = {
+    door_fl: 0x16a34a,
+    door_fr: 0x0284c7,
+    hood: 0xdc2626,
+    rear_gate: 0xca8a04,
+    bumper_front: 0x52525b,
+    bumper_rear: 0x52525b,
+};
+
+const r2 = (n: number): number => Math.round(n * 100) / 100;
+const r4 = (n: number): number => Math.round(n * 10000) / 10000;
+
+function makePanelMaterial(bp: KolmogorovCarBlueprint, role?: DerbyPanelRole): THREE.MeshStandardMaterial {
+    if (bp.finish === "cad-harlequin" && role) {
+        return new THREE.MeshStandardMaterial({
+            color: HARLEQUIN_PANEL_COLORS[role],
+            roughness: 0.42,
+            metalness: 0.18,
+        });
+    }
+    const roughness = bp.finish === "matte-primer" ? 0.82 : bp.finish === "flat-matte" ? 0.64 : 0.28;
+    const metalness = bp.finish === "factory-gloss" ? 0.32 : 0.12;
+    return new THREE.MeshStandardMaterial({
+        color: bp.bodyColorHex,
+        roughness,
+        metalness,
+    });
+}
+
+function buildBoxColliderSpec(
+    size: [number, number, number],
+    localPosition: [number, number, number],
+    friction = 0.55,
+    restitution = 0.14,
+    collisionGroups?: number,
+): KhrColliderSpec {
+    return {
+        shape: { type: "box", size },
+        localPosition,
+        localQuaternion: [0, 0, 0, 1],
+        friction,
+        restitution,
+        ...(collisionGroups !== undefined ? { collisionGroups } : {}),
+    };
+}
+
+function makeBodySpecFromBoxes(
+    nodeName: string,
+    object: THREE.Object3D,
+    localPosition: [number, number, number],
+    boxes: ReadonlyArray<{ size: [number, number, number]; pos: [number, number, number]; massKg: number }>,
+    joint: KhrJointSpec | null,
+    breakaway?: { latchImpulseNs?: number; breakImpulseNs: number },
+    role: string | null = null,
+): KhrBodySpec {
+    const subBodies: KhrBodySpec[] = boxes.map((bx, i) => {
+        const inertia = computeShapeInertia({ type: "box", size: bx.size }, bx.massKg);
+        return {
+            nodeName: `${nodeName}_part_${i}`,
+            isKinematic: false,
+            mass: bx.massKg,
+            centerOfMass: [0, 0, 0],
+            inertiaDiagonal: inertia,
+            inertiaOrientation: [0, 0, 0, 1],
+            localPosition: bx.pos,
+            localQuaternion: [0, 0, 0, 1],
+            colliders: [],
+            joint: null,
+            object,
+            role: null,
+        };
+    });
+    const lumped = computeLumpedMassProps(subBodies) ?? {
+        mass: 20,
+        com: [0, 0, 0] as [number, number, number],
+        inertia: [2, 2, 2] as [number, number, number],
+        inertiaFrame: [0, 0, 0, 1] as [number, number, number, number],
+    };
+    const colGroup = joint ? ATTACHED_PANEL_INTERACTION_GROUPS : undefined;
+    const colliders = boxes.map((bx) => buildBoxColliderSpec(bx.size, bx.pos, 0.52, 0.15, colGroup));
+
+    return {
+        nodeName,
+        isKinematic: false,
+        hasExplicitMotion: true,
+        hasExplicitCom: true,
+        hasExplicitInertia: true,
+        hasExplicitInertiaOrientation: true,
+        mass: lumped.mass,
+        centerOfMass: lumped.com,
+        inertiaDiagonal: lumped.inertia,
+        inertiaOrientation: lumped.inertiaFrame,
+        localPosition,
+        localQuaternion: [0, 0, 0, 1],
+        colliders,
+        joint,
+        ...(breakaway ? { breakaway } : {}),
+        object,
+        role,
+    };
+}
+
+function buildWheelGroup(bp: KolmogorovCarBlueprint, nodeName: string, isLeft: boolean): THREE.Group {
+    const grp = new THREE.Group();
+    grp.name = nodeName;
+    const r = bp.tireRadiusM;
+    const w = bp.tireWidthM;
+    const sides = bp.wheelPreset === "turbofan" ? 18 : bp.wheelPreset === "beadlock" ? 14 : 16;
+
+    const tireGeo = new THREE.CylinderGeometry(r, r, w, sides, 1);
+    tireGeo.rotateZ(Math.PI * 0.5);
+    const tireMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.88, metalness: 0.05 });
+    const tireMesh = new THREE.Mesh(tireGeo, tireMat);
+    tireMesh.castShadow = true;
+    tireMesh.receiveShadow = true;
+    grp.add(tireMesh);
+
+    const rimRadius = r * (bp.wheelPreset === "steelie" ? 0.58 : bp.wheelPreset === "beadlock" ? 0.54 : 0.66);
+    const rimColor =
+        bp.wheelPreset === "turbofan"
+            ? 0xe4e4e7
+            : bp.wheelPreset === "beadlock"
+              ? 0xd97706
+              : bp.wheelPreset === "five-spoke"
+                ? 0xd4d4d8
+                : 0x52525b;
+    const rimGeo = new THREE.CylinderGeometry(rimRadius, rimRadius, w * 1.03, Math.max(8, sides - 2), 1);
+    rimGeo.rotateZ(Math.PI * 0.5);
+    const rimMat = new THREE.MeshStandardMaterial({ color: rimColor, roughness: 0.35, metalness: 0.68 });
+    grp.add(new THREE.Mesh(rimGeo, rimMat));
+
+    const hubGeo = new THREE.BoxGeometry(0.04, rimRadius * 1.5, rimRadius * 0.28);
+    hubGeo.translate((isLeft ? 1 : -1) * (w * 0.51), 0, 0);
+    const hubMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.45, metalness: 0.55 });
+    grp.add(new THREE.Mesh(hubGeo, hubMat));
+
+    return grp;
+}
+
+/**
+ * Compiles any 32-bit unsigned Kolmogorov Car Gene (`0x00000000..0xFFFFFFFF`) synchronously
+ * into a ready-to-mount `@khr3/core` `KhrAssetBundle` with:
+ * - `Y = 0` tire-crown `ShapeCastWheel` corners (`position[1] = -radius`, `travel = radius + sag`)
+ * - 6 dynamic `KHR_physics_rigid_bodies` breakaway panels (`door_fl`, `door_fr`, `hood`, `rear_gate`, `bumper_front`, `bumper_rear`)
+ * - Footprint-scaled chassis mass, balanced power-to-weight, and 1-byte `CurveLUT` torque/steer/slip curves
+ * - Optional twin rear `6DOF` rocket boosters (`bit 31`)
+ */
+export function compileKolmogorovCarBundle(
+    gene: number,
+    options: CompileKolmogorovCarOptions = {},
+): KhrAssetBundle {
+    const bp = unpackKolmogorovGene(gene);
+    const derivedTuneByte = ((gene >>> 3) ^ (gene >>> 11) ^ (gene >>> 21)) & 0xff;
+    const tuneByte = (options.tuneByte ?? derivedTuneByte) & 0xff;
+    const tune = unpackKolmogorovDriveTune(tuneByte);
+    const luts = bakeDriveCurveLuts(tuneByte);
+    const armorScale = Math.max(0.2, options.armorScale ?? 1.0);
+
+    const scene = new THREE.Group();
+    scene.name = options.label
+        ? `KolmoCar_${options.label.replace(/[^a-zA-Z0-9_-]/g, "_")}`
+        : `KolmoCar_${formatKolmogorovGene(bp.gene)}`;
+
+    const chassisGroup = new THREE.Group();
+    chassisGroup.name = "Chassis";
+    scene.add(chassisGroup);
+
+    const L = bp.lengthM;
+    const W = bp.widthM;
+    const flareOut = bp.fenderFlares ? 0.075 : 0;
+    const effectiveW = W + flareOut * 2;
+    const r = bp.tireRadiusM;
+    const sag = Math.min(0.16, r2(0.08 + bp.rideHeightM * 0.24));
+
+    const groundY = -(2 * r) + sag * 0.35;
+    const yBase = groundY + bp.chassisBottomY + bp.rideHeightM;
+    const sillH = Math.max(0.32, bp.beltlineY - bp.chassisBottomY);
+    const yBelt = yBase + sillH;
+    const cabH = Math.max(0.34, bp.roofY - bp.beltlineY);
+    const yRoof = yBelt + cabH;
+
+    const zFront = L * 0.5;
+    const zRear = -L * 0.5;
+    const zCowl = zFront - bp.hoodLenM;
+    const zCabRear = zCowl - bp.cabLenM;
+
+    const bodyMat = makePanelMaterial(bp);
+    const darkTrimMat = new THREE.MeshStandardMaterial({ color: 0x1f2128, roughness: 0.78, metalness: 0.15 });
+    const glassMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        roughness: 0.14,
+        metalness: 0.55,
+        transparent: true,
+        opacity: 0.72,
+    });
+    const headlampMat = new THREE.MeshStandardMaterial({
+        color: 0xfef3c7,
+        emissive: 0xfde68a,
+        emissiveIntensity: 0.85,
+        roughness: 0.2,
+    });
+    const taillampMat = new THREE.MeshStandardMaterial({
+        color: 0xdc2626,
+        emissive: 0xb91c1c,
+        emissiveIntensity: 0.7,
+        roughness: 0.25,
+    });
+
+    const footprintRatio = (L * effectiveW) / (4.6 * 1.85);
+    const heightRatio = 0.85 + 0.15 * (bp.roofY / 1.55);
+    const baseMassDefault = Math.round((bp.archetype === "pickup" ? 1180 : 1120) * footprintRatio * heightRatio);
+    const chassisCoreMassKg =
+        options.massKgOverride && options.massKgOverride > 200
+            ? Math.max(250, Math.round(options.massKgOverride - 125))
+            : baseMassDefault;
+
+    const underbodyThick = sillH * 0.56;
+    const underbodyY = yBase + underbodyThick * 0.5;
+    const underbodyMesh = new THREE.Mesh(
+        new THREE.BoxGeometry(effectiveW * 0.94, underbodyThick, L * 0.92),
+        darkTrimMat,
+    );
+    underbodyMesh.position.set(0, underbodyY, 0);
+    underbodyMesh.castShadow = true;
+    underbodyMesh.receiveShadow = true;
+    chassisGroup.add(underbodyMesh);
+
+    const fenderH = sillH * 0.92;
+    const fenderW = W * 0.18 + flareOut;
+    for (const side of [-1, 1] as const) {
+        const fender = new THREE.Mesh(
+            new THREE.BoxGeometry(fenderW, fenderH, bp.hoodLenM * 0.96),
+            bodyMat,
+        );
+        fender.position.set(side * (effectiveW * 0.5 - fenderW * 0.5), yBase + fenderH * 0.5, (zFront + zCowl) * 0.5);
+        fender.castShadow = true;
+        fender.receiveShadow = true;
+        chassisGroup.add(fender);
+    }
+
+    const rearWallH = bp.archetype === "pickup" ? sillH * 0.96 : sillH * 0.92;
+    for (const side of [-1, 1] as const) {
+        const qtr = new THREE.Mesh(
+            new THREE.BoxGeometry(fenderW, rearWallH, bp.rearLenM * 0.96),
+            bodyMat,
+        );
+        qtr.position.set(side * (effectiveW * 0.5 - fenderW * 0.5), yBase + rearWallH * 0.5, (zCabRear + zRear) * 0.5);
+        qtr.castShadow = true;
+        qtr.receiveShadow = true;
+        chassisGroup.add(qtr);
+    }
+
+    const rearBedFloor = new THREE.Mesh(
+        new THREE.BoxGeometry(W * 0.72, sillH * 0.35, bp.rearLenM * 0.94),
+        bp.archetype === "pickup" ? darkTrimMat : bodyMat,
+    );
+    rearBedFloor.position.set(0, yBase + sillH * 0.22, (zCabRear + zRear) * 0.5);
+    chassisGroup.add(rearBedFloor);
+
+    const backSlopeCot = 1 / Math.tan((Math.max(20, Math.min(89, bp.backlightDeg)) * Math.PI) / 180);
+    const roofInsetRear = Math.min(bp.cabLenM * 0.42, cabH * backSlopeCot * 0.65);
+    const roofInsetFront = Math.min(bp.cabLenM * 0.32, cabH * 0.52);
+    const roofLen = Math.max(0.42, bp.cabLenM - roofInsetFront - roofInsetRear);
+    const zRoofCenter = zCowl - roofInsetFront - roofLen * 0.5;
+    const cabTopW = W * 0.84;
+
+    const roofMesh = new THREE.Mesh(new THREE.BoxGeometry(cabTopW, 0.08, roofLen), bodyMat);
+    roofMesh.position.set(0, yRoof - 0.04, zRoofCenter);
+    roofMesh.castShadow = true;
+    chassisGroup.add(roofMesh);
+
+    const glassBlock = new THREE.Mesh(
+        new THREE.BoxGeometry(cabTopW * 0.96, cabH * 0.88, bp.cabLenM * 0.86),
+        glassMat,
+    );
+    glassBlock.position.set(0, yBelt + cabH * 0.45, (zCowl + zCabRear) * 0.5);
+    chassisGroup.add(glassBlock);
+
+    for (const side of [-1, 1] as const) {
+        const aPillar = new THREE.Mesh(new THREE.BoxGeometry(0.07, cabH * 1.04, 0.09), bodyMat);
+        aPillar.position.set(side * (cabTopW * 0.47), yBelt + cabH * 0.5, zCowl - roofInsetFront * 0.5);
+        aPillar.rotation.x = 0.42;
+        chassisGroup.add(aPillar);
+
+        const cPillar = new THREE.Mesh(new THREE.BoxGeometry(0.08, cabH * 1.04, 0.11), bodyMat);
+        cPillar.position.set(side * (cabTopW * 0.47), yBelt + cabH * 0.5, zCabRear + roofInsetRear * 0.5);
+        cPillar.rotation.x = -Math.atan2(roofInsetRear, cabH);
+        chassisGroup.add(cPillar);
+    }
+
+    for (const side of [-1, 1] as const) {
+        const hl = new THREE.Mesh(new THREE.BoxGeometry(W * 0.18, 0.11, 0.05), headlampMat);
+        hl.name = side > 0 ? "headlight_l" : "headlight_r";
+        hl.position.set(side * (W * 0.34), yBelt - 0.14, zFront + 0.01);
+        chassisGroup.add(hl);
+
+        const tl = new THREE.Mesh(new THREE.BoxGeometry(W * 0.18, 0.11, 0.05), taillampMat);
+        tl.position.set(side * (W * 0.34), yBelt - 0.16, zRear - 0.01);
+        chassisGroup.add(tl);
+    }
+
+    if (bp.dualExhaust) {
+        for (const side of [-1, 1] as const) {
+            const pipe = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.28, 8), darkTrimMat);
+            pipe.rotation.x = Math.PI * 0.5;
+            pipe.position.set(side * (W * 0.28), yBase + 0.06, zRear - 0.08);
+            chassisGroup.add(pipe);
+        }
+    }
+
+    const chassisBodySpec = makeBodySpecFromBoxes(
+        "Chassis",
+        chassisGroup,
+        [0, 0, 0],
+        [
+            {
+                size: [effectiveW * 0.96, sillH * 0.88, L * 0.92],
+                pos: [0, yBase + sillH * 0.46, 0],
+                massKg: chassisCoreMassKg * 0.78,
+            },
+            {
+                size: [cabTopW * 0.94, cabH * 0.92, bp.cabLenM * 0.88],
+                pos: [0, yBelt + cabH * 0.46, (zCowl + zCabRear) * 0.5],
+                massKg: chassisCoreMassKg * 0.22,
+            },
+        ],
+        null,
+    );
+
+    const bodies: KhrBodySpec[] = [chassisBodySpec];
+    let jointIndex = 0;
+
+    const addBreakawayPanel = (
+        nodeName: DerbyPanelRole,
+        pivot: [number, number, number],
+        boxSize: [number, number, number],
+        boxOffset: [number, number, number],
+        massKg: number,
+        kind: "revolute" | "fixed",
+        axis: [number, number, number],
+        limits: [number, number] | null,
+        latchNs: number,
+        breakNs: number,
+        useTrim = false,
+    ): void => {
+        const pGroup = new THREE.Group();
+        pGroup.name = nodeName;
+        pGroup.position.set(pivot[0], pivot[1], pivot[2]);
+        chassisGroup.add(pGroup);
+
+        const pMesh = new THREE.Mesh(
+            new THREE.BoxGeometry(boxSize[0], boxSize[1], boxSize[2]),
+            useTrim && bp.finish !== "cad-harlequin" ? darkTrimMat : makePanelMaterial(bp, nodeName),
+        );
+        pMesh.position.set(boxOffset[0], boxOffset[1], boxOffset[2]);
+        pMesh.castShadow = true;
+        pMesh.receiveShadow = true;
+        pGroup.add(pMesh);
+
+        const drive =
+            kind === "revolute"
+                ? {
+                      type: "angular" as const,
+                      mode: "force" as const,
+                      positionTarget: 0,
+                      stiffness: 380,
+                      damping: 32,
+                      maxForce: 450,
+                  }
+                : null;
+
+        const jointSpec: KhrJointSpec = {
+            index: jointIndex++,
+            nodeName,
+            connectedNodeName: "Chassis",
+            kind,
+            axis,
+            limits,
+            enableCollision: false,
+            drive,
+            drives: drive ? [drive] : [],
+            anchor1: pivot,
+            anchor2: [0, 0, 0],
+            role: nodeName,
+        };
+
+        bodies.push(
+            makeBodySpecFromBoxes(
+                nodeName,
+                pGroup,
+                pivot,
+                [{ size: boxSize, pos: boxOffset, massKg }],
+                jointSpec,
+                {
+                    latchImpulseNs: Math.round(latchNs * armorScale),
+                    breakImpulseNs: Math.round(breakNs * armorScale),
+                },
+                nodeName,
+            ),
+        );
+    };
+
+    const doorLen = bp.cabLenM * 0.86;
+    const doorH = sillH * 0.86;
+    const doorThick = 0.08;
+    const doorMass = Math.round(22 * (doorLen / 1.4));
+    addBreakawayPanel(
+        "door_fl",
+        [effectiveW * 0.49, yBase + doorH * 0.54, zCowl - 0.05],
+        [doorThick, doorH, doorLen],
+        [0, 0, -doorLen * 0.5],
+        doorMass,
+        "revolute",
+        [0, 1, 0],
+        [0, 1.18],
+        240,
+        920,
+    );
+    addBreakawayPanel(
+        "door_fr",
+        [-effectiveW * 0.49, yBase + doorH * 0.54, zCowl - 0.05],
+        [doorThick, doorH, doorLen],
+        [0, 0, -doorLen * 0.5],
+        doorMass,
+        "revolute",
+        [0, 1, 0],
+        [-1.18, 0],
+        240,
+        920,
+    );
+
+    const hoodW = W * 0.66;
+    const hoodLen = bp.hoodLenM * 0.92;
+    addBreakawayPanel(
+        "hood",
+        [0, yBelt - 0.02, zCowl + 0.04],
+        [hoodW, 0.07, hoodLen],
+        [0, 0, hoodLen * 0.5],
+        Math.round(20 * (hoodLen * hoodW)),
+        "revolute",
+        [-1, 0, 0],
+        [0, 1.08],
+        280,
+        1050,
+    );
+
+    if (bp.archetype === "pickup") {
+        const tgH = sillH * 0.82;
+        addBreakawayPanel(
+            "rear_gate",
+            [0, yBase + 0.12, zRear + 0.04],
+            [W * 0.72, tgH, 0.07],
+            [0, tgH * 0.5, 0],
+            19,
+            "revolute",
+            [-1, 0, 0],
+            [0, 1.52],
+            220,
+            880,
+        );
+    } else {
+        const trunkLen = bp.rearLenM * 0.88;
+        addBreakawayPanel(
+            "rear_gate",
+            [0, yBelt - 0.02, zCabRear - 0.04],
+            [W * 0.68, 0.07, trunkLen],
+            [0, 0, -trunkLen * 0.5],
+            18,
+            "revolute",
+            [1, 0, 0],
+            [0, 1.05],
+            240,
+            940,
+        );
+    }
+
+    const bumperH = Math.max(0.18, sillH * 0.36);
+    addBreakawayPanel(
+        "bumper_front",
+        [0, yBase + bumperH * 0.5, zFront + 0.08],
+        [effectiveW * 0.98, bumperH, 0.16],
+        [0, 0, 0],
+        24,
+        "fixed",
+        [1, 0, 0],
+        null,
+        520,
+        1450,
+        true,
+    );
+    addBreakawayPanel(
+        "bumper_rear",
+        [0, yBase + bumperH * 0.5, zRear - 0.08],
+        [effectiveW * 0.98, bumperH, 0.16],
+        [0, 0, 0],
+        22,
+        "fixed",
+        [1, 0, 0],
+        null,
+        500,
+        1400,
+        true,
+    );
+
+    const allDynamicLumped = computeLumpedMassProps(bodies)!;
+    const totalDynamicMass = allDynamicLumped.mass;
+    const centerOfMass = allDynamicLumped.com;
+
+    const zWheelF = r4(zFront - Math.max(0.58, r * 1.42));
+    const zWheelR = r4(zRear + Math.max(0.58, r * 1.42));
+    const xTrack = r4(effectiveW * 0.5 - bp.tireWidthM * 0.36);
+    const gripFactor = luts.gripFactor;
+
+    const frontWeight =
+        bp.drivetrain === "fwd" ? 1.0 : bp.drivetrain === "rwd" ? 0.0 : tune.splitIdx === 2 ? 0.4 : 0.5;
+    const rearWeight =
+        bp.drivetrain === "rwd" ? 1.0 : bp.drivetrain === "fwd" ? 0.0 : tune.splitIdx === 2 ? 0.6 : 0.5;
+
+    const wheelSpecs: Array<{ name: string; x: number; z: number; front: boolean; left: boolean }> = [
+        { name: "wheel_fl", x: xTrack, z: zWheelF, front: true, left: true },
+        { name: "wheel_fr", x: -xTrack, z: zWheelF, front: true, left: false },
+        { name: "wheel_rl", x: xTrack, z: zWheelR, front: false, left: true },
+        { name: "wheel_rr", x: -xTrack, z: zWheelR, front: false, left: false },
+    ];
+
+    const rawWheels: EcctrlWheelTag[] = wheelSpecs.map((ws) => {
+        const wObj = buildWheelGroup(bp, ws.name, ws.left);
+        wObj.position.set(ws.x, -r, ws.z);
+        scene.add(wObj);
+        const driveWeight = ws.front ? frontWeight : rearWeight;
+        return {
+            nodeName: ws.name,
+            object: wObj,
+            position: [ws.x, -r, ws.z],
+            radius: r,
+            width: bp.tireWidthM,
+            steer: ws.front,
+            drive: driveWeight > 0,
+            brake: true,
+            travel: r4(r + sag),
+            sag,
+            driveTorqueWeight: driveWeight > 0 ? driveWeight : 0,
+            tireGripFactor: gripFactor,
+            maxBrakeTorque: Math.round(totalDynamicMass * 2.4),
+            maxSteeringAngle: 0.62,
+            lngSlipRatioCurveData: luts.lngSlipData,
+            latSlipRatioCurveData: luts.latSlipData,
+        };
+    });
+
+    const solved = solveWheelLoads(rawWheels, totalDynamicMass, centerOfMass);
+    const wheels: EcctrlWheelTag[] = solved.map((sw) => ({
+        ...sw.tag,
+        springK: sw.springK,
+        dampingC: sw.dampingC,
+    }));
+
+    const propellers: EcctrlPropellerTag[] = [];
+    let flightTune: Partial<KhrFlightConfig> | undefined;
+    if (bp.addThrusters) {
+        const podMat = new THREE.MeshStandardMaterial({ color: 0x27272a, roughness: 0.38, metalness: 0.72 });
+        const glowMat = new THREE.MeshStandardMaterial({
+            color: 0x38bdf8,
+            emissive: 0x0284c7,
+            emissiveIntensity: 1.4,
+            roughness: 0.2,
+        });
+        for (const [suffix, sx] of [["l", 1], ["r", -1]] as const) {
+            const pName = `booster_${suffix}`;
+            const pGrp = new THREE.Group();
+            pGrp.name = pName;
+            const px = sx * (W * 0.26);
+            const py = yBase + sillH * 0.62;
+            const pz = zRear - 0.06;
+            pGrp.position.set(px, py, pz);
+            pGrp.quaternion.set(Math.SQRT1_2, 0, 0, Math.SQRT1_2);
+
+            const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.11, 0.28, 10), podMat);
+            pGrp.add(nozzle);
+            const core = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.06, 0.04, 10), glowMat);
+            core.position.set(0, -0.14, 0);
+            pGrp.add(core);
+            chassisGroup.add(pGrp);
+
+            propellers.push({
+                nodeName: pName,
+                object: pGrp,
+                position: [px, py, pz],
+                quaternion: [Math.SQRT1_2, 0, 0, Math.SQRT1_2],
+                maxThrust: Math.round(totalDynamicMass * 6.2),
+                torqueRatio: 0,
+                spinVisual: false,
+                boostMultiplier: 1.45,
+            });
+        }
+        flightTune = {
+            controlMode: "6DOF",
+            rateP: 0,
+            baseControlTorque: 0,
+            linearDamping6DOF: 0,
+        };
+    }
+
+    const hpPerTon = [195, 175, 225, 240][tune.torqueIdx] ?? 195;
+    const engineHorsepower =
+        options.engineHpOverride && options.engineHpOverride > 60
+            ? Math.round(options.engineHpOverride)
+            : Math.round((totalDynamicMass / 1000) * hpPerTon);
+    const carTune: Partial<KhrCarConfig> = {
+        engineHorsepower,
+        engineMaxRPM: options.maxRpmOverride ?? (tune.torqueIdx === 1 ? 5200 : tune.torqueIdx === 3 ? 8200 : 6800),
+        gearRatios: tune.torqueIdx === 1 ? [4.1, 2.55, 1.72, 1.24, 0.94] : [3.55, 2.26, 1.58, 1.18, 0.92],
+        finalDriveRatio: 3.7,
+        transmissionMode: "auto",
+        maxSteerAngle: 0.62,
+        steerRate: 6.5,
+        engineTorqueCurveData: luts.torqueData,
+        steerAngleCurveData: luts.steerData,
+    };
+
+    const sockets: Record<string, [number, number, number]> = {
+        driverSeat: [W * 0.2, yBelt + 0.14, (zCowl + zCabRear) * 0.5 + 0.08],
+        driverExit: [effectiveW * 0.5 + 0.95, Math.max(0.55, yBase + 0.45), (zCowl + zCabRear) * 0.5],
+    };
+    const chassisName = bodies[0]?.object?.name ?? null;
+    const socketPoses: Record<string, KhrSocketPose> = {
+        driverSeat: {
+            name: "driverSeat",
+            position: sockets.driverSeat!,
+            quaternion: [0, 0, 0, 1],
+            parentPartName: chassisName,
+        },
+        driverExit: {
+            name: "driverExit",
+            position: sockets.driverExit!,
+            quaternion: [0, 0, 0, 1],
+            parentPartName: chassisName,
+        },
+    };
+
+    scene.userData = {
+        ...scene.userData,
+        kolmogorovGene: formatKolmogorovGene(bp.gene),
+        kolmogorovTuneByte: tuneByte,
+    };
+    scene.updateMatrixWorld(true);
+
+    return {
+        scene,
+        bodies,
+        wheels,
+        propellers,
+        sockets,
+        socketPoses,
+        totalDynamicMass,
+        centerOfMass,
+        tune: carTune,
+        ...(flightTune ? { flightTune } : {}),
+    };
+}
+
+/**
+ * Exports any 32-bit Kolmogorov Car Gene to a spec-valid Khronos glTF 2.0 `.glb` binary
+ * carrying `KHR_physics_rigid_bodies`, `KHR_implicit_shapes`, `OMI_vehicle_wheel`, and `OMI_vehicle_thruster`.
+ */
+export async function exportKolmogorovCarGlb(
+    gene: number,
+    options: CompileKolmogorovCarOptions = {},
+): Promise<Uint8Array> {
+    const bundle = compileKolmogorovCarBundle(gene, options);
+    const exportNodes: KhrExportNodeSpec[] = [];
+
+    for (const b of bundle.bodies) {
+        if (b.joint === null) {
+            b.colliders.forEach((col, idx) => {
+                const colNode = new THREE.Object3D();
+                colNode.name = `Chassis_Col_${idx}`;
+                colNode.position.fromArray(col.localPosition);
+                colNode.quaternion.fromArray(col.localQuaternion);
+                b.object.add(colNode);
+                if (col.shape.type === "box") {
+                    exportNodes.push({
+                        nodeName: colNode.name,
+                        collider: {
+                            shape: col.shape,
+                            friction: col.friction,
+                            restitution: col.restitution,
+                        },
+                    });
+                }
+            });
+            exportNodes.push({
+                nodeName: b.nodeName,
+                motion: {
+                    isKinematic: false,
+                    mass: b.mass,
+                    centerOfMass: b.centerOfMass,
+                    inertiaDiagonal: b.inertiaDiagonal,
+                    inertiaOrientation: b.inertiaOrientation,
+                },
+            });
+        } else {
+            const firstCol = b.colliders[0];
+            exportNodes.push({
+                nodeName: b.nodeName,
+                motion: {
+                    isKinematic: false,
+                    mass: b.mass,
+                    centerOfMass: b.centerOfMass,
+                    inertiaDiagonal: b.inertiaDiagonal,
+                    inertiaOrientation: b.inertiaOrientation,
+                },
+                ...(firstCol && firstCol.shape.type === "box"
+                    ? {
+                          collider: {
+                              shape: firstCol.shape,
+                              friction: firstCol.friction,
+                              restitution: firstCol.restitution,
+                          },
+                      }
+                    : {}),
+                joint: {
+                    connectedNodeName: b.joint.connectedNodeName,
+                    kind: b.joint.kind,
+                    axis: b.joint.axis,
+                    limits: b.joint.limits,
+                    enableCollision: b.joint.enableCollision,
+                    drive: b.joint.drive,
+                },
+                extras: {
+                    role: b.role,
+                    ...(b.breakaway ? { khrBreakaway: b.breakaway } : {}),
+                },
+            });
+        }
+    }
+
+    for (const w of bundle.wheels) {
+        exportNodes.push({
+            nodeName: w.nodeName,
+            wheel: {
+                radius: w.radius,
+                width: w.width,
+                steering: w.steer,
+                propulsion: w.drive,
+                maxSteeringAngle: w.maxSteeringAngle,
+                suspensionStiffness: w.springK,
+                suspensionDampingCompression: w.dampingC,
+                suspensionDampingRebound: w.dampingC,
+                suspensionTravel: w.travel,
+            },
+            extras: { ecctrlWheel: { ...w, object: undefined } },
+        });
+    }
+
+    for (const p of bundle.propellers) {
+        exportNodes.push({
+            nodeName: p.nodeName,
+            thruster: { maxForce: p.maxThrust },
+            extras: { ecctrlPropeller: { ...p, object: undefined } },
+        });
+    }
+
+    bundle.scene.userData = {
+        ...bundle.scene.userData,
+        ecctrlCarTune: bundle.tune,
+        ...(bundle.flightTune ? { ecctrlFlightTune: bundle.flightTune } : {}),
+        kolmogorovGene: formatKolmogorovGene(gene),
+    };
+    bundle.scene.updateMatrixWorld(true);
+
+    const bytes = await exportKhrGlb(bundle.scene, exportNodes);
+    return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+}
+
+export { loadKhrGlb };

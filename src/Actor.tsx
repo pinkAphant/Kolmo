@@ -1,0 +1,106 @@
+import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { BODY_MOVE_TUNE, BODY_SI, bodyRestCenterY } from "@khr3/body";
+import { Ecctrl, type EcctrlHandle } from "@pinkaphant/ecctrl";
+import { kolmoActions, usePilotDriver, usePilotSession, useWorld, type KolmoPerspectiveMode } from "./ecs/index.js";
+import { assignHandle, usePlay } from "./playContext.js";
+import {
+    loadKolmoCharacter,
+    type KolmoCharacterArchetype,
+    type LoadedKolmoCharacter,
+} from "./character.js";
+
+/** SI 1.75 m standing body dimensions (`@khr3/body` `BODY_SI`: `2*0.50 + 2*0.30 + 0.15 = 1.75 m`, eye `1.62 m`). */
+export const ACTOR_HALF_HEIGHT = BODY_SI.capsuleHalfHeight;
+export const ACTOR_RADIUS = BODY_SI.capsuleRadius;
+export const ACTOR_FLOAT_HEIGHT = BODY_SI.floatHeight;
+export const ACTOR_GROUND_CLEARANCE = bodyRestCenterY(BODY_SI);
+
+export interface ActorProps {
+    readonly position?: [number, number, number];
+    /** Initial camera perspective (`"fps"` by default; toggle live with `[V]`). */
+    readonly view?: KolmoPerspectiveMode;
+    /** Optional character `.glb` URL or preset (`"female"` / `"male"` for `kolmo-{female,male}-tpose.glb`). */
+    readonly modelUrl?: string;
+    readonly characterPreset?: KolmoCharacterArchetype;
+    readonly children?: ReactNode;
+}
+
+const ACTOR_USER_DATA = Object.freeze({ ecctrl: { excludeVehicleRay: true } });
+
+export const Actor = React.forwardRef<EcctrlHandle, ActorProps>(function Actor(
+    { position, view = "fps", modelUrl, characterPreset, children },
+    ref,
+) {
+    const play = usePlay();
+    const world = useWorld();
+    const session = usePilotSession();
+    const ecctrlRef = useRef<EcctrlHandle | null>(null);
+    const [loadedChar, setLoadedChar] = useState<LoadedKolmoCharacter | null>(null);
+
+    const resolvedModelSrc = modelUrl ?? characterPreset ?? null;
+    useEffect(() => {
+        if (!resolvedModelSrc) {
+            setLoadedChar(null);
+            return;
+        }
+        let cancelled = false;
+        loadKolmoCharacter(resolvedModelSrc)
+            .then((c) => {
+                if (!cancelled) setLoadedChar(c);
+            })
+            .catch(() => {
+                if (!cancelled) setLoadedChar(null);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [resolvedModelSrc]);
+
+    useLayoutEffect(() => {
+        kolmoActions(world).setPerspective(view);
+    }, [world, view]);
+
+    const actorEnt = usePilotDriver({
+        ecctrlRef,
+        camCtrlRef: play.camRef,
+        getKeys: play.getKeys,
+    });
+
+    const showAvatar = session.mode === "foot" && session.perspective !== "fps";
+
+    return (
+        <Ecctrl
+            ref={(handle) => {
+                ecctrlRef.current = handle;
+                assignHandle(ref, handle);
+                return actorEnt.attachRef(handle);
+            }}
+            position={position}
+            capsuleHalfHeight={ACTOR_HALF_HEIGHT}
+            capsuleRadius={ACTOR_RADIUS}
+            floatHeight={ACTOR_FLOAT_HEIGHT}
+            maxWalkVel={BODY_MOVE_TUNE.maxWalkVel}
+            maxRunVel={BODY_MOVE_TUNE.maxRunVel}
+            accDeltaTime={BODY_MOVE_TUNE.accDeltaTime}
+            decDeltaTime={BODY_MOVE_TUNE.decDeltaTime}
+            slideGripFactor={BODY_MOVE_TUNE.slideGripFactor}
+            moveImpulsePointOffset={BODY_MOVE_TUNE.moveImpulsePointOffset}
+            airDragFactor={BODY_MOVE_TUNE.airDragFactor}
+            enableToggleRun={BODY_MOVE_TUNE.enableToggleRun}
+            userData={ACTOR_USER_DATA}
+        >
+            {children ? (
+                <group visible={showAvatar}>{children}</group>
+            ) : loadedChar ? (
+                <group visible={showAvatar} position={[0, -ACTOR_GROUND_CLEARANCE + loadedChar.soleOffsetY, 0]}>
+                    <primitive object={loadedChar.scene} dispose={null} />
+                </group>
+            ) : (
+                <mesh castShadow visible={showAvatar}>
+                    <capsuleGeometry args={[ACTOR_RADIUS, ACTOR_HALF_HEIGHT * 2, 2, 8]} />
+                    <meshStandardMaterial color="#c4b49a" />
+                </mesh>
+            )}
+        </Ecctrl>
+    );
+});

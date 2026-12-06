@@ -1,0 +1,417 @@
+import React, { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import * as THREE from "three";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Bvh } from "@react-three/drei";
+import { CuboidCollider, RigidBody } from "@react-three/rapier";
+import { PhysicsWorld, loadKhrGlb, type KhrAssetBundle } from "@khr3/core";
+import { BODY_SI, BODY_SOCKET_IDS, type BodySocketId } from "@khr3/body";
+import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
+import { type World } from "koota";
+import {
+    ActorTrait,
+    WorldProvider,
+    kolmoActions,
+    kolmoWorld,
+    usePilotSession,
+    useWorld,
+    type KolmoPerspectiveMode,
+} from "./ecs/index.js";
+import { compileKolmogorovCarBundle } from "./cars/index.js";
+import { loadR2CarBundle } from "./vault/index.js";
+import { C12_MODULE_METRES, C12_STOREY_METRES, createC12PieceGeometry } from "./world.js";
+import { KolmoWebMcpRegistrar, takePreloadedR2Bundle, useKolmoMcpStore, type McpPlacedC12Module, type McpSpawnedR2Car } from "./mcp/index.js";
+import { Vehicle } from "./Vehicle.js";
+import {
+    PlayContext,
+    SKY_ORDER,
+    SKY_PALETTE,
+    bindKeys,
+    readKeys,
+    syncSkyTrait,
+    type ActiveWaterState,
+    type KolmoSky,
+    type PlayContextValue,
+} from "./playContext.js";
+
+const LazyEcctrlCameraControls = React.lazy(async () => {
+    const mod = await import("@pinkaphant/ecctrl/camera");
+    return { default: mod.EcctrlCameraControls };
+});
+
+const VIEWMODEL_SOCKET_OFFSETS: Record<BodySocketId, [number, number, number]> = {
+    Socket_Hand_R: [0.22, -0.18, -0.44],
+    Socket_Hand_L: [-0.22, -0.18, -0.44],
+    Socket_Head: [0, 0, -0.1],
+    Socket_Back: [0, -0.25, 0.25],
+};
+
+function createViewModelSocketGroups(): Record<BodySocketId, THREE.Group> {
+    const groups = {} as Record<BodySocketId, THREE.Group>;
+    for (const id of BODY_SOCKET_IDS) {
+        const g = new THREE.Group();
+        g.name = id;
+        const off = VIEWMODEL_SOCKET_OFFSETS[id];
+        g.position.set(off[0], off[1], off[2]);
+        if (id === "Socket_Hand_R" || id === "Socket_Hand_L") {
+            g.rotation.set(0, Math.PI, 0);
+        }
+        groups[id] = g;
+    }
+    return groups;
+}
+
+function applyPerspectiveDolly(cam: EcctrlCameraControlsHandle | null, perspective: KolmoPerspectiveMode): void {
+    if (!cam || typeof cam.dollyTo !== "function") return;
+    cam.dollyTo(perspective === "fps" ? BODY_SI.firstPersonDistance : 6.2, false);
+}
+
+interface PerspectiveRigProps {
+    readonly camRef: React.RefObject<EcctrlCameraControlsHandle | null>;
+    readonly socketGroups: Record<BodySocketId, THREE.Group>;
+    readonly recoilRef: React.RefObject<{ z: number; pitch: number; velZ: number; velPitch: number }>;
+}
+
+function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef }: PerspectiveRigProps): React.JSX.Element {
+    const session = usePilotSession();
+    const isFps = session.perspective === "fps";
+    const { gl, events } = useThree();
+    const prevPerspRef = useRef<KolmoPerspectiveMode | null>(null);
+    const vmGroupRef = useRef<THREE.Group | null>(null);
+
+    useEffect(() => {
+        if (prevPerspRef.current === session.perspective) return;
+        prevPerspRef.current = session.perspective;
+        applyPerspectiveDolly(camRef.current, session.perspective);
+        if (!isFps && document.pointerLockElement === gl.domElement) {
+            camRef.current?.unlockPointer?.();
+            document.exitPointerLock?.();
+        }
+    }, [session.perspective, isFps, gl, camRef]);
+
+    useEffect(() => {
+        if (!isFps) return;
+        const lockTarget = events.connected instanceof HTMLElement ? events.connected : gl.domElement;
+        const onPointerDown = (e: PointerEvent): void => {
+            if (e.button === 0 && !document.pointerLockElement) {
+                camRef.current?.lockPointer?.();
+            }
+        };
+        const onKeyDown = (e: KeyboardEvent): void => {
+            if (e.code === "Escape" && document.pointerLockElement) {
+                camRef.current?.unlockPointer?.();
+                document.exitPointerLock?.();
+            }
+        };
+        lockTarget.addEventListener("pointerdown", onPointerDown);
+        window.addEventListener("keydown", onKeyDown);
+        return () => {
+            lockTarget.removeEventListener("pointerdown", onPointerDown);
+            window.removeEventListener("keydown", onKeyDown);
+        };
+    }, [isFps, gl, events, camRef]);
+
+    useFrame((state, rawDt) => {
+        const dt = Math.min(Math.max(rawDt, 0), 0.05);
+        const rec = recoilRef.current;
+        if (rec && dt > 0) {
+            const k = 260;
+            const c = 26;
+            rec.velZ = (rec.velZ - dt * k * rec.z) / (1 + dt * c);
+            rec.z += dt * rec.velZ;
+            rec.velPitch = (rec.velPitch - dt * k * rec.pitch) / (1 + dt * c);
+            rec.pitch += dt * rec.velPitch;
+            if (Math.abs(rec.z) < 1e-5 && Math.abs(rec.velZ) < 1e-4) {
+                rec.z = 0;
+                rec.velZ = 0;
+            }
+            if (Math.abs(rec.pitch) < 1e-5 && Math.abs(rec.velPitch) < 1e-4) {
+                rec.pitch = 0;
+                rec.velPitch = 0;
+            }
+            const hr = socketGroups.Socket_Hand_R;
+            const base = VIEWMODEL_SOCKET_OFFSETS.Socket_Hand_R;
+            hr.position.set(base[0], base[1], base[2] + rec.z);
+            hr.rotation.set(-rec.pitch, Math.PI, 0);
+        }
+        const vm = vmGroupRef.current;
+        if (vm) {
+            vm.position.copy(state.camera.position);
+            vm.quaternion.copy(state.camera.quaternion);
+        }
+    });
+
+    return (
+        <>
+            <LazyEcctrlCameraControls
+                ref={(handle) => {
+                    camRef.current = handle;
+                    if (handle && prevPerspRef.current === null) {
+                        applyPerspectiveDolly(handle, session.perspective);
+                    }
+                }}
+                minDistance={isFps ? BODY_SI.firstPersonDistance : 1.4}
+                maxDistance={isFps ? BODY_SI.firstPersonDistance : 18}
+                smoothTime={isFps ? 0 : 0.08}
+            />
+            <group ref={vmGroupRef} name="KhrBody_ViewModel" visible={isFps && session.mode === "foot"}>
+                {BODY_SOCKET_IDS.map((id) => (
+                    <primitive key={id} object={socketGroups[id]} dispose={null} />
+                ))}
+            </group>
+        </>
+    );
+}
+
+interface DroppedVehicleEntry {
+    readonly key: string;
+    readonly id: string;
+    readonly label: string;
+    readonly template: KhrAssetBundle;
+    readonly position: [number, number, number];
+}
+
+const _dropFwd = new THREE.Vector3();
+const _dropQuat = new THREE.Quaternion();
+
+function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Element {
+    const { gl, camera } = useThree();
+    const [dropped, setDropped] = useState<readonly DroppedVehicleEntry[]>([]);
+    const serialRef = useRef(0);
+
+    useEffect(() => {
+        const spawnGlbFile = async (file: File): Promise<void> => {
+            try {
+                const bytes = await file.arrayBuffer();
+                const bundle = await loadKhrGlb(bytes);
+                const actorEnt = world.queryFirst(ActorTrait);
+                const actor = actorEnt?.isAlive() ? actorEnt.get(ActorTrait)?.handle : null;
+                camera.getWorldDirection(_dropFwd);
+                _dropFwd.y = 0;
+                if (_dropFwd.lengthSq() > 1e-5) _dropFwd.normalize();
+                else {
+                    if (actor) _dropQuat.copy(actor.currQuat);
+                    _dropFwd.set(0, 0, 1).applyQuaternion(_dropQuat);
+                }
+                const basePos = actor ? actor.currPos : camera.position;
+                const pos: [number, number, number] = [
+                    basePos.x + _dropFwd.x * 4.5,
+                    basePos.y + 0.6,
+                    basePos.z + _dropFwd.z * 4.5,
+                ];
+                const n = ++serialRef.current;
+                const cleanName = file.name.replace(/\.[^.]+$/, "");
+                setDropped((prev) => [
+                    ...prev,
+                    { key: `drop-${n}`, id: `drop-${n}`, label: cleanName, template: bundle, position: pos },
+                ]);
+            } catch {
+                // Ignore invalid GLB drops.
+            }
+        };
+
+        const onDragOver = (e: DragEvent): void => e.preventDefault();
+        const onDrop = (e: DragEvent): void => {
+            e.preventDefault();
+            const file = e.dataTransfer?.files?.[0];
+            if (file && /\.(glb|gltf)$/i.test(file.name)) void spawnGlbFile(file);
+        };
+        const dom = gl.domElement;
+        dom.addEventListener("dragover", onDragOver);
+        dom.addEventListener("drop", onDrop);
+        return () => {
+            dom.removeEventListener("dragover", onDragOver);
+            dom.removeEventListener("drop", onDrop);
+        };
+    }, [gl, camera, world]);
+
+    return (
+        <>
+            {dropped.map((d) => (
+                <Vehicle key={d.key} id={d.id} label={d.label} bundle={d.template} position={d.position} />
+            ))}
+        </>
+    );
+}
+
+function McpSpawnedR2Vehicle({ item }: { readonly item: McpSpawnedR2Car }): React.JSX.Element | null {
+    const [bundle, setBundle] = useState<KhrAssetBundle | null>(() => takePreloadedR2Bundle(item.instanceId) ?? null);
+    useEffect(() => {
+        if (bundle) return;
+        let cancelled = false;
+        loadR2CarBundle(item.carKey, { tuneByteOverride: item.tuneByte })
+            .then((res) => {
+                if (!cancelled) {
+                    setBundle(res.bundle);
+                    useKolmoMcpStore.getState().updateR2CarLoadStatus(item.instanceId, res.source, res.fallbackReason);
+                }
+            })
+            .catch(() => undefined);
+        return () => {
+            cancelled = true;
+        };
+    }, [bundle, item.instanceId, item.carKey, item.tuneByte]);
+    if (!bundle) return null;
+    return <Vehicle id={item.instanceId} label={item.name} bundle={bundle} position={item.position} />;
+}
+
+function McpC12Module({ item }: { readonly item: McpPlacedC12Module }): React.JSX.Element {
+    const geo = useMemo(() => createC12PieceGeometry(item.kind), [item.kind]);
+    useEffect(() => () => geo.dispose(), [geo]);
+    const rotY = (item.yawStep * Math.PI) / 6;
+    const isWall = item.kind === "Wall" || item.kind === "Doorway";
+    return (
+        <RigidBody type="fixed" colliders={false} position={item.position} rotation={[0, rotY, 0]}>
+            <CuboidCollider
+                args={[C12_MODULE_METRES * 0.5, isWall ? C12_STOREY_METRES * 0.5 : 0.14, isWall ? 0.11 : C12_MODULE_METRES * 0.5]}
+                position={[0, isWall ? C12_STOREY_METRES * 0.5 : 0, 0]}
+            />
+            <mesh geometry={geo} castShadow receiveShadow>
+                <meshStandardMaterial color="#e8e3d9" roughness={0.72} metalness={0.08} />
+            </mesh>
+        </RigidBody>
+    );
+}
+
+function McpSceneLayer(): React.JSX.Element {
+    const world = useWorld();
+    const r2Cars = useKolmoMcpStore((s) => s.spawnedR2Cars);
+    const geneCars = useKolmoMcpStore((s) => s.spawnedGeneCars);
+    const c12Modules = useKolmoMcpStore((s) => s.placedC12Modules);
+    const tuneVersion = useKolmoMcpStore((s) => s.curveTune.version);
+    const activeTuneByte = useKolmoMcpStore((s) => s.curveTune.tuneByte);
+    const replay = useKolmoMcpStore((s) => s.replay);
+    const elapsedRef = useRef(0);
+    const sampleAccumRef = useRef(0);
+
+    const compiledGenes = useMemo(
+        () =>
+            geneCars.map((g) => ({
+                item: g,
+                bundle: compileKolmogorovCarBundle(g.gene, {
+                    tuneByte: tuneVersion > 0 ? activeTuneByte : g.tuneByte,
+                    armorScale: g.armorScale,
+                }),
+            })),
+        [geneCars, tuneVersion, activeTuneByte],
+    );
+
+    useFrame((_, rawDelta) => {
+        const dt = Math.min(Math.max(rawDelta, 0), 0.1);
+        elapsedRef.current += dt;
+        sampleAccumRef.current += dt;
+        if (sampleAccumRef.current >= 1 / 30) {
+            sampleAccumRef.current = 0;
+            replay.captureWorld(world, elapsedRef.current);
+        }
+    });
+
+    return (
+        <>
+            {r2Cars.map((car) => (
+                <McpSpawnedR2Vehicle key={car.instanceId} item={car} />
+            ))}
+            {compiledGenes.map(({ item, bundle }) => (
+                <Vehicle
+                    key={item.instanceId}
+                    id={item.instanceId}
+                    label={`Gene ${item.geneHex}`}
+                    bundle={bundle}
+                    position={item.position}
+                />
+            ))}
+            {c12Modules.map((mod) => (
+                <McpC12Module key={mod.instanceId} item={mod} />
+            ))}
+        </>
+    );
+}
+
+export interface GameProps {
+    readonly skybox?: KolmoSky;
+    readonly world?: World;
+    readonly gravity?: [number, number, number];
+    readonly timeScale?: number | React.RefObject<number>;
+    /** Opt-in sandbox `.glb` canvas drag-and-drop (`default: false`). */
+    readonly dropSpawn?: boolean;
+    /** Register W3C WebMCP (`navigator.modelContext`) tools + Vite bridge sync (`default: true`). */
+    readonly webMcp?: boolean;
+    readonly children?: ReactNode;
+}
+
+export function Game({
+    skybox = "day",
+    world = kolmoWorld,
+    gravity = [0, -9.81, 0],
+    timeScale,
+    dropSpawn = false,
+    webMcp = true,
+    children,
+}: GameProps): React.JSX.Element {
+    const [activeSky, setActiveSky] = useState<KolmoSky>(skybox);
+    const sky = SKY_PALETTE[activeSky];
+    const camRef = useRef<EcctrlCameraControlsHandle | null>(null);
+    const waterRef = useRef<ActiveWaterState | null>(null);
+    const socketGroups = useMemo(() => createViewModelSocketGroups(), []);
+    const recoilRef = useRef({ z: 0, pitch: 0, velZ: 0, velPitch: 0 });
+
+    useEffect(() => {
+        setActiveSky(skybox);
+    }, [skybox]);
+
+    useEffect(() => {
+        syncSkyTrait(world, activeSky);
+    }, [world, activeSky]);
+
+    useEffect(() => {
+        const onKeyDown = (event: KeyboardEvent): void => {
+            if (event.code === "KeyN" && !event.repeat && document.activeElement?.tagName !== "INPUT") {
+                setActiveSky((prev) => SKY_ORDER[(SKY_ORDER.indexOf(prev) + 1) % SKY_ORDER.length]!);
+            }
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, []);
+
+    const play = useMemo<PlayContextValue>(
+        () => ({
+            getKeys: readKeys,
+            camRef,
+            waterRef,
+            getViewModelSocket: (id: BodySocketId) => socketGroups[id] ?? null,
+            triggerWeaponRecoil: () => {
+                recoilRef.current.velZ += 0.42;
+                recoilRef.current.velPitch += 1.35;
+            },
+        }),
+        [socketGroups],
+    );
+
+    useEffect(() => bindKeys(), []);
+
+    return (
+        <WorldProvider world={world}>
+            <Canvas shadows dpr={[1, 2]} camera={{ fov: 70, near: 0.04, far: 1400, position: [0, 6, 14] }}>
+                <color attach="background" args={[sky.background]} />
+                <ambientLight intensity={sky.ambient} />
+                <directionalLight position={[40, 60, 24]} intensity={sky.sun} castShadow />
+                <React.Suspense fallback={null}>
+                    <PhysicsWorld gravity={gravity} {...(timeScale !== undefined ? { timeScale } : {})}>
+                        <Bvh firstHitOnly>
+                            <PlayContext.Provider value={play}>
+                                <PerspectiveAndViewModelRig
+                                    camRef={camRef}
+                                    socketGroups={socketGroups}
+                                    recoilRef={recoilRef}
+                                />
+                                {webMcp ? <KolmoWebMcpRegistrar /> : null}
+                                <McpSceneLayer />
+                                {children}
+                                {dropSpawn ? <ZeroUiDropSpawner world={world} /> : null}
+                            </PlayContext.Provider>
+                        </Bvh>
+                    </PhysicsWorld>
+                </React.Suspense>
+            </Canvas>
+        </WorldProvider>
+    );
+}
