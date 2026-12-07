@@ -484,7 +484,7 @@ function ClonedHeldToolgun({
 export interface ToolgunProps {
     readonly src?: string;
     readonly bundle?: KhrAssetBundle;
-    readonly actorRef: React.RefObject<EcctrlHandle | null>;
+    readonly actorRef?: React.RefObject<EcctrlHandle | null>;
     readonly defaultArmedAsset?: KolmoArmedAsset;
     readonly defaultMode?: ToolgunMode;
     /** Show a `#38bdf8` `0.20`-opacity ghost snap preview pad on foot (`default: true`). */
@@ -496,12 +496,13 @@ const NOOP_RAYCAST = (): null => null;
 export function Toolgun({
     src,
     bundle: initialHeldBundle,
-    actorRef,
+    actorRef: propActorRef,
     defaultArmedAsset,
     defaultMode = "spawn",
     ghostPreview = true,
 }: ToolgunProps): React.JSX.Element {
     const play = usePlay();
+    const actorRef = propActorRef ?? play.actorRef;
     const world = useWorld();
     const session = usePilotSession();
     const gl = useThree((s) => s.gl);

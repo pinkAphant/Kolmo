@@ -1,4 +1,4 @@
-# `@pinkaphant/kolmo` (`0.24.0`)
+# `@pinkaphant/kolmo` (`0.24.1`)
 
 `[1, 1, 1]` SI Koota ECS pilot/vehicle 3D physics game engine, 20-byte dyadic vehicle damage, BVH barycentric decals, 2-stage Voronoi glass fracture, `[Tab]` `<ToolgunStudio>` Asset Gate, live `@khr3/assets` R2 vault client, 6 `npx` game templates, `@react-three/uikit` + `@preact/signals-core` HUD, W3C WebMCP + MCP App Studio, and Khronos glTF 2.0 replay.
 
@@ -48,7 +48,7 @@ export default function App() {
 
 ## Modules
 
-- `@pinkaphant/kolmo` — `<Game>`, `<Actor>`, `<Vehicle>`, `<Prop>`, `<Terrain>`, `<RoadRibbon>`, `<Settlement>`, `<C12HingedDoorLeaf>`, `<C12SinglePiece>`, `<Water>`, `<Toolgun>`, `<Hud actorId />`, `<Radar>`, and `512x512` `THREE.NearestFilter` Bayer-dithered textures.
+- `@pinkaphant/kolmo` — `<Game>`, `<Actor>`, `<Vehicle>`, `<Prop>`, `<Terrain>`, `<RoadRibbon>`, `<Settlement>`, `<C12HingedDoorLeaf>`, `<C12SinglePiece>`, `<Water>`, `<Toolgun>`, `<Hud actorId />`, `<Radar>`, `cloneDeformableVehicleGeometries`, `deformVehicleSceneAndRefitDecals`, `flushDirtyVehicleDamage`, and `512x512` `THREE.NearestFilter` Bayer-dithered textures.
 - `@pinkaphant/kolmo/ecs` — `ActorSessionTrait`, `commitActorSession`, `findActorById`, `readPilotTelemetry`, 20-byte `VehicleDamageTrait` + `DamageDirty` + `dirtyVehicleDamageQuery`, `PersistentPartTrait`, `usePilotDriver`, `usePilotSession`.
 - `@pinkaphant/kolmo/decals` — `DecalRingMesh` (zero-GC 64-slot / 1024-tri `MeshBVH.shapecast` + barycentric `refit`), `getOrAttachDecalRingMesh`, `KolmoDecalPool`, `createKolmoImpactDecalTexture`.
 - `@pinkaphant/kolmo/shatter` — Stage 1 `applyLaminatedGlassShader` + `stampLaminatedGlassCrack`, Stage 2 `fractureGlassPaneVoronoi` + `GlassShardPool`, `shatterGeometryIntoOctants`, `splitGlbSheetToBundles`, `decimateClusterMesh`.

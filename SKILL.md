@@ -1,9 +1,9 @@
 ---
 name: kolmo
-description: Build 3D driving, walking, physics, ocean, decal, shatter, and Toolgun sandbox games with @pinkaphant/kolmo@^0.24.0, @khr3/core@^0.3.2, @pinkaphant/ecctrl@2.0.4-beta.14, and three@^0.184.0.
+description: Build 3D driving, walking, physics, ocean, decal, shatter, and Toolgun sandbox games with @pinkaphant/kolmo@^0.24.1, @khr3/core@^0.3.2, @pinkaphant/ecctrl@2.0.4-beta.14, and three@^0.184.0.
 ---
 
-# `@pinkaphant/kolmo` Skill (`0.24.0`)
+# `@pinkaphant/kolmo` Skill (`0.24.1`)
 
 ## Engine Contracts
 1. **`[1, 1, 1]` SI `.glb` Assets (`1.0 = 1 m`, `+Y` up, `+Z` forward):**
@@ -30,7 +30,7 @@ description: Build 3D driving, walking, physics, ocean, decal, shatter, and Tool
 ## Damage, Barycentric Decals & Voronoi Shatter Recipes
 - **20-Byte Vehicle Damage (`@pinkaphant/kolmo/ecs` + `@khr3/core`):**
   1. In Rapier `onContactForce`, call `ratchetVehicleImpact` to update ONLY the 20-byte (`5 x uint32`) `VehicleDamageTrait` (`w0..w4`) and tag `DamageDirty`.
-  2. In `useFrame`, query `dirtyVehicleDamageQuery` (O(1) 0.000 ms skip on quiet frames), run `deformMeshPositionsDyadic` (`2^-7 m` snap), recompute normals, call `boundsTree?.refit()`, refit child `DecalRingMesh` (`ring.refit(mesh)`), and remove `DamageDirty`.
+  2. In `useFrame`, call `flushDirtyVehicleDamage(world)` (queries `dirtyVehicleDamageQuery` with O(1) 0.000 ms skip on quiet frames, runs `deformVehicleSceneAndRefitDecals` across cloned `VehicleDeformTarget`s + `restPivot` on `2^-7 m`, recomputes normals, calls `boundsTree?.refit()`, refits child `DecalRingMesh`, and clears `DamageDirty`). Always isolate per-instance geometries with `cloneDeformableVehicleGeometries(bundle)`.
 - **BVH Barycentric Decals (`@pinkaphant/kolmo/decals`):**
   - `getOrAttachDecalRingMesh(mesh)` creates a zero-GC 64-slot / 1024-tri `DecalRingMesh` (`MeshBVH.shapecast` + 6-plane OBB clip, `DECAL_MAX_GRAZE_COS = cos(75 deg)`).
   - Stamp via `ring.stamp(mesh, worldPoint, worldNormal)` or `KolmoDecalPool`; refit after dyadic deformation via `ring.refit(mesh)`.
@@ -39,7 +39,7 @@ description: Build 3D driving, walking, physics, ocean, decal, shatter, and Tool
   - Stage 2: `fractureGlassPaneVoronoi(options)` + `GlassShardPool` (`0.008 m` extruded Voronoi shards tagged `ECCTRL_EXCLUDE_RAY_USERDATA`).
 
 ## Multi-Actor ECS (`@pinkaphant/kolmo/ecs`)
-- `ActorSessionTrait`, `commitActorSession(world, actorId, patch)`, `findActorById(world, actorId)`, `readPilotTelemetry(world, actorId)`, `PersistentPartTrait`.
+- `ActorSessionTrait`, `commitActorSession(world, actorEnt, patch)`, `findActorById(world, actorId)`, `readPilotTelemetry(world, out, actor)`, `PersistentPartTrait`.
 
 ## CLI & Scaffold
 ```bash

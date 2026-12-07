@@ -4,6 +4,7 @@ import type { RapierRigidBody } from "@react-three/rapier";
 import { trait, type World } from "koota";
 import { cloneKhrBundle, disposeKhrBundle, type KhrAssetBundle } from "@khr3/core";
 import type { BodySocketId } from "@khr3/body";
+import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import type { KolmoDriverKeys } from "./ecs/index.js";
@@ -30,6 +31,7 @@ export interface ActiveWaterState {
 
 export interface PlayContextValue {
     readonly getKeys: () => KolmoDriverKeys;
+    readonly actorRef: React.MutableRefObject<EcctrlHandle | null>;
     readonly camRef: React.RefObject<EcctrlCameraControlsHandle | null>;
     readonly waterRef: React.RefObject<ActiveWaterState | null>;
     /** Mutable array passed directly to `<EcctrlCameraControls colliderMeshes={...} />` so terrain/roads block camera ground-clipping. */

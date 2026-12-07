@@ -366,7 +366,7 @@ test("built-in npx kolmo CLI scaffolds all 6 templates + lonedrive alias directl
                 dependencies: Record<string, string>;
             };
             assert.equal(pkg.name, `app-${tpl}`);
-            assert.equal(pkg.dependencies["@pinkaphant/kolmo"], "^0.24.0");
+            assert.equal(pkg.dependencies["@pinkaphant/kolmo"], "^0.24.1");
             assert.equal(pkg.dependencies["@khr3/core"], "^0.3.2");
             assert.ok(fs.existsSync(path.join(target, ".mcp.json")));
         }
@@ -551,7 +551,7 @@ test("bin/kolmo.mjs mcp starts stdio MCP server and completes JSON-RPC initializ
 
     const parsed = JSON.parse(reply) as { result: { serverInfo: { name: string; version: string } } };
     assert.equal(parsed.result.serverInfo.name, "kolmo-studio");
-    assert.equal(parsed.result.serverInfo.version, "0.23.0");
+    assert.equal(parsed.result.serverInfo.version, "0.24.1");
 });
 
 test("@pinkaphant/kolmo/water exports WaveField, hydrostatics cells, and BuoyancySolver cleanly", () => {

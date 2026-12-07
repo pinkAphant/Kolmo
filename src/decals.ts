@@ -345,14 +345,19 @@ export class DecalRingMesh extends THREE.Mesh {
                 // Strict backface & grazing rejection so 20 mm thin doors never bleed onto inner walls
                 if (_triNrm.dot(nL) < DECAL_MAX_GRAZE_COS) return false;
 
-                // Project triangle vertices into OBB projector coordinates
-                const pts = [tri.a, tri.b, tri.c];
-                for (let k = 0; k < 3; k++) {
-                    _rel.subVectors(pts[k]!, localPoint);
-                    _polyA[k * 3] = _rel.dot(_uAxis);
-                    _polyA[k * 3 + 1] = _rel.dot(_vAxis);
-                    _polyA[k * 3 + 2] = _rel.dot(nL);
-                }
+                // Project triangle vertices into OBB projector coordinates (zero allocations)
+                _rel.subVectors(tri.a, localPoint);
+                _polyA[0] = _rel.dot(_uAxis);
+                _polyA[1] = _rel.dot(_vAxis);
+                _polyA[2] = _rel.dot(nL);
+                _rel.subVectors(tri.b, localPoint);
+                _polyA[3] = _rel.dot(_uAxis);
+                _polyA[4] = _rel.dot(_vAxis);
+                _polyA[5] = _rel.dot(nL);
+                _rel.subVectors(tri.c, localPoint);
+                _polyA[6] = _rel.dot(_uAxis);
+                _polyA[7] = _rel.dot(_vAxis);
+                _polyA[8] = _rel.dot(nL);
 
                 // 6-plane Sutherland-Hodgman OBB clipping
                 let cnt = clipPolygonAxis(_polyA, 3, _polyB, 0, -hx, true);
@@ -373,12 +378,12 @@ export class DecalRingMesh extends THREE.Mesh {
                 if (Math.abs(denom) < 1e-16) return false;
                 const invDenom = 1 / denom;
 
-                // Fan-triangulate clipped polygon (0, i, i+1)
+                // Fan-triangulate clipped polygon (0, i, i+1) with zero per-triangle allocations
                 for (let i = 1; i < cnt - 1; i++) {
                     if (stagedVerts + 3 > this.maxVerts) break;
-                    const fanIdx = [0, i, i + 1];
                     for (let f = 0; f < 3; f++) {
-                        const pOff = fanIdx[f]! * 3;
+                        const vertSlot = f === 0 ? 0 : i + f - 1;
+                        const pOff = vertSlot * 3;
                         const px = _polyA[pOff]!;
                         const py = _polyA[pOff + 1]!;
                         const pz = _polyA[pOff + 2]!;

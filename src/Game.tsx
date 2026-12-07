@@ -5,6 +5,7 @@ import { Bvh } from "@react-three/drei";
 import { disposeKhrBundle, type KhrAssetBundle } from "@khr3/core";
 import { PhysicsWorld } from "@khr3/core/react";
 import { BODY_SI, BODY_SOCKET_IDS, type BodySocketId } from "@khr3/body";
+import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 import { type World } from "koota";
 import {
@@ -393,6 +394,7 @@ export function Game({
     const [actorOverrideBundle, setActorOverrideBundle] = useState<KhrAssetBundle | null>(null);
     const [toolgunStudioProps, setToolgunStudioProps] = useState<ToolgunStudioProps | null>(null);
     const sky = SKY_PALETTE[activeSky];
+    const actorRef = useRef<EcctrlHandle | null>(null);
     const camRef = useRef<EcctrlCameraControlsHandle | null>(null);
     const waterRef = useRef<ActiveWaterState | null>(null);
     const overlayHostRef = useRef<HTMLDivElement | null>(null);
@@ -435,6 +437,7 @@ export function Game({
     const play = useMemo<PlayContextValue>(
         () => ({
             getKeys: readKeys,
+            actorRef,
             camRef,
             waterRef,
             cameraColliderMeshes,

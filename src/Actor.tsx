@@ -139,6 +139,7 @@ function MountedActor({ position, view, bundle, forwardedRef, children }: Mounte
     const handleRef = useCallback(
         (handle: EcctrlHandle | null) => {
             ecctrlRef.current = handle;
+            play.actorRef.current = handle;
             if (handle && session.mode !== "foot" && isLiveRapierBody(rapierWorld, handle.body) && handle.body.isEnabled()) {
                 handle.resetMovement?.();
                 handle.body.setLinvel(_zeroVec, false);
@@ -150,11 +151,12 @@ function MountedActor({ position, view, bundle, forwardedRef, children }: Mounte
             if (!handle) return;
             return () => {
                 if (ecctrlRef.current === handle) ecctrlRef.current = null;
+                if (play.actorRef.current === handle) play.actorRef.current = null;
                 extCleanup?.();
                 entCleanup?.();
             };
         },
-        [forwardedRef, actorEnt, session.mode, rapierWorld],
+        [forwardedRef, actorEnt, session.mode, rapierWorld, play.actorRef],
     );
 
     const showAvatar = session.mode === "foot" && session.perspective !== "fps";

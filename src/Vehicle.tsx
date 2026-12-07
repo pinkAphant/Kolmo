@@ -58,8 +58,13 @@ const _meshRelPos = new THREE.Vector3();
 const _partPivotScratch: [number, number, number] = [0, 0, 0];
 const _deformOpts = { partPivotInVehicle: _partPivotScratch };
 
-const vehicleSceneByEntity = new Map<Entity, THREE.Object3D>();
-const wheelNamesByScene = new WeakMap<THREE.Object3D, ReadonlySet<string>>();
+export interface VehicleDeformTarget {
+    readonly object: THREE.Object3D;
+    readonly restPivot?: readonly [number, number, number];
+}
+
+const vehicleTargetsByEntity = new Map<Entity, readonly VehicleDeformTarget[]>();
+const wheelNamesByTarget = new WeakMap<THREE.Object3D, ReadonlySet<string>>();
 const restPositionsByGeometry = new WeakMap<THREE.BufferGeometry, Float32Array>();
 
 function isWheelSubtree(
@@ -74,6 +79,37 @@ function isWheelSubtree(
         if (cur === root) break;
     }
     return false;
+}
+
+/**
+ * Clones every deformable (non-wheel, non-decal) mesh `BufferGeometry` in `bundle.scene` and
+ * all jointed `bundle.bodies` so multiple vehicle instances never share mutable vertex buffers.
+ */
+export function cloneDeformableVehicleGeometries(
+    bundle: Pick<KhrAssetBundle, "scene" | "bodies" | "wheels">,
+): THREE.BufferGeometry[] {
+    const wheelNames = new Set(bundle.wheels.map((w) => w.nodeName));
+    const cloned: THREE.BufferGeometry[] = [];
+    const seenRoots = new Set<THREE.Object3D>();
+    const cloneRoot = (root: THREE.Object3D) => {
+        if (seenRoots.has(root)) return;
+        seenRoots.add(root);
+        root.traverse((obj) => {
+            if (!(obj as THREE.Mesh).isMesh || isBarycentricDecalRing(obj)) return;
+            if (isWheelSubtree(obj, root, wheelNames)) return;
+            const mesh = obj as THREE.Mesh;
+            if (!mesh.geometry) return;
+            const copy = mesh.geometry.clone();
+            mesh.geometry = copy;
+            cloned.push(copy);
+        });
+    };
+    cloneRoot(bundle.scene);
+    for (let i = 0; i < bundle.bodies.length; i++) {
+        const b = bundle.bodies[i]!;
+        if (b.joint) cloneRoot(b.object);
+    }
+    return cloned;
 }
 
 export interface BarycentricDecalRingLike extends THREE.Mesh {
@@ -116,76 +152,88 @@ export function applyVehicleContactForce(
 }
 
 /**
- * Applies dyadic `2^-7 m` sheet-metal crumple deformation to all non-decal meshes in `scene`,
+ * Applies dyadic `2^-7 m` sheet-metal crumple deformation to all non-wheel, non-decal meshes
+ * across `sceneOrTargets` (including detached `ArticulatedPartBody` roots with their `restPivot`),
  * recomputes vertex normals & refits any `three-mesh-bvh` `boundsTree`, and refits any
  * child `DecalRingMesh` via `refitBarycentricDecals`.
  */
 export function deformVehicleSceneAndRefitDecals(
-    scene: THREE.Object3D,
+    sceneOrTargets: THREE.Object3D | readonly VehicleDeformTarget[],
     dmg: VehicleDamageWords,
     restMap: WeakMap<THREE.BufferGeometry, Float32Array> = restPositionsByGeometry,
-    skipWheelNames: ReadonlySet<string> | undefined = wheelNamesByScene.get(scene),
+    skipWheelNames?: ReadonlySet<string>,
 ): number {
     let totalMoved = 0;
-    scene.updateMatrixWorld(true);
-    _invSceneRoot.copy(scene.matrixWorld).invert();
-    scene.traverse((obj) => {
-        if (!(obj as THREE.Mesh).isMesh || isBarycentricDecalRing(obj)) return;
-        if (isWheelSubtree(obj, scene, skipWheelNames)) return;
-        const mesh = obj as THREE.Mesh;
-        const geom = mesh.geometry as THREE.BufferGeometry & {
-            boundsTree?: { refit: () => void };
-        };
-        const posAttr = geom.getAttribute("position") as THREE.BufferAttribute | undefined;
-        if (!posAttr || !(posAttr.array instanceof Float32Array)) return;
+    const targets: readonly VehicleDeformTarget[] = Array.isArray(sceneOrTargets)
+        ? sceneOrTargets
+        : [{ object: sceneOrTargets as THREE.Object3D }];
 
-        let rest = restMap.get(geom);
-        if (!rest) {
-            rest = new Float32Array(posAttr.array);
-            restMap.set(geom, rest);
-        }
+    for (let ti = 0; ti < targets.length; ti++) {
+        const target = targets[ti]!;
+        const root = target.object;
+        const restPivot = target.restPivot;
+        const wheelSet = skipWheelNames ?? wheelNamesByTarget.get(root);
+        root.updateMatrixWorld(true);
+        _invSceneRoot.copy(root.matrixWorld).invert();
 
-        _meshRelPos.setFromMatrixPosition(mesh.matrixWorld).applyMatrix4(_invSceneRoot);
-        _partPivotScratch[0] = _meshRelPos.x;
-        _partPivotScratch[1] = _meshRelPos.y;
-        _partPivotScratch[2] = _meshRelPos.z;
+        root.traverse((obj) => {
+            if (!(obj as THREE.Mesh).isMesh || isBarycentricDecalRing(obj)) return;
+            if (isWheelSubtree(obj, root, wheelSet)) return;
+            const mesh = obj as THREE.Mesh;
+            const geom = mesh.geometry as THREE.BufferGeometry & {
+                boundsTree?: { refit: () => void };
+            };
+            const posAttr = geom.getAttribute("position") as THREE.BufferAttribute | undefined;
+            if (!posAttr || !(posAttr.array instanceof Float32Array)) return;
 
-        const deformed = posAttr.array as Float32Array;
-        const moved = deformMeshPositionsDyadic(rest, deformed, dmg, _deformOpts);
-        if (moved === 0) return;
-
-        totalMoved += moved;
-        posAttr.needsUpdate = true;
-        geom.computeVertexNormals();
-        geom.computeBoundingBox();
-        geom.computeBoundingSphere();
-        geom.boundsTree?.refit();
-
-        const meshIndex = geom.index ? (geom.index.array as ArrayLike<number>) : null;
-        for (let i = 0; i < mesh.children.length; i++) {
-            const child = mesh.children[i]!;
-            if (child instanceof DecalRingMesh) {
-                child.refit(mesh);
-                continue;
+            let rest = restMap.get(geom);
+            if (!rest) {
+                rest = new Float32Array(posAttr.array);
+                restMap.set(geom, rest);
             }
-            if (!isBarycentricDecalRing(child) || child.activeVertexCount <= 0) continue;
-            const decalPos = child.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
-            if (!decalPos || !(decalPos.array instanceof Float32Array)) continue;
-            const decalNorm = child.geometry.getAttribute("normal") as THREE.BufferAttribute | undefined;
-            const decalNormArr = decalNorm && decalNorm.array instanceof Float32Array ? decalNorm.array : null;
-            refitBarycentricDecals(
-                deformed,
-                meshIndex,
-                decalPos.array,
-                decalNormArr,
-                child.srcTriIndices,
-                child.srcBarycentrics,
-                child.activeVertexCount,
-            );
-            decalPos.needsUpdate = true;
-            if (decalNorm) decalNorm.needsUpdate = true;
-        }
-    });
+
+            _meshRelPos.setFromMatrixPosition(mesh.matrixWorld).applyMatrix4(_invSceneRoot);
+            _partPivotScratch[0] = _meshRelPos.x + (restPivot?.[0] ?? 0);
+            _partPivotScratch[1] = _meshRelPos.y + (restPivot?.[1] ?? 0);
+            _partPivotScratch[2] = _meshRelPos.z + (restPivot?.[2] ?? 0);
+
+            const deformed = posAttr.array as Float32Array;
+            const moved = deformMeshPositionsDyadic(rest, deformed, dmg, _deformOpts);
+            if (moved === 0) return;
+
+            totalMoved += moved;
+            posAttr.needsUpdate = true;
+            geom.computeVertexNormals();
+            geom.computeBoundingBox();
+            geom.computeBoundingSphere();
+            geom.boundsTree?.refit();
+
+            const meshIndex = geom.index ? (geom.index.array as ArrayLike<number>) : null;
+            for (let i = 0; i < mesh.children.length; i++) {
+                const child = mesh.children[i]!;
+                if (child instanceof DecalRingMesh) {
+                    child.refit(mesh);
+                    continue;
+                }
+                if (!isBarycentricDecalRing(child) || child.activeVertexCount <= 0) continue;
+                const decalPos = child.geometry.getAttribute("position") as THREE.BufferAttribute | undefined;
+                if (!decalPos || !(decalPos.array instanceof Float32Array)) continue;
+                const decalNorm = child.geometry.getAttribute("normal") as THREE.BufferAttribute | undefined;
+                const decalNormArr = decalNorm && decalNorm.array instanceof Float32Array ? decalNorm.array : null;
+                refitBarycentricDecals(
+                    deformed,
+                    meshIndex,
+                    decalPos.array,
+                    decalNormArr,
+                    child.srcTriIndices,
+                    child.srcBarycentrics,
+                    child.activeVertexCount,
+                );
+                decalPos.needsUpdate = true;
+                if (decalNorm) decalNorm.needsUpdate = true;
+            }
+        });
+    }
     return totalMoved;
 }
 
@@ -196,7 +244,10 @@ export function deformVehicleSceneAndRefitDecals(
  */
 export function flushDirtyVehicleDamage(
     world: World,
-    resolveScene: (vehicleEnt: Entity) => THREE.Object3D | null | undefined = (e) => vehicleSceneByEntity.get(e),
+    resolveTargets: (
+        vehicleEnt: Entity,
+    ) => THREE.Object3D | readonly VehicleDeformTarget[] | null | undefined = (e) =>
+        vehicleTargetsByEntity.get(e),
     restMap: WeakMap<THREE.BufferGeometry, Float32Array> = restPositionsByGeometry,
 ): number {
     const dirty = world.query(dirtyVehicleDamageQuery);
@@ -204,9 +255,9 @@ export function flushDirtyVehicleDamage(
     for (let i = 0; i < dirty.length; i++) {
         const ent = dirty[i]!;
         const dmg = ent.get(VehicleDamageTrait);
-        const scene = resolveScene(ent);
-        if (dmg && scene) {
-            deformVehicleSceneAndRefitDecals(scene, dmg, restMap);
+        const targets = resolveTargets(ent);
+        if (dmg && targets) {
+            deformVehicleSceneAndRefitDecals(targets, dmg, restMap);
         }
         if (ent.isAlive() && ent.has(DamageDirty)) {
             ent.remove(DamageDirty);
@@ -452,6 +503,14 @@ function MountedVehicle({
         preserveNearestTextures(bundle.scene, false);
         return ensureVehicleHeadlights(bundle);
     }, [bundle]);
+    const clonedGeos = useMemo(() => cloneDeformableVehicleGeometries(bundle), [bundle]);
+    useEffect(() => {
+        return () => {
+            for (let i = 0; i < clonedGeos.length; i++) {
+                clonedGeos[i]!.dispose();
+            }
+        };
+    }, [clonedGeos]);
     const vehicleRef = useRef<EcctrlVehicleHandle | null>(null);
     const jointsRef = useRef<KhrVehicleJointsHandle | null>(null);
     const doorDetentMapRef = useRef(new Map<string, DoorDetentState>());
@@ -470,18 +529,30 @@ function MountedVehicle({
     usePlayBuoyancy(buoyant, getBody, getVehicle);
 
     const wheelNames = useMemo(() => new Set(bundle.wheels.map((w) => w.nodeName)), [bundle.wheels]);
+    const deformTargets = useMemo<readonly VehicleDeformTarget[]>(() => {
+        const out: VehicleDeformTarget[] = [{ object: bundle.scene }];
+        for (let i = 0; i < bundle.bodies.length; i++) {
+            const b = bundle.bodies[i]!;
+            if (b.joint && b.object !== bundle.scene) {
+                out.push({ object: b.object, restPivot: b.localPosition });
+            }
+        }
+        return out;
+    }, [bundle]);
 
     useEffect(() => {
         const ent = vehEnt.current;
         if (!ent) return;
-        vehicleSceneByEntity.set(ent, bundle.scene);
-        wheelNamesByScene.set(bundle.scene, wheelNames);
+        vehicleTargetsByEntity.set(ent, deformTargets);
+        for (let i = 0; i < deformTargets.length; i++) {
+            wheelNamesByTarget.set(deformTargets[i]!.object, wheelNames);
+        }
         return () => {
-            if (vehicleSceneByEntity.get(ent) === bundle.scene) {
-                vehicleSceneByEntity.delete(ent);
+            if (vehicleTargetsByEntity.get(ent) === deformTargets) {
+                vehicleTargetsByEntity.delete(ent);
             }
         };
-    }, [vehEnt, bundle.scene, wheelNames]);
+    }, [vehEnt, deformTargets, wheelNames]);
 
     const handleContactForce = useCallback(
         (payload: ContactForcePayload) => {
@@ -501,10 +572,21 @@ function MountedVehicle({
             if (_cfDirVec.lengthSq() > 1e-8) _cfDirVec.normalize();
             else _cfDirVec.set(0, 0, -1);
 
-            const tt = payload.target.collider.translation();
-            _cfLocalVec.set(tt.x - ct.x, tt.y - ct.y, tt.z - ct.z).applyQuaternion(_cfInvQuat);
+            const ot = payload.other.collider.translation();
+            _cfLocalVec.set(ot.x - ct.x, ot.y - ct.y, ot.z - ct.z).applyQuaternion(_cfInvQuat);
+            if (_cfLocalVec.lengthSq() < 0.04) {
+                const tt = payload.target.collider.translation();
+                _cfLocalVec.set(tt.x - ct.x, tt.y - ct.y, tt.z - ct.z).applyQuaternion(_cfInvQuat);
+            }
             if (_cfLocalVec.lengthSq() < 0.04) {
                 _cfLocalVec.copy(_cfDirVec).multiplyScalar(-1.6);
+            }
+            // Clamp contact proxy onto vehicle AABB and orient inward normal strictly inward (dot < 0)
+            _cfLocalVec.x = Math.max(-1.1, Math.min(1.1, _cfLocalVec.x));
+            _cfLocalVec.y = Math.max(-0.5, Math.min(1.3, _cfLocalVec.y));
+            _cfLocalVec.z = Math.max(-2.35, Math.min(2.35, _cfLocalVec.z));
+            if (_cfLocalVec.dot(_cfDirVec) > 0) {
+                _cfDirVec.negate();
             }
 
             _cfLocalPos[0] = _cfLocalVec.x;

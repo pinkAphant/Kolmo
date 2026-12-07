@@ -1,9 +1,9 @@
-# Kolmo — Agent Quickstart (`@pinkaphant/kolmo` `0.24.0`)
+# Kolmo — Agent Quickstart (`@pinkaphant/kolmo` `0.24.1`)
 
 ## Core Invariants
 - **`[1, 1, 1]` SI Metres (`+Y` up, `+Z` forward):** Pass real `.glb` URLs or `KhrAssetBundle`s (`@khr3/core@^0.3.2`) to `<Actor>`, `<Vehicle>`, `<Prop>`, and `<Toolgun>`. Normalize raw `.glb`s via `[Tab]` `<ToolgunStudio>` (`@pinkaphant/kolmo/gate`) or load from R2 (`@pinkaphant/kolmo/vault`).
 - **Frame Loop (`<Physics timeStep="vary">`):** Step all Rapier velocity/impulse/buoyancy/damage-flush work inside `useFrame` reading `world.timestep`, drive HUD state with `@preact/signals-core` `batch(...)`, project decals with `DecalRingMesh`, and render crisp clear-air skies.
-- **20-Byte Damage & Decals:** Mutate only `VehicleDamageTrait` (`w0..w4`) + `DamageDirty` inside Rapier `onContactForce`; flush `dirtyVehicleDamageQuery` in `useFrame` via `deformMeshPositionsDyadic` + `boundsTree.refit()` + `DecalRingMesh.refit(mesh)`.
+- **20-Byte Damage & Decals:** Mutate only `VehicleDamageTrait` (`w0..w4`) + `DamageDirty` inside Rapier `onContactForce`; isolate per-instance vehicle buffers with `cloneDeformableVehicleGeometries(bundle)` and flush `dirtyVehicleDamageQuery` in `useFrame` via `flushDirtyVehicleDamage(world)` (`deformVehicleSceneAndRefitDecals` across `VehicleDeformTarget`s + `boundsTree.refit()` + `DecalRingMesh.refit(mesh)`).
 
 ## 20-Line Playable Starter
 ```tsx
