@@ -98,7 +98,7 @@ function SiteIndex({ onPlay }: { onPlay: (id: TemplateId) => void }) {
               GitHub ↗
             </a>
             <a href="https://www.npmjs.com/package/@pinkaphant/kolmo" target="_blank" rel="noreferrer" style={{ color: "#38bdf8" }}>
-              npm 0.25.4 ↗
+              npm 0.25.5 ↗
             </a>
           </div>
         </div>

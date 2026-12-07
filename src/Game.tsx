@@ -114,7 +114,6 @@ function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef }: Perspec
     const session = usePilotSession();
     const isFps = session.perspective === "fps";
     const gl = useThree((s) => s.gl);
-    const events = useThree((s) => s.events);
     const prevPerspRef = useRef<KolmoPerspectiveMode | null>(null);
     const vmGroupRef = useRef<THREE.Group | null>(null);
 
@@ -132,18 +131,18 @@ function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef }: Perspec
         if (prevPerspRef.current === session.perspective) return;
         prevPerspRef.current = session.perspective;
         applyPerspectiveDolly(camRef.current, session.perspective);
-        if (!isFps && typeof document !== "undefined" && document.pointerLockElement === gl.domElement) {
-            camRef.current?.unlockPointer?.();
-            document.exitPointerLock?.();
-        }
-    }, [session.perspective, isFps, gl, camRef]);
+    }, [session.perspective, camRef]);
 
     useEffect(() => {
-        if (!isFps) return;
-        const lockTarget = events.connected instanceof HTMLElement ? events.connected : gl.domElement;
+        const canvas = gl.domElement;
         const onPointerDown = (e: PointerEvent): void => {
-            if (e.pointerType === "mouse" && e.button === 0 && !document.pointerLockElement && !typingTarget()) {
-                camRef.current?.lockPointer?.();
+            if (e.pointerType !== "mouse" || e.button !== 0 || typingTarget()) return;
+            if (document.pointerLockElement) return;
+            if (e.target !== canvas) return;
+            if (typeof camRef.current?.lockPointer === "function") {
+                camRef.current.lockPointer();
+            } else {
+                canvas.requestPointerLock?.();
             }
         };
         const onKeyDown = (e: KeyboardEvent): void => {
@@ -152,13 +151,13 @@ function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef }: Perspec
                 document.exitPointerLock?.();
             }
         };
-        lockTarget.addEventListener("pointerdown", onPointerDown);
+        canvas.addEventListener("pointerdown", onPointerDown);
         window.addEventListener("keydown", onKeyDown);
         return () => {
-            lockTarget.removeEventListener("pointerdown", onPointerDown);
+            canvas.removeEventListener("pointerdown", onPointerDown);
             window.removeEventListener("keydown", onKeyDown);
         };
-    }, [isFps, gl, events, camRef]);
+    }, [gl, camRef]);
 
     useFrame((state, rawDt) => {
         const dt = Math.min(Math.max(rawDt, 0), 0.05);
