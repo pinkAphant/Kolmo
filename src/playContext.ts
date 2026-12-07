@@ -9,6 +9,11 @@ import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import type { KolmoDriverKeys } from "./ecs/index.js";
 import type { ToolgunStudioProps } from "./ToolgunStudio.js";
+import {
+    compileKolmogorovCarBundle,
+    compileKolmogorovSpacecraftBundle,
+    type CompileKolmogorovCarOptions,
+} from "./cars/compiler.js";
 import type { WaterSurface } from "./water.js";
 import { useBuoyancy, type PhysicsClock } from "./water-react.js";
 
@@ -96,6 +101,51 @@ export function useClonedKhrBundle(raw: KhrAssetBundle): KhrAssetBundle {
             mountsRef.current -= 1;
             queueMicrotask(() => {
                 if (mountsRef.current === 0) disposeKhrBundle(bundle);
+            });
+        };
+    }, [bundle]);
+    return bundle;
+}
+
+/**
+ * StrictMode-safe hook that compiles and disposes a procedural `[1, 1, 1]` SI Kolmogorov KHR car bundle
+ * without manual `queueMicrotask` mount-refcount boilerplate in user apps.
+ */
+export function useKolmogorovCarBundle(
+    gene: number,
+    options?: CompileKolmogorovCarOptions,
+): KhrAssetBundle {
+    const tuneByte = options?.tuneByte;
+    const bundle = useMemo(
+        () => compileKolmogorovCarBundle(gene, tuneByte !== undefined ? { ...options, tuneByte } : options),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [gene, tuneByte],
+    );
+    const mountsRef = useRef(0);
+    useEffect(() => {
+        mountsRef.current += 1;
+        return () => {
+            mountsRef.current -= 1;
+            queueMicrotask(() => {
+                if (mountsRef.current === 0) disposeKhrBundle(bundle, { disposeTemplate: true });
+            });
+        };
+    }, [bundle]);
+    return bundle;
+}
+
+/**
+ * StrictMode-safe hook that compiles and disposes a procedural `[1, 1, 1]` SI 6DOF spacecraft bundle.
+ */
+export function useKolmogorovSpacecraftBundle(seed = 0x59ace01): KhrAssetBundle {
+    const bundle = useMemo(() => compileKolmogorovSpacecraftBundle(seed), [seed]);
+    const mountsRef = useRef(0);
+    useEffect(() => {
+        mountsRef.current += 1;
+        return () => {
+            mountsRef.current -= 1;
+            queueMicrotask(() => {
+                if (mountsRef.current === 0) disposeKhrBundle(bundle, { disposeTemplate: true });
             });
         };
     }, [bundle]);

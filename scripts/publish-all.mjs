@@ -56,7 +56,7 @@ for (const [step, pkgName] of [
       type: "module",
       engines: rootPkg.engines || { node: ">=22" },
       bin: {
-        "create-kolmo": "./bin/kolmo.mjs",
+        "create-kolmo": "bin/kolmo.mjs",
       },
       files: ["bin", "templates", "LICENSE", "README.md"],
       publishConfig: { access: "public" },

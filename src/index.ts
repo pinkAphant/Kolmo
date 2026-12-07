@@ -54,6 +54,7 @@ export {
 export { KolmoSceneReplay, sanitizeTrackNodeName } from "./replay/index.js";
 export { KOLMO_SINGLETON_DEDUPE, kolmoMcpBridgePlugin } from "./vite.js";
 export { Game, type GameProps } from "./Game.js";
+export { TouchControls, type TouchControlsProps } from "./TouchControls.js";
 export {
     ACTOR_FLOAT_HEIGHT,
     ACTOR_GROUND_CLEARANCE,
@@ -137,7 +138,18 @@ export {
 } from "./Toolgun.js";
 export type { ToolgunStudioProps } from "./ToolgunStudio.js";
 export { Hud, type HudProps } from "./Hud.js";
-export { SkyTrait, ToolgunTrait, type KolmoSky } from "./playContext.js";
+export {
+    SkyTrait,
+    ToolgunTrait,
+    useClonedKhrBundle,
+    useKolmogorovCarBundle,
+    useKolmogorovSpacecraftBundle,
+    usePlay,
+    usePlayBuoyancy,
+    type KolmoSky,
+    type PlayContextValue,
+} from "./playContext.js";
+export { ECCTRL_EXCLUDE_RAY_USERDATA, shatterGeometryIntoOctants, type ShatterShard } from "./shatter.js";
 export {
     KolmoRadar,
     RADAR_BLIP_PROP_DYNAMIC,
@@ -173,3 +185,6 @@ export {
     type SurfaceSpawnPose,
 } from "./world.js";
 export type { EcctrlHandle } from "@pinkaphant/ecctrl";
+export type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
+export type { KhrAssetBundle } from "@khr3/core";
+export type { KhrVehicleJointsHandle } from "@khr3/core/vehicle";

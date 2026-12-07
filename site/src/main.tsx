@@ -1,0 +1,276 @@
+import React, { Suspense, lazy, useEffect, useState } from "react";
+import { createRoot } from "react-dom/client";
+
+type TemplateId = "longline" | "road" | "dust" | "tugline" | "demolition" | "evolution";
+
+const TEMPLATE_APPS: Record<TemplateId, React.LazyExoticComponent<React.ComponentType>> = {
+  longline: lazy(() => import("../../templates/longline/src/App.tsx")),
+  road: lazy(() => import("../../templates/road/src/App.tsx")),
+  dust: lazy(() => import("../../templates/dust/src/App.tsx")),
+  tugline: lazy(() => import("../../templates/tugline/src/App.tsx")),
+  demolition: lazy(() => import("../../templates/demolition/src/App.tsx")),
+  evolution: lazy(() => import("../../templates/evolution/src/App.tsx")),
+};
+
+const TEMPLATES: ReadonlyArray<{
+  id: TemplateId;
+  title: string;
+  spec: string;
+  cmd: string;
+}> = [
+  {
+    id: "longline",
+    title: "LONGLINE",
+    spec: "Endless +Z desert highway · frame-1 KHR-GT380 · roadside swap cars · C12 stops · Toolgun",
+    cmd: "npx create-kolmo@latest my-drive -t longline",
+  },
+  {
+    id: "road",
+    title: "ROAD",
+    spec: "Mile High Speedway · C12 paddock with hinged doors · BoxCar3D · [Tab] ToolgunStudio",
+    cmd: "npx create-kolmo@latest my-road -t road",
+  },
+  {
+    id: "dust",
+    title: "DUST",
+    spec: "Coastal island · buoyant hatchback · Gerstner <Water> · buoyant <BreakableJunk> · C12 outpost",
+    cmd: "npx create-kolmo@latest my-dust -t dust",
+  },
+  {
+    id: "tugline",
+    title: "TUGLINE",
+    spec: "90s Gerstner ocean tugboat · 8-float tow-line · crate combos · Rapier hydrostatics",
+    cmd: "npx create-kolmo@latest my-tug -t tugline",
+  },
+  {
+    id: "demolition",
+    title: "DEMOLITION",
+    spec: "128m concave derby bowl · 6DOF boosters · shearing KHR doors/hoods/bumpers · 5 AI rivals",
+    cmd: "npx create-kolmo@latest my-derby -t demolition",
+  },
+  {
+    id: "evolution",
+    title: "EVOLUTION",
+    spec: "10-identical-cars frozen-mesh Ecctrl curve race · uint32 BoxCar3D breeder · .glb export",
+    cmd: "npx create-kolmo@latest my-evo -t evolution",
+  },
+];
+
+const LIVE_APPS: ReadonlyArray<{
+  name: string;
+  role: string;
+  url: string;
+}> = [
+  { name: "KOLMOGROVE", role: "Multiplayer sandbox · PartyServer DO · KHR-GT380 · CubicWave jointed props", url: "https://kolmo-grove.optimuspi.workers.dev/" },
+  { name: "KHR-WORLD", role: "Pure World · Island / Infinite Highway / FIA Track / Multi-Planet Radial Gravity / Water", url: "https://khr-world.optimuspi.workers.dev/" },
+  { name: "KHR-GARAGE", role: "Vehicle Maker · BoxCar3D + 10-car curve evolution -> KHR_physics_rigid_bodies .glb", url: "https://khr-garage.optimuspi.workers.dev/?mode=evolve" },
+  { name: "KHR-MARINA", role: "Watercraft Maker · parametric V-hulls + hydrostatics -> .glb", url: "https://khr-marina.optimuspi.workers.dev/" },
+  { name: "KHR-FLIGHT", role: "Aircraft / VTOL / Spacecraft Maker · propellers + 6DOF -> .glb", url: "https://khr-flight.optimuspi.workers.dev/" },
+  { name: "KHR-HOUSE", role: "C12 Cyclotomic Architecture Maker · snapped buildings + hinged doors -> .glb", url: "https://khr-house.optimuspi.workers.dev/" },
+  { name: "KHR-BODY", role: "Avatar Maker · stature-measured rigs + sockets -> .glb", url: "https://khr-body.optimuspi.workers.dev/" },
+  { name: "KHR-ARMORY", role: "Firearm Maker · grip_primary + muzzle + prismatic slide -> .glb", url: "https://khr-armory.optimuspi.workers.dev/" },
+];
+
+function readActiveTemplate(): TemplateId | null {
+  const params = new URLSearchParams(window.location.search);
+  const raw = params.get("play");
+  if (raw && raw in TEMPLATE_APPS) return raw as TemplateId;
+  return null;
+}
+
+function SiteIndex({ onPlay }: { onPlay: (id: TemplateId) => void }) {
+  return (
+    <main
+      style={{
+        maxWidth: 960,
+        margin: "0 auto",
+        padding: "max(24px, env(safe-area-inset-top)) 16px max(40px, env(safe-area-inset-bottom))",
+      }}
+    >
+      <header style={{ borderBottom: "1px solid #1e2632", paddingBottom: 16, marginBottom: 24 }}>
+        <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
+          <h1 style={{ margin: 0, fontSize: 18, letterSpacing: "0.08em", color: "#f8fafc" }}>
+            KOLMO // KHR3 INDEX
+          </h1>
+          <div style={{ display: "flex", gap: 16, fontSize: 12, color: "#94a3b8" }}>
+            <a href="https://github.com/pinkAphant/Kolmo" target="_blank" rel="noreferrer" style={{ color: "#f59e0b" }}>
+              GITHUB ↗
+            </a>
+            <a href="https://www.npmjs.com/package/@pinkaphant/kolmo" target="_blank" rel="noreferrer" style={{ color: "#38bdf8" }}>
+              NPM 0.25.1 ↗
+            </a>
+          </div>
+        </div>
+        <p style={{ margin: "10px 0 0", fontSize: 12, lineHeight: 1.5, color: "#94a3b8" }}>
+          SI [1,1,1] Three.js / R3F / Rapier / Ecctrl / Koota game engine + KHR_physics_rigid_bodies makers.
+          Desktop + mobile touch controls built into every template.
+        </p>
+        <pre
+          style={{
+            margin: "14px 0 0",
+            padding: "10px 12px",
+            background: "#0f141c",
+            border: "1px solid #1e2632",
+            fontSize: 12,
+            color: "#f59e0b",
+            overflowX: "auto",
+          }}
+        >
+          npx create-kolmo@latest my-game --template longline
+        </pre>
+      </header>
+
+      <section style={{ marginBottom: 32 }}>
+        <div style={{ fontSize: 11, letterSpacing: "0.14em", color: "#64748b", marginBottom: 10 }}>
+          01 / PLAYABLE KOLMO TEMPLATES (LIVE IN BROWSER · MOBILE TOUCH READY)
+        </div>
+        <div style={{ borderTop: "1px solid #1e2632" }}>
+          {TEMPLATES.map((t) => (
+            <div
+              key={t.id}
+              style={{
+                display: "grid",
+                gridTemplateColumns: "minmax(112px, 130px) 1fr auto",
+                alignItems: "center",
+                gap: 12,
+                padding: "12px 0",
+                borderBottom: "1px solid #1e2632",
+              }}
+            >
+              <a
+                href={`?play=${t.id}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onPlay(t.id);
+                }}
+                style={{ fontSize: 13, fontWeight: 700, color: "#f59e0b" }}
+              >
+                {t.title}
+              </a>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 12, color: "#cbd5e1", lineHeight: 1.4 }}>{t.spec}</div>
+                <div style={{ fontSize: 11, color: "#64748b", marginTop: 4, overflowX: "auto" }}>{t.cmd}</div>
+              </div>
+              <a
+                href={`?play=${t.id}`}
+                onClick={(e) => {
+                  e.preventDefault();
+                  onPlay(t.id);
+                }}
+                style={{
+                  display: "inline-flex",
+                  alignItems: "center",
+                  justifyContent: "center",
+                  minHeight: 40,
+                  padding: "0 14px",
+                  border: "1px solid #f59e0b",
+                  background: "#161c26",
+                  color: "#f8fafc",
+                  fontSize: 12,
+                  fontWeight: 700,
+                  whiteSpace: "nowrap",
+                }}
+              >
+                PLAY →
+              </a>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section>
+        <div style={{ fontSize: 11, letterSpacing: "0.14em", color: "#64748b", marginBottom: 10 }}>
+          02 / LIVE SANDBOXES & KHR_physics_rigid_bodies ASSET MAKERS
+        </div>
+        <div style={{ borderTop: "1px solid #1e2632" }}>
+          {LIVE_APPS.map((app) => (
+            <a
+              key={app.name}
+              href={app.url}
+              target="_blank"
+              rel="noreferrer"
+              style={{
+                display: "grid",
+                gridTemplateColumns: "minmax(112px, 130px) 1fr auto",
+                alignItems: "center",
+                gap: 12,
+                minHeight: 48,
+                padding: "10px 0",
+                borderBottom: "1px solid #1e2632",
+              }}
+            >
+              <span style={{ fontSize: 13, fontWeight: 700, color: "#38bdf8" }}>{app.name}</span>
+              <span style={{ fontSize: 12, color: "#cbd5e1", lineHeight: 1.4 }}>{app.role}</span>
+              <span style={{ fontSize: 12, color: "#94a3b8", whiteSpace: "nowrap" }}>OPEN ↗</span>
+            </a>
+          ))}
+        </div>
+      </section>
+    </main>
+  );
+}
+
+function RootApp() {
+  const [active, setActive] = useState<TemplateId | null>(readActiveTemplate);
+
+  useEffect(() => {
+    const onPop = () => setActive(readActiveTemplate());
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
+  const navigate = (id: TemplateId | null) => {
+    const url = new URL(window.location.href);
+    if (id) url.searchParams.set("play", id);
+    else url.searchParams.delete("play");
+    window.history.pushState(null, "", url.toString());
+    setActive(id);
+  };
+
+  if (!active) {
+    return <SiteIndex onPlay={(id) => navigate(id)} />;
+  }
+
+  const ActiveApp = TEMPLATE_APPS[active];
+  return (
+    <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}>
+      <Suspense
+        fallback={
+          <div style={{ width: "100%", height: "100%", display: "grid", placeItems: "center", fontSize: 12, color: "#94a3b8" }}>
+            LOADING {active.toUpperCase()}...
+          </div>
+        }
+      >
+        <ActiveApp />
+      </Suspense>
+      <a
+        href="./"
+        onClick={(e) => {
+          e.preventDefault();
+          navigate(null);
+        }}
+        style={{
+          position: "fixed",
+          bottom: "max(12px, env(safe-area-inset-bottom))",
+          left: "50%",
+          transform: "translateX(-50%)",
+          zIndex: 140,
+          padding: "5px 10px",
+          background: "rgba(9, 11, 15, 0.86)",
+          border: "1px solid rgba(148, 163, 184, 0.35)",
+          color: "#cbd5e1",
+          fontSize: 10,
+          letterSpacing: "0.08em",
+        }}
+      >
+        ← KOLMO INDEX
+      </a>
+    </div>
+  );
+}
+
+createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    <RootApp />
+  </React.StrictMode>,
+);

@@ -434,8 +434,13 @@ test("built-in npx kolmo CLI scaffolds all 6 templates + lonedrive alias directl
                 name: string;
                 dependencies: Record<string, string>;
             };
+            const rootVersion = (
+                JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../package.json"), "utf8")) as {
+                    version: string;
+                }
+            ).version;
             assert.equal(pkg.name, `app-${tpl}`);
-            assert.equal(pkg.dependencies["@pinkaphant/kolmo"], "^0.25.0");
+            assert.equal(pkg.dependencies["@pinkaphant/kolmo"], `^${rootVersion}`);
             assert.equal(pkg.dependencies["@khr3/core"], "^0.3.2");
             assert.ok(fs.existsSync(path.join(target, ".mcp.json")));
             const appSrc = fs.readFileSync(path.join(target, "src/App.tsx"), "utf8");

@@ -10,7 +10,7 @@ import {
 } from "@react-three/rapier";
 import { isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
 import { useKhrGlb } from "@khr3/core/react";
-import { KolmoAssetBoundary } from "./playContext.js";
+import { KolmoAssetBoundary, usePlayBuoyancy } from "./playContext.js";
 import { ECCTRL_EXCLUDE_RAY_USERDATA, shatterGeometryIntoOctants, type ShatterShard } from "./shatter.js";
 import { buildSuikaPolyhedronData } from "./suika.js";
 
@@ -31,6 +31,8 @@ export interface BreakableJunkProps {
     /** Outward radial fracture speed added to each convex shard (`default: 3.4`). */
     readonly burstSpeed?: number;
     readonly fixed?: boolean;
+    /** Enable Gerstner `<Water>` buoyancy for both the intact prop and its fractured octant shards. */
+    readonly buoyant?: boolean;
     readonly onBreak?: (shardCount: number, worldPos: [number, number, number]) => void;
 }
 
@@ -81,6 +83,41 @@ function extractHullVertices(geo: THREE.BufferGeometry): Float32Array {
     return new Float32Array(unique);
 }
 
+function BreakableShardBody({
+    item,
+    color,
+    buoyant,
+}: {
+    readonly item: LiveShardState;
+    readonly color: string;
+    readonly buoyant: boolean;
+}): React.JSX.Element {
+    const rbRef = useRef<RapierRigidBody | null>(null);
+    usePlayBuoyancy(buoyant, () => rbRef.current);
+    return (
+        <RigidBody
+            ref={rbRef}
+            type="dynamic"
+            colliders={false}
+            position={item.position}
+            linearVelocity={item.velocity}
+            linearDamping={0.16}
+            angularDamping={0.24}
+            userData={ECCTRL_EXCLUDE_RAY_USERDATA}
+        >
+            <ConvexHullCollider
+                args={[item.shard.hullVertices]}
+                mass={item.massKg}
+                friction={0.72}
+                restitution={0.22}
+            />
+            <mesh geometry={item.shard.geometry} userData={ECCTRL_EXCLUDE_RAY_USERDATA} castShadow receiveShadow>
+                <meshStandardMaterial color={color} roughness={0.82} metalness={0.18} flatShading />
+            </mesh>
+        </RigidBody>
+    );
+}
+
 function MountedBreakableJunk({
     position = [0, 1.5, 0],
     rotation,
@@ -93,12 +130,15 @@ function MountedBreakableJunk({
     breakSpeed = 5.5,
     burstSpeed = 3.4,
     fixed = false,
+    buoyant = false,
     onBreak,
 }: Omit<BreakableJunkProps, "src">): React.JSX.Element {
     const { world: rapierWorld } = useRapier();
     const bodyRef = useRef<RapierRigidBody | null>(null);
     const brokenRef = useRef(false);
     const [shards, setShards] = useState<readonly LiveShardState[] | null>(null);
+
+    usePlayBuoyancy(Boolean(buoyant && !fixed && !shards), () => bodyRef.current);
 
     const source = useMemo(() => {
         if (bundle) {
@@ -217,26 +257,7 @@ function MountedBreakableJunk({
         return (
             <>
                 {shards.map((item) => (
-                    <RigidBody
-                        key={item.shard.index}
-                        type="dynamic"
-                        colliders={false}
-                        position={item.position}
-                        linearVelocity={item.velocity}
-                        linearDamping={0.16}
-                        angularDamping={0.24}
-                        userData={ECCTRL_EXCLUDE_RAY_USERDATA}
-                    >
-                        <ConvexHullCollider
-                            args={[item.shard.hullVertices]}
-                            mass={item.massKg}
-                            friction={0.72}
-                            restitution={0.22}
-                        />
-                        <mesh geometry={item.shard.geometry} userData={ECCTRL_EXCLUDE_RAY_USERDATA} castShadow receiveShadow>
-                            <meshStandardMaterial color={source.color} roughness={0.82} metalness={0.18} flatShading />
-                        </mesh>
-                    </RigidBody>
+                    <BreakableShardBody key={item.shard.index} item={item} color={source.color} buoyant={buoyant} />
                 ))}
             </>
         );

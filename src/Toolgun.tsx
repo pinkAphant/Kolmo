@@ -20,6 +20,7 @@ import {
 } from "@khr3/core";
 import { useKhrGlb } from "@khr3/core/react";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
+import { useButtonStore } from "@pinkaphant/ecctrl/input";
 import { type World } from "koota";
 import { usePilotSession, useWorld } from "./ecs/index.js";
 import { ACTOR_GROUND_CLEARANCE } from "./Actor.js";
@@ -402,8 +403,7 @@ function MountedVisualHeldToolgun({
 
     useEffect(() => {
         if (session.mode !== "foot") return;
-        const onPointerDown = (e: PointerEvent): void => {
-            if ((e.button !== 0 && e.button !== 2) || typingTarget()) return;
+        const triggerFeedback = (): void => {
             play.triggerWeaponRecoil();
             flashTimerRef.current = 0.055;
             fireRecoverTimerRef.current = 0.085;
@@ -412,8 +412,19 @@ function MountedVisualHeldToolgun({
                 drivenJoints[i]!.target = drivenJoints[i]!.fireTarget;
             }
         };
+        const onPointerDown = (e: PointerEvent): void => {
+            if (e.pointerType === "touch" || (e.button !== 0 && e.button !== 2) || typingTarget()) return;
+            triggerFeedback();
+        };
+        let prevTouchFire = Boolean(useButtonStore.getState().buttons.fire);
+        const unsubFire = useButtonStore.subscribe((st) => {
+            const next = Boolean(st.buttons.fire);
+            if (next && !prevTouchFire) triggerFeedback();
+            prevTouchFire = next;
+        });
         gl.domElement.addEventListener("pointerdown", onPointerDown);
         return () => {
+            unsubFire();
             gl.domElement.removeEventListener("pointerdown", onPointerDown);
         };
     }, [gl, play, session.mode, drivenJoints, muzzleLight]);

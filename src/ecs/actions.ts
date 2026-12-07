@@ -16,6 +16,7 @@ import {
     AssemblyTrait,
     PilotLink,
     PilotedTag,
+    TransformTrait,
     VehicleTelemetryTrait,
     VehicleTrait,
     VelocityTrait,
@@ -142,10 +143,13 @@ export interface PilotLiveTelemetry {
     gear: number;
     throttle: number;
     slip: number;
+    position: [number, number, number];
+    quaternion: [number, number, number, number];
+    linearVelocity: [number, number, number];
 }
 
 /**
- * Zero-allocation (when `out` is supplied) imperative reader for Koota SoA `VelocityTrait` and `VehicleTelemetryTrait`.
+ * Zero-allocation (when `out` is supplied) imperative reader for Koota SoA `TransformTrait`, `VelocityTrait`, and `VehicleTelemetryTrait`.
  */
 export function readPilotTelemetry(
     world: World = kolmoWorld,
@@ -160,6 +164,9 @@ export function readPilotTelemetry(
         gear: 1,
         throttle: 0,
         slip: 0,
+        position: [0, 0, 0],
+        quaternion: [0, 0, 0, 1],
+        linearVelocity: [0, 0, 0],
     };
 
     const actorEnt =
@@ -172,7 +179,28 @@ export function readPilotTelemetry(
         target.mode = v?.isFlight ? "flight" : "car";
         target.vehicleLabel = v ? v.label || v.id : "";
         const { entityId: id } = unpackEntity(pilotedEnt);
-        target.speedKmh = pilotedEnt.has(VelocityTrait) ? getStore(world, VelocityTrait).speedKmh[id] ?? 0 : 0;
+        if (pilotedEnt.has(TransformTrait)) {
+            const xf = getStore(world, TransformTrait);
+            target.position[0] = xf.x[id] ?? 0;
+            target.position[1] = xf.y[id] ?? 0;
+            target.position[2] = xf.z[id] ?? 0;
+            target.quaternion[0] = xf.qx[id] ?? 0;
+            target.quaternion[1] = xf.qy[id] ?? 0;
+            target.quaternion[2] = xf.qz[id] ?? 0;
+            target.quaternion[3] = xf.qw[id] ?? 1;
+        }
+        if (pilotedEnt.has(VelocityTrait)) {
+            const vel = getStore(world, VelocityTrait);
+            target.speedKmh = vel.speedKmh[id] ?? 0;
+            target.linearVelocity[0] = vel.vx[id] ?? 0;
+            target.linearVelocity[1] = vel.vy[id] ?? 0;
+            target.linearVelocity[2] = vel.vz[id] ?? 0;
+        } else {
+            target.speedKmh = 0;
+            target.linearVelocity[0] = 0;
+            target.linearVelocity[1] = 0;
+            target.linearVelocity[2] = 0;
+        }
         if (pilotedEnt.has(VehicleTelemetryTrait)) {
             const tel = getStore(world, VehicleTelemetryTrait);
             target.rpm = tel.rpm[id] ?? 0;
@@ -194,10 +222,43 @@ export function readPilotTelemetry(
     target.gear = 1;
     target.throttle = 0;
     target.slip = 0;
-    target.speedKmh =
-        actorEnt && actorEnt.isAlive() && actorEnt.has(VelocityTrait)
-            ? getStore(world, VelocityTrait).speedKmh[unpackEntity(actorEnt).entityId] ?? 0
-            : 0;
+    if (actorEnt && actorEnt.isAlive()) {
+        const { entityId: id } = unpackEntity(actorEnt);
+        if (actorEnt.has(TransformTrait)) {
+            const xf = getStore(world, TransformTrait);
+            target.position[0] = xf.x[id] ?? 0;
+            target.position[1] = xf.y[id] ?? 0;
+            target.position[2] = xf.z[id] ?? 0;
+            target.quaternion[0] = xf.qx[id] ?? 0;
+            target.quaternion[1] = xf.qy[id] ?? 0;
+            target.quaternion[2] = xf.qz[id] ?? 0;
+            target.quaternion[3] = xf.qw[id] ?? 1;
+        }
+        if (actorEnt.has(VelocityTrait)) {
+            const vel = getStore(world, VelocityTrait);
+            target.speedKmh = vel.speedKmh[id] ?? 0;
+            target.linearVelocity[0] = vel.vx[id] ?? 0;
+            target.linearVelocity[1] = vel.vy[id] ?? 0;
+            target.linearVelocity[2] = vel.vz[id] ?? 0;
+        } else {
+            target.speedKmh = 0;
+            target.linearVelocity[0] = 0;
+            target.linearVelocity[1] = 0;
+            target.linearVelocity[2] = 0;
+        }
+    } else {
+        target.speedKmh = 0;
+        target.position[0] = 0;
+        target.position[1] = 0;
+        target.position[2] = 0;
+        target.quaternion[0] = 0;
+        target.quaternion[1] = 0;
+        target.quaternion[2] = 0;
+        target.quaternion[3] = 1;
+        target.linearVelocity[0] = 0;
+        target.linearVelocity[1] = 0;
+        target.linearVelocity[2] = 0;
+    }
     return target;
 }
 
@@ -389,6 +450,46 @@ export const kolmoActions = createActions((world: World) => ({
         rawBody.setLinvel(_zeroVec, true);
         rawBody.setAngvel(_zeroVec, true);
         rawBody.wakeUp();
+        vData?.handle?.currPos.set(nextPos.x, nextPos.y, nextPos.z);
+        vData?.handle?.currQuat.set(nextRot.x, nextRot.y, nextRot.z, nextRot.w);
+        vData?.jointsHandle?.syncBodiesToParent();
+        return true;
+    },
+
+    /**
+     * Imperatively teleports and zeroes velocities on a vehicle rigid body (and syncs jointed doors/hoods)
+     * so time-trial quick-restarts never require React remounting (`key={runId}`).
+     */
+    resetVehicle: (
+        rapierWorld: Pick<RAPIER.World, "getRigidBody"> | null | undefined,
+        vehicleEntity: Entity,
+        pose: {
+            readonly position: readonly [number, number, number];
+            readonly quaternion?: readonly [number, number, number, number];
+            readonly rotation?: readonly [number, number, number];
+        },
+    ): boolean => {
+        if (!rapierWorld || !vehicleEntity.isAlive() || !vehicleEntity.has(VehicleTrait)) return false;
+        const vData = vehicleEntity.get(VehicleTrait);
+        const rawBody = vData?.handle?.body ?? null;
+        if (!rawBody || !isLiveRapierBody(rapierWorld, rawBody)) return false;
+
+        if (pose.quaternion) {
+            _vehQuat.set(pose.quaternion[0], pose.quaternion[1], pose.quaternion[2], pose.quaternion[3]).normalize();
+        } else if (pose.rotation) {
+            _vehQuat.setFromEuler(new THREE.Euler(pose.rotation[0], pose.rotation[1], pose.rotation[2]));
+        } else {
+            _vehQuat.set(0, 0, 0, 1);
+        }
+
+        const nextPos = { x: pose.position[0], y: pose.position[1], z: pose.position[2] };
+        const nextRot = { x: _vehQuat.x, y: _vehQuat.y, z: _vehQuat.z, w: _vehQuat.w };
+        rawBody.setTranslation(nextPos, true);
+        rawBody.setRotation(nextRot, true);
+        rawBody.setLinvel(_zeroVec, true);
+        rawBody.setAngvel(_zeroVec, true);
+        rawBody.wakeUp();
+        vData?.handle?.resetMovement?.();
         vData?.handle?.currPos.set(nextPos.x, nextPos.y, nextPos.z);
         vData?.handle?.currQuat.set(nextRot.x, nextRot.y, nextRot.z, nextRot.w);
         vData?.jointsHandle?.syncBodiesToParent();

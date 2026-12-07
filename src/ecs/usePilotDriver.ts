@@ -291,11 +291,11 @@ export function usePilotDriver({
         const flipJustPressed = flipNow && !prevFlipRef.current;
         prevFlipRef.current = flipNow;
 
-        const viewNow = Boolean(keys.toggleView);
+        const viewNow = Boolean(keys.toggleView || btns.view);
         const viewJustPressed = viewNow && !prevViewRef.current;
         prevViewRef.current = viewNow;
 
-        const lightsNow = Boolean(keys.toggleLights);
+        const lightsNow = Boolean(keys.toggleLights || btns.lights);
         const lightsJustPressed = lightsNow && !prevLightsRef.current;
         prevLightsRef.current = lightsNow;
 

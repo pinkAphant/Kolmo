@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useMemo, useRef } from "react";
 import {
   ACTOR_GROUND_CLEARANCE,
   Actor,
@@ -13,15 +13,14 @@ import {
   Toolgun,
   Vehicle,
   Water,
-  compileKolmogorovCarBundle,
   computeSurfaceSpawnPose,
   radarFootprintsFromBatches,
   radarRoadFromSpline,
   settlementShoulderWidth,
+  useKolmogorovCarBundle,
   type EcctrlHandle,
 } from "@pinkaphant/kolmo";
 import { instanceBatches, planSettlement } from "@khr3/c12";
-import { disposeKhrBundle } from "@khr3/core";
 import { frontage, roadFromPoints, type V3 } from "@khr3/roads";
 
 function sampleRapierHeightfield(
@@ -46,8 +45,7 @@ function sampleRapierHeightfield(
 
 export default function App() {
   const actorRef = useRef<EcctrlHandle>(null);
-  const scrapCarBundle = useMemo(() => compileKolmogorovCarBundle(0xbfa4d5ac), []);
-  useEffect(() => () => disposeKhrBundle(scrapCarBundle, { disposeTemplate: true }), [scrapCarBundle]);
+  const scrapCarBundle = useKolmogorovCarBundle(0xbfa4d5ac);
 
   const world = useMemo(() => {
     const spurPoints: V3[] = [
@@ -146,6 +144,7 @@ export default function App() {
           id="scrap"
           label="Scrap Hatchback"
           bundle={scrapCarBundle}
+          defaultPiloted
           buoyant
           position={world.carPose.position}
           quaternion={world.carPose.quaternion}
@@ -153,8 +152,8 @@ export default function App() {
         <C12SinglePiece kind="FoundationSquare" position={world.canopy} yawStep={0} />
         <C12SinglePiece kind="Roof" position={[world.canopy[0], world.canopy[1] + 3.0, world.canopy[2]]} yawStep={0} />
         <C12SinglePiece kind="Wall" position={world.pump} yawStep={3} />
-        <BreakableJunk id="salvage-a" position={world.shoreSalvageA} radiusM={0.85} massKg={45} color="#b45309" seed={17} />
-        <BreakableJunk id="salvage-b" position={world.shoreSalvageB} radiusM={0.95} massKg={55} color="#0f766e" seed={29} />
+        <BreakableJunk id="salvage-a" position={world.shoreSalvageA} radiusM={0.85} massKg={45} color="#b45309" seed={17} buoyant />
+        <BreakableJunk id="salvage-b" position={world.shoreSalvageB} radiusM={0.95} massKg={55} color="#0f766e" seed={29} buoyant />
         <Toolgun actorRef={actorRef} />
         <Hud />
       </Game>

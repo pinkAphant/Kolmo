@@ -7,4 +7,7 @@ export default defineConfig({
   resolve: {
     dedupe: KOLMO_SINGLETON_DEDUPE,
   },
+  build: {
+    chunkSizeWarningLimit: 5000,
+  },
 });

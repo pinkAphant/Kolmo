@@ -14,6 +14,7 @@ import {
     kolmoWorld,
     usePilotSession,
     useWorld,
+    type KolmoDriverKeys,
     type KolmoPerspectiveMode,
 } from "./ecs/index.js";
 import { compileKolmogorovCarBundle } from "./cars/index.js";
@@ -21,6 +22,7 @@ import { loadVaultGlbBundle } from "./vault/index.js";
 import { KolmoWebMcpRegistrar, takePreloadedVaultBundle, useKolmoMcpStore, type McpSpawnedVaultAsset } from "./mcp/index.js";
 import { C12SinglePiece } from "./Settlement.js";
 import type { ToolgunStudioProps } from "./ToolgunStudio.js";
+import { TouchControls } from "./TouchControls.js";
 import { Vehicle } from "./Vehicle.js";
 import { Prop } from "./Prop.js";
 import {
@@ -140,7 +142,7 @@ function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef }: Perspec
         if (!isFps) return;
         const lockTarget = events.connected instanceof HTMLElement ? events.connected : gl.domElement;
         const onPointerDown = (e: PointerEvent): void => {
-            if (e.button === 0 && !document.pointerLockElement && !typingTarget()) {
+            if (e.pointerType === "mouse" && e.button === 0 && !document.pointerLockElement && !typingTarget()) {
                 camRef.current?.lockPointer?.();
             }
         };
@@ -411,6 +413,10 @@ export interface GameProps {
     readonly dropSpawn?: boolean;
     /** Register W3C WebMCP (`navigator.modelContext`) tools + Vite bridge sync (`default: true`). */
     readonly webMcp?: boolean;
+    /** Multi-touch `@pinkaphant/ecctrl/input` mobile controls (`default: "auto"`). */
+    readonly touchControls?: "auto" | boolean;
+    /** Suppress specific built-in driver key actions (e.g. `{ flip: true }` so `[R]` is owned by your game). */
+    readonly disabledKeys?: Partial<Record<keyof KolmoDriverKeys, boolean>>;
     readonly children?: ReactNode;
 }
 
@@ -423,6 +429,8 @@ export function Game({
     cameraRig = true,
     dropSpawn = true,
     webMcp = true,
+    touchControls = "auto",
+    disabledKeys,
     children,
 }: GameProps): React.JSX.Element {
     const [activeSky, setActiveSky] = useState<KolmoSky>(skybox);
@@ -469,9 +477,33 @@ export function Game({
         return () => window.removeEventListener("keydown", onKeyDown);
     }, []);
 
+    const disabledKeysRef = useRef(disabledKeys);
+    disabledKeysRef.current = disabledKeys;
+
+    const getFilteredKeys = useCallback((): KolmoDriverKeys => {
+        const keys = readKeys();
+        const disabled = disabledKeysRef.current;
+        if (!disabled) return keys;
+        if (disabled.forward) keys.forward = false;
+        if (disabled.backward) keys.backward = false;
+        if (disabled.leftward) keys.leftward = false;
+        if (disabled.rightward) keys.rightward = false;
+        if (disabled.jump) keys.jump = false;
+        if (disabled.run) keys.run = false;
+        if (disabled.brake) keys.brake = false;
+        if (disabled.interact) keys.interact = false;
+        if (disabled.flip) keys.flip = false;
+        if (disabled.toggleView) keys.toggleView = false;
+        if (disabled.toggleLights) keys.toggleLights = false;
+        if (disabled.yawLeft) keys.yawLeft = false;
+        if (disabled.yawRight) keys.yawRight = false;
+        if (disabled.descend) keys.descend = false;
+        return keys;
+    }, []);
+
     const play = useMemo<PlayContextValue>(
         () => ({
-            getKeys: readKeys,
+            getKeys: getFilteredKeys,
             actorRef,
             camRef,
             waterRef,
@@ -487,14 +519,19 @@ export function Game({
                 recoilRef.current.velPitch += 1.35;
             },
         }),
-        [cameraColliderMeshes, registerCameraCollider, actorOverrideBundle, socketGroups],
+        [getFilteredKeys, cameraColliderMeshes, registerCameraCollider, actorOverrideBundle, socketGroups],
     );
 
     useEffect(() => bindKeys(), []);
 
     return (
         <WorldProvider world={world}>
-            <Canvas shadows dpr={[1, 2]} camera={{ fov: 70, near: 0.04, far: 4000, position: [0, 6, 14] }}>
+            <Canvas
+                shadows
+                dpr={[1, 2]}
+                style={{ width: "100%", height: "100%", touchAction: "none" }}
+                camera={{ fov: 70, near: 0.04, far: 4000, position: [0, 6, 14] }}
+            >
                 <color attach="background" args={[sky.background]} />
                 {activeSky === "space" ? <SpaceStarfield /> : null}
                 <hemisphereLight args={[sky.background, "#2c2924", sky.ambient * 0.85]} />
@@ -537,6 +574,7 @@ export function Game({
                 </React.Suspense>
             </Canvas>
             <div ref={overlayHostRef} style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 120 }} />
+            <TouchControls mode={touchControls} />
             {toolgunStudioProps ? (
                 <React.Suspense fallback={null}>
                     <LazyToolgunStudio {...toolgunStudioProps} />

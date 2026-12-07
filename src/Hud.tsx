@@ -31,6 +31,9 @@ function createHudScratch(): PilotLiveTelemetry {
         gear: 1,
         throttle: 0,
         slip: 0,
+        position: [0, 0, 0],
+        quaternion: [0, 0, 0, 1],
+        linearVelocity: [0, 0, 0],
     };
 }
 

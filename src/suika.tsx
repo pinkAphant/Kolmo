@@ -3,6 +3,7 @@ import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { ConvexHullCollider, RigidBody, useRapier, type RapierRigidBody } from "@react-three/rapier";
 import { isLiveRapierBody } from "@khr3/core";
+import { useButtonStore } from "@pinkaphant/ecctrl/input";
 import { ActorTrait, PilotLink, VehicleTrait, useWorld } from "./ecs/index.js";
 import { typingTarget } from "./playContext.js";
 
@@ -394,13 +395,20 @@ export function SuikaCannon({
             }
         };
         const onPointerDown = (e: PointerEvent): void => {
-            if (!clickToFire || e.button !== 0 || typingTarget()) return;
+            if (!clickToFire || e.pointerType === "touch" || e.button !== 0 || typingTarget()) return;
             fireOrb();
         };
+        let prevTouchFire = Boolean(useButtonStore.getState().buttons.fire);
+        const unsubFire = useButtonStore.subscribe((st) => {
+            const next = Boolean(st.buttons.fire);
+            if (next && !prevTouchFire) fireOrb();
+            prevTouchFire = next;
+        });
         const dom = gl.domElement;
         window.addEventListener("keydown", onKeyDown);
         dom.addEventListener("pointerdown", onPointerDown);
         return () => {
+            unsubFire();
             window.removeEventListener("keydown", onKeyDown);
             dom.removeEventListener("pointerdown", onPointerDown);
         };
