@@ -1,4 +1,4 @@
-# `@pinkaphant/kolmo` (`0.24.1`)
+# `@pinkaphant/kolmo` (`0.24.2`)
 
 `[1, 1, 1]` SI Koota ECS pilot/vehicle 3D physics game engine, 20-byte dyadic vehicle damage, BVH barycentric decals, 2-stage Voronoi glass fracture, `[Tab]` `<ToolgunStudio>` Asset Gate, live `@khr3/assets` R2 vault client, 6 `npx` game templates, `@react-three/uikit` + `@preact/signals-core` HUD, W3C WebMCP + MCP App Studio, and Khronos glTF 2.0 replay.
 

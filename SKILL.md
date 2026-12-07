@@ -1,9 +1,9 @@
 ---
 name: kolmo
-description: Build 3D driving, walking, physics, ocean, decal, shatter, and Toolgun sandbox games with @pinkaphant/kolmo@^0.24.1, @khr3/core@^0.3.2, @pinkaphant/ecctrl@2.0.4-beta.14, and three@^0.184.0.
+description: Build 3D driving, walking, physics, ocean, decal, shatter, and Toolgun sandbox games with @pinkaphant/kolmo@^0.24.2, @khr3/core@^0.3.2, @pinkaphant/ecctrl@2.0.4-beta.14, and three@^0.184.0.
 ---
 
-# `@pinkaphant/kolmo` Skill (`0.24.1`)
+# `@pinkaphant/kolmo` Skill (`0.24.2`)
 
 ## Engine Contracts
 1. **`[1, 1, 1]` SI `.glb` Assets (`1.0 = 1 m`, `+Y` up, `+Z` forward):**

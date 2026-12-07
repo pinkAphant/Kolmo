@@ -47,6 +47,40 @@ interface MeasuredActorModel {
     readonly headRoot: THREE.Object3D | null;
 }
 
+/**
+ * Shadow-preserving first-person head/hair cull: disables `colorWrite` and `depthWrite` on cloned
+ * per-mesh material instances under `root` so the local 1P camera never clips into eyes/hair while
+ * `WebGLShadowMap` still casts the full head shadow onto the world.
+ */
+export function setFirstPersonHeadCull(root: THREE.Object3D | null | undefined, culled: boolean): void {
+    if (!root) return;
+    root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.material) return;
+        if (culled && !mesh.userData.__khrBodyHeadMatCloned) {
+            mesh.material = Array.isArray(mesh.material)
+                ? mesh.material.map((m) => m.clone())
+                : mesh.material.clone();
+            mesh.userData.__khrBodyHeadMatCloned = true;
+        }
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const mat of mats) {
+            if (!mat) continue;
+            if (culled) {
+                if (!mat.userData.__khrBodyPrevWrite) {
+                    mat.userData.__khrBodyPrevWrite = [mat.colorWrite, mat.depthWrite];
+                }
+                mat.colorWrite = false;
+                mat.depthWrite = false;
+            } else if (mat.userData.__khrBodyPrevWrite) {
+                const [cw, dw] = mat.userData.__khrBodyPrevWrite as [boolean, boolean];
+                mat.colorWrite = cw;
+                mat.depthWrite = dw;
+            }
+        }
+    });
+}
+
 function measureActorBundle(bundle: KhrAssetBundle): MeasuredActorModel {
     assertSceneIdentityWorldScale(bundle.scene);
     bundle.scene.updateMatrixWorld(true);
@@ -112,16 +146,10 @@ function MountedActor({ position, view, bundle, forwardedRef, children }: Mounte
     useLayoutEffect(() => {
         const head = metrics?.headRoot;
         if (!head) return;
-        let cancelled = false;
         const culled = session.mode === "foot" && session.perspective === "fps";
-        void import("@khr3/body/react").then((mod) => {
-            if (!cancelled) mod.setFirstPersonHeadCull(head, culled);
-        });
+        setFirstPersonHeadCull(head, culled);
         return () => {
-            cancelled = true;
-            void import("@khr3/body/react").then((mod) => {
-                mod.setFirstPersonHeadCull(head, false);
-            });
+            setFirstPersonHeadCull(head, false);
         };
     }, [metrics, session.mode, session.perspective]);
 

@@ -1,4 +1,4 @@
-# Kolmo — Agent Quickstart (`@pinkaphant/kolmo` `0.24.1`)
+# Kolmo — Agent Quickstart (`@pinkaphant/kolmo` `0.24.2`)
 
 ## Core Invariants
 - **`[1, 1, 1]` SI Metres (`+Y` up, `+Z` forward):** Pass real `.glb` URLs or `KhrAssetBundle`s (`@khr3/core@^0.3.2`) to `<Actor>`, `<Vehicle>`, `<Prop>`, and `<Toolgun>`. Normalize raw `.glb`s via `[Tab]` `<ToolgunStudio>` (`@pinkaphant/kolmo/gate`) or load from R2 (`@pinkaphant/kolmo/vault`).

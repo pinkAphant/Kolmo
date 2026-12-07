@@ -59,7 +59,7 @@ async function readLiveGameState(): Promise<Record<string, unknown> | null> {
 export function createKolmoMcpServer(): McpServer {
     const server = new McpServer({
         name: "kolmo-studio",
-        version: "0.24.1",
+        version: "0.24.2",
     });
 
     const localState = {
