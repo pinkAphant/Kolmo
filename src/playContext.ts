@@ -12,13 +12,14 @@ import type { ToolgunStudioProps } from "./ToolgunStudio.js";
 import type { WaterSurface } from "./water.js";
 import { useBuoyancy, type PhysicsClock } from "./water-react.js";
 
-export type KolmoSky = "day" | "dusk" | "night";
-export const SKY_ORDER: readonly KolmoSky[] = ["day", "dusk", "night"];
+export type KolmoSky = "day" | "dusk" | "night" | "space";
+export const SKY_ORDER: readonly KolmoSky[] = ["day", "dusk", "night", "space"];
 
 export const SKY_PALETTE: Record<KolmoSky, { background: string; ambient: number; sun: number }> = {
     day: { background: "#87a7c9", ambient: 0.55, sun: 2.1 },
     dusk: { background: "#c47a4a", ambient: 0.35, sun: 1.2 },
     night: { background: "#070b14", ambient: 0.12, sun: 0.25 },
+    space: { background: "#02040a", ambient: 0.3, sun: 1.85 },
 };
 
 export const SkyTrait = trait({ sky: "day" as KolmoSky });

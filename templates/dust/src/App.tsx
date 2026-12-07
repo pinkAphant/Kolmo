@@ -1,10 +1,11 @@
-import { useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef } from "react";
 import {
   ACTOR_GROUND_CLEARANCE,
   Actor,
+  BreakableJunk,
+  C12SinglePiece,
   Game,
   Hud,
-  Prop,
   Radar,
   RoadRibbon,
   Settlement,
@@ -12,6 +13,7 @@ import {
   Toolgun,
   Vehicle,
   Water,
+  compileKolmogorovCarBundle,
   computeSurfaceSpawnPose,
   radarFootprintsFromBatches,
   radarRoadFromSpline,
@@ -19,6 +21,7 @@ import {
   type EcctrlHandle,
 } from "@pinkaphant/kolmo";
 import { instanceBatches, planSettlement } from "@khr3/c12";
+import { disposeKhrBundle } from "@khr3/core";
 import { frontage, roadFromPoints, type V3 } from "@khr3/roads";
 
 function sampleRapierHeightfield(
@@ -41,10 +44,10 @@ function sampleRapierHeightfield(
   return out;
 }
 
-const VAULT = "https://khr3.optimuspi.workers.dev/assets";
-
 export default function App() {
   const actorRef = useRef<EcctrlHandle>(null);
+  const scrapCarBundle = useMemo(() => compileKolmogorovCarBundle(0xbfa4d5ac), []);
+  useEffect(() => () => disposeKhrBundle(scrapCarBundle, { disposeTemplate: true }), [scrapCarBundle]);
 
   const world = useMemo(() => {
     const spurPoints: V3[] = [
@@ -142,25 +145,17 @@ export default function App() {
         <Vehicle
           id="scrap"
           label="Scrap Hatchback"
-          src={`${VAULT}/cars/kolmogorov_hatchback.glb`}
+          bundle={scrapCarBundle}
           buoyant
           position={world.carPose.position}
           quaternion={world.carPose.quaternion}
         />
-        <Prop id="depot-canopy" src={`${VAULT}/city/gas-canopy-roof.glb`} position={world.canopy} fixed />
-        <Prop id="depot-pump" src={`${VAULT}/city/gas-pump-twin.glb`} position={world.pump} fixed />
-        <Prop id="salvage-a" src={`${VAULT}/city/prop_arcade_cabinet.glb`} position={world.shoreSalvageA} buoyant />
-        <Prop id="salvage-b" src={`${VAULT}/city/prop_arcade_cabinet.glb`} position={world.shoreSalvageB} buoyant />
-        <Toolgun
-          src={`${VAULT}/weapons/kolmogorov_pistol.glb`}
-          actorRef={actorRef}
-          defaultArmedAsset={{
-            id: "s15",
-            name: "Silvia S15",
-            src: `${VAULT}/cars/nissan_silvia_s15.glb`,
-            kind: "vehicle",
-          }}
-        />
+        <C12SinglePiece kind="FoundationSquare" position={world.canopy} yawStep={0} />
+        <C12SinglePiece kind="Roof" position={[world.canopy[0], world.canopy[1] + 3.0, world.canopy[2]]} yawStep={0} />
+        <C12SinglePiece kind="Wall" position={world.pump} yawStep={3} />
+        <BreakableJunk id="salvage-a" position={world.shoreSalvageA} radiusM={0.85} massKg={45} color="#b45309" seed={17} />
+        <BreakableJunk id="salvage-b" position={world.shoreSalvageB} radiusM={0.95} massKg={55} color="#0f766e" seed={29} />
+        <Toolgun actorRef={actorRef} />
         <Hud />
       </Game>
       <Radar spec={world.radarSpec} />

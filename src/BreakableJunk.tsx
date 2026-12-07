@@ -1,0 +1,286 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
+import {
+    ConvexHullCollider,
+    RigidBody,
+    useRapier,
+    type CollisionEnterPayload,
+    type ContactForcePayload,
+    type RapierRigidBody,
+} from "@react-three/rapier";
+import { isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
+import { useKhrGlb } from "@khr3/core/react";
+import { KolmoAssetBoundary } from "./playContext.js";
+import { ECCTRL_EXCLUDE_RAY_USERDATA, shatterGeometryIntoOctants, type ShatterShard } from "./shatter.js";
+import { buildSuikaPolyhedronData } from "./suika.js";
+
+export interface BreakableJunkProps {
+    readonly id?: string;
+    readonly position?: [number, number, number];
+    readonly rotation?: [number, number, number];
+    readonly linearVelocity?: [number, number, number];
+    readonly radiusM?: number;
+    readonly massKg?: number;
+    readonly color?: string;
+    readonly seed?: number;
+    /** Optional `.glb` URL or pre-loaded `KhrAssetBundle`; defaults to a procedural `[1, 1, 1]` SI salvage rock/crate. */
+    readonly src?: string;
+    readonly bundle?: KhrAssetBundle;
+    /** Relative collision speed in `m/s` that triggers octant fracture (`default: 5.5`). */
+    readonly breakSpeed?: number;
+    /** Outward radial fracture speed added to each convex shard (`default: 3.4`). */
+    readonly burstSpeed?: number;
+    readonly fixed?: boolean;
+    readonly onBreak?: (shardCount: number, worldPos: [number, number, number]) => void;
+}
+
+interface LiveShardState {
+    readonly shard: ShatterShard;
+    readonly position: [number, number, number];
+    readonly velocity: [number, number, number];
+    readonly massKg: number;
+}
+
+function extractFirstMeshGeometryAndColor(
+    root: THREE.Object3D,
+    fallbackColor: string,
+): { geometry: THREE.BufferGeometry; color: string } | null {
+    root.updateMatrixWorld(true);
+    const invRoot = root.matrixWorld.clone().invert();
+    let pickedGeo: THREE.BufferGeometry | null = null;
+    let pickedColor = fallbackColor;
+    root.traverse((obj) => {
+        if (pickedGeo || !(obj as THREE.Mesh).isMesh) return;
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.geometry) return;
+        const cloned = mesh.geometry.clone();
+        cloned.applyMatrix4(invRoot.clone().multiply(mesh.matrixWorld));
+        pickedGeo = cloned;
+        const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+        if (mat && "color" in mat && (mat as THREE.MeshStandardMaterial).color instanceof THREE.Color) {
+            pickedColor = `#${(mat as THREE.MeshStandardMaterial).color.getHexString()}`;
+        }
+    });
+    return pickedGeo ? { geometry: pickedGeo, color: pickedColor } : null;
+}
+
+function extractHullVertices(geo: THREE.BufferGeometry): Float32Array {
+    const pos = geo.getAttribute("position");
+    const unique: number[] = [];
+    const seen = new Set<string>();
+    for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i);
+        const y = pos.getY(i);
+        const z = pos.getZ(i);
+        const k = `${Math.round(x * 2000)},${Math.round(y * 2000)},${Math.round(z * 2000)}`;
+        if (!seen.has(k)) {
+            seen.add(k);
+            unique.push(x, y, z);
+        }
+    }
+    return new Float32Array(unique);
+}
+
+function MountedBreakableJunk({
+    position = [0, 1.5, 0],
+    rotation,
+    linearVelocity,
+    radiusM = 1.05,
+    massKg = 80,
+    color = "#8b7355",
+    seed = 1,
+    bundle,
+    breakSpeed = 5.5,
+    burstSpeed = 3.4,
+    fixed = false,
+    onBreak,
+}: Omit<BreakableJunkProps, "src">): React.JSX.Element {
+    const { world: rapierWorld } = useRapier();
+    const bodyRef = useRef<RapierRigidBody | null>(null);
+    const brokenRef = useRef(false);
+    const [shards, setShards] = useState<readonly LiveShardState[] | null>(null);
+
+    const source = useMemo(() => {
+        if (bundle) {
+            const extracted = extractFirstMeshGeometryAndColor(bundle.scene, color);
+            if (extracted) {
+                return {
+                    geometry: extracted.geometry,
+                    hullVertices: extractHullVertices(extracted.geometry),
+                    color: extracted.color,
+                };
+            }
+        }
+        const poly = buildSuikaPolyhedronData(
+            {
+                tier: 4,
+                label: "Salvage Target",
+                radiusM,
+                massKg,
+                color,
+                detail: 1,
+                irregularity: 0.2,
+            },
+            seed * 131 + 7,
+        );
+        return { geometry: poly.geometry, hullVertices: poly.hullVertices, color };
+    }, [bundle, radiusM, massKg, color, seed]);
+
+    useEffect(() => {
+        return () => {
+            source.geometry.dispose();
+        };
+    }, [source]);
+
+    useEffect(() => {
+        return () => {
+            if (!shards) return;
+            for (let i = 0; i < shards.length; i++) {
+                shards[i]!.shard.geometry.dispose();
+            }
+        };
+    }, [shards]);
+
+    const triggerFracture = useCallback(
+        (impactVel?: { x: number; y: number; z: number }) => {
+            if (brokenRef.current) return;
+            brokenRef.current = true;
+
+            const rb = bodyRef.current;
+            const live = rb && isLiveRapierBody(rapierWorld, rb) ? rb : null;
+            const t = live ? live.translation() : { x: position[0], y: position[1], z: position[2] };
+            const q = live ? live.rotation() : { x: 0, y: 0, z: 0, w: 1 };
+            const baseVel = live && !fixed ? live.linvel() : { x: 0, y: 0, z: 0 };
+            const quat = new THREE.Quaternion(q.x, q.y, q.z, q.w);
+
+            const octants = shatterGeometryIntoOctants(source.geometry);
+            if (octants.length === 0) return;
+
+            const perMass = Math.max(1.5, massKg / octants.length);
+            const offsetVec = new THREE.Vector3();
+            const built: LiveShardState[] = octants.map((shard) => {
+                offsetVec.set(shard.localOffset[0], shard.localOffset[1], shard.localOffset[2]).applyQuaternion(quat);
+                const dir = offsetVec.clone();
+                if (dir.lengthSq() > 1e-6) dir.normalize();
+                else dir.set(0, 1, 0);
+                return {
+                    shard,
+                    position: [t.x + offsetVec.x, t.y + offsetVec.y, t.z + offsetVec.z],
+                    velocity: [
+                        baseVel.x + (impactVel?.x ?? 0) * 0.22 + dir.x * burstSpeed,
+                        baseVel.y + (impactVel?.y ?? 0) * 0.22 + dir.y * burstSpeed,
+                        baseVel.z + (impactVel?.z ?? 0) * 0.22 + dir.z * burstSpeed,
+                    ],
+                    massKg: perMass,
+                };
+            });
+            setShards(built);
+            onBreak?.(built.length, [t.x, t.y, t.z]);
+        },
+        [rapierWorld, position, fixed, source.geometry, massKg, burstSpeed, onBreak],
+    );
+
+    const handleCollisionEnter = useCallback(
+        (payload: CollisionEnterPayload) => {
+            if (brokenRef.current) return;
+            const selfBody = bodyRef.current;
+            const otherBody = payload.other.rigidBody ?? null;
+            const vSelf =
+                selfBody && !fixed && isLiveRapierBody(rapierWorld, selfBody)
+                    ? selfBody.linvel()
+                    : { x: 0, y: 0, z: 0 };
+            const vOther =
+                otherBody && isLiveRapierBody(rapierWorld, otherBody)
+                    ? otherBody.linvel()
+                    : { x: 0, y: 0, z: 0 };
+            const relSpeed = Math.hypot(vOther.x - vSelf.x, vOther.y - vSelf.y, vOther.z - vSelf.z);
+            if (relSpeed >= breakSpeed) {
+                triggerFracture(vOther);
+            }
+        },
+        [rapierWorld, fixed, breakSpeed, triggerFracture],
+    );
+
+    const handleContactForce = useCallback(
+        (payload: ContactForcePayload) => {
+            if (brokenRef.current) return;
+            const dt = rapierWorld.timestep > 0 ? rapierWorld.timestep : 1 / 60;
+            const impulseNs = payload.totalForceMagnitude * dt;
+            if (impulseNs >= massKg * breakSpeed * 0.65) {
+                triggerFracture();
+            }
+        },
+        [rapierWorld, massKg, breakSpeed, triggerFracture],
+    );
+
+    if (shards) {
+        return (
+            <>
+                {shards.map((item) => (
+                    <RigidBody
+                        key={item.shard.index}
+                        type="dynamic"
+                        colliders={false}
+                        position={item.position}
+                        linearVelocity={item.velocity}
+                        linearDamping={0.16}
+                        angularDamping={0.24}
+                        userData={ECCTRL_EXCLUDE_RAY_USERDATA}
+                    >
+                        <ConvexHullCollider
+                            args={[item.shard.hullVertices]}
+                            mass={item.massKg}
+                            friction={0.72}
+                            restitution={0.22}
+                        />
+                        <mesh geometry={item.shard.geometry} userData={ECCTRL_EXCLUDE_RAY_USERDATA} castShadow receiveShadow>
+                            <meshStandardMaterial color={source.color} roughness={0.82} metalness={0.18} flatShading />
+                        </mesh>
+                    </RigidBody>
+                ))}
+            </>
+        );
+    }
+
+    return (
+        <RigidBody
+            ref={bodyRef}
+            type={fixed ? "fixed" : "dynamic"}
+            colliders={false}
+            position={position}
+            {...(rotation ? { rotation } : {})}
+            {...(linearVelocity && !fixed ? { linearVelocity } : {})}
+            linearDamping={0.15}
+            angularDamping={0.25}
+            onCollisionEnter={handleCollisionEnter}
+            onContactForce={handleContactForce}
+        >
+            <ConvexHullCollider args={[source.hullVertices]} mass={massKg} friction={0.76} restitution={0.18} />
+            <mesh geometry={source.geometry} castShadow receiveShadow>
+                <meshStandardMaterial color={source.color} roughness={0.8} metalness={0.2} flatShading />
+            </mesh>
+        </RigidBody>
+    );
+}
+
+function LoadedBreakableJunk({ src, ...rest }: Omit<BreakableJunkProps, "bundle"> & { readonly src: string }): React.JSX.Element {
+    const bundle = useKhrGlb(src);
+    return <MountedBreakableJunk {...rest} bundle={bundle} />;
+}
+
+/**
+ * 1-tag destructible target / asteroid / salvage prop for `<Game>`:
+ * Fractures into 8 volumetric convex-hull octants via `shatterGeometryIntoOctants` when hit above `breakSpeed`.
+ */
+export function BreakableJunk(props: BreakableJunkProps): React.JSX.Element {
+    if (props.src && !props.bundle) {
+        const { src, bundle: _b, ...rest } = props;
+        return (
+            <KolmoAssetBoundary>
+                <LoadedBreakableJunk {...rest} src={src} />
+            </KolmoAssetBoundary>
+        );
+    }
+    const { src: _s, ...rest } = props;
+    return <MountedBreakableJunk {...rest} />;
+}

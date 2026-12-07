@@ -1,8 +1,8 @@
-import { Canvas } from "@react-three/fiber";
-import { Component, Suspense, useEffect, useSyncExternalStore, type ReactNode } from "react";
-import { OCEAN_PALETTE } from "@pinkaphant/kolmo";
+import { Component, useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { Game as KolmoGame } from "@pinkaphant/kolmo";
 import { Hud } from "./components/Hud.js";
 import { Scene } from "./components/Scene.js";
+import { GRAVITY } from "./game/constants.js";
 import { attachKeyboard, type Helm } from "./game/input.js";
 import type { Game } from "./game/store.js";
 
@@ -34,12 +34,15 @@ export function App({ game, helm }: { game: Game; helm: Helm }) {
         <>
             <div className="stage">
                 <CanvasBoundary>
-                    <Canvas flat dpr={[1, 2]} camera={{ fov: 58, near: 0.1, far: 600, position: [0, 8, 16] }}>
-                        <color attach="background" args={[OCEAN_PALETTE.horizon]} />
-                        <Suspense fallback={null}>
-                            <Scene key={snap.runId} sea={snap.sea} runId={snap.runId} paused={snap.paused} game={game} helm={helm} />
-                        </Suspense>
-                    </Canvas>
+                    <KolmoGame
+                        skybox="day"
+                        paused={snap.paused}
+                        gravity={[0, -GRAVITY, 0]}
+                        cameraRig={false}
+                        dropSpawn={false}
+                    >
+                        <Scene key={snap.runId} sea={snap.sea} runId={snap.runId} game={game} helm={helm} />
+                    </KolmoGame>
                 </CanvasBoundary>
             </div>
             <Hud game={game} helm={helm} />

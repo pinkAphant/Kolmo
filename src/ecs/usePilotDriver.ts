@@ -150,13 +150,14 @@ export function usePilotDriver({
             }
         }
 
-        const pilotedVehEnt =
+        let pilotedVehEnt =
             actorEnt && actorEnt.isAlive() ? actorEnt.targetFor(PilotLink) ?? null : null;
 
         let nearestVehEnt: Entity | null = null;
         let nearestVehId = "";
         let nearestVehLabel = "";
         let bestDistSq = Infinity;
+        let autoBoardCandidate: Entity | null = null;
 
         const vehicles = world.query(vehicleSimQuery);
         for (let i = 0; i < vehicles.length; i++) {
@@ -197,6 +198,10 @@ export function usePilotDriver({
             }
             telStore.slip[entityId] = maxSlip;
 
+            if (!pilotedVehEnt && !autoBoardCandidate && v.defaultPiloted && !v.autoBoarded && !ent.has(PilotedTag)) {
+                autoBoardCandidate = ent;
+            }
+
             if (!pilotedVehEnt && actorPos && !ent.has(PilotedTag)) {
                 const dx = t.x - actorPos.x;
                 const dy = t.y - actorPos.y;
@@ -212,28 +217,44 @@ export function usePilotDriver({
             }
         }
 
+        let nearestAsmEnt: Entity | null = null;
+        let bestAsmDistSq = 3.2 * 3.2;
+
         const assemblies = world.query(assemblySimQuery);
         for (let i = 0; i < assemblies.length; i++) {
             const ent = assemblies[i]!;
             const a = ent.get(AssemblyTrait);
-            if (!a || a.fixed || !a.handle) continue;
-            const body = a.handle.getBody(a.rootBodyName || "body");
-            if (!body || !isLiveRapierBody(rapierWorld, body)) continue;
-            const t = body.translation();
-            const r = body.rotation();
-            const lv = body.linvel();
+            if (!a || !a.handle) continue;
             const { entityId } = unpackEntity(ent);
-            xfStore.x[entityId] = t.x;
-            xfStore.y[entityId] = t.y;
-            xfStore.z[entityId] = t.z;
-            xfStore.qx[entityId] = r.x;
-            xfStore.qy[entityId] = r.y;
-            xfStore.qz[entityId] = r.z;
-            xfStore.qw[entityId] = r.w;
-            velStore.vx[entityId] = lv.x;
-            velStore.vy[entityId] = lv.y;
-            velStore.vz[entityId] = lv.z;
-            velStore.speedKmh[entityId] = Math.hypot(lv.x, lv.y, lv.z) * 3.6;
+            if (!a.fixed) {
+                const body = a.handle.getBody(a.rootBodyName || "body");
+                if (body && isLiveRapierBody(rapierWorld, body)) {
+                    const t = body.translation();
+                    const r = body.rotation();
+                    const lv = body.linvel();
+                    xfStore.x[entityId] = t.x;
+                    xfStore.y[entityId] = t.y;
+                    xfStore.z[entityId] = t.z;
+                    xfStore.qx[entityId] = r.x;
+                    xfStore.qy[entityId] = r.y;
+                    xfStore.qz[entityId] = r.z;
+                    xfStore.qw[entityId] = r.w;
+                    velStore.vx[entityId] = lv.x;
+                    velStore.vy[entityId] = lv.y;
+                    velStore.vz[entityId] = lv.z;
+                    velStore.speedKmh[entityId] = Math.hypot(lv.x, lv.y, lv.z) * 3.6;
+                }
+            }
+            if (!pilotedVehEnt && actorPos && a.handle.jointNames.length > 0) {
+                const dx = (xfStore.x[entityId] ?? 0) - actorPos.x;
+                const dy = (xfStore.y[entityId] ?? 0) - actorPos.y;
+                const dz = (xfStore.z[entityId] ?? 0) - actorPos.z;
+                const dSq = dx * dx + dy * dy + dz * dz;
+                if (dSq <= bestAsmDistSq) {
+                    bestAsmDistSq = dSq;
+                    nearestAsmEnt = ent;
+                }
+            }
         }
 
         if (!pilotedVehEnt) {
@@ -279,6 +300,16 @@ export function usePilotDriver({
         prevLightsRef.current = lightsNow;
 
         const actions = kolmoActions(world);
+        if (!pilotedVehEnt && autoBoardCandidate && actorEnt && actorEnt.isAlive()) {
+            const cv = autoBoardCandidate.get(VehicleTrait);
+            if (cv) {
+                autoBoardCandidate.set(VehicleTrait, { ...cv, autoBoarded: true });
+                if (actions.boardVehicle(rapierWorld, actorEnt, autoBoardCandidate)) {
+                    pilotedVehEnt = autoBoardCandidate;
+                    cockpitVehRef.current = null;
+                }
+            }
+        }
         if (viewJustPressed) {
             actions.togglePerspective(actorEnt);
         }
@@ -300,6 +331,8 @@ export function usePilotDriver({
                     activeVehEnt = nearestVehEnt;
                     cockpitVehRef.current = null;
                 }
+            } else if (nearestAsmEnt) {
+                actions.toggleAssemblyJoints(nearestAsmEnt);
             }
         }
 

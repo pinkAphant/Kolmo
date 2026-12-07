@@ -13,13 +13,19 @@ import {
 } from "@pinkaphant/kolmo";
 import {
   DERBY_PANEL_ROLES,
+  STEER_PRESET_LABELS,
+  TEN_IDENTICAL_TUNE_BYTES,
+  TORQUE_PRESET_LABELS,
+  TRACTION_PRESET_LABELS,
   breedNextGeneration,
   compileKolmogorovCarBundle,
   computeGauntletFitness,
   createInitialPopulation,
+  decodeCurveLutByte,
   describeKolmogorovGene,
   exportKolmogorovCarGlb,
   formatKolmogorovGene,
+  mutateTuneLineupAroundWinner,
   parseKolmogorovGene,
   unpackKolmogorovGene,
 } from "@pinkaphant/kolmo/cars";
@@ -32,13 +38,31 @@ import { KhrVehicle, type KhrVehicleJointsHandle } from "@khr3/core/vehicle";
 import { makeTerrain, roadFromPoints, type Road, type V3 } from "@khr3/roads";
 import type { EcctrlVehicleHandle, VehicleInput } from "@pinkaphant/ecctrl/vehicle";
 
-const POP_SIZE = 8;
+const GENE_POP_SIZE = 8;
+const TUNE_POP_SIZE = 10;
+const MAX_SLOTS = 10;
+const DEFAULT_FROZEN_GENE = 0xbfa4d5ac;
 const GAUNTLET_SEED = 314;
 const GAUNTLET_SIZE_X = 96;
 const GAUNTLET_SIZE_Z = 384;
 const GAUNTLET_ROWS_Z = 192;
 const GAUNTLET_COLS_X = 48;
 const MAX_HEAT_SECONDS = 24;
+
+type WorkbenchMode = "tune10" | "genes8";
+
+function formatTuneByte(tuneByte: number): string {
+  return `TUNE 0x${(tuneByte & 0xff).toString(16).toUpperCase().padStart(2, "0")}`;
+}
+
+function describeTuneByte(tuneByte: number): string {
+  const { tune } = decodeCurveLutByte(tuneByte);
+  const tq = TORQUE_PRESET_LABELS[tune.torqueIdx] ?? "Street";
+  const st = STEER_PRESET_LABELS[tune.steerIdx] ?? "Progressive";
+  const gr = TRACTION_PRESET_LABELS[tune.gripIdx] ?? "Radial";
+  const sp = ["RWD", "AWD 30/70", "AWD 50/50", "FWD"][tune.splitIdx] ?? "RWD";
+  return `${formatTuneByte(tuneByte)} · ${tq} · ${st} · ${sp} · ${gr}`;
+}
 
 /**
  * Builds a progressive `340 m` `+Z` climb, mogul rhythm section, and jump ramp spline on `@khr3/roads`.
@@ -92,7 +116,9 @@ function buildGauntletCourse(): {
 interface CompiledSlot {
   readonly slot: number;
   readonly gene: number;
+  readonly tuneByte?: number;
   readonly hex: string;
+  readonly label: string;
   readonly desc: string;
   readonly bundle: KhrAssetBundle;
   readonly pose: SurfaceSpawnPose;
@@ -117,6 +143,7 @@ function GauntletRunner({
   slots,
   selectedSlotRef,
   followLeaderRef,
+  leaderSlotOutRef,
   vehicleRefs,
   jointsRefs,
   clockRef,
@@ -129,6 +156,7 @@ function GauntletRunner({
   slots: readonly CompiledSlot[];
   selectedSlotRef: React.RefObject<number>;
   followLeaderRef: React.RefObject<boolean>;
+  leaderSlotOutRef: React.RefObject<number>;
   vehicleRefs: React.RefObject<Array<EcctrlVehicleHandle | null>>;
   jointsRefs: React.RefObject<Array<KhrVehicleJointsHandle | null>>;
   clockRef: React.RefObject<HTMLSpanElement | null>;
@@ -137,52 +165,58 @@ function GauntletRunner({
   fitRefs: React.RefObject<Array<HTMLSpanElement | null>>;
 }) {
   const { world } = useRapier();
+
   const stateRef = useRef<{
-    generation: number;
+    gen: number;
     elapsedS: number;
-    bred: boolean;
+    completed: boolean;
+    activeFocusSlot: number;
+    cmds: VehicleInput[];
+    joyLs: Array<{ x: number; y: number }>;
     progress: LiveSlotProgress[];
-    cmd: VehicleInput;
-    quat: THREE.Quaternion;
-    fwd: THREE.Vector3;
     camTarget: THREE.Vector3;
     camLook: THREE.Vector3;
     desiredCam: THREE.Vector3;
     desiredLook: THREE.Vector3;
-    activeFocusSlot: number;
+    quat: THREE.Quaternion;
+    fwd: THREE.Vector3;
+    right: THREE.Vector3;
   } | null>(null);
 
-  if (stateRef.current === null || stateRef.current.generation !== generation) {
+  if (!stateRef.current || stateRef.current.gen !== generation || stateRef.current.progress.length !== slots.length) {
     stateRef.current = {
-      generation,
+      gen: generation,
       elapsedS: 0,
-      bred: false,
+      completed: false,
+      activeFocusSlot: 0,
+      cmds: Array.from({ length: slots.length }, () => createEmptyVehicleCmd(false)),
+      joyLs: Array.from({ length: slots.length }, () => ({ x: 0, y: 0 })),
       progress: slots.map((s) => ({
         startZ: s.pose.position[2],
         maxDistM: 0,
-        peakTimeS: 0.5,
+        peakTimeS: 0,
         stallSeconds: 0,
         intactRatio: 1,
-        fitness: 5,
+        fitness: 0,
         prevVx: 0,
         prevVy: 0,
         prevVz: 0,
       })),
-      cmd: createEmptyVehicleCmd(false),
-      quat: new THREE.Quaternion(),
-      fwd: new THREE.Vector3(),
-      camTarget: new THREE.Vector3(0, 8, -14),
+      camTarget: new THREE.Vector3(0, 8, -10),
       camLook: new THREE.Vector3(0, 2, 12),
       desiredCam: new THREE.Vector3(),
       desiredLook: new THREE.Vector3(),
-      activeFocusSlot: 0,
+      quat: new THREE.Quaternion(),
+      fwd: new THREE.Vector3(),
+      right: new THREE.Vector3(),
     };
   }
 
-  useFrame(() => {
+  useFrame((_, rawDelta) => {
     const st = stateRef.current;
-    if (!st || st.bred) return;
-    const dt = world.timestep > 0 ? world.timestep : 0.016;
+    if (!st || st.completed) return;
+    const dt = world.timestep > 0 ? world.timestep : Math.min(Math.max(rawDelta, 0), 1 / 30);
+    if (dt <= 0) return;
     st.elapsedS += dt;
 
     let stalledCount = 0;
@@ -195,13 +229,15 @@ function GauntletRunner({
       const jh = jointsRefs.current[i];
       const prog = st.progress[i]!;
       const body = vh?.body;
-      if (!vh || !body || !isLiveRapierBody(world, body)) continue;
+      if (!vh || !body || !isLiveRapierBody(world, body)) {
+        stalledCount += 1;
+        continue;
+      }
 
       const pos = body.translation();
       const rot = body.rotation();
       const lv = body.linvel();
 
-      // Route hard landing / collision impulses into KHR breakaway panels
       const dv = Math.hypot(lv.x - prog.prevVx, Math.max(0, Math.abs(lv.y - prog.prevVy) - 9.81 * dt * 2), lv.z - prog.prevVz);
       prog.prevVx = lv.x;
       prog.prevVy = lv.y;
@@ -248,7 +284,7 @@ function GauntletRunner({
         bestSlot = i;
       }
 
-      // Deterministic spline-tracking throttle + steering + periodic 6DOF boost bursts
+      // Identical deterministic spline-tracking driver input across all slots
       const lookS = Math.min(road.length, Math.max(0, pos.z + 14));
       const targetSample = road.at(lookS);
       const dx = targetSample.pos[0] - pos.x;
@@ -259,36 +295,33 @@ function GauntletRunner({
 
       st.quat.set(rot.x, rot.y, rot.z, rot.w);
       st.fwd.set(0, 0, 1).applyQuaternion(st.quat);
-      const fLen = Math.hypot(st.fwd.x, st.fwd.z) || 1;
-      const fx = st.fwd.x / fLen;
-      const fz = st.fwd.z / fLen;
-      const cross = fx * aimZ - fz * aimX;
+      st.right.set(-1, 0, 0).applyQuaternion(st.quat);
 
-      const boostPulse = slot.hasBoosters && Math.floor(st.elapsedS * 1.5 + i * 0.35) % 3 === 0;
-      const cmd = st.cmd;
+      const steerErr = st.right.x * aimX + st.right.z * aimZ;
+      const steerX = Math.max(-1, Math.min(1, steerErr * 2.35));
+      const boostActive = slot.hasBoosters && (st.elapsedS % 3.2) < 1.35 && st.fwd.y > -0.25;
+
+      const cmd = st.cmds[i]!;
+      const joyL = st.joyLs[i]!;
+      joyL.x = steerX;
+      joyL.y = 1.0;
       cmd.forward = true;
       cmd.backward = false;
-      cmd.steerLeft = cross < -0.045;
-      cmd.steerRight = cross > 0.045;
+      cmd.steerLeft = steerX < -0.12;
+      cmd.steerRight = steerX > 0.12;
       cmd.brake = false;
-      cmd.throttle = slot.hasBoosters ? (boostPulse ? 1 : 0) : undefined;
-      cmd.throttleUp = boostPulse;
-      cmd.boost = boostPulse;
-      if (cmd.joystickL) {
-        cmd.joystickL.x = 0;
-        cmd.joystickL.y = 0;
-      }
-      if (cmd.joystickR) {
-        cmd.joystickR.x = 0;
-        cmd.joystickR.y = 0;
-      }
+      cmd.boost = boostActive;
+      cmd.throttleUp = boostActive;
+      cmd.throttle = slot.hasBoosters ? (boostActive ? 1 : 0) : undefined;
+      cmd.joystickL = joyL;
       vh.setMovement(cmd);
     }
 
+    leaderSlotOutRef.current = bestSlot;
     st.activeFocusSlot = followLeaderRef.current ? bestSlot : selectedSlotRef.current;
 
-    if (st.elapsedS >= MAX_HEAT_SECONDS || (st.elapsedS > 5 && stalledCount >= slots.length)) {
-      st.bred = true;
+    if (st.elapsedS >= MAX_HEAT_SECONDS || (st.elapsedS > 4.5 && stalledCount >= slots.length)) {
+      st.completed = true;
       const fitness = new Float32Array(slots.length);
       for (let i = 0; i < slots.length; i++) {
         fitness[i] = st.progress[i]!.fitness;
@@ -314,7 +347,6 @@ function GauntletRunner({
       state.camera.lookAt(st.camLook);
     }
 
-    // Mutate tabular-nums DOM refs directly at display refresh rate — zero React state updates!
     if (clockRef.current) {
       clockRef.current.textContent = `${st.elapsedS.toFixed(1)}s / ${MAX_HEAT_SECONDS}s`;
     }
@@ -332,7 +364,7 @@ function GauntletRunner({
       }
     }
     if (leaderRef.current && slots[leaderSlot]) {
-      leaderRef.current.textContent = `${slots[leaderSlot]!.hex} (${maxFit.toFixed(1)})`;
+      leaderRef.current.textContent = `${slots[leaderSlot]!.label} (${maxFit.toFixed(1)})`;
     }
   });
 
@@ -342,8 +374,12 @@ function GauntletRunner({
 export default function App() {
   const course = useMemo(() => buildGauntletCourse(), []);
 
+  const [mode, setMode] = useState<WorkbenchMode>("tune10");
   const [generation, setGeneration] = useState(1);
-  const [genes, setGenes] = useState<Uint32Array>(() => createInitialPopulation(GAUNTLET_SEED, POP_SIZE));
+  const [frozenGene, setFrozenGene] = useState<number>(DEFAULT_FROZEN_GENE);
+  const [tuneBytes, setTuneBytes] = useState<Uint8Array>(() => new Uint8Array(TEN_IDENTICAL_TUNE_BYTES));
+  const [keptTuneByte, setKeptTuneByte] = useState<number>(TEN_IDENTICAL_TUNE_BYTES[0]!);
+  const [genes, setGenes] = useState<Uint32Array>(() => createInitialPopulation(GAUNTLET_SEED, GENE_POP_SIZE));
   const [paused, setPaused] = useState(false);
   const [speed, setSpeed] = useState<1 | 2 | 4>(1);
   const [selectedSlot, setSelectedSlot] = useState(0);
@@ -356,16 +392,42 @@ export default function App() {
   selectedSlotRef.current = selectedSlot;
   const followLeaderRef = useRef(followLeader);
   followLeaderRef.current = followLeader;
+  const leaderSlotOutRef = useRef(0);
 
-  const vehicleRefs = useRef<Array<EcctrlVehicleHandle | null>>(Array.from({ length: POP_SIZE }, () => null));
-  const jointsRefs = useRef<Array<KhrVehicleJointsHandle | null>>(Array.from({ length: POP_SIZE }, () => null));
+  const vehicleRefs = useRef<Array<EcctrlVehicleHandle | null>>(Array.from({ length: MAX_SLOTS }, () => null));
+  const jointsRefs = useRef<Array<KhrVehicleJointsHandle | null>>(Array.from({ length: MAX_SLOTS }, () => null));
   const clockRef = useRef<HTMLSpanElement>(null);
   const leaderRef = useRef<HTMLSpanElement>(null);
-  const distRefs = useRef<Array<HTMLSpanElement | null>>(Array.from({ length: POP_SIZE }, () => null));
-  const fitRefs = useRef<Array<HTMLSpanElement | null>>(Array.from({ length: POP_SIZE }, () => null));
+  const distRefs = useRef<Array<HTMLSpanElement | null>>(Array.from({ length: MAX_SLOTS }, () => null));
+  const fitRefs = useRef<Array<HTMLSpanElement | null>>(Array.from({ length: MAX_SLOTS }, () => null));
 
   const slots = useMemo<CompiledSlot[]>(() => {
     const out: CompiledSlot[] = [];
+    if (mode === "tune10") {
+      // 10-Identical-Cars Experiment: frozen mesh, colliders, mass, course & inputs — vary ONLY Ecctrl CurveLUT tuneByte
+      const bp = unpackKolmogorovGene(frozenGene);
+      const contactPlaneY = -(2 * bp.tireRadiusM);
+      for (let i = 0; i < tuneBytes.length; i++) {
+        const tb = tuneBytes[i]! & 0xff;
+        const bundle = compileKolmogorovCarBundle(frozenGene, { tuneByte: tb, armorScale: 0.95 });
+        const laneCol = i % 2 === 0 ? -2.8 : 2.8;
+        const rowZ = 6 + Math.floor(i / 2) * 7.2;
+        const pose = computeSplineSpawnPose(course.road, rowZ, laneCol, contactPlaneY, 0.05);
+        out.push({
+          slot: i,
+          gene: frozenGene,
+          tuneByte: tb,
+          hex: formatKolmogorovGene(frozenGene),
+          label: formatTuneByte(tb),
+          desc: `${describeTuneByte(tb)} · FROZEN ${formatKolmogorovGene(frozenGene)}`,
+          bundle,
+          pose,
+          hasBoosters: bp.addThrusters,
+        });
+      }
+      return out;
+    }
+
     for (let i = 0; i < genes.length; i++) {
       const gene = genes[i]! >>> 0;
       const bp = unpackKolmogorovGene(gene);
@@ -374,10 +436,12 @@ export default function App() {
       const rowZ = 6 + Math.floor(i / 2) * 7.5;
       const contactPlaneY = -(2 * bp.tireRadiusM);
       const pose = computeSplineSpawnPose(course.road, rowZ, laneCol, contactPlaneY, 0.05);
+      const hex = formatKolmogorovGene(gene);
       out.push({
         slot: i,
         gene,
-        hex: formatKolmogorovGene(gene),
+        hex,
+        label: hex,
         desc: describeKolmogorovGene(gene),
         bundle,
         pose,
@@ -385,9 +449,8 @@ export default function App() {
       });
     }
     return out;
-  }, [genes, course.road]);
+  }, [mode, frozenGene, tuneBytes, genes, course.road]);
 
-  // StrictMode-safe microtask disposal of compiled KHR car bundles when advancing generations
   const mountsRef = useRef(0);
   useEffect(() => {
     mountsRef.current += 1;
@@ -405,6 +468,21 @@ export default function App() {
 
   const advanceGeneration = useCallback(
     (fitness: Float32Array) => {
+      if (mode === "tune10") {
+        let bestIdx = 0;
+        let bestFit = -Infinity;
+        for (let i = 0; i < fitness.length; i++) {
+          if ((fitness[i] ?? 0) > bestFit) {
+            bestFit = fitness[i] ?? 0;
+            bestIdx = i;
+          }
+        }
+        const winnerByte = tuneBytes[bestIdx] ?? keptTuneByte;
+        setKeptTuneByte(winnerByte);
+        setTuneBytes(mutateTuneLineupAroundWinner(winnerByte, GAUNTLET_SEED + generation * 977, TUNE_POP_SIZE));
+        setGeneration((g) => g + 1);
+        return;
+      }
       const { nextGenes } = breedNextGeneration(genes, fitness, GAUNTLET_SEED + generation * 977, {
         eliteCount: 2,
         immigrantCount: 2,
@@ -414,7 +492,7 @@ export default function App() {
       setGenes(nextGenes);
       setGeneration((g) => g + 1);
     },
-    [genes, generation, queuedGenes],
+    [mode, tuneBytes, keptTuneByte, genes, generation, queuedGenes],
   );
 
   useEffect(() => {
@@ -447,6 +525,17 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, []);
 
+  const handleKeepWinningTune = () => {
+    const pickIdx = followLeader ? leaderSlotOutRef.current : selectedSlot;
+    const winnerSlot = slots[pickIdx] ?? slots[0];
+    const winnerByte = winnerSlot?.tuneByte ?? keptTuneByte;
+    setKeptTuneByte(winnerByte);
+    setSelectedSlot(0);
+    setFollowLeader(true);
+    setTuneBytes(mutateTuneLineupAroundWinner(winnerByte, GAUNTLET_SEED + generation * 131, TUNE_POP_SIZE));
+    setGeneration((g) => g + 1);
+  };
+
   const handleInject = () => {
     const parsed = parseKolmogorovGene(hexInput);
     if (parsed === null) {
@@ -454,8 +543,13 @@ export default function App() {
       return;
     }
     setInjectError("");
+    if (mode === "tune10") {
+      setFrozenGene(parsed);
+      setGeneration((g) => g + 1);
+      return;
+    }
     const next = new Uint32Array(genes);
-    next[selectedSlot] = parsed;
+    next[Math.min(selectedSlot, next.length - 1)] = parsed;
     setQueuedGenes((prev) => [parsed, ...prev.slice(0, 1)]);
     setGenes(next);
     setFollowLeader(false);
@@ -464,14 +558,18 @@ export default function App() {
   const handleExportGlb = async () => {
     const target = slots[selectedSlot] ?? slots[0];
     if (!target) return;
-    const bytes = await exportKolmogorovCarGlb(target.gene);
+    const bytes = await exportKolmogorovCarGlb(
+      target.gene,
+      target.tuneByte !== undefined ? { tuneByte: target.tuneByte } : {},
+    );
     const copy = new Uint8Array(bytes.byteLength);
     copy.set(bytes);
     const blob = new Blob([copy.buffer], { type: "model/gltf-binary" });
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = `kolmo-${target.hex}.glb`;
+    const suffix = target.tuneByte !== undefined ? `-tune-0x${target.tuneByte.toString(16).padStart(2, "0")}` : "";
+    a.download = `kolmo-${target.hex}${suffix}.glb`;
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -481,7 +579,7 @@ export default function App() {
   return (
     <>
       <div className="evo-stage">
-        <Game skybox="dusk" timeScale={paused ? 0 : speed}>
+        <Game skybox="dusk" timeScale={paused ? 0 : speed} cameraRig={false} dropSpawn={false}>
           <Terrain
             heights={course.heights}
             segments={[GAUNTLET_ROWS_Z, GAUNTLET_COLS_X]}
@@ -491,12 +589,13 @@ export default function App() {
           />
           <RoadRibbon road={course.road} />
           <GauntletRunner
-            key={`runner-${generation}`}
+            key={`runner-${mode}-${generation}`}
             generation={generation}
             road={course.road}
             slots={slots}
             selectedSlotRef={selectedSlotRef}
             followLeaderRef={followLeaderRef}
+            leaderSlotOutRef={leaderSlotOutRef}
             vehicleRefs={vehicleRefs}
             jointsRefs={jointsRefs}
             clockRef={clockRef}
@@ -506,7 +605,7 @@ export default function App() {
           />
           {slots.map((slot, idx) => (
             <KhrVehicle
-              key={`gen-${generation}-slot-${slot.slot}-${slot.hex}`}
+              key={`gen-${mode}-${generation}-slot-${slot.slot}-${slot.label}`}
               bundle={slot.bundle}
               position={slot.pose.position}
               quaternion={slot.pose.quaternion}
@@ -523,6 +622,9 @@ export default function App() {
       </div>
 
       <div className="evo-topbar">
+        <span className="evo-label">MODE</span>
+        <span className="evo-val">{mode === "tune10" ? "10-CAR TUNE" : "8-CAR GENE"}</span>
+        <span className="evo-sep" />
         <span className="evo-label">GEN</span>
         <span className="evo-val">{String(generation).padStart(3, "0")}</span>
         <span className="evo-sep" />
@@ -533,13 +635,42 @@ export default function App() {
         <span className="evo-sep" />
         <span className="evo-label">LEADER</span>
         <span ref={leaderRef} className="evo-val">
-          {slots[0]?.hex ?? "0x00000000"}
+          {slots[0]?.label ?? "0x00"}
         </span>
       </div>
 
       <aside className="evo-dock" aria-label="Evolution CAD Dock">
         <div className="evo-dock-section">
           <div className="evo-controls">
+            <button
+              type="button"
+              className={mode === "tune10" ? "evo-btn active" : "evo-btn"}
+              onClick={() => {
+                setMode("tune10");
+                setSelectedSlot(0);
+                setGeneration((g) => g + 1);
+              }}
+            >
+              10x TUNE RACE
+            </button>
+            <button
+              type="button"
+              className={mode === "genes8" ? "evo-btn active" : "evo-btn"}
+              onClick={() => {
+                setMode("genes8");
+                setSelectedSlot(0);
+                setGeneration((g) => g + 1);
+              }}
+            >
+              8x BODY GENES
+            </button>
+            {mode === "tune10" ? (
+              <button type="button" className="evo-btn primary" onClick={handleKeepWinningTune}>
+                KEEP WINNING TUNE
+              </button>
+            ) : null}
+          </div>
+          <div className="evo-controls" style={{ marginTop: 6 }}>
             <button type="button" className={paused ? "evo-btn active" : "evo-btn"} onClick={() => setPaused((p) => !p)}>
               {paused ? "RESUME [SPACE]" : "PAUSE [SPACE]"}
             </button>
@@ -578,7 +709,7 @@ export default function App() {
               }}
             >
               <span className="evo-slot">#{idx + 1}</span>
-              <span className="evo-gene">{slot.hex}</span>
+              <span className="evo-gene">{slot.label}</span>
               <span
                 ref={(el) => {
                   distRefs.current[idx] = el;
@@ -614,7 +745,7 @@ export default function App() {
               placeholder="0xBFA4D5AC"
             />
             <button type="button" className="evo-btn" onClick={handleInject}>
-              INJECT HEX
+              {mode === "tune10" ? "FREEZE HEX" : "INJECT HEX"}
             </button>
             <button type="button" className="evo-btn primary" onClick={() => void handleExportGlb()}>
               EXPORT .GLB

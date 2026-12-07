@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { createAssetVault, resolveVaultBaseUrl, type VaultAssetEntry } from "@khr3/assets";
+import { createAssetVault, type VaultAssetEntry } from "@khr3/assets";
 import { loadKhrGlb, type KhrAssetBundle } from "@khr3/core";
 import type { World } from "koota";
 import { rigPlayableVehicleGlb } from "./autoRigCar.js";
@@ -260,13 +260,17 @@ export default function ToolgunStudio({
     const [uploadKey, setUploadKey] = useState<string>("");
     const [uploadToken, setUploadToken] = useState<string>("");
 
-    // Tab 2: Live R2 Vault state
+    // Tab 2: Live R2 Vault state (opt-in: only auto-queries when user configured VITE_KOLMO_VAULT_URL or saved localStorage url)
     const [vaultUrl, setVaultUrl] = useState<string>(() => {
         if (typeof localStorage !== "undefined") {
             const saved = localStorage.getItem("kolmo.vaultUrl");
             if (saved && saved.trim()) return saved.trim();
         }
-        return resolveVaultBaseUrl();
+        const envUrl =
+            (typeof import.meta !== "undefined" &&
+                (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_KOLMO_VAULT_URL) ||
+            "";
+        return envUrl.trim();
     });
     const [vaultPrefix, setVaultPrefix] = useState<string>("");
     const [vaultSearch, setVaultSearch] = useState<string>("");
@@ -411,10 +415,10 @@ export default function ToolgunStudio({
     );
 
     useEffect(() => {
-        if (open && tab === "vault" && vaultItems.length === 0 && !vaultBusy) {
+        if (open && tab === "vault" && vaultUrl.trim() && vaultItems.length === 0 && !vaultBusy) {
             void refreshVault();
         }
-    }, [open, tab, vaultItems.length, vaultBusy, refreshVault]);
+    }, [open, tab, vaultUrl, vaultItems.length, vaultBusy, refreshVault]);
 
     const filteredVaultItems = useMemo(() => {
         const q = vaultSearch.trim().toLowerCase();

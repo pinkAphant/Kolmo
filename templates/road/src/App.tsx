@@ -28,7 +28,6 @@ import {
 import {
   createAssetVault,
   loadVaultGlbBundle,
-  resolveVaultBaseUrl,
   type VaultAssetEntry,
 } from "@pinkaphant/kolmo/vault";
 import { instanceBatches, planSettlement } from "@khr3/c12";
@@ -97,7 +96,12 @@ export default function App() {
     };
   }, []);
 
-  const [vaultUrl] = useState(() => resolveVaultBaseUrl());
+  const [vaultUrl] = useState(() =>
+    (
+      ((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_KOLMO_VAULT_URL) ??
+      ""
+    ).trim(),
+  );
   const [vaultCars, setVaultCars] = useState<readonly VaultAssetEntry[]>([]);
   const [selectedVaultKey, setSelectedVaultKey] = useState("");
   const [geneInput, setGeneInput] = useState("0xBFA4D5AC");
@@ -108,6 +112,7 @@ export default function App() {
   const [statusInfo, setStatusInfo] = useState("GEN 0 · 0xBFA4D5AC · [TAB] SI GATE");
 
   useEffect(() => {
+    if (!vaultUrl) return;
     let cancelled = false;
     const client = createAssetVault(vaultUrl);
     client

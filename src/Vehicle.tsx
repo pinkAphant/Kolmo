@@ -477,6 +477,8 @@ export interface VehicleProps {
     readonly label?: string;
     readonly buoyant?: boolean;
     readonly headlights?: boolean;
+    /** Board the pilot into this vehicle automatically on first live physics frame (`default: false`). */
+    readonly defaultPiloted?: boolean;
     readonly vehicleRef?: Ref<EcctrlVehicleHandle | null>;
     readonly jointsRef?: Ref<KhrVehicleJointsHandle | null>;
 }
@@ -494,6 +496,7 @@ function MountedVehicle({
     label,
     buoyant = false,
     headlights = true,
+    defaultPiloted = false,
     vehicleRef: externalVehicleRef,
     jointsRef: externalJointsRef,
 }: Omit<VehicleProps, "src" | "bundle"> & { readonly bundle: KhrAssetBundle }): React.JSX.Element {
@@ -523,6 +526,7 @@ function MountedVehicle({
         jointsRef,
         lights,
         headlightsOn: headlights,
+        defaultPiloted,
     });
     const getBody = useCallback(() => vehicleRef.current?.body ?? null, []);
     const getVehicle = useCallback(() => vehicleRef.current, []);

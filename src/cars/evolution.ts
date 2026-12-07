@@ -510,3 +510,55 @@ export function runBoxCarTournament(
         nextGenes,
     };
 }
+
+/**
+ * 10 distinct 1-byte `CurveLUT` Ecctrl tuning curve configurations (`0..255`) for the
+ * 10-Identical-Cars Experiment (frozen mesh, colliders, mass, course, and driver inputs).
+ */
+export const TEN_IDENTICAL_TUNE_BYTES: readonly number[] = Object.freeze([
+    0x00, // Balanced street torque + progressive rack + street radial
+    0x41, // Diesel low-end grunt + quick rack + gravel rally
+    0x82, // High-rev NA screamer + progressive rack + track slick
+    0xc2, // Twin-scroll boost plateau + quick rack + track slick
+    0x52, // Diesel low-end + endurance rack + track slick
+    0x91, // High-rev NA + endurance rack + gravel rally
+    0xd3, // Twin-scroll boost + endurance rack + drift compound
+    0x22, // Balanced torque + quick rack + track slick
+    0x61, // Mid-range rally torque + progressive rack + gravel rally
+    0xe2, // Peak boost + quick rack + AWD-biased slick
+]);
+
+/**
+ * Locks slot 0 to `winnerTuneByte` and generates `count - 1` distinct neighboring 1-byte
+ * `CurveLUT` Ecctrl tuning curve perturbations around the winning tune.
+ */
+export function mutateTuneLineupAroundWinner(
+    winnerTuneByte: number,
+    seed: number,
+    count = 10,
+): Uint8Array {
+    const n = Math.max(1, Math.trunc(count));
+    const out = new Uint8Array(n);
+    const champ = winnerTuneByte & 0xff;
+    out[0] = champ;
+    const seen = new Set<number>([champ]);
+    const rng = mulberry32((seed ^ 0x517cc1b7) >>> 0);
+
+    for (let slot = 1; slot < n; slot++) {
+        let candidate = champ;
+        for (let tries = 0; tries < 32; tries++) {
+            const shift = (Math.floor(rng() * 4) * 2) as 0 | 2 | 4 | 6;
+            const curCrumb = (candidate >>> shift) & 0x03;
+            const delta = rng() < 0.5 ? 1 : 3;
+            const nextCrumb = (curCrumb + delta) & 0x03;
+            candidate = ((candidate & ~(0x03 << shift)) | (nextCrumb << shift)) & 0xff;
+            if (!seen.has(candidate)) break;
+        }
+        if (seen.has(candidate)) {
+            candidate = (champ + slot * 17) & 0xff;
+        }
+        seen.add(candidate);
+        out[slot] = candidate;
+    }
+    return out;
+}

@@ -13,16 +13,19 @@ import { bakeGateAssetGlb } from "../src/gate.js";
 import { DEFAULT_SUIKA_TIERS, SuikaMergeArbiter, buildSuikaPolyhedronData } from "../src/suika.js";
 import { shatterGeometryIntoOctants, splitGlbSheetToBundles } from "../src/shatter.js";
 import { KolmoDecalPool } from "../src/decals.js";
-import { computeToolgunSnapPose } from "../src/Toolgun.js";
+import { compileKolmogorovToolgunBundle, computeToolgunSnapPose } from "../src/Toolgun.js";
 import {
     DERBY_PANEL_ROLES,
+    TEN_IDENTICAL_TUNE_BYTES,
     bakeDriveCurveLuts,
     compileKolmogorovCarBundle,
+    compileKolmogorovSpacecraftBundle,
     createInitialPopulation,
     decodeCurveLutByte,
     encodeCurveLutByte,
     evaluateCurveLUT,
     exportKolmogorovCarGlb,
+    mutateTuneLineupAroundWinner,
     packKolmogorovDriveTune,
     runBoxCarTournament,
 } from "../src/cars/index.js";
@@ -38,7 +41,14 @@ import {
     createWaveSurface,
     uniformGravity,
 } from "../src/water.js";
-import { createEmptyFootCmd, createEmptyVehicleCmd, kolmoWorld } from "../src/ecs/index.js";
+import {
+    AssemblyTrait,
+    createEmptyFootCmd,
+    createEmptyVehicleCmd,
+    kolmoActions,
+    kolmoWorld,
+    resolveVehicleSockets,
+} from "../src/ecs/index.js";
 import {
     createKolmoFacadeTexture,
     createKolmoPaverTexture,
@@ -219,6 +229,65 @@ test("CurveLUT 1-byte nibble round-trip, real articulated car doors, and BoxCar 
     assert.equal(runA.championFitness, runB.championFitness);
     assert.deepEqual(Array.from(runA.nextGenes), Array.from(runB.nextGenes));
     assert.deepEqual(runA.entries, runB.entries);
+
+    // 10-Identical-Cars Experiment: 10 distinct CurveLUT tune bytes + winner neighbor mutation keeping slot 0 locked
+    assert.equal(TEN_IDENTICAL_TUNE_BYTES.length, 10);
+    assert.equal(new Set(TEN_IDENTICAL_TUNE_BYTES).size, 10);
+    const mutatedTunes = mutateTuneLineupAroundWinner(0x82, 314, 10);
+    assert.equal(mutatedTunes.length, 10);
+    assert.equal(mutatedTunes[0], 0x82);
+    assert.equal(new Set(mutatedTunes).size, 10);
+
+    // Zero-GLB 6DOF spacecraft compiles [1, 1, 1] SI bundle with flightMode + 2 aft fusion propellers
+    const spacecraft = compileKolmogorovSpacecraftBundle(0x59ace01);
+    assertSceneIdentityWorldScale(spacecraft.scene);
+    assert.equal(spacecraft.wheels.length, 0);
+    assert.ok(spacecraft.propellers.length === 2);
+    assert.equal(resolveVehicleSockets(spacecraft).isFlight, true);
+
+    // Zero-GLB procedural Toolgun compiles [1, 1, 1] SI bundle with grip + muzzle sockets + prismatic slide
+    const toolgunBundle = compileKolmogorovToolgunBundle();
+    assertSceneIdentityWorldScale(toolgunBundle.scene);
+    assert.ok(toolgunBundle.sockets.Socket_Hand_R);
+    assert.ok(toolgunBundle.sockets.Socket_Muzzle);
+    assert.equal(toolgunBundle.bodies.some((b) => b.joint?.kind === "prismatic"), true);
+
+    // Jointed <Prop> ([E] toggleAssemblyJoints) actuates revolute/prismatic joint targets between open & closed limits
+    let currentCoord = 0;
+    const targets: number[] = [];
+    const asmEnt = kolmoWorld.spawn(
+        AssemblyTrait({
+            id: "test-chest",
+            rootBodyName: "base",
+            fixed: true,
+            handle: {
+                jointNames: ["lid"],
+                getBody: () => null,
+                getJointRuntime: () =>
+                    ({
+                        detached: false,
+                        limits: [0, 1.2],
+                        positionTarget: currentCoord,
+                        getCoordinate: () => currentCoord,
+                    }) as never,
+                getJointCoordinate: () => currentCoord,
+                resolveHitJoint: () => null,
+                setJointTarget: (_name, t) => {
+                    targets.push(t);
+                    currentCoord = t;
+                },
+                setRoleTarget: () => undefined,
+            },
+        }),
+    );
+    try {
+        assert.equal(kolmoActions(kolmoWorld).toggleAssemblyJoints(asmEnt), true);
+        assert.ok(targets[0]! > 1.0, "Closed lid opens toward upper limit");
+        assert.equal(kolmoActions(kolmoWorld).toggleAssemblyJoints(asmEnt), true);
+        assert.ok(Math.abs(targets[1]!) < 1e-6, "Open lid closes back to 0");
+    } finally {
+        asmEnt.destroy();
+    }
 });
 
 test("512x512 HD ordered-Bayer-dithered textures enforce exact THREE.NearestFilter pixel snap and empty commands zero joysticks", () => {
@@ -366,9 +435,11 @@ test("built-in npx kolmo CLI scaffolds all 6 templates + lonedrive alias directl
                 dependencies: Record<string, string>;
             };
             assert.equal(pkg.name, `app-${tpl}`);
-            assert.equal(pkg.dependencies["@pinkaphant/kolmo"], "^0.24.2");
+            assert.equal(pkg.dependencies["@pinkaphant/kolmo"], "^0.25.0");
             assert.equal(pkg.dependencies["@khr3/core"], "^0.3.2");
             assert.ok(fs.existsSync(path.join(target, ".mcp.json")));
+            const appSrc = fs.readFileSync(path.join(target, "src/App.tsx"), "utf8");
+            assert.match(appSrc, /<(?:Kolmo)?Game\b/, `${tpl}: every built-in template must mount @pinkaphant/kolmo <Game>`);
         }
 
         const errUnknown = spawnSync(process.execPath, [binPath, path.join(tmp, "bad"), "--template=nope", "--no-install"], {
@@ -551,7 +622,7 @@ test("bin/kolmo.mjs mcp starts stdio MCP server and completes JSON-RPC initializ
 
     const parsed = JSON.parse(reply) as { result: { serverInfo: { name: string; version: string } } };
     assert.equal(parsed.result.serverInfo.name, "kolmo-studio");
-    assert.equal(parsed.result.serverInfo.version, "0.24.2");
+    assert.equal(parsed.result.serverInfo.version, "0.25.0");
 });
 
 test("@pinkaphant/kolmo/water exports WaveField, hydrostatics cells, and BuoyancySolver cleanly", () => {

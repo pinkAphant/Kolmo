@@ -51,6 +51,8 @@ export interface VehicleTraitData {
     enterRadius: number;
     lights?: THREE.Light[];
     headlightsOn?: boolean;
+    defaultPiloted?: boolean;
+    autoBoarded?: boolean;
 }
 
 export interface AssemblyTraitData {
@@ -85,6 +87,8 @@ export const VehicleTrait = trait((): VehicleTraitData => ({
     enterRadius: 3.8,
     lights: [],
     headlightsOn: true,
+    defaultPiloted: false,
+    autoBoarded: false,
 }));
 
 export const AssemblyTrait = trait((): AssemblyTraitData => ({

@@ -37,6 +37,36 @@ import {
     type PlayContextValue,
 } from "./playContext.js";
 
+function SpaceStarfield(): React.JSX.Element {
+    const geometry = useMemo(() => {
+        const count = 900;
+        const pos = new Float32Array(count * 3);
+        let state = 0x9e3779b9;
+        const nextU01 = (): number => {
+            state = (Math.imul(state ^ (state >>> 15), 0x85ebca6b) + 0x16a88000) >>> 0;
+            return state / 0xffffffff;
+        };
+        for (let i = 0; i < count; i++) {
+            const u = nextU01() * 2 - 1;
+            const theta = nextU01() * Math.PI * 2;
+            const s = Math.sqrt(Math.max(0, 1 - u * u));
+            const r = 1200 + nextU01() * 1400;
+            pos[i * 3] = r * s * Math.cos(theta);
+            pos[i * 3 + 1] = r * u;
+            pos[i * 3 + 2] = r * s * Math.sin(theta);
+        }
+        const geo = new THREE.BufferGeometry();
+        geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+        return geo;
+    }, []);
+    useEffect(() => () => geometry.dispose(), [geometry]);
+    return (
+        <points geometry={geometry} frustumCulled={false}>
+            <pointsMaterial color="#e2e8f0" size={3.2} sizeAttenuation={false} depthWrite={false} />
+        </points>
+    );
+}
+
 const LazyEcctrlCameraControls = React.lazy(async () => {
     const mod = await import("@pinkaphant/ecctrl/camera");
     return { default: mod.EcctrlCameraControls };
@@ -374,7 +404,10 @@ export interface GameProps {
     readonly world?: World;
     readonly gravity?: [number, number, number];
     readonly timeScale?: number | React.RefObject<number>;
-    /** Opt-in `[O]` / drag-and-drop `.glb` auto-rig spawner (`default: false`). */
+    readonly paused?: boolean;
+    /** Mount default `<EcctrlCameraControls>` + viewmodel rig (`default: true`; set `false` for custom cameras). */
+    readonly cameraRig?: boolean;
+    /** Enable `[O]` / drag-and-drop `.glb` auto-rig spawner (`default: true`). */
     readonly dropSpawn?: boolean;
     /** Register W3C WebMCP (`navigator.modelContext`) tools + Vite bridge sync (`default: true`). */
     readonly webMcp?: boolean;
@@ -386,7 +419,9 @@ export function Game({
     world = kolmoWorld,
     gravity = [0, -9.81, 0],
     timeScale,
-    dropSpawn = false,
+    paused,
+    cameraRig = true,
+    dropSpawn = true,
     webMcp = true,
     children,
 }: GameProps): React.JSX.Element {
@@ -461,6 +496,7 @@ export function Game({
         <WorldProvider world={world}>
             <Canvas shadows dpr={[1, 2]} camera={{ fov: 70, near: 0.04, far: 4000, position: [0, 6, 14] }}>
                 <color attach="background" args={[sky.background]} />
+                {activeSky === "space" ? <SpaceStarfield /> : null}
                 <hemisphereLight args={[sky.background, "#2c2924", sky.ambient * 0.85]} />
                 <ambientLight intensity={sky.ambient * 0.45} />
                 <directionalLight
@@ -477,16 +513,22 @@ export function Game({
                     shadow-camera-far={220}
                 />
                 <React.Suspense fallback={null}>
-                    <PhysicsWorld gravity={gravity} {...(timeScale !== undefined ? { timeScale } : {})}>
+                    <PhysicsWorld
+                        gravity={gravity}
+                        {...(paused !== undefined ? { paused } : {})}
+                        {...(timeScale !== undefined ? { timeScale } : {})}
+                    >
                         <Bvh firstHitOnly>
                             <PlayContext.Provider value={play}>
                                 {webMcp ? <KolmoWebMcpRegistrar /> : null}
                                 {children}
-                                <PerspectiveAndViewModelRig
-                                    camRef={camRef}
-                                    socketGroups={socketGroups}
-                                    recoilRef={recoilRef}
-                                />
+                                {cameraRig ? (
+                                    <PerspectiveAndViewModelRig
+                                        camRef={camRef}
+                                        socketGroups={socketGroups}
+                                        recoilRef={recoilRef}
+                                    />
+                                ) : null}
                                 <McpSceneLayer />
                                 {dropSpawn ? <ZeroUiDropSpawner world={world} /> : null}
                             </PlayContext.Provider>

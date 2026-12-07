@@ -19,6 +19,10 @@ const TEMPLATE_DIR = {
 const rawArgs = process.argv.slice(2);
 if (rawArgs[0] === "mcp") {
   const mcpServerPath = path.resolve(import.meta.dirname, "../dist/mcp-server.js");
+  if (!fs.existsSync(mcpServerPath)) {
+    console.error("MCP server is bundled in @pinkaphant/kolmo — run `npx @pinkaphant/kolmo mcp` or `npm run mcp` inside your scaffolded project.");
+    process.exit(1);
+  }
   const mod = await import(pathToFileURL(mcpServerPath).href);
   await mod.startKolmoMcpServer();
 } else {

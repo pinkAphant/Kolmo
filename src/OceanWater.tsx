@@ -1,8 +1,8 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import { createWaveSpectrum, createWaveSurface, WaveField } from "./water.js";
-import { usePhysicsClock } from "./water-react.js";
+import { createWaveSpectrum, createWaveSurface, WaveField, type WaterSurface } from "./water.js";
+import { usePhysicsClock, type PhysicsClock } from "./water-react.js";
 import { usePlay, type ActiveWaterState } from "./playContext.js";
 
 export const OCEAN_PALETTE = Object.freeze({
@@ -178,6 +178,10 @@ export interface WaterProps {
     readonly amplitude?: number;
     readonly steepness?: number;
     readonly foam?: number;
+    readonly field?: WaveField;
+    readonly surface?: WaterSurface;
+    readonly clock?: PhysicsClock;
+    readonly followPosition?: () => { x: number; z: number } | null;
 }
 
 export function Water({
@@ -190,18 +194,26 @@ export function Water({
     amplitude = 0.42,
     steepness = 0.75,
     foam = 1.0,
+    field: externalField,
+    surface: externalSurface,
+    clock: externalClock,
+    followPosition,
 }: WaterProps): React.JSX.Element {
     const play = usePlay();
-    const clock = usePhysicsClock();
+    const internalClock = usePhysicsClock();
+    const clock = externalClock ?? internalClock;
     const count = Math.max(1, Math.min(16, Math.trunc(waveCount)));
     const segX = typeof segments === "number" ? segments : segments[0];
     const segZ = typeof segments === "number" ? segments : segments[1];
 
     const { field, surface } = useMemo(() => {
+        if (externalField) {
+            return { field: externalField, surface: externalSurface ?? createWaveSurface(externalField) };
+        }
         const waves = createWaveSpectrum({ seed, count, wavelength, amplitude, steepness });
         const wf = new WaveField({ waves, level });
-        return { field: wf, surface: createWaveSurface(wf) };
-    }, [level, seed, count, wavelength, amplitude, steepness]);
+        return { field: wf, surface: externalSurface ?? createWaveSurface(wf) };
+    }, [externalField, externalSurface, level, seed, count, wavelength, amplitude, steepness]);
 
     useLayoutEffect(() => {
         const active: ActiveWaterState = { surface, clock };
@@ -231,10 +243,12 @@ export function Water({
     useFrame((state) => {
         const cellX = size[0] / segX;
         const cellZ = size[1] / segZ;
-        const cam = state.camera.position;
+        const followed = followPosition?.();
+        const refX = followed ? followed.x : state.camera.position.x;
+        const refZ = followed ? followed.z : state.camera.position.z;
         material.uniforms.uOrigin.value.set(
-            Math.round(cam.x / cellX) * cellX,
-            Math.round(cam.z / cellZ) * cellZ,
+            Math.round(refX / cellX) * cellX,
+            Math.round(refZ / cellZ) * cellZ,
         );
         material.uniforms.uTime.value = clock.time;
     });

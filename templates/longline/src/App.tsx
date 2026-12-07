@@ -3,23 +3,25 @@ import { useFrame } from "@react-three/fiber";
 import {
   ACTOR_GROUND_CLEARANCE,
   Actor,
+  C12SinglePiece,
   Game,
   Hud,
-  Prop,
   Radar,
   RoadRibbon,
   Terrain,
   Toolgun,
   Vehicle,
+  compileKolmogorovCarBundle,
   computeSplineSpawnPose,
   radarRoadFromSpline,
   type EcctrlHandle,
 } from "@pinkaphant/kolmo";
+import { createMathCarTemplateBundle } from "@khr3/world";
+import { disposeKhrBundle, type KhrAssetBundle } from "@khr3/core";
 import {
   CHUNK_SEGMENTS,
   CHUNK_SIZE,
   HighwayChunkCache,
-  VAULT,
   buildActiveHighwayWindow,
   buildSectorRoad,
 } from "./highway.js";
@@ -98,6 +100,28 @@ export default function App() {
     return () => window.removeEventListener("kolmo:highway-sector", onSector);
   }, []);
 
+  const starterCarBundle = useMemo(() => createMathCarTemplateBundle(), []);
+  useEffect(() => () => disposeKhrBundle(starterCarBundle, { disposeTemplate: true }), [starterCarBundle]);
+
+  const swapBundlesRef = useRef<Map<number, KhrAssetBundle>>(new Map());
+  useEffect(() => {
+    const map = swapBundlesRef.current;
+    return () => {
+      for (const b of map.values()) disposeKhrBundle(b, { disposeTemplate: true });
+      map.clear();
+    };
+  }, []);
+
+  const getSwapBundle = (gene: number, tuneByte: number): KhrAssetBundle => {
+    const key = ((gene >>> 0) * 256) + (tuneByte & 0xff);
+    let existing = swapBundlesRef.current.get(key);
+    if (!existing) {
+      existing = compileKolmogorovCarBundle(gene, { tuneByte });
+      swapBundlesRef.current.set(key, existing);
+    }
+    return existing;
+  };
+
   const activeWindow = useMemo(
     () => buildActiveHighwayWindow(sectorZ, cacheRef.current!),
     [sectorZ],
@@ -134,13 +158,13 @@ export default function App() {
         <RoadRibbon road={activeWindow.corridorRoad} />
         {activeWindow.stops.map((stop) => (
           <Fragment key={stop.key}>
-            <Prop id={`${stop.key}-canopy`} src={`${VAULT}/city/gas-canopy-roof.glb`} position={stop.canopyPos} fixed />
-            <Prop id={`${stop.key}-pump`} src={`${VAULT}/city/gas-pump-twin.glb`} position={stop.pumpPos} fixed />
-            <Prop id={`${stop.key}-sign`} src={`${VAULT}/city/neon-petro-sign.glb`} position={stop.signPos} fixed />
+            <C12SinglePiece kind="FoundationSquare" position={stop.canopyPos} yawStep={0} />
+            <C12SinglePiece kind="Wall" position={stop.pumpPos} yawStep={3} />
+            <C12SinglePiece kind="Roof" position={[stop.canopyPos[0], stop.canopyPos[1] + 3.0, stop.canopyPos[2]]} yawStep={0} />
             <Vehicle
               id={stop.swapVehicle.id}
               label={stop.swapVehicle.label}
-              src={stop.swapVehicle.src}
+              bundle={getSwapBundle(stop.swapVehicle.gene, stop.swapVehicle.tuneByte)}
               position={stop.swapVehicle.pose.position}
               quaternion={stop.swapVehicle.pose.quaternion}
             />
@@ -148,22 +172,14 @@ export default function App() {
         ))}
         <Vehicle
           id="gt"
-          label="Long-Haul Coupe"
-          src={`${VAULT}/cars/toyota_supra_a80.glb`}
+          label="KHR-GT380 Coupe"
+          bundle={starterCarBundle}
+          defaultPiloted
           position={starter.carPose.position}
           quaternion={starter.carPose.quaternion}
         />
-        <Actor ref={actorRef} position={starter.actorPos} />
-        <Toolgun
-          src={`${VAULT}/weapons/kolmogorov_pistol.glb`}
-          actorRef={actorRef}
-          defaultArmedAsset={{
-            id: "hatchback",
-            name: "Kolmo Hatchback",
-            src: `${VAULT}/cars/kolmogorov_hatchback.glb`,
-            kind: "vehicle",
-          }}
-        />
+        <Actor ref={actorRef} view="tps" position={starter.actorPos} />
+        <Toolgun actorRef={actorRef} />
         <Hud />
       </Game>
       <div

@@ -6,12 +6,16 @@ import type RAPIER from "@dimforge/rapier3d-compat";
 import { damp } from "maath/easing";
 import {
     GLASS_PANE,
+    assertSceneIdentityWorldScale,
     createPristineVehicleDamage,
     getGlassPaneState,
     isLiveRapierBody,
     ratchetGlassHit,
     type GlassPaneIndex,
     type KhrAssetBundle,
+    type KhrBodySpec,
+    type KhrJointSpec,
+    type KhrSocketPose,
     type VehicleDamageWords,
 } from "@khr3/core";
 import { useKhrGlb } from "@khr3/core/react";
@@ -36,6 +40,7 @@ import {
     type ShatterShard,
 } from "./shatter.js";
 import { DEFAULT_SUIKA_TIERS, SuikaBody, SuikaMergeArbiter } from "./suika.js";
+import { compileKolmogorovCarBundle } from "./cars/compiler.js";
 import { C12_MODULE_METRES, type KolmoC12PieceKind } from "./world.js";
 import { KolmoAssetBoundary, ToolgunTrait, typingTarget, useClonedKhrBundle, usePlay } from "./playContext.js";
 
@@ -481,6 +486,192 @@ function ClonedHeldToolgun({
     return <MountedVisualHeldToolgun bundle={bundle} actorRef={actorRef} />;
 }
 
+let _defaultToolgunBundle: KhrAssetBundle | null = null;
+
+/**
+ * Compiles a zero-GLB `[1, 1, 1]` SI procedural handheld Toolgun viewmodel bundle (`0.26 m` length)
+ * featuring a lathe emitter barrel, ergonomic raked grip (`Socket_Hand_R` / `grip_primary`),
+ * prismatic recoil slide (`[0, -0.026] m`), and `Socket_Muzzle` (`[0, 0.046, 0.215]`).
+ */
+export function compileKolmogorovToolgunBundle(): KhrAssetBundle {
+    const scene = new THREE.Group();
+    scene.name = "Kolmo_ProceduralToolgun";
+
+    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.36, metalness: 0.62 });
+    const alloyMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.24, metalness: 0.82 });
+    const gripMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.78, metalness: 0.12 });
+    const coilMat = new THREE.MeshStandardMaterial({
+        color: 0x38bdf8,
+        emissive: 0x0284c7,
+        emissiveIntensity: 0.85,
+        roughness: 0.22,
+        metalness: 0.35,
+    });
+
+    const receiver = new THREE.Group();
+    receiver.name = "Receiver";
+    scene.add(receiver);
+
+    // Lathe emitter barrel along +Z
+    const barrelPts = [
+        new THREE.Vector2(0.017, 0.01),
+        new THREE.Vector2(0.02, 0.09),
+        new THREE.Vector2(0.015, 0.155),
+        new THREE.Vector2(0.022, 0.195),
+        new THREE.Vector2(0.013, 0.214),
+    ];
+    const barrelGeo = new THREE.LatheGeometry(barrelPts, 18);
+    barrelGeo.rotateX(Math.PI * 0.5);
+    const barrelMesh = new THREE.Mesh(barrelGeo, alloyMat);
+    barrelMesh.position.set(0, 0.046, 0);
+    receiver.add(barrelMesh);
+
+    // Energy inductor rings
+    for (const zRing of [0.095, 0.125, 0.155]) {
+        const ringGeo = new THREE.TorusGeometry(0.0185, 0.0032, 8, 20);
+        const ring = new THREE.Mesh(ringGeo, coilMat);
+        ring.position.set(0, 0.046, zRing);
+        receiver.add(ring);
+    }
+
+    // Ergonomic raked capsule grip centered at origin (`Socket_Hand_R`)
+    const gripGeo = new THREE.CapsuleGeometry(0.016, 0.088, 6, 14);
+    const gripMesh = new THREE.Mesh(gripGeo, gripMat);
+    gripMesh.position.set(0, -0.022, -0.012);
+    gripMesh.rotation.x = -0.24;
+    receiver.add(gripMesh);
+
+    // Prismatic top recoil slide (`-Z` impulse kick on fire)
+    const slide = new THREE.Group();
+    slide.name = "Slide";
+    scene.add(slide);
+
+    const slideShape = new THREE.Shape();
+    slideShape.moveTo(-0.017, 0.028);
+    slideShape.lineTo(0.017, 0.028);
+    slideShape.lineTo(0.014, 0.064);
+    slideShape.lineTo(-0.014, 0.064);
+    slideShape.closePath();
+    const slideGeo = new THREE.ExtrudeGeometry(slideShape, {
+        depth: 0.145,
+        bevelEnabled: true,
+        bevelSize: 0.0025,
+        bevelThickness: 0.003,
+        bevelSegments: 2,
+    });
+    slideGeo.translate(0, 0, -0.055);
+    const slideMesh = new THREE.Mesh(slideGeo, frameMat);
+    slide.add(slideMesh);
+
+    const idQuat: [number, number, number, number] = [0, 0, 0, 1];
+    const receiverBody: KhrBodySpec = {
+        nodeName: "Receiver",
+        object: receiver,
+        isKinematic: false,
+        mass: 0.85,
+        centerOfMass: [0, 0.02, 0.04],
+        inertiaDiagonal: [0.0042, 0.0048, 0.0012],
+        inertiaOrientation: idQuat,
+        linearVelocity: [0, 0, 0],
+        angularVelocity: [0, 0, 0],
+        gravityFactor: 1,
+        localPosition: [0, 0, 0],
+        localQuaternion: idQuat,
+        colliders: [
+            {
+                shape: { type: "box", size: [0.036, 0.13, 0.22] },
+                localPosition: [0, 0.015, 0.06],
+                localQuaternion: idQuat,
+                friction: 0.6,
+                restitution: 0.1,
+            },
+        ],
+        joint: null,
+        role: "receiver",
+    };
+
+    const slideJoint: KhrJointSpec = {
+        index: 0,
+        nodeName: "Slide",
+        connectedNodeName: "Receiver",
+        kind: "prismatic",
+        axis: [0, 0, 1],
+        limits: [-0.026, 0],
+        enableCollision: false,
+        drive: null,
+        drives: [],
+        anchor1: [0, 0.046, 0],
+        anchor2: [0, 0.046, 0],
+        role: "slide",
+    };
+
+    const slideBody: KhrBodySpec = {
+        nodeName: "Slide",
+        object: slide,
+        isKinematic: false,
+        mass: 0.22,
+        centerOfMass: [0, 0.046, 0.02],
+        inertiaDiagonal: [0.0005, 0.0006, 0.0002],
+        inertiaOrientation: idQuat,
+        linearVelocity: [0, 0, 0],
+        angularVelocity: [0, 0, 0],
+        gravityFactor: 1,
+        localPosition: [0, 0, 0],
+        localQuaternion: idQuat,
+        colliders: [],
+        joint: slideJoint,
+        role: "slide",
+    };
+
+    const handPos: [number, number, number] = [0, 0, 0];
+    const muzzlePos: [number, number, number] = [0, 0.046, 0.215];
+    const socketPoses: Record<string, KhrSocketPose> = {
+        Socket_Hand_R: { name: "Socket_Hand_R", position: handPos, quaternion: idQuat, parentPartName: "Receiver" },
+        grip_primary: { name: "grip_primary", position: handPos, quaternion: idQuat, parentPartName: "Receiver" },
+        Socket_Muzzle: { name: "Socket_Muzzle", position: muzzlePos, quaternion: idQuat, parentPartName: "Receiver" },
+        muzzle: { name: "muzzle", position: muzzlePos, quaternion: idQuat, parentPartName: "Receiver" },
+    };
+
+    scene.updateMatrixWorld(true);
+    assertSceneIdentityWorldScale(scene);
+
+    return {
+        scene,
+        bodies: [receiverBody, slideBody],
+        wheels: [],
+        propellers: [],
+        sockets: {
+            Socket_Hand_R: handPos,
+            grip_primary: handPos,
+            Socket_Muzzle: muzzlePos,
+            muzzle: muzzlePos,
+        },
+        socketPoses,
+        totalDynamicMass: 1.07,
+        centerOfMass: [0, 0.025, 0.036],
+    };
+}
+
+function getDefaultToolgunBundle(): KhrAssetBundle {
+    if (!_defaultToolgunBundle) {
+        _defaultToolgunBundle = compileKolmogorovToolgunBundle();
+    }
+    return _defaultToolgunBundle;
+}
+
+let _defaultArmedCarBundle: KhrAssetBundle | null = null;
+function getDefaultArmedVehicleAsset(): KolmoArmedAsset {
+    if (!_defaultArmedCarBundle) {
+        _defaultArmedCarBundle = compileKolmogorovCarBundle(0xbfa4d5ac);
+    }
+    return {
+        id: "kolmo-coupe",
+        name: "Kolmo Coupe",
+        bundle: _defaultArmedCarBundle,
+        kind: "vehicle",
+    };
+}
+
 export interface ToolgunProps {
     readonly src?: string;
     readonly bundle?: KhrAssetBundle;
@@ -512,7 +703,9 @@ export function Toolgun({
 
     const [studioOpen, setStudioOpen] = useState(false);
     const [mode, setMode] = useState<ToolgunMode>(defaultMode);
-    const [armedAsset, setArmedAsset] = useState<KolmoArmedAsset | null>(defaultArmedAsset ?? null);
+    const [armedAsset, setArmedAsset] = useState<KolmoArmedAsset | null>(
+        () => defaultArmedAsset ?? getDefaultArmedVehicleAsset(),
+    );
     const [heldOverrideBundle, setHeldOverrideBundle] = useState<KhrAssetBundle | null>(null);
     const [c12Piece, setC12Piece] = useState<KolmoC12PieceKind>("Wall");
     const [yawStep, setYawStep] = useState(0);
@@ -925,7 +1118,7 @@ export function Toolgun({
 
     useEffect(() => () => play.setToolgunStudioProps(null), [play.setToolgunStudioProps]);
 
-    const effectiveHeldBundle = heldOverrideBundle ?? initialHeldBundle ?? null;
+    const effectiveHeldBundle = heldOverrideBundle ?? initialHeldBundle ?? (src ? null : getDefaultToolgunBundle());
     const isVehGhost = mode === "spawn" && armedAsset?.kind === "vehicle";
 
     return (

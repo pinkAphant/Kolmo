@@ -12,7 +12,6 @@ import {
   type V3,
 } from "@khr3/roads";
 
-export const VAULT = "https://khr3.optimuspi.workers.dev/assets";
 export const CHUNK_SIZE = 288;
 export const CHUNK_SEGMENTS = 96;
 export const HIGHWAY_HALF_WIDTH = 4.5;
@@ -23,9 +22,9 @@ const CONTROL_STEP_Z = 72;
 const STOP_PERIOD_SECTORS = 3; // 864 m between roadside fuel/salvage stops
 
 const SWAP_VEHICLES = [
-  { id: "r34", label: "Salvage R34", src: `${VAULT}/cars/nissan_skyline_r34.glb` },
-  { id: "hatch", label: "Desert Hatchback", src: `${VAULT}/cars/kolmogorov_hatchback.glb` },
-  { id: "s15", label: "Roadside S15", src: `${VAULT}/cars/nissan_silvia_s15.glb` },
+  { id: "rally-coupe", label: "Salvage Rally Coupe", gene: 0x3e91a4c2, tuneByte: 0x42 },
+  { id: "desert-hatch", label: "Desert Hatchback", gene: 0xbfa4d5ac, tuneByte: 0x55 },
+  { id: "roadside-gt", label: "Roadside GT", gene: 0x7c2d8f11, tuneByte: 0x8a },
 ] as const;
 
 export interface HighwayStopSpec {
@@ -36,7 +35,8 @@ export interface HighwayStopSpec {
   readonly swapVehicle: {
     readonly id: string;
     readonly label: string;
-    readonly src: string;
+    readonly gene: number;
+    readonly tuneByte: number;
     readonly pose: SurfaceSpawnPose;
   };
 }
@@ -212,7 +212,8 @@ export function buildActiveHighwayWindow(
       swapVehicle: {
         id: `swap-${cz}-${swapSpec.id}`,
         label: swapSpec.label,
-        src: swapSpec.src,
+        gene: swapSpec.gene,
+        tuneByte: swapSpec.tuneByte,
         pose: swapPose,
       },
     });

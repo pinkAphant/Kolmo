@@ -63,8 +63,41 @@ export {
     actorHalfHeightForStature,
     type ActorProps,
 } from "./Actor.js";
-export { Vehicle, ensureVehicleHeadlights, type VehicleProps } from "./Vehicle.js";
+export {
+    Vehicle,
+    applyVehicleContactForce,
+    cloneDeformableVehicleGeometries,
+    deformVehicleSceneAndRefitDecals,
+    ensureVehicleHeadlights,
+    flushDirtyVehicleDamage,
+    type BarycentricDecalRingLike,
+    type VehicleDeformTarget,
+    type VehicleProps,
+} from "./Vehicle.js";
 export { Prop, type PropProps } from "./Prop.js";
+export { BreakableJunk, type BreakableJunkProps } from "./BreakableJunk.js";
+export {
+    ASTEROID_SUIKA_TIERS,
+    DEFAULT_SUIKA_TIERS,
+    SuikaBody,
+    SuikaCannon,
+    SuikaMergeArbiter,
+    buildSuikaPolyhedronData,
+    getSuikaTierDefinition,
+    type SuikaBodyEntry,
+    type SuikaBodyProps,
+    type SuikaCannonProps,
+    type SuikaMergeEvent,
+    type SuikaPolyhedronData,
+    type SuikaTierDefinition,
+} from "./suika.js";
+export {
+    TEN_IDENTICAL_TUNE_BYTES,
+    compileKolmogorovCarBundle,
+    compileKolmogorovSpacecraftBundle,
+    exportKolmogorovCarGlb,
+    mutateTuneLineupAroundWinner,
+} from "./cars/index.js";
 export {
     C12HingedDoorLeaf,
     C12SinglePiece,
@@ -94,6 +127,7 @@ export {
 } from "./textures.js";
 export {
     Toolgun,
+    compileKolmogorovToolgunBundle,
     computeToolgunSnapPose,
     sampleToolgunGround,
     type KolmoArmedAsset,

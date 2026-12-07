@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import {
     ATTACHED_PANEL_INTERACTION_GROUPS,
+    assertSceneIdentityWorldScale,
     computeLumpedMassProps,
     computeShapeInertia,
     exportKhrGlb,
@@ -898,6 +899,242 @@ export async function exportKolmogorovCarGlb(
         ...(bundle.flightTune ? { flightTune: bundle.flightTune } : {}),
     });
     return bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
+}
+
+function buildAnalyticalSpacecraftFuselageGeometry(): THREE.BufferGeometry {
+    const stations = 24;
+    const radial = 20;
+    const positions: number[] = [];
+    const uvs: number[] = [];
+    const indices: number[] = [];
+
+    for (let i = 0; i <= stations; i++) {
+        const t = i / stations; // 0 = aft (-1.85 m), 1 = nose (+1.85 m)
+        const z = -1.85 + t * 3.7;
+        const noseTaper = t > 0.55 ? Math.pow(Math.max(0, 1 - (t - 0.55) / 0.45), 0.62) : 1.0;
+        const aftTaper = t < 0.18 ? 0.72 + (t / 0.18) * 0.28 : 1.0;
+        const halfW = Math.max(0.03, 0.64 * noseTaper * aftTaper);
+        const halfH = Math.max(0.025, 0.36 * noseTaper * (0.82 + 0.18 * Math.sin(t * Math.PI)));
+        const camberY = 0.54 - 0.08 * Math.pow(Math.max(0, t - 0.5) * 2, 1.8);
+
+        for (let j = 0; j <= radial; j++) {
+            const u = j / radial;
+            const theta = u * Math.PI * 2;
+            const ct = Math.cos(theta);
+            const st = Math.sin(theta);
+            // Smooth chined aerospace cross-section (superellipse n = 1.65)
+            const sx = Math.sign(ct) * Math.pow(Math.abs(ct), 0.78) * halfW;
+            const sy = camberY + Math.sign(st) * Math.pow(Math.abs(st), 0.86) * halfH * (st > 0 ? 1.12 : 0.76);
+            positions.push(sx, sy, z);
+            uvs.push(u, t);
+        }
+    }
+
+    const ringStride = radial + 1;
+    for (let i = 0; i < stations; i++) {
+        for (let j = 0; j < radial; j++) {
+            const a = i * ringStride + j;
+            const b = a + 1;
+            const c = (i + 1) * ringStride + j;
+            const d = c + 1;
+            indices.push(a, c, b, b, c, d);
+        }
+    }
+
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+    geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+    geo.setIndex(indices);
+    geo.computeVertexNormals();
+    return geo;
+}
+
+function buildSweptDeltaWingGeometry(): THREE.BufferGeometry {
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0.85);
+    shape.lineTo(1.74, -0.78);
+    shape.lineTo(1.62, -1.24);
+    shape.lineTo(0.45, -0.96);
+    shape.lineTo(-0.45, -0.96);
+    shape.lineTo(-1.62, -1.24);
+    shape.lineTo(-1.74, -0.78);
+    shape.closePath();
+
+    const geo = new THREE.ExtrudeGeometry(shape, {
+        depth: 0.065,
+        bevelEnabled: true,
+        bevelSize: 0.045,
+        bevelThickness: 0.024,
+        bevelSegments: 3,
+    });
+    geo.rotateX(-Math.PI * 0.5);
+    geo.translate(0, 0.44, -0.15);
+    geo.computeVertexNormals();
+    return geo;
+}
+
+/**
+ * Compiles a zero-GLB `[1, 1, 1]` SI analytical station-rib lofted 6DOF spacecraft `KhrAssetBundle` ready for
+ * `<Game skybox="space" gravity={[0, 0, 0]}><Vehicle defaultPiloted bundle={ship} /><Actor /></Game>`.
+ */
+export function compileKolmogorovSpacecraftBundle(seed = 0x59ace01): KhrAssetBundle {
+    const s = seed >>> 0;
+    const huePalette = [0x38bdf8, 0xf59e0b, 0x34d399, 0xf43f5e, 0xe2e8f0] as const;
+    const accentHex = huePalette[s % huePalette.length]!;
+
+    const scene = new THREE.Group();
+    scene.name = `Kolmo_Spacecraft_${(s >>> 0).toString(16)}`;
+
+    const chassisObj = new THREE.Group();
+    chassisObj.name = "chassis";
+    scene.add(chassisObj);
+
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0xdbe4ee, roughness: 0.3, metalness: 0.48 });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.44, metalness: 0.58 });
+    const accentMat = new THREE.MeshStandardMaterial({
+        color: accentHex,
+        emissive: accentHex,
+        emissiveIntensity: 0.35,
+        roughness: 0.3,
+        metalness: 0.48,
+    });
+    const canopyMat = new THREE.MeshPhysicalMaterial({
+        color: 0x0ea5e9,
+        roughness: 0.08,
+        metalness: 0.14,
+        transparent: true,
+        opacity: 0.7,
+    });
+
+    const core = new THREE.Mesh(buildAnalyticalSpacecraftFuselageGeometry(), hullMat);
+    core.name = "FuselageLoft";
+    core.castShadow = true;
+    chassisObj.add(core);
+
+    const wings = new THREE.Mesh(buildSweptDeltaWingGeometry(), trimMat);
+    wings.name = "DeltaWing";
+    wings.castShadow = true;
+    chassisObj.add(wings);
+
+    const finShape = new THREE.Shape();
+    finShape.moveTo(0, 0);
+    finShape.lineTo(0.76, 0);
+    finShape.lineTo(0.42, 0.56);
+    finShape.lineTo(0.08, 0.52);
+    finShape.closePath();
+    const finGeo = new THREE.ExtrudeGeometry(finShape, {
+        depth: 0.032,
+        bevelEnabled: true,
+        bevelSize: 0.012,
+        bevelThickness: 0.012,
+        bevelSegments: 2,
+    });
+    finGeo.rotateY(Math.PI * 0.5);
+
+    for (const sx of [-1.64, 1.64]) {
+        const fin = new THREE.Mesh(finGeo, accentMat);
+        fin.position.set(sx, 0.46, -0.52);
+        fin.rotation.z = sx > 0 ? -0.22 : 0.22;
+        chassisObj.add(fin);
+    }
+
+    const canopyGeo = new THREE.SphereGeometry(0.42, 20, 14);
+    canopyGeo.scale(0.86, 0.68, 1.65);
+    const canopy = new THREE.Mesh(canopyGeo, canopyMat);
+    canopy.name = "Canopy";
+    canopy.position.set(0, 0.78, 0.36);
+    chassisObj.add(canopy);
+
+    // Lathe de Laval rocket nozzles (Ecctrl ThrustPropeller local +Y thrusts forward when rotated +90 deg X)
+    const bellPts = [
+        new THREE.Vector2(0.11, -0.18),
+        new THREE.Vector2(0.085, -0.06),
+        new THREE.Vector2(0.16, 0.06),
+        new THREE.Vector2(0.24, 0.2),
+    ];
+    const bellLatheGeo = new THREE.LatheGeometry(bellPts, 20);
+
+    const qForward = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI * 0.5, 0, 0));
+    const propellers: EcctrlPropellerTag[] = [];
+    for (const [idx, sx] of [
+        [0, -0.34],
+        [1, 0.34],
+    ] as const) {
+        const bellGroup = new THREE.Group();
+        bellGroup.name = `thruster_${idx}`;
+        bellGroup.position.set(sx, 0.52, -1.84);
+        bellGroup.quaternion.copy(qForward);
+        const bellMesh = new THREE.Mesh(bellLatheGeo, accentMat);
+        bellGroup.add(bellMesh);
+        chassisObj.add(bellGroup);
+
+        propellers.push({
+            nodeName: bellGroup.name,
+            object: bellGroup,
+            position: [sx, 0.52, -1.84],
+            quaternion: [qForward.x, qForward.y, qForward.z, qForward.w],
+            maxThrust: 4600,
+            torqueRatio: 0,
+            invertThrust: false,
+            invertTorque: idx === 1,
+            spinVisual: false,
+            boostMultiplier: 2.0,
+        });
+    }
+
+    const chassisBody = makeBodySpecFromBoxes(
+        "chassis",
+        chassisObj,
+        [0, 0, 0],
+        [
+            { size: [1.26, 0.78, 3.6], pos: [0, 0.54, 0], massKg: 320 },
+            { size: [3.4, 0.14, 1.48], pos: [0, 0.46, -0.38], massKg: 120 },
+        ],
+        null,
+        undefined,
+        "chassis",
+    );
+
+    const seatPos: [number, number, number] = [0, 0.72, 0.35];
+    const exitPos: [number, number, number] = [-1.9, 0.55, 0.1];
+    const idQuat: [number, number, number, number] = [0, 0, 0, 1];
+    const socketPoses: Record<string, KhrSocketPose> = {
+        driverSeat: { name: "driverSeat", position: seatPos, quaternion: idQuat, parentPartName: "chassis" },
+        driverExit: { name: "driverExit", position: exitPos, quaternion: idQuat, parentPartName: "chassis" },
+    };
+
+    const flightTune: Partial<KhrFlightConfig> = {
+        controlMode: "6DOF",
+        airDensity: 0,
+        wingArea: 0,
+        maxPitchRate: 2.2,
+        maxRollRate: 2.8,
+        maxYawRate: 2.0,
+        rateP: 8.5,
+        baseControlTorque: 2800,
+        controlAuthorityTorque: 1800,
+        throttleRate: 3.2,
+        autoThrottleDecay: true,
+        linearDamping6DOF: 0.24,
+    };
+
+    scene.updateMatrixWorld(true);
+    assertSceneIdentityWorldScale(scene);
+
+    return {
+        scene,
+        bodies: [chassisBody],
+        wheels: [],
+        propellers,
+        sockets: {
+            driverSeat: seatPos,
+            driverExit: exitPos,
+        },
+        socketPoses,
+        totalDynamicMass: chassisBody.mass,
+        centerOfMass: chassisBody.centerOfMass,
+        flightTune,
+    };
 }
 
 export { loadKhrGlb };

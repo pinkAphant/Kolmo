@@ -104,6 +104,7 @@ export interface UseVehicleEntityOptions {
     readonly jointsRef?: React.RefObject<KhrVehicleJointsHandle | null>;
     readonly lights?: readonly THREE.Light[];
     readonly headlightsOn?: boolean;
+    readonly defaultPiloted?: boolean;
     readonly seatOffset?: readonly [number, number, number];
     readonly exitOffset?: readonly [number, number, number];
     readonly enterRadius?: number;
@@ -125,6 +126,7 @@ export function useVehicleEntity({
     jointsRef,
     lights,
     headlightsOn = true,
+    defaultPiloted = false,
     seatOffset: explicitSeatOffset,
     exitOffset: explicitExitOffset,
     enterRadius = 3.8,
@@ -173,6 +175,8 @@ export function useVehicleEntity({
                 enterRadius,
                 lights: ownedLights,
                 headlightsOn,
+                defaultPiloted,
+                autoBoarded: false,
             }),
             TransformTrait,
             VelocityTrait,
@@ -191,7 +195,7 @@ export function useVehicleEntity({
                 ent.destroy();
             }
         };
-    }, [world, id, label, bundle, vehicleRef, jointsRef, lights, headlightsOn, enterRadius, sx, sy, sz, ex, ey, ez]);
+    }, [world, id, label, bundle, vehicleRef, jointsRef, lights, headlightsOn, defaultPiloted, enterRadius, sx, sy, sz, ex, ey, ez]);
 
     const attachRef = useCallback(
         (obj: EcctrlVehicleHandle | null) => {

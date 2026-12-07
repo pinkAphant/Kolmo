@@ -1,7 +1,10 @@
-import React, { useCallback, useEffect, useMemo, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import * as THREE from "three";
+import { useFrame, useThree } from "@react-three/fiber";
 import { ConvexHullCollider, RigidBody, useRapier, type RapierRigidBody } from "@react-three/rapier";
 import { isLiveRapierBody } from "@khr3/core";
+import { ActorTrait, PilotLink, VehicleTrait, useWorld } from "./ecs/index.js";
+import { typingTarget } from "./playContext.js";
 
 export interface SuikaTierDefinition {
     readonly tier: number;
@@ -251,5 +254,180 @@ export function SuikaBody({
                 <meshStandardMaterial color={tierDef.color} roughness={0.78} metalness={0.16} flatShading />
             </mesh>
         </RigidBody>
+    );
+}
+
+interface ActiveSuikaShot {
+    readonly id: string;
+    readonly tier: number;
+    readonly position: [number, number, number];
+    readonly linearVelocity: [number, number, number];
+    readonly seed: number;
+}
+
+class SuikaCannonStore {
+    private shots: readonly ActiveSuikaShot[] = [];
+    private readonly listeners = new Set<() => void>();
+    private seq = 0;
+
+    readonly subscribe = (fn: () => void): (() => void) => {
+        this.listeners.add(fn);
+        return () => this.listeners.delete(fn);
+    };
+
+    readonly getSnapshot = (): readonly ActiveSuikaShot[] => this.shots;
+
+    spawn(tier: number, position: [number, number, number], linearVelocity: [number, number, number], maxBodies: number): void {
+        const id = `suika_${String(++this.seq).padStart(5, "0")}`;
+        const next = [...this.shots, { id, tier, position, linearVelocity, seed: this.seq * 977 + 17 }];
+        this.shots = next.length > maxBodies ? next.slice(next.length - maxBodies) : next;
+        this.emit();
+    }
+
+    applyMerges(merges: readonly SuikaMergeEvent[], maxBodies: number): void {
+        if (merges.length === 0) return;
+        const removed = new Set<string>();
+        for (let i = 0; i < merges.length; i++) {
+            removed.add(merges[i]!.removeIds[0]);
+            removed.add(merges[i]!.removeIds[1]);
+        }
+        const kept = this.shots.filter((s) => !removed.has(s.id));
+        for (let i = 0; i < merges.length; i++) {
+            const m = merges[i]!;
+            const id = `suika_${String(++this.seq).padStart(5, "0")}`;
+            kept.push({
+                id,
+                tier: m.nextTier,
+                position: m.position,
+                linearVelocity: m.linearVelocity,
+                seed: this.seq * 977 + 31,
+            });
+        }
+        this.shots = kept.length > maxBodies ? kept.slice(kept.length - maxBodies) : kept;
+        this.emit();
+    }
+
+    private emit(): void {
+        for (const fn of this.listeners) fn();
+    }
+}
+
+export interface SuikaCannonProps {
+    readonly tiers?: readonly SuikaTierDefinition[];
+    readonly muzzleSpeed?: number;
+    readonly muzzleOffsetM?: number;
+    readonly maxBodies?: number;
+    readonly maxSpawnTier?: number;
+    readonly fireKey?: string;
+    readonly clickToFire?: boolean;
+    readonly onMerge?: (merges: readonly SuikaMergeEvent[]) => void;
+}
+
+const _cannonDir = new THREE.Vector3();
+const _cannonOrigin = new THREE.Vector3();
+
+/**
+ * Declarative 1-tag Suika orb launcher + `SuikaMergeArbiter` runner for `<Game>`:
+ * Fires dynamic `SuikaBody` convex polyhedra along the active camera view ray on left-click or `[F]`
+ * (inheriting piloted vehicle or actor carrier velocity) and merges colliding matching tiers automatically.
+ */
+export function SuikaCannon({
+    tiers = DEFAULT_SUIKA_TIERS,
+    muzzleSpeed = 26,
+    muzzleOffsetM = 2.4,
+    maxBodies = 48,
+    maxSpawnTier = 2,
+    fireKey = "KeyF",
+    clickToFire = true,
+    onMerge,
+}: SuikaCannonProps): React.JSX.Element {
+    const world = useWorld();
+    const { world: rapierWorld } = useRapier();
+    const camera = useThree((s) => s.camera);
+    const gl = useThree((s) => s.gl);
+    const store = useMemo(() => new SuikaCannonStore(), []);
+    const arbiter = useMemo(() => new SuikaMergeArbiter(), []);
+    const shots = useSyncExternalStore(store.subscribe, store.getSnapshot);
+    const shotCursorRef = useRef(0);
+
+    const fireOrb = useCallback(() => {
+        camera.getWorldDirection(_cannonDir);
+        if (_cannonDir.lengthSq() < 1e-6) _cannonDir.set(0, 0, -1);
+        else _cannonDir.normalize();
+
+        let carrierVx = 0;
+        let carrierVy = 0;
+        let carrierVz = 0;
+        const actorEnt = world.queryFirst(ActorTrait);
+        const piloted = actorEnt?.isAlive() ? actorEnt.targetFor(PilotLink) : undefined;
+        const carrierBody = piloted?.isAlive()
+            ? piloted.get(VehicleTrait)?.handle?.body ?? null
+            : actorEnt?.isAlive()
+              ? actorEnt.get(ActorTrait)?.handle?.body ?? null
+              : null;
+        if (carrierBody && isLiveRapierBody(rapierWorld, carrierBody)) {
+            const lv = carrierBody.linvel();
+            carrierVx = lv.x;
+            carrierVy = lv.y;
+            carrierVz = lv.z;
+        }
+
+        _cannonOrigin.copy(camera.position).addScaledVector(_cannonDir, muzzleOffsetM);
+        const tierCap = Math.max(0, Math.min(tiers.length - 1, maxSpawnTier));
+        const tier = shotCursorRef.current++ % (tierCap + 1);
+        store.spawn(
+            tier,
+            [_cannonOrigin.x, _cannonOrigin.y, _cannonOrigin.z],
+            [
+                carrierVx + _cannonDir.x * muzzleSpeed,
+                carrierVy + _cannonDir.y * muzzleSpeed,
+                carrierVz + _cannonDir.z * muzzleSpeed,
+            ],
+            maxBodies,
+        );
+    }, [camera, world, rapierWorld, muzzleOffsetM, muzzleSpeed, maxBodies, maxSpawnTier, tiers.length, store]);
+
+    useEffect(() => {
+        const onKeyDown = (e: KeyboardEvent): void => {
+            if (e.code === fireKey && !e.repeat && !typingTarget()) {
+                fireOrb();
+            }
+        };
+        const onPointerDown = (e: PointerEvent): void => {
+            if (!clickToFire || e.button !== 0 || typingTarget()) return;
+            fireOrb();
+        };
+        const dom = gl.domElement;
+        window.addEventListener("keydown", onKeyDown);
+        dom.addEventListener("pointerdown", onPointerDown);
+        return () => {
+            window.removeEventListener("keydown", onKeyDown);
+            dom.removeEventListener("pointerdown", onPointerDown);
+        };
+    }, [gl, fireKey, clickToFire, fireOrb]);
+
+    useFrame(() => {
+        const merges = arbiter.step(tiers, (b) => isLiveRapierBody(rapierWorld, b));
+        if (merges.length > 0) {
+            store.applyMerges(merges, maxBodies);
+            onMerge?.(merges);
+        }
+    });
+
+    return (
+        <>
+            {shots.map((s) => (
+                <SuikaBody
+                    key={s.id}
+                    id={s.id}
+                    tier={s.tier}
+                    tiers={tiers}
+                    arbiter={arbiter}
+                    position={s.position}
+                    linearVelocity={s.linearVelocity}
+                    seed={s.seed}
+                />
+            ))}
+        </>
     );
 }

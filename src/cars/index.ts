@@ -48,6 +48,7 @@ export {
 export {
     DERBY_PANEL_ROLES,
     compileKolmogorovCarBundle,
+    compileKolmogorovSpacecraftBundle,
     exportKolmogorovCarGlb,
     loadKhrGlb,
     type CompileKolmogorovCarOptions,
@@ -55,6 +56,7 @@ export {
 } from "./compiler.js";
 export {
     DERBY_ENGAGEMENT_GATE_NS,
+    TEN_IDENTICAL_TUNE_BYTES,
     breedNextGeneration,
     computeDerbyFitness,
     computeGauntletFitness,
@@ -63,6 +65,7 @@ export {
     crossoverGenes,
     mulberry32,
     mutateGene,
+    mutateTuneLineupAroundWinner,
     randomUint32,
     runBoxCarTournament,
     stepDerbyAutopilot,

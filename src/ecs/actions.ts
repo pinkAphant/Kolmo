@@ -3,10 +3,17 @@ import type RAPIER from "@dimforge/rapier3d-compat";
 import { createActions, getStore, unpackEntity, type Entity, type World } from "koota";
 import type { MovementInput } from "@pinkaphant/ecctrl";
 import type { VehicleInput } from "@pinkaphant/ecctrl/vehicle";
-import { isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
+import {
+    closedTargetForLimits,
+    isJointOpen,
+    isLiveRapierBody,
+    openTargetForLimits,
+    type KhrAssetBundle,
+} from "@khr3/core";
 import {
     ActorSessionTrait,
     ActorTrait,
+    AssemblyTrait,
     PilotLink,
     PilotedTag,
     VehicleTelemetryTrait,
@@ -73,6 +80,8 @@ export function resolveVehicleSockets(bundle: KhrAssetBundle): {
     if (bundle.sockets) {
         const sockSeat =
             bundle.sockets.driverSeat ??
+            bundle.sockets.driver_seat ??
+            bundle.sockets.pilot_seat ??
             bundle.sockets.IK_Hips_Driver ??
             bundle.sockets.driver_butt ??
             bundle.sockets.butt ??
@@ -80,7 +89,7 @@ export function resolveVehicleSockets(bundle: KhrAssetBundle): {
         if (sockSeat) {
             seatOffset = [sockSeat[0], sockSeat[1], sockSeat[2]];
         }
-        const sockExit = bundle.sockets.driverExit ?? bundle.sockets.exit;
+        const sockExit = bundle.sockets.driverExit ?? bundle.sockets.exit_left ?? bundle.sockets.exit;
         if (sockExit) {
             exitOffset = [sockExit[0], sockExit[1], sockExit[2]];
         }
@@ -111,6 +120,7 @@ export function resolveVehicleSockets(bundle: KhrAssetBundle): {
 
     const isFlight = Boolean(
         bundle.flightTune?.controlMode === "FLIGHT" ||
+            bundle.flightTune?.controlMode === "6DOF" ||
             bundle.droneTune ||
             (bundle.propellers.length > 0 && bundle.wheels.length === 0),
     );
@@ -431,5 +441,25 @@ export const kolmoActions = createActions((world: World) => ({
         }
         if (cur) vehicleEntity.set(VehicleTrait, { ...cur, headlightsOn: next });
         return next;
+    },
+
+    toggleAssemblyJoints: (assemblyEntity: Entity): boolean => {
+        if (!assemblyEntity.isAlive() || !assemblyEntity.has(AssemblyTrait)) return false;
+        const asm = assemblyEntity.get(AssemblyTrait);
+        const handle = asm?.handle;
+        if (!handle || handle.jointNames.length === 0) return false;
+        let actuated = false;
+        for (let i = 0; i < handle.jointNames.length; i++) {
+            const name = handle.jointNames[i]!;
+            const rt = handle.getJointRuntime(name);
+            if (!rt || rt.detached) continue;
+            const limits = rt.limits;
+            if (!limits) continue;
+            const currentlyOpen = isJointOpen(rt);
+            const target = currentlyOpen ? closedTargetForLimits(limits) : openTargetForLimits(limits);
+            handle.setJointTarget(name, target);
+            actuated = true;
+        }
+        return actuated;
     },
 }));
