@@ -90,15 +90,15 @@ function SiteIndex({ onPlay }: { onPlay: (id: TemplateId) => void }) {
     >
       <header style={{ borderBottom: "1px solid #1e2632", paddingBottom: 16, marginBottom: 24 }}>
         <div style={{ display: "flex", flexWrap: "wrap", justifyContent: "space-between", alignItems: "baseline", gap: 12 }}>
-          <h1 style={{ margin: 0, fontSize: 18, letterSpacing: "0.08em", color: "#f8fafc" }}>
-            KOLMO // KHR3 INDEX
+          <h1 style={{ margin: 0, fontSize: 18, letterSpacing: "0.04em", color: "#f8fafc" }}>
+            KOLMO
           </h1>
           <div style={{ display: "flex", gap: 16, fontSize: 12, color: "#94a3b8" }}>
             <a href="https://github.com/pinkAphant/Kolmo" target="_blank" rel="noreferrer" style={{ color: "#f59e0b" }}>
-              GITHUB ↗
+              GitHub ↗
             </a>
             <a href="https://www.npmjs.com/package/@pinkaphant/kolmo" target="_blank" rel="noreferrer" style={{ color: "#38bdf8" }}>
-              NPM 0.25.3 ↗
+              npm 0.25.4 ↗
             </a>
           </div>
         </div>
@@ -122,8 +122,8 @@ function SiteIndex({ onPlay }: { onPlay: (id: TemplateId) => void }) {
       </header>
 
       <section style={{ marginBottom: 32 }}>
-        <div style={{ fontSize: 11, letterSpacing: "0.14em", color: "#64748b", marginBottom: 10 }}>
-          01 / PLAYABLE KOLMO TEMPLATES (LIVE IN BROWSER · MOBILE TOUCH READY)
+        <div style={{ fontSize: 11, letterSpacing: "0.1em", color: "#64748b", marginBottom: 10 }}>
+          PLAYABLE TEMPLATES
         </div>
         <div style={{ borderTop: "1px solid #1e2632" }}>
           {TEMPLATES.map((t) => (
@@ -180,8 +180,8 @@ function SiteIndex({ onPlay }: { onPlay: (id: TemplateId) => void }) {
       </section>
 
       <section>
-        <div style={{ fontSize: 11, letterSpacing: "0.14em", color: "#64748b", marginBottom: 10 }}>
-          02 / LIVE SANDBOXES & KHR_physics_rigid_bodies ASSET MAKERS
+        <div style={{ fontSize: 11, letterSpacing: "0.1em", color: "#64748b", marginBottom: 10 }}>
+          APPS & KHR MAKERS
         </div>
         <div style={{ borderTop: "1px solid #1e2632" }}>
           {LIVE_APPS.map((app) => (

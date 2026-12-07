@@ -231,57 +231,38 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
                 </>
             ) : isFlight ? (
                 <>
-                    <VirtualButton
-                        id="run"
-                        label="BOOST"
-                        buttonWrapperStyle={makeBtnWrapper(
-                            66,
-                            "calc(max(16px, env(safe-area-inset-right)) + 4px)",
-                            "calc(max(18px, env(safe-area-inset-bottom)) + 6px)",
-                            true,
-                        )}
-                        buttonCapStyle={makeBtnCap(66, true)}
+                    <Joystick
+                        id="right"
+                        joystickMaxRadius={50}
+                        joystickWrapperStyle={{
+                            position: "fixed",
+                            right: "max(10px, env(safe-area-inset-right))",
+                            bottom: "max(10px, env(safe-area-inset-bottom))",
+                            width: "160px",
+                            height: "160px",
+                            zIndex: 130,
+                        }}
+                        joystickBaseStyle={JOY_BASE_STYLE}
+                        joystickKnobStyle={JOY_KNOB_STYLE}
                     />
                     <VirtualButton
                         id="fire"
                         label="FIRE"
                         buttonWrapperStyle={makeBtnWrapper(
-                            58,
-                            "calc(max(16px, env(safe-area-inset-right)) + 80px)",
-                            "calc(max(18px, env(safe-area-inset-bottom)) + 14px)",
-                            false,
-                        )}
-                        buttonCapStyle={makeBtnCap(58, false)}
-                    />
-                    <VirtualButton
-                        id="jump"
-                        label="UP"
-                        buttonWrapperStyle={makeBtnWrapper(
                             54,
-                            "calc(max(16px, env(safe-area-inset-right)) + 8px)",
-                            "calc(max(18px, env(safe-area-inset-bottom)) + 82px)",
-                            false,
+                            "calc(max(16px, env(safe-area-inset-right)) + 16px)",
+                            "calc(max(18px, env(safe-area-inset-bottom)) + 168px)",
+                            true,
                         )}
-                        buttonCapStyle={makeBtnCap(54, false)}
-                    />
-                    <VirtualButton
-                        id="descend"
-                        label="DN"
-                        buttonWrapperStyle={makeBtnWrapper(
-                            54,
-                            "calc(max(16px, env(safe-area-inset-right)) + 74px)",
-                            "calc(max(18px, env(safe-area-inset-bottom)) + 82px)",
-                            false,
-                        )}
-                        buttonCapStyle={makeBtnCap(54, false)}
+                        buttonCapStyle={makeBtnCap(54, true)}
                     />
                     <VirtualButton
                         id="interact"
                         label="EXIT"
                         buttonWrapperStyle={makeBtnWrapper(
                             48,
-                            "calc(max(16px, env(safe-area-inset-right)) + 138px)",
-                            "calc(max(18px, env(safe-area-inset-bottom)) + 18px)",
+                            "calc(max(16px, env(safe-area-inset-right)) + 82px)",
+                            "calc(max(18px, env(safe-area-inset-bottom)) + 170px)",
                             false,
                         )}
                         buttonCapStyle={makeBtnCap(48, false)}

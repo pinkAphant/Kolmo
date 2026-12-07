@@ -527,7 +527,7 @@ export function Game({
     return (
         <WorldProvider world={world}>
             <Canvas
-                shadows
+                shadows={{ type: THREE.PCFShadowMap }}
                 dpr={[1, 2]}
                 style={{ width: "100%", height: "100%", touchAction: "none" }}
                 camera={{ fov: 70, near: 0.04, far: 4000, position: [0, 6, 14] }}

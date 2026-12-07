@@ -294,10 +294,15 @@ export class DecalRingMesh extends THREE.Mesh {
         localNormal: THREE.Vector3,
         options: StampDecalOptions = {},
     ): boolean {
+        if (!isDecalSurfaceEligible(targetMesh)) return false;
         const geo = targetMesh.geometry;
         if (!geo || !geo.getAttribute("position")) return false;
         if (this.parent !== targetMesh) {
-            targetMesh.add(this);
+            try {
+                targetMesh.add(this);
+            } catch {
+                return false;
+            }
         }
 
         const sizeM = Math.max(0.06, options.sizeM ?? 0.34);
@@ -511,17 +516,41 @@ export class DecalRingMesh extends THREE.Mesh {
 
 const DECAL_RING_KEY = "__kolmoDecalRing";
 
+/** Rejects `@react-three/uikit` HUD components, camera-attached viewmodels, and existing decal meshes. */
+export function isDecalSurfaceEligible(target: THREE.Object3D | null | undefined): boolean {
+    let cur: THREE.Object3D | null | undefined = target;
+    while (cur) {
+        if (
+            (cur as THREE.Camera).isCamera ||
+            cur.name === "KhrBody_ViewModel" ||
+            cur.name.startsWith("Kolmo_Decal_") ||
+            "properties" in cur ||
+            "panelMaterial" in cur
+        ) {
+            return false;
+        }
+        cur = cur.parent;
+    }
+    return true;
+}
+
 /**
  * Returns the existing `DecalRingMesh` attached to `targetMesh` or creates & attaches a new one
- * (zero per-hit mesh allocations once attached).
+ * (zero per-hit mesh allocations once attached). Never throws on non-decalable UIKit/camera meshes.
  */
 export function getOrAttachDecalRingMesh(targetMesh: THREE.Mesh, options: DecalRingOptions = {}): DecalRingMesh {
     const existing = targetMesh.userData[DECAL_RING_KEY] as DecalRingMesh | undefined;
-    if (existing && existing.parent === targetMesh) {
+    if (existing && (existing.parent === targetMesh || !isDecalSurfaceEligible(targetMesh))) {
         return existing;
     }
     const ring = new DecalRingMesh(options);
-    targetMesh.add(ring);
+    if (isDecalSurfaceEligible(targetMesh)) {
+        try {
+            targetMesh.add(ring);
+        } catch {
+            // Skip attaching to containers that restrict Three.js children (e.g. uikit).
+        }
+    }
     targetMesh.userData[DECAL_RING_KEY] = ring;
     return ring;
 }
