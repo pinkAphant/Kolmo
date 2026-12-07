@@ -1,7 +1,15 @@
 import {
+  GENE_WORD,
+  buildFootprint,
   computeSplineSpawnPose,
+  floatToSteps,
+  instanceBatches,
+  latticePose,
+  nearestYaw,
+  type KolmoC12Batch,
   type SurfaceSpawnPose,
 } from "@pinkaphant/kolmo";
+import { unpackKolmogorovGene } from "@pinkaphant/kolmo/cars";
 import {
   childSeed,
   fbm2,
@@ -22,21 +30,22 @@ const CONTROL_STEP_Z = 72;
 const STOP_PERIOD_SECTORS = 3; // 864 m between roadside fuel/salvage stops
 
 const SWAP_VEHICLES = [
-  { id: "rally-coupe", label: "Salvage Rally Coupe", gene: 0x3e91a4c2, tuneByte: 0x42 },
-  { id: "desert-hatch", label: "Desert Hatchback", gene: 0xbfa4d5ac, tuneByte: 0x55 },
-  { id: "roadside-gt", label: "Roadside GT", gene: 0x7c2d8f11, tuneByte: 0x8a },
+  { id: "sedan-4d", label: "4-Door Sedan", gene: 3 * GENE_WORD + 0x3e91a4c2, tuneByte: 0x42 },
+  { id: "ext-pickup", label: "Crew Cab Pickup", gene: 2 * GENE_WORD + 0xbfa4d5ac, tuneByte: 0x55 },
+  { id: "suv-4d", label: "Trail 4-Door SUV", gene: 5 * GENE_WORD + 0x7c2d8f11, tuneByte: 0x8a },
+  { id: "minivan-van", label: "Service Minivan", gene: 4 * GENE_WORD + 0x5281c404, tuneByte: 0x24 },
 ] as const;
 
 export interface HighwayStopSpec {
   readonly key: string;
   readonly canopyPos: [number, number, number];
-  readonly pumpPos: [number, number, number];
-  readonly signPos: [number, number, number];
+  readonly batches: readonly KolmoC12Batch[];
   readonly swapVehicle: {
     readonly id: string;
     readonly label: string;
     readonly gene: number;
     readonly tuneByte: number;
+    readonly lowestTireY: number;
     readonly pose: SurfaceSpawnPose;
   };
 }
@@ -195,25 +204,39 @@ export function buildActiveHighwayWindow(
     const sample = stopRoad.at(midS);
     const rightX = -sample.left[0];
     const rightZ = -sample.left[2];
-    const fwdX = sample.tangent[0];
-    const fwdZ = sample.tangent[2];
-    const padLat = HIGHWAY_HALF_WIDTH + 7.5;
+    const padLat = HIGHWAY_HALF_WIDTH + 8.5;
     const baseX = sample.pos[0] + rightX * padLat;
     const baseY = sample.pos[1];
     const baseZ = sample.pos[2] + rightZ * padLat;
+    const facingYaw = nearestYaw(-rightX, -rightZ);
+    const stationPose = latticePose(
+      Math.round(floatToSteps(baseX)),
+      Math.round(floatToSteps(baseZ)),
+      facingYaw,
+      Math.round(floatToSteps(baseY)),
+    );
+    const stationBuilding = buildFootprint(`stop-station-${cz}`, stationPose, 2, 1, 1);
+    const stationBatches = instanceBatches(stationBuilding.pieces);
     const swapSpec = SWAP_VEHICLES[Math.abs(cz) % SWAP_VEHICLES.length]!;
-    const swapPose = computeSplineSpawnPose(stopRoad, Math.min(stopRoad.length - 12, midS + 11), -(HIGHWAY_HALF_WIDTH + 5.2), -0.64, 0.04);
+    const swapTireLowestY = -(2 * unpackKolmogorovGene(swapSpec.gene).tireRadiusM);
+    const swapPose = computeSplineSpawnPose(
+      stopRoad,
+      Math.min(stopRoad.length - 12, midS + 11),
+      -(HIGHWAY_HALF_WIDTH + 4.8),
+      swapTireLowestY,
+      0.03,
+    );
 
     stops.push({
       key: `stop-${cz}`,
       canopyPos: [baseX, baseY, baseZ],
-      pumpPos: [baseX - rightX * 1.6, baseY, baseZ - rightZ * 1.6],
-      signPos: [baseX + fwdX * 8.5 - rightX * 2.2, baseY, baseZ + fwdZ * 8.5 - rightZ * 2.2],
+      batches: stationBatches,
       swapVehicle: {
         id: `swap-${cz}-${swapSpec.id}`,
         label: swapSpec.label,
         gene: swapSpec.gene,
         tuneByte: swapSpec.tuneByte,
+        lowestTireY: swapTireLowestY,
         pose: swapPose,
       },
     });

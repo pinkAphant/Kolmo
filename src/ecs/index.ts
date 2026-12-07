@@ -56,6 +56,8 @@ export {
     type VehicleEntityRefHandle,
 } from "./entities.js";
 export {
+    syncPostStepRigPose,
     usePilotDriver,
+    type PostStepRigPoseOptions,
     type UsePilotDriverOptions,
 } from "./usePilotDriver.js";

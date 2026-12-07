@@ -64,6 +64,10 @@ export function createEmptyFootCmd(): MovementInput {
     };
 }
 
+const _invRootMat = new THREE.Matrix4();
+const _socketTmpVec = new THREE.Vector3();
+const _resetEuler = new THREE.Euler();
+
 /**
  * Extracts authored `seat` / `exit` sockets and flight capability from a `@khr3/core` `KhrAssetBundle`.
  */
@@ -73,8 +77,7 @@ export function resolveVehicleSockets(bundle: KhrAssetBundle): {
     isFlight: boolean;
 } {
     bundle.scene.updateMatrixWorld(true);
-    const invRoot = bundle.scene.matrixWorld.clone().invert();
-    const tmp = new THREE.Vector3();
+    _invRootMat.copy(bundle.scene.matrixWorld).invert();
     let seatOffset: [number, number, number] | null = null;
     let exitOffset: [number, number, number] | null = null;
 
@@ -107,15 +110,15 @@ export function resolveVehicleSockets(bundle: KhrAssetBundle): {
                 low === "ik_hips_driver" ||
                 low === "seat_cushion")
         ) {
-            node.getWorldPosition(tmp).applyMatrix4(invRoot);
-            seatOffset = [tmp.x, tmp.y, tmp.z];
+            node.getWorldPosition(_socketTmpVec).applyMatrix4(_invRootMat);
+            seatOffset = [_socketTmpVec.x, _socketTmpVec.y, _socketTmpVec.z];
         } else if (!exitOffset && (low === "exit" || low === "socket_exit" || low === "driver_exit")) {
-            node.getWorldPosition(tmp).applyMatrix4(invRoot);
-            exitOffset = [tmp.x, tmp.y, tmp.z];
+            node.getWorldPosition(_socketTmpVec).applyMatrix4(_invRootMat);
+            exitOffset = [_socketTmpVec.x, _socketTmpVec.y, _socketTmpVec.z];
         } else if (!exitOffset && low === "door_fl") {
-            node.getWorldPosition(tmp).applyMatrix4(invRoot);
-            const side = tmp.x >= 0 ? 1 : -1;
-            exitOffset = [tmp.x + side * 0.95, Math.max(0.55, tmp.y + 0.25), tmp.z];
+            node.getWorldPosition(_socketTmpVec).applyMatrix4(_invRootMat);
+            const side = _socketTmpVec.x >= 0 ? 1 : -1;
+            exitOffset = [_socketTmpVec.x + side * 0.95, Math.max(0.55, _socketTmpVec.y + 0.25), _socketTmpVec.z];
         }
     });
 
@@ -479,7 +482,8 @@ export const kolmoActions = createActions((world: World) => ({
         if (pose.quaternion) {
             _vehQuat.set(pose.quaternion[0], pose.quaternion[1], pose.quaternion[2], pose.quaternion[3]).normalize();
         } else if (pose.rotation) {
-            _vehQuat.setFromEuler(new THREE.Euler(pose.rotation[0], pose.rotation[1], pose.rotation[2]));
+            _resetEuler.set(pose.rotation[0], pose.rotation[1], pose.rotation[2]);
+            _vehQuat.setFromEuler(_resetEuler);
         } else {
             _vehQuat.set(0, 0, 0, 1);
         }

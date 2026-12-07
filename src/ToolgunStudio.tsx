@@ -1,9 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { createAssetVault, type VaultAssetEntry } from "@khr3/assets";
+import { DEFAULT_VAULT_URL, createAssetVault, type VaultAssetEntry } from "@khr3/assets";
 import { loadKhrGlb, type KhrAssetBundle } from "@khr3/core";
 import type { World } from "koota";
 import { rigPlayableVehicleGlb } from "./autoRigCar.js";
+import {
+    CAR_RECIPE_PRESETS,
+    GENE_WORD,
+    compileKolmogorovCarBundle,
+    compileKolmogorovRecipeBundle,
+    compileKolmogorovSpacecraftBundle,
+} from "./cars/index.js";
 import {
     ActorTrait,
     AssemblyTrait,
@@ -27,6 +34,8 @@ import { DEFAULT_SUIKA_TIERS } from "./suika.js";
 import type { KolmoArmedAsset, ToolgunMode } from "./Toolgun.js";
 import type { KolmoC12PieceKind } from "./world.js";
 
+const PRIMARY_CLOUD_ORIGIN = "https://kolmo.optimuspi.workers.dev";
+
 const C12_KINDS: readonly KolmoC12PieceKind[] = [
     "FoundationSquare",
     "FoundationTriangle",
@@ -41,7 +50,71 @@ const C12_KINDS: readonly KolmoC12PieceKind[] = [
     "Stairs",
 ];
 
-const GATE_KINDS: readonly GateAssetKind[] = ["character", "vehicle", "handheld", "building", "prop", "junk"];
+const C12_LABELS: Readonly<Record<KolmoC12PieceKind, string>> = {
+    FoundationSquare: "Square Foundation",
+    FoundationTriangle: "Triangle Foundation",
+    Street: "Street Slab",
+    Wall: "Window Wall",
+    Doorway: "Doorway",
+    DoorLeaf: "Hinged Door",
+    Floor: "Upper Floor",
+    FloorTriangle: "Triangle Floor",
+    Roof: "Flat Roof",
+    RoofTriangle: "Triangle Roof",
+    Stairs: "Staircase",
+};
+
+const BUILTIN_VEHICLES: ReadonlyArray<{
+    readonly id: string;
+    readonly label: string;
+    readonly subtitle: string;
+    readonly build: () => KhrAssetBundle;
+}> = [
+    {
+        id: "preset-group-b-rally",
+        label: CAR_RECIPE_PRESETS["group-b-rally"].label,
+        subtitle: "AWD Rally Coupe",
+        build: () => compileKolmogorovRecipeBundle("group-b-rally"),
+    },
+    {
+        id: "preset-ae86-coupe",
+        label: CAR_RECIPE_PRESETS["ae86-coupe"].label,
+        subtitle: "RWD Drift Coupe",
+        build: () => compileKolmogorovRecipeBundle("ae86-coupe"),
+    },
+    {
+        id: "preset-baja-trophy",
+        label: CAR_RECIPE_PRESETS["baja-trophy"].label,
+        subtitle: "4x4 Desert Pickup",
+        build: () => compileKolmogorovRecipeBundle("baja-trophy"),
+    },
+    {
+        id: "preset-kei-truck",
+        label: CAR_RECIPE_PRESETS["kei-truck"].label,
+        subtitle: "Compact Utility Truck",
+        build: () => compileKolmogorovRecipeBundle("kei-truck"),
+    },
+    {
+        id: "preset-moab-crawler",
+        label: CAR_RECIPE_PRESETS["moab-crawler"].label,
+        subtitle: "Trail Rock Crawler",
+        build: () => compileKolmogorovRecipeBundle("moab-crawler"),
+    },
+    {
+        id: "preset-sedan-4door",
+        label: "Touring 4-Door Sedan",
+        subtitle: "Street Saloon",
+        build: () => compileKolmogorovCarBundle(3 * GENE_WORD + 0x3e91a4c2, { tuneByte: 0x42 }),
+    },
+    {
+        id: "preset-spacecraft",
+        label: "Orbital Shuttle",
+        subtitle: "6-DOF Thruster Craft",
+        build: () => compileKolmogorovSpacecraftBundle(0x5281c404),
+    },
+];
+
+const GATE_KINDS: readonly GateAssetKind[] = ["vehicle", "character", "handheld", "building", "prop", "junk"];
 const TOOLGUN_MODES: readonly ToolgunMode[] = ["spawn", "c12", "suika", "shatter", "decal", "inspect"];
 
 export interface ToolgunStudioProps {
@@ -67,7 +140,7 @@ const S_BACKDROP: React.CSSProperties = {
     position: "fixed",
     inset: 0,
     zIndex: 90,
-    background: "oklch(0.11 0.012 255 / 0.84)",
+    background: "oklch(0.11 0.012 255 / 0.86)",
     backdropFilter: "blur(6px)",
     color: "#e2e8f0",
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
@@ -116,6 +189,129 @@ const S_INPUT: React.CSSProperties = {
     fontSize: 12,
 };
 
+interface CloudLibraryEntry extends VaultAssetEntry {
+    readonly resolvedUrl: string;
+}
+
+function slugifyModelName(name: string): string {
+    const cleaned = name
+        .trim()
+        .replace(/\.glb$/i, "")
+        .replace(/[^a-zA-Z0-9_-]+/g, "_")
+        .replace(/^_+|_+$/g, "")
+        .toLowerCase();
+    return cleaned || "model";
+}
+
+function categoryFolderForKind(kind: GateAssetKind): string {
+    switch (kind) {
+        case "vehicle":
+            return "cars";
+        case "character":
+            return "characters";
+        case "handheld":
+            return "weapons";
+        case "building":
+            return "houses";
+        case "junk":
+            return "junk";
+        default:
+            return "props";
+    }
+}
+
+async function fetchLibraryTree(prefix: string): Promise<{
+    readonly folders: readonly string[];
+    readonly items: readonly CloudLibraryEntry[];
+}> {
+    const cleanPfx = prefix.trim().replace(/^\/+/, "");
+    const qs = cleanPfx ? `?prefix=${encodeURIComponent(cleanPfx)}` : "";
+    const endpoints: Array<{ treeUrl: string; assetOrigin: string }> = [];
+
+    if (typeof window !== "undefined" && window.location?.origin) {
+        endpoints.push({
+            treeUrl: `${window.location.origin}/api/assets/tree${qs}`,
+            assetOrigin: window.location.origin,
+        });
+    }
+    endpoints.push({
+        treeUrl: `${PRIMARY_CLOUD_ORIGIN}/api/assets/tree${qs}`,
+        assetOrigin: PRIMARY_CLOUD_ORIGIN,
+    });
+
+    for (const ep of endpoints) {
+        try {
+            const res = await fetch(ep.treeUrl, { headers: { Accept: "application/json" } });
+            if (!res.ok) continue;
+            const ct = res.headers.get("content-type") ?? "";
+            if (!ct.includes("json")) continue;
+            const data = (await res.json()) as {
+                folders?: readonly string[];
+                items?: ReadonlyArray<VaultAssetEntry & { url?: string }>;
+            };
+            if (!Array.isArray(data.items)) continue;
+            const items: CloudLibraryEntry[] = data.items
+                .filter((it) => /\.glb$/i.test(it.key))
+                .map((it) => ({
+                    key: it.key,
+                    size: it.size,
+                    etag: it.etag,
+                    uploaded: it.uploaded,
+                    resolvedUrl:
+                        it.url && /^https?:\/\//i.test(it.url)
+                            ? it.url
+                            : `${ep.assetOrigin}${it.url?.startsWith("/") ? it.url : `/assets/${it.key}`}`,
+                }));
+            return { folders: Array.isArray(data.folders) ? data.folders : [], items };
+        } catch {
+            // Fall through to next cloud endpoint
+        }
+    }
+
+    const fallbackClient = createAssetVault(DEFAULT_VAULT_URL);
+    const tree = await fallbackClient.listPrefix(cleanPfx);
+    const items: CloudLibraryEntry[] = tree.items
+        .filter((it) => /\.glb$/i.test(it.key))
+        .map((it) => ({
+            ...it,
+            resolvedUrl: fallbackClient.url(it.key),
+        }));
+    return { folders: tree.folders, items };
+}
+
+async function saveGlbToCloudLibrary(key: string, glb: ArrayBuffer): Promise<string> {
+    const cleanKey = key.replace(/^\/+/, "");
+    const origins: string[] = [];
+    if (typeof window !== "undefined" && window.location?.origin) {
+        origins.push(window.location.origin);
+    }
+    if (!origins.includes(PRIMARY_CLOUD_ORIGIN)) {
+        origins.push(PRIMARY_CLOUD_ORIGIN);
+    }
+
+    let lastError = "Cloud library unavailable";
+    for (const origin of origins) {
+        try {
+            const res = await fetch(`${origin}/api/assets/${cleanKey}`, {
+                method: "PUT",
+                headers: { "Content-Type": "model/gltf-binary" },
+                body: glb,
+            });
+            if (res.ok) {
+                const ct = res.headers.get("content-type") ?? "";
+                if (ct.includes("json")) {
+                    return `${origin}/assets/${cleanKey}`;
+                }
+            } else {
+                lastError = `HTTP ${res.status}`;
+            }
+        } catch (err) {
+            lastError = err instanceof Error ? err.message : String(err);
+        }
+    }
+    throw new Error(lastError);
+}
+
 function GatePreviewCanvas({
     preview,
     rotDeg,
@@ -146,7 +342,6 @@ function GatePreviewCanvas({
         const grid = new THREE.GridHelper(10, 10, 0x38bdf8, 0x1e293b);
         scene.add(grid);
 
-        // +Z forward indicator arrow on ground
         const fwdArrow = new THREE.ArrowHelper(
             new THREE.Vector3(0, 0, 1),
             new THREE.Vector3(0, 0.02, 0),
@@ -242,9 +437,9 @@ export default function ToolgunStudio({
     onSuikaTierChange,
     onClearWorldSpawns,
 }: ToolgunStudioProps): React.JSX.Element | null {
-    const [tab, setTab] = useState<"gate" | "vault" | "modes">("gate");
+    const [tab, setTab] = useState<"catalog" | "import" | "tools">("catalog");
 
-    // Tab 1: SI Asset Gate state
+    // Import Model tab state
     const [rawName, setRawName] = useState<string>("");
     const [rawBytes, setRawBytes] = useState<ArrayBuffer | null>(null);
     const [preview, setPreview] = useState<RawGatePreview | null>(null);
@@ -257,57 +452,106 @@ export default function ToolgunStudio({
     const [baked, setBaked] = useState<GateBakeResult | null>(null);
     const [gateStatus, setGateStatus] = useState<string>("");
     const [gateBusy, setGateBusy] = useState<boolean>(false);
-    const [uploadKey, setUploadKey] = useState<string>("");
-    const [uploadToken, setUploadToken] = useState<string>("");
+    const bakeSeqRef = useRef(0);
 
-    // Tab 2: Live R2 Vault state (opt-in: only auto-queries when user configured VITE_KOLMO_VAULT_URL or saved localStorage url)
-    const [vaultUrl, setVaultUrl] = useState<string>(() => {
-        if (typeof localStorage !== "undefined") {
-            const saved = localStorage.getItem("kolmo.vaultUrl");
-            if (saved && saved.trim()) return saved.trim();
-        }
-        const envUrl =
-            (typeof import.meta !== "undefined" &&
-                (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_KOLMO_VAULT_URL) ||
-            "";
-        return envUrl.trim();
-    });
+    // Cloud Catalog state
     const [vaultPrefix, setVaultPrefix] = useState<string>("");
     const [vaultSearch, setVaultSearch] = useState<string>("");
     const [vaultFolders, setVaultFolders] = useState<readonly string[]>([]);
-    const [vaultItems, setVaultItems] = useState<readonly VaultAssetEntry[]>([]);
+    const [vaultItems, setVaultItems] = useState<readonly CloudLibraryEntry[]>([]);
     const [vaultBusy, setVaultBusy] = useState<boolean>(false);
     const [vaultStatus, setVaultStatus] = useState<string>("");
+    const loadedOnceRef = useRef(false);
+
+    const refreshCatalog = useCallback(
+        async (prefixOverride?: string) => {
+            const pfx = prefixOverride !== undefined ? prefixOverride : vaultPrefix;
+            setVaultBusy(true);
+            setVaultStatus("Loading cloud models...");
+            try {
+                const tree = await fetchLibraryTree(pfx);
+                setVaultFolders(tree.folders);
+                setVaultItems(tree.items);
+                setVaultStatus(`${tree.items.length} cloud models`);
+            } catch (err) {
+                setVaultItems([]);
+                setVaultFolders([]);
+                setVaultStatus(`Offline (${err instanceof Error ? err.message : String(err)})`);
+            } finally {
+                setVaultBusy(false);
+            }
+        },
+        [vaultPrefix],
+    );
+
+    useEffect(() => {
+        if (open && tab === "catalog" && !loadedOnceRef.current && !vaultBusy) {
+            loadedOnceRef.current = true;
+            void refreshCatalog("");
+        }
+    }, [open, tab, vaultBusy, refreshCatalog]);
 
     const selectGateKind = useCallback((k: GateAssetKind) => {
         setGateKind(k);
         const def = DEFAULT_GATE_TARGETS[k];
         setSizeAxis(def.sizeAxis);
         setTargetMetres(def.targetMetres);
-        setBaked(null);
     }, []);
+
+    // Auto-prepare playable bundle whenever rawBytes or orientation/size parameters change
+    useEffect(() => {
+        if (!rawBytes) return;
+        const seq = ++bakeSeqRef.current;
+        let cancelled = false;
+        setGateBusy(true);
+        setGateStatus("Preparing model...");
+        void bakeGateAssetGlb(rawBytes, {
+            kind: gateKind,
+            rotDeg,
+            sizeAxis,
+            targetMetres,
+            massKg: gateKind === "vehicle" ? massKg : undefined,
+            engineHorsepower: gateKind === "vehicle" ? engineHp : undefined,
+        })
+            .then((res) => {
+                if (cancelled || seq !== bakeSeqRef.current) return;
+                setBaked(res);
+                const r2 = (n: number): string => n.toFixed(2);
+                setGateStatus(
+                    `Ready: ${r2(res.sizeM[0])} × ${r2(res.sizeM[1])} × ${r2(res.sizeM[2])} m (${(res.glb.byteLength / 1024).toFixed(1)} KB)`,
+                );
+            })
+            .catch((err) => {
+                if (cancelled || seq !== bakeSeqRef.current) return;
+                setGateStatus(`Import error: ${err instanceof Error ? err.message : String(err)}`);
+            })
+            .finally(() => {
+                if (!cancelled && seq === bakeSeqRef.current) {
+                    setGateBusy(false);
+                }
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [rawBytes, gateKind, rotDeg, sizeAxis, targetMetres, massKg, engineHp]);
 
     const ingestRawFile = useCallback(async (name: string, bytes: ArrayBuffer) => {
         setGateBusy(true);
-        setGateStatus(`Inspecting ${name}...`);
+        setGateStatus(`Reading ${name}...`);
         setBaked(null);
         try {
             const prev = await loadRawGatePreview(bytes);
-            setRawName(name.replace(/\.glb$/i, ""));
-            setRawBytes(bytes);
+            const cleanTitle = name.replace(/\.glb$/i, "");
+            setRawName(cleanTitle);
             setPreview(prev);
             const guessedKind: GateAssetKind = prev.boneCount >= 12 ? "character" : "vehicle";
             const def = DEFAULT_GATE_TARGETS[guessedKind];
             setGateKind(guessedKind);
             setSizeAxis(def.sizeAxis);
             setTargetMetres(def.targetMetres);
-            setUploadKey(`${guessedKind}s/${name.replace(/[^a-zA-Z0-9_.-]/g, "_")}`);
-            setGateStatus(
-                `Loaded ${name}: raw [${prev.rawSizeM[0]} × ${prev.rawSizeM[1]} × ${prev.rawSizeM[2]} m], ${prev.meshCount} meshes, ${prev.triangleCount} tris, ${prev.boneCount} bones`,
-            );
+            setRawBytes(bytes);
         } catch (err) {
-            setGateStatus(`Preview failed: ${err instanceof Error ? err.message : String(err)}`);
-        } finally {
+            setGateStatus(`Could not open model: ${err instanceof Error ? err.message : String(err)}`);
             setGateBusy(false);
         }
     }, []);
@@ -322,103 +566,23 @@ export default function ToolgunStudio({
         [ingestRawFile],
     );
 
-    const onRunBake = useCallback(async () => {
-        if (!rawBytes) return;
-        setGateBusy(true);
-        setGateStatus("Baking [1, 1, 1] SI .glb...");
-        try {
-            const res = await bakeGateAssetGlb(rawBytes, {
-                kind: gateKind,
-                rotDeg,
-                sizeAxis,
-                targetMetres,
-                massKg: gateKind === "vehicle" ? massKg : undefined,
-                engineHorsepower: gateKind === "vehicle" ? engineHp : undefined,
-            });
-            setBaked(res);
-            const r2 = (n: number): string => n.toFixed(2);
-            setGateStatus(
-                `VALID [1, 1, 1] SI ${res.kind.toUpperCase()} (${r2(res.sizeM[0])} × ${r2(res.sizeM[1])} × ${r2(res.sizeM[2])} m, ${(res.glb.byteLength / 1024).toFixed(1)} KB${res.splitItems ? `, ${res.splitItems.length} islands` : ""})`,
-            );
-        } catch (err) {
-            setGateStatus(`Gate bake failed: ${err instanceof Error ? err.message : String(err)}`);
-        } finally {
-            setGateBusy(false);
-        }
-    }, [rawBytes, gateKind, rotDeg, sizeAxis, targetMetres, massKg, engineHp]);
-
-    const onDownloadBaked = useCallback(() => {
+    const onSaveToLibrary = useCallback(async () => {
         if (!baked) return;
-        const blob = new Blob([baked.glb], { type: "model/gltf-binary" });
-        const url = URL.createObjectURL(blob);
-        const a = document.createElement("a");
-        a.href = url;
-        a.download = `${rawName || baked.kind}.khr.glb`;
-        a.click();
-        setTimeout(() => URL.revokeObjectURL(url), 2000);
-    }, [baked, rawName]);
-
-    const onUploadBaked = useCallback(async () => {
-        if (!baked || !uploadKey.trim()) return;
+        const folder = categoryFolderForKind(baked.kind);
+        const key = `${folder}/${slugifyModelName(rawName || baked.kind)}.glb`;
         setGateBusy(true);
-        setGateStatus(`Uploading ${uploadKey.trim()} to ${vaultUrl}...`);
+        setGateStatus(`Saving ${key} to library...`);
         try {
-            const vault = createAssetVault(vaultUrl);
-            const res = await vault.upload(uploadKey.trim(), baked.glb, uploadToken.trim() || undefined);
-            if (!res.ok) {
-                throw new Error(`HTTP ${res.status}`);
-            }
-            setGateStatus(`Uploaded ${uploadKey.trim()} -> ${vault.url(uploadKey.trim())}`);
+            await saveGlbToCloudLibrary(key, baked.glb);
+            setGateStatus(`Saved ${key} to library`);
+            loadedOnceRef.current = true;
+            void refreshCatalog(vaultPrefix);
         } catch (err) {
-            setGateStatus(`Upload failed: ${err instanceof Error ? err.message : String(err)}`);
+            setGateStatus(`Save failed: ${err instanceof Error ? err.message : String(err)}`);
         } finally {
             setGateBusy(false);
         }
-    }, [baked, uploadKey, uploadToken, vaultUrl]);
-
-    const refreshVault = useCallback(
-        async (prefixOverride?: string) => {
-            const pfx = prefixOverride !== undefined ? prefixOverride : vaultPrefix;
-            setVaultBusy(true);
-            setVaultStatus(`Querying ${vaultUrl}...`);
-            try {
-                if (typeof localStorage !== "undefined") {
-                    localStorage.setItem("kolmo.vaultUrl", vaultUrl);
-                }
-                const client = createAssetVault(vaultUrl);
-                try {
-                    const tree = await client.listPrefix(pfx);
-                    const glbs = tree.items.filter((it) => /\.glb$/i.test(it.key));
-                    setVaultFolders(tree.folders);
-                    setVaultItems(glbs);
-                    setVaultStatus(`${glbs.length} .glb assets, ${tree.folders.length} folders in /${tree.prefix}`);
-                    return;
-                } catch {
-                    // Fallback to manifest.json when worker only exposes static manifest
-                }
-                const all = await client.list();
-                const filtered = all.filter(
-                    (it) => /\.glb$/i.test(it.key) && (!pfx || it.key.startsWith(pfx)),
-                );
-                setVaultFolders([]);
-                setVaultItems(filtered);
-                setVaultStatus(`${filtered.length} .glb assets from manifest`);
-            } catch (err) {
-                setVaultItems([]);
-                setVaultFolders([]);
-                setVaultStatus(`Vault error: ${err instanceof Error ? err.message : String(err)}`);
-            } finally {
-                setVaultBusy(false);
-            }
-        },
-        [vaultUrl, vaultPrefix],
-    );
-
-    useEffect(() => {
-        if (open && tab === "vault" && vaultUrl.trim() && vaultItems.length === 0 && !vaultBusy) {
-            void refreshVault();
-        }
-    }, [open, tab, vaultUrl, vaultItems.length, vaultBusy, refreshVault]);
+    }, [baked, rawName, refreshCatalog, vaultPrefix]);
 
     const filteredVaultItems = useMemo(() => {
         const q = vaultSearch.trim().toLowerCase();
@@ -426,13 +590,29 @@ export default function ToolgunStudio({
         return vaultItems.filter((it) => it.key.toLowerCase().includes(q));
     }, [vaultItems, vaultSearch]);
 
-    const armVaultEntry = useCallback(
-        async (entry: VaultAssetEntry, kind: "vehicle" | "prop") => {
+    const armBuiltinVehicle = useCallback(
+        (preset: (typeof BUILTIN_VEHICLES)[number]) => {
+            const bundle = preset.build();
+            onArmAsset({
+                id: preset.id,
+                name: preset.label,
+                bundle,
+                kind: "vehicle",
+            });
+            onModeChange("spawn");
+            onClose();
+        },
+        [onArmAsset, onModeChange, onClose],
+    );
+
+    const armCloudEntry = useCallback(
+        async (entry: CloudLibraryEntry, kind: "vehicle" | "prop") => {
             setVaultBusy(true);
             setVaultStatus(`Loading ${entry.key}...`);
             try {
-                const client = createAssetVault(vaultUrl);
-                const bytes = await client.fetchBytes(entry.key);
+                const res = await fetch(entry.resolvedUrl);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const bytes = await res.arrayBuffer();
                 const bundle =
                     kind === "vehicle"
                         ? (await rigPlayableVehicleGlb(bytes)).bundle
@@ -441,7 +621,7 @@ export default function ToolgunStudio({
                 onArmAsset({
                     id: entry.key,
                     name: label,
-                    src: client.url(entry.key),
+                    src: entry.resolvedUrl,
                     bundle,
                     kind,
                 });
@@ -453,38 +633,39 @@ export default function ToolgunStudio({
                 setVaultBusy(false);
             }
         },
-        [vaultUrl, onArmAsset, onModeChange, onClose],
+        [onArmAsset, onModeChange, onClose],
     );
 
-    const mountVaultActor = useCallback(
-        async (entry: VaultAssetEntry) => {
+    const mountCloudCharacter = useCallback(
+        async (entry: CloudLibraryEntry) => {
             setVaultBusy(true);
-            setVaultStatus(`Mounting ${entry.key} on <Actor>...`);
+            setVaultStatus(`Loading character ${entry.key}...`);
             try {
-                const client = createAssetVault(vaultUrl);
-                const bytes = await client.fetchBytes(entry.key);
+                const res = await fetch(entry.resolvedUrl);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const bytes = await res.arrayBuffer();
                 const bundle = await loadKhrGlb(bytes).catch(
                     async () => (await bakeGateAssetGlb(bytes, { kind: "character" })).bundle,
                 );
                 onMountActorBundle(bundle);
-                setVaultStatus(`Mounted ${entry.key} on <Actor>`);
                 onClose();
             } catch (err) {
-                setVaultStatus(`Actor mount failed: ${err instanceof Error ? err.message : String(err)}`);
+                setVaultStatus(`Character load failed: ${err instanceof Error ? err.message : String(err)}`);
             } finally {
                 setVaultBusy(false);
             }
         },
-        [vaultUrl, onMountActorBundle, onClose],
+        [onMountActorBundle, onClose],
     );
 
-    const openVaultInGate = useCallback(
-        async (entry: VaultAssetEntry) => {
+    const editCloudInImporter = useCallback(
+        async (entry: CloudLibraryEntry) => {
             setVaultBusy(true);
             try {
-                const client = createAssetVault(vaultUrl);
-                const bytes = await client.fetchBytes(entry.key);
-                setTab("gate");
+                const res = await fetch(entry.resolvedUrl);
+                if (!res.ok) throw new Error(`HTTP ${res.status}`);
+                const bytes = await res.arrayBuffer();
+                setTab("import");
                 await ingestRawFile(entry.key.split("/").pop() || entry.key, bytes);
             } catch (err) {
                 setVaultStatus(`Fetch failed: ${err instanceof Error ? err.message : String(err)}`);
@@ -492,7 +673,7 @@ export default function ToolgunStudio({
                 setVaultBusy(false);
             }
         },
-        [vaultUrl, ingestRawFile],
+        [ingestRawFile],
     );
 
     if (!open || typeof document === "undefined") return null;
@@ -513,43 +694,194 @@ export default function ToolgunStudio({
             <div style={S_TOPBAR}>
                 <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
                     <span style={{ color: "#38bdf8", fontWeight: 700, letterSpacing: "0.08em" }}>
-                        KOLMO TOOLGUN STUDIO [1,1,1 SI]
+                        SPAWN MENU
                     </span>
                     <button
                         type="button"
-                        style={tab === "gate" ? S_BTN_ACTIVE : S_BTN}
-                        onClick={() => setTab("gate")}
+                        style={tab === "catalog" ? S_BTN_ACTIVE : S_BTN}
+                        onClick={() => setTab("catalog")}
                     >
-                        1. SI ASSET GATE
+                        CATALOG
                     </button>
                     <button
                         type="button"
-                        style={tab === "vault" ? S_BTN_ACTIVE : S_BTN}
-                        onClick={() => setTab("vault")}
+                        style={tab === "import" ? S_BTN_ACTIVE : S_BTN}
+                        onClick={() => setTab("import")}
                     >
-                        2. LIVE R2 VAULT
+                        IMPORT MODEL
                     </button>
                     <button
                         type="button"
-                        style={tab === "modes" ? S_BTN_ACTIVE : S_BTN}
-                        onClick={() => setTab("modes")}
+                        style={tab === "tools" ? S_BTN_ACTIVE : S_BTN}
+                        onClick={() => setTab("tools")}
                     >
-                        3. MODES &amp; ECS ({vehicles.length + props.length})
+                        TOOLS &amp; WORLD ({vehicles.length + props.length})
                     </button>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
                     <span style={{ color: "#94a3b8" }}>
-                        MODE: <strong style={{ color: "#f59e0b" }}>{mode.toUpperCase()}</strong>
-                        {armedAsset ? ` · ARMED: ${armedAsset.name}` : ""}
+                        TOOL: <strong style={{ color: "#f59e0b" }}>{mode.toUpperCase()}</strong>
+                        {armedAsset ? ` · ${armedAsset.name}` : ""}
                     </span>
                     <button type="button" style={S_BTN} onClick={onClose}>
-                        [TAB / ESC] RESUME
+                        [TAB / ESC] CLOSE
                     </button>
                 </div>
             </div>
 
             <div style={{ flex: 1, overflow: "auto", padding: 16 }}>
-                {tab === "gate" ? (
+                {tab === "catalog" ? (
+                    <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1120 }}>
+                        <div>
+                            <div style={{ color: "#94a3b8", marginBottom: 8, letterSpacing: "0.06em" }}>
+                                GARAGE VEHICLES (INSTANT SPAWN)
+                            </div>
+                            <div
+                                style={{
+                                    display: "grid",
+                                    gridTemplateColumns: "repeat(auto-fill, minmax(210px, 1fr))",
+                                    gap: 8,
+                                }}
+                            >
+                                {BUILTIN_VEHICLES.map((preset) => (
+                                    <button
+                                        key={preset.id}
+                                        type="button"
+                                        style={{
+                                            ...S_BTN,
+                                            display: "flex",
+                                            flexDirection: "column",
+                                            alignItems: "flex-start",
+                                            gap: 3,
+                                            padding: "9px 11px",
+                                            textAlign: "left",
+                                        }}
+                                        onClick={() => armBuiltinVehicle(preset)}
+                                    >
+                                        <strong style={{ color: "#f8fafc", fontSize: 12 }}>{preset.label}</strong>
+                                        <span style={{ color: "#64748b", fontSize: 10 }}>{preset.subtitle}</span>
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div>
+                            <div
+                                style={{
+                                    display: "flex",
+                                    flexWrap: "wrap",
+                                    gap: 8,
+                                    alignItems: "center",
+                                    marginBottom: 8,
+                                }}
+                            >
+                                <span style={{ color: "#94a3b8", letterSpacing: "0.06em" }}>CLOUD LIBRARY</span>
+                                <button
+                                    type="button"
+                                    style={vaultPrefix === "" ? S_BTN_ACTIVE : S_BTN}
+                                    onClick={() => {
+                                        setVaultPrefix("");
+                                        void refreshCatalog("");
+                                    }}
+                                >
+                                    ALL
+                                </button>
+                                {vaultFolders.map((folder) => (
+                                    <button
+                                        key={folder}
+                                        type="button"
+                                        style={vaultPrefix === folder ? S_BTN_ACTIVE : S_BTN}
+                                        onClick={() => {
+                                            setVaultPrefix(folder);
+                                            void refreshCatalog(folder);
+                                        }}
+                                    >
+                                        {folder.replace(/\/$/, "").toUpperCase()}
+                                    </button>
+                                ))}
+                                <button
+                                    type="button"
+                                    style={S_BTN}
+                                    onClick={() => void refreshCatalog()}
+                                    disabled={vaultBusy}
+                                >
+                                    {vaultBusy ? "LOADING..." : "REFRESH"}
+                                </button>
+                                <input
+                                    type="text"
+                                    placeholder="Search models..."
+                                    value={vaultSearch}
+                                    onChange={(e) => setVaultSearch(e.target.value)}
+                                    style={{ ...S_INPUT, flex: 1, minWidth: 180 }}
+                                />
+                                <span style={{ color: "#38bdf8" }}>{vaultStatus}</span>
+                            </div>
+
+                            <div
+                                style={{
+                                    border: "1px solid oklch(0.26 0.02 250)",
+                                    borderRadius: 3,
+                                    maxHeight: "48vh",
+                                    overflow: "auto",
+                                }}
+                            >
+                                {filteredVaultItems.map((entry) => (
+                                    <div
+                                        key={entry.key}
+                                        style={{
+                                            display: "flex",
+                                            alignItems: "center",
+                                            justifyContent: "space-between",
+                                            padding: "7px 12px",
+                                            borderBottom: "1px solid oklch(0.20 0.015 250)",
+                                        }}
+                                    >
+                                        <div>
+                                            <strong style={{ color: "#f1f5f9" }}>{entry.key}</strong>
+                                            {entry.size ? (
+                                                <span style={{ color: "#64748b", marginLeft: 10 }}>
+                                                    {(entry.size / 1024).toFixed(1)} KB
+                                                </span>
+                                            ) : null}
+                                        </div>
+                                        <div style={{ display: "flex", gap: 6 }}>
+                                            <button
+                                                type="button"
+                                                style={S_BTN_ACTIVE}
+                                                onClick={() => void armCloudEntry(entry, "vehicle")}
+                                            >
+                                                SPAWN VEHICLE
+                                            </button>
+                                            <button
+                                                type="button"
+                                                style={S_BTN}
+                                                onClick={() => void armCloudEntry(entry, "prop")}
+                                            >
+                                                SPAWN PROP
+                                            </button>
+                                            <button
+                                                type="button"
+                                                style={S_BTN}
+                                                onClick={() => void mountCloudCharacter(entry)}
+                                            >
+                                                USE CHARACTER
+                                            </button>
+                                            <button
+                                                type="button"
+                                                style={S_BTN}
+                                                onClick={() => void editCloudInImporter(entry)}
+                                            >
+                                                CUSTOMIZE
+                                            </button>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+                        </div>
+                    </div>
+                ) : null}
+
+                {tab === "import" ? (
                     <div style={{ display: "grid", gridTemplateColumns: "320px 1fr", gap: 20, maxWidth: 1120 }}>
                         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                             <GatePreviewCanvas
@@ -559,7 +891,7 @@ export default function ToolgunStudio({
                                 targetMetres={targetMetres}
                             />
                             <div style={{ color: "#94a3b8", fontSize: 11 }}>
-                                Cyan arrow = <strong>+Z Forward</strong> · Grid = <strong>1.0 m SI</strong>
+                                Blue arrow points forward · 1 m floor grid
                             </div>
                             <label
                                 style={{
@@ -572,7 +904,7 @@ export default function ToolgunStudio({
                                     color: "#38bdf8",
                                 }}
                             >
-                                DROP OR SELECT RAW .GLB FILE
+                                SELECT .GLB MODEL FILE
                                 <input
                                     type="file"
                                     accept=".glb,model/gltf-binary"
@@ -583,89 +915,85 @@ export default function ToolgunStudio({
                         </div>
 
                         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                            <div>
-                                <div style={{ color: "#94a3b8", marginBottom: 6 }}>ASSET CLASS</div>
-                                <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
-                                    {GATE_KINDS.map((k) => (
-                                        <button
-                                            key={k}
-                                            type="button"
-                                            style={gateKind === k ? S_BTN_ACTIVE : S_BTN}
-                                            onClick={() => selectGateKind(k)}
-                                        >
-                                            {k.toUpperCase()}
-                                        </button>
-                                    ))}
+                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                    <span style={{ color: "#94a3b8" }}>MODEL NAME</span>
+                                    <input
+                                        type="text"
+                                        placeholder="my_model"
+                                        value={rawName}
+                                        onChange={(e) => setRawName(e.target.value)}
+                                        style={S_INPUT}
+                                    />
+                                </label>
+                                <div>
+                                    <div style={{ color: "#94a3b8", marginBottom: 4 }}>CATEGORY</div>
+                                    <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                                        {GATE_KINDS.map((k) => (
+                                            <button
+                                                key={k}
+                                                type="button"
+                                                style={gateKind === k ? S_BTN_ACTIVE : S_BTN}
+                                                onClick={() => selectGateKind(k)}
+                                            >
+                                                {k.toUpperCase()}
+                                            </button>
+                                        ))}
+                                    </div>
                                 </div>
                             </div>
 
-                            <div style={{ display: "grid", gridTemplateColumns: "repeat(3, 1fr)", gap: 10 }}>
-                                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                    <span style={{ color: "#94a3b8" }}>ROT X (deg)</span>
-                                    <input
-                                        type="number"
-                                        step={90}
-                                        value={rotDeg[0]}
-                                        onChange={(e) => setRotDeg([Number(e.target.value) || 0, rotDeg[1], rotDeg[2]])}
-                                        style={S_INPUT}
-                                    />
-                                </label>
-                                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                    <span style={{ color: "#94a3b8" }}>ROT Y (deg, +Z fwd)</span>
-                                    <input
-                                        type="number"
-                                        step={90}
-                                        value={rotDeg[1]}
-                                        onChange={(e) => setRotDeg([rotDeg[0], Number(e.target.value) || 0, rotDeg[2]])}
-                                        style={S_INPUT}
-                                    />
-                                </label>
-                                <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                    <span style={{ color: "#94a3b8" }}>ROT Z (deg)</span>
-                                    <input
-                                        type="number"
-                                        step={90}
-                                        value={rotDeg[2]}
-                                        onChange={(e) => setRotDeg([rotDeg[0], rotDeg[1], Number(e.target.value) || 0])}
-                                        style={S_INPUT}
-                                    />
-                                </label>
-                            </div>
-
-                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
+                                <span style={{ color: "#94a3b8", marginRight: 4 }}>ORIENTATION:</span>
                                 <button type="button" style={S_BTN} onClick={() => setRotDeg([0, 0, 0])}>
-                                    0° RESET
+                                    RESET
                                 </button>
-                                <button type="button" style={S_BTN} onClick={() => setRotDeg([rotDeg[0], (rotDeg[1] + 90) % 360, rotDeg[2]])}>
-                                    Y +90°
+                                <button
+                                    type="button"
+                                    style={S_BTN}
+                                    onClick={() => setRotDeg([rotDeg[0], (rotDeg[1] + 90) % 360, rotDeg[2]])}
+                                >
+                                    TURN 90°
                                 </button>
-                                <button type="button" style={S_BTN} onClick={() => setRotDeg([rotDeg[0], (rotDeg[1] + 180) % 360, rotDeg[2]])}>
-                                    Y 180°
+                                <button
+                                    type="button"
+                                    style={S_BTN}
+                                    onClick={() => setRotDeg([rotDeg[0], (rotDeg[1] + 180) % 360, rotDeg[2]])}
+                                >
+                                    TURN 180°
                                 </button>
-                                <button type="button" style={S_BTN} onClick={() => setRotDeg([(rotDeg[0] - 90) % 360, rotDeg[1], rotDeg[2]])}>
-                                    X -90° (Z-UP -&gt; Y-UP)
+                                <button
+                                    type="button"
+                                    style={S_BTN}
+                                    onClick={() => setRotDeg([(rotDeg[0] - 90) % 360, rotDeg[1], rotDeg[2]])}
+                                >
+                                    TILT UP (-90°)
                                 </button>
-                                <button type="button" style={S_BTN} onClick={() => setRotDeg([(rotDeg[0] + 90) % 360, rotDeg[1], rotDeg[2]])}>
-                                    X +90°
+                                <button
+                                    type="button"
+                                    style={S_BTN}
+                                    onClick={() => setRotDeg([(rotDeg[0] + 90) % 360, rotDeg[1], rotDeg[2]])}
+                                >
+                                    TILT DOWN (+90°)
                                 </button>
                             </div>
 
                             <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
                                 <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                    <span style={{ color: "#94a3b8" }}>REFERENCE AXIS</span>
+                                    <span style={{ color: "#94a3b8" }}>FIT BY</span>
                                     <select
                                         value={sizeAxis}
                                         onChange={(e) => setSizeAxis(e.target.value as GateSizeAxis)}
                                         style={S_INPUT}
                                     >
-                                        <option value="span">MAX SPAN</option>
-                                        <option value="x">WIDTH (X)</option>
-                                        <option value="y">HEIGHT (Y)</option>
-                                        <option value="z">LENGTH (Z)</option>
+                                        <option value="span">OVERALL SIZE</option>
+                                        <option value="x">WIDTH</option>
+                                        <option value="y">HEIGHT</option>
+                                        <option value="z">LENGTH</option>
                                     </select>
                                 </label>
                                 <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                    <span style={{ color: "#94a3b8" }}>TARGET METRES</span>
+                                    <span style={{ color: "#94a3b8" }}>SIZE (M)</span>
                                     <input
                                         type="number"
                                         step={0.05}
@@ -678,7 +1006,7 @@ export default function ToolgunStudio({
                                 {gateKind === "vehicle" ? (
                                     <>
                                         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                            <span style={{ color: "#94a3b8" }}>MASS (KG)</span>
+                                            <span style={{ color: "#94a3b8" }}>WEIGHT (KG)</span>
                                             <input
                                                 type="number"
                                                 step={50}
@@ -701,17 +1029,7 @@ export default function ToolgunStudio({
                                 ) : null}
                             </div>
 
-                            <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                                <button
-                                    type="button"
-                                    disabled={!rawBytes || gateBusy}
-                                    style={rawBytes ? S_BTN_ACTIVE : S_BTN}
-                                    onClick={onRunBake}
-                                >
-                                    {gateBusy ? "BAKING..." : "BAKE [1, 1, 1] SI KHR .GLB"}
-                                </button>
-                                <span style={{ color: "#38bdf8" }}>{gateStatus}</span>
-                            </div>
+                            <div style={{ color: "#38bdf8", minHeight: 18 }}>{gateStatus}</div>
 
                             {baked ? (
                                 <div
@@ -726,6 +1044,23 @@ export default function ToolgunStudio({
                                     }}
                                 >
                                     <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                                        <button
+                                            type="button"
+                                            style={S_BTN_ACTIVE}
+                                            onClick={() => {
+                                                onArmAsset({
+                                                    id: `imported-${rawName || baked.kind}-${Date.now()}`,
+                                                    name: rawName || baked.kind,
+                                                    bundle: baked.bundle,
+                                                    kind: baked.kind === "vehicle" ? "vehicle" : "prop",
+                                                    fixed: baked.kind === "building",
+                                                });
+                                                onModeChange("spawn");
+                                                onClose();
+                                            }}
+                                        >
+                                            SPAWN WITH TOOLGUN
+                                        </button>
                                         {baked.kind === "character" ? (
                                             <button
                                                 type="button"
@@ -735,7 +1070,7 @@ export default function ToolgunStudio({
                                                     onClose();
                                                 }}
                                             >
-                                                MOUNT ON PLAYER &lt;ACTOR&gt;
+                                                USE AS CHARACTER
                                             </button>
                                         ) : null}
                                         {baked.kind === "handheld" ? (
@@ -747,28 +1082,16 @@ export default function ToolgunStudio({
                                                     onClose();
                                                 }}
                                             >
-                                                EQUIP AS HELD TOOLGUN
+                                                EQUIP IN HAND
                                             </button>
                                         ) : null}
                                         <button
                                             type="button"
-                                            style={S_BTN_ACTIVE}
-                                            onClick={() => {
-                                                onArmAsset({
-                                                    id: `gated-${rawName || baked.kind}-${Date.now()}`,
-                                                    name: rawName || baked.kind,
-                                                    bundle: baked.bundle,
-                                                    kind: baked.kind === "vehicle" ? "vehicle" : "prop",
-                                                    fixed: baked.kind === "building",
-                                                });
-                                                onModeChange("spawn");
-                                                onClose();
-                                            }}
+                                            style={S_BTN}
+                                            onClick={() => void onSaveToLibrary()}
+                                            disabled={gateBusy}
                                         >
-                                            ARM ON TOOLGUN (SPAWN IN WORLD)
-                                        </button>
-                                        <button type="button" style={S_BTN} onClick={onDownloadBaked}>
-                                            DOWNLOAD .KHR.GLB
+                                            SAVE TO LIBRARY
                                         </button>
                                     </div>
 
@@ -781,7 +1104,7 @@ export default function ToolgunStudio({
                                                     style={S_BTN}
                                                     onClick={() => {
                                                         onArmAsset({
-                                                            id: `junk-${it.name}-${Date.now()}`,
+                                                            id: `part-${it.name}-${Date.now()}`,
                                                             name: it.name,
                                                             bundle: it.bundle,
                                                             kind: "prop",
@@ -790,160 +1113,21 @@ export default function ToolgunStudio({
                                                         onClose();
                                                     }}
                                                 >
-                                                    ARM ISLAND #{idx + 1}: {it.name} ({it.sizeM[0].toFixed(2)}m)
+                                                    SPAWN PART #{idx + 1}: {it.name}
                                                 </button>
                                             ))}
                                         </div>
                                     ) : null}
-
-                                    <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                                        <input
-                                            type="text"
-                                            placeholder="R2 key (e.g. cars/my_coupe.glb)"
-                                            value={uploadKey}
-                                            onChange={(e) => setUploadKey(e.target.value)}
-                                            style={{ ...S_INPUT, flex: 1 }}
-                                        />
-                                        <input
-                                            type="password"
-                                            placeholder="Vault token (optional)"
-                                            value={uploadToken}
-                                            onChange={(e) => setUploadToken(e.target.value)}
-                                            style={{ ...S_INPUT, width: 180 }}
-                                        />
-                                        <button type="button" style={S_BTN} onClick={onUploadBaked} disabled={gateBusy}>
-                                            UPLOAD TO R2 VAULT
-                                        </button>
-                                    </div>
                                 </div>
                             ) : null}
                         </div>
                     </div>
                 ) : null}
 
-                {tab === "vault" ? (
-                    <div style={{ display: "flex", flexDirection: "column", gap: 12, maxWidth: 1120 }}>
-                        <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                            <span style={{ color: "#94a3b8" }}>R2 WORKER URL:</span>
-                            <input
-                                type="text"
-                                value={vaultUrl}
-                                onChange={(e) => setVaultUrl(e.target.value)}
-                                style={{ ...S_INPUT, width: 320 }}
-                            />
-                            <input
-                                type="text"
-                                placeholder="Prefix (e.g. cars/)"
-                                value={vaultPrefix}
-                                onChange={(e) => setVaultPrefix(e.target.value)}
-                                style={{ ...S_INPUT, width: 170 }}
-                            />
-                            <button type="button" style={S_BTN_ACTIVE} onClick={() => void refreshVault()} disabled={vaultBusy}>
-                                {vaultBusy ? "LOADING..." : "QUERY VAULT"}
-                            </button>
-                            <input
-                                type="text"
-                                placeholder="Filter keys..."
-                                value={vaultSearch}
-                                onChange={(e) => setVaultSearch(e.target.value)}
-                                style={{ ...S_INPUT, flex: 1 }}
-                            />
-                        </div>
-
-                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-                            <button
-                                type="button"
-                                style={vaultPrefix === "" ? S_BTN_ACTIVE : S_BTN}
-                                onClick={() => {
-                                    setVaultPrefix("");
-                                    void refreshVault("");
-                                }}
-                            >
-                                / (ROOT)
-                            </button>
-                            {vaultFolders.map((folder) => (
-                                <button
-                                    key={folder}
-                                    type="button"
-                                    style={vaultPrefix === folder ? S_BTN_ACTIVE : S_BTN}
-                                    onClick={() => {
-                                        setVaultPrefix(folder);
-                                        void refreshVault(folder);
-                                    }}
-                                >
-                                    /{folder}
-                                </button>
-                            ))}
-                            <span style={{ color: "#38bdf8", marginLeft: 8 }}>{vaultStatus}</span>
-                        </div>
-
-                        <div
-                            style={{
-                                border: "1px solid oklch(0.26 0.02 250)",
-                                borderRadius: 3,
-                                maxHeight: "62vh",
-                                overflow: "auto",
-                            }}
-                        >
-                            {filteredVaultItems.map((entry) => (
-                                <div
-                                    key={entry.key}
-                                    style={{
-                                        display: "flex",
-                                        alignItems: "center",
-                                        justifyContent: "space-between",
-                                        padding: "7px 12px",
-                                        borderBottom: "1px solid oklch(0.20 0.015 250)",
-                                    }}
-                                >
-                                    <div>
-                                        <strong style={{ color: "#f1f5f9" }}>{entry.key}</strong>
-                                        {entry.size ? (
-                                            <span style={{ color: "#64748b", marginLeft: 10 }}>
-                                                {(entry.size / 1024).toFixed(1)} KB
-                                            </span>
-                                        ) : null}
-                                    </div>
-                                    <div style={{ display: "flex", gap: 6 }}>
-                                        <button
-                                            type="button"
-                                            style={S_BTN_ACTIVE}
-                                            onClick={() => void armVaultEntry(entry, "vehicle")}
-                                        >
-                                            ARM VEHICLE
-                                        </button>
-                                        <button
-                                            type="button"
-                                            style={S_BTN}
-                                            onClick={() => void armVaultEntry(entry, "prop")}
-                                        >
-                                            ARM PROP
-                                        </button>
-                                        <button
-                                            type="button"
-                                            style={S_BTN}
-                                            onClick={() => void mountVaultActor(entry)}
-                                        >
-                                            MOUNT ACTOR
-                                        </button>
-                                        <button
-                                            type="button"
-                                            style={S_BTN}
-                                            onClick={() => void openVaultInGate(entry)}
-                                        >
-                                            SI GATE
-                                        </button>
-                                    </div>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
-                ) : null}
-
-                {tab === "modes" ? (
+                {tab === "tools" ? (
                     <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1120 }}>
                         <div>
-                            <div style={{ color: "#94a3b8", marginBottom: 6 }}>ACTIVE TOOLGUN FIRE MODE (RMB / [T])</div>
+                            <div style={{ color: "#94a3b8", marginBottom: 6 }}>TOOLGUN ACTION (CLICK OR [T])</div>
                             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                                 {TOOLGUN_MODES.map((m) => (
                                     <button
@@ -952,14 +1136,14 @@ export default function ToolgunStudio({
                                         style={mode === m ? S_BTN_ACTIVE : S_BTN}
                                         onClick={() => onModeChange(m)}
                                     >
-                                        {m.toUpperCase()}
+                                        {m === "c12" ? "BUILD" : m.toUpperCase()}
                                     </button>
                                 ))}
                                 <button type="button" style={S_BTN} onClick={onClearWorldSpawns}>
-                                    CLEAR TOOLGUN SPAWNS / DECALS / SHARDS
+                                    CLEAR SPAWNED ITEMS
                                 </button>
                                 <button type="button" style={S_BTN} onClick={() => onMountActorBundle(null)}>
-                                    RESET &lt;ACTOR&gt; OVERRIDE
+                                    RESET CHARACTER
                                 </button>
                             </div>
                         </div>
@@ -967,7 +1151,7 @@ export default function ToolgunStudio({
                         {mode === "c12" ? (
                             <div>
                                 <div style={{ color: "#94a3b8", marginBottom: 6 }}>
-                                    @KHR3/C12 ARCHITECTURAL PIECE (3.00 m MODULE · [R] ROTATES 30°: {yawStep * 30}°)
+                                    BUILDING PIECE ([R] ROTATES 30° · CURRENT: {yawStep * 30}°)
                                 </div>
                                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                                     {C12_KINDS.map((p) => (
@@ -977,7 +1161,7 @@ export default function ToolgunStudio({
                                             style={c12Piece === p ? S_BTN_ACTIVE : S_BTN}
                                             onClick={() => onC12PieceChange(p)}
                                         >
-                                            {p}
+                                            {C12_LABELS[p]}
                                         </button>
                                     ))}
                                     <button
@@ -993,7 +1177,7 @@ export default function ToolgunStudio({
 
                         {mode === "suika" ? (
                             <div>
-                                <div style={{ color: "#94a3b8", marginBottom: 6 }}>SUIKA MERGE TIER</div>
+                                <div style={{ color: "#94a3b8", marginBottom: 6 }}>SUIKA SHAPE TIER</div>
                                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                                     {DEFAULT_SUIKA_TIERS.map((t) => (
                                         <button
@@ -1002,7 +1186,7 @@ export default function ToolgunStudio({
                                             style={suikaTier === t.tier ? S_BTN_ACTIVE : S_BTN}
                                             onClick={() => onSuikaTierChange(t.tier)}
                                         >
-                                            T{t.tier} {t.label} ({t.radiusM}m)
+                                            T{t.tier} {t.label}
                                         </button>
                                     ))}
                                 </div>
@@ -1011,7 +1195,7 @@ export default function ToolgunStudio({
 
                         <div>
                             <div style={{ color: "#94a3b8", marginBottom: 6 }}>
-                                LIVE KOOTA WORLD ENTITIES ({vehicles.length} VEHICLES · {props.length} ASSEMBLIES)
+                                ACTIVE SCENE OBJECTS ({vehicles.length} VEHICLES · {props.length} PROPS)
                             </div>
                             <div
                                 style={{
@@ -1038,8 +1222,8 @@ export default function ToolgunStudio({
                                             }}
                                         >
                                             <span>
-                                                <strong style={{ color: "#38bdf8" }}>[VEHICLE] {vt.label}</strong>{" "}
-                                                pos=[{tf.x.toFixed(1)}, {tf.y.toFixed(1)}, {tf.z.toFixed(1)}]m ·{" "}
+                                                <strong style={{ color: "#38bdf8" }}>{vt.label}</strong>{" "}
+                                                ({tf.x.toFixed(1)}, {tf.y.toFixed(1)}, {tf.z.toFixed(1)}) ·{" "}
                                                 {Math.round(vel?.speedKmh ?? 0)} km/h
                                             </span>
                                             <div style={{ display: "flex", gap: 6 }}>
@@ -1054,14 +1238,14 @@ export default function ToolgunStudio({
                                                         onClose();
                                                     }}
                                                 >
-                                                    BOARD
+                                                    DRIVE
                                                 </button>
                                                 <button
                                                     type="button"
                                                     style={S_BTN}
                                                     onClick={() => kolmoActions(world).toggleVehicleHeadlights(ve)}
                                                 >
-                                                    LIGHTS
+                                                    HEADLIGHTS
                                                 </button>
                                             </div>
                                         </div>
@@ -1083,11 +1267,8 @@ export default function ToolgunStudio({
                                             }}
                                         >
                                             <span>
-                                                <strong style={{ color: "#cbd5e1" }}>
-                                                    [{at.fixed ? "STATIC" : "DYNAMIC"}] {at.id}
-                                                </strong>{" "}
-                                                pos=[{tf.x.toFixed(1)}, {tf.y.toFixed(1)}, {tf.z.toFixed(1)}]m · root=
-                                                {at.rootBodyName || "scene"}
+                                                <strong style={{ color: "#cbd5e1" }}>{at.id}</strong>{" "}
+                                                ({tf.x.toFixed(1)}, {tf.y.toFixed(1)}, {tf.z.toFixed(1)})
                                             </span>
                                         </div>
                                     );

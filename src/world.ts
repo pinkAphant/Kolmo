@@ -1,24 +1,85 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import {
+    PIECE_KINDS,
+    SIDE_METRES,
+    STOREY_METRES,
+    addPieceToPlacementIndex,
+    buildFootprint,
+    canPlace,
+    canPlaceWithIndex,
+    createPlacementIndex,
+    floatToSteps,
+    instanceBatches,
+    latticePose,
+    localSockets,
+    mergeBatches,
+    nearestYaw,
+    planSettlement,
+    poseToFloat,
+    snapPose,
+    socketFor,
+    triangleCorners,
+    vToFloat,
+    worldSockets,
+    wrapYaw,
+    type Building,
+    type PieceKind,
+    type PiecePose,
+    type PlacedPiece,
+    type PlacementIndex,
+    type Settlement as C12SettlementPlan,
+    type SettlementOptions,
+    type SettlementTier,
+    type Socket,
+    type SocketKind,
+} from "@khr3/c12";
 
-export const C12_MODULE_METRES = 3.0;
-export const C12_STOREY_METRES = 3.0;
-/** Clear doorway opening (`1.00 m` wide x `2.35 m` tall) so `1.80 m` actors walk over `+0.22 m` plinths cleanly. */
+export {
+    PIECE_KINDS,
+    SIDE_METRES,
+    STOREY_METRES,
+    addPieceToPlacementIndex,
+    buildFootprint,
+    canPlace,
+    canPlaceWithIndex,
+    createPlacementIndex,
+    floatToSteps,
+    instanceBatches,
+    latticePose,
+    localSockets,
+    mergeBatches,
+    nearestYaw,
+    planSettlement,
+    poseToFloat,
+    snapPose,
+    socketFor,
+    triangleCorners,
+    worldSockets,
+    wrapYaw,
+    type Building,
+    type C12SettlementPlan,
+    type PieceKind,
+    type PiecePose,
+    type PlacedPiece,
+    type PlacementIndex,
+    type SettlementOptions,
+    type SettlementTier,
+    type Socket,
+    type SocketKind,
+};
+
+export const C12_MODULE_METRES = SIDE_METRES;
+export const C12_STOREY_METRES = STOREY_METRES;
+/** Clear doorway opening (`1.00 m` wide x `2.15 m` tall) flush at finished floor `y = 0.00 m`. */
 export const C12_DOOR_OPENING_WIDTH = 1.0;
-export const C12_DOOR_OPENING_HEIGHT = 2.35;
+export const C12_DOOR_OPENING_HEIGHT = 2.15;
+/** Real 3D punched window aperture (`1.30 m` wide x `1.20 m` tall, sill at `y = 0.90 m`). */
+export const C12_WINDOW_WIDTH = 1.30;
+export const C12_WINDOW_HEIGHT = 1.20;
+export const C12_WINDOW_SILL_Y = 0.90;
 
-export type KolmoC12PieceKind =
-    | "FoundationSquare"
-    | "FoundationTriangle"
-    | "Street"
-    | "Wall"
-    | "Doorway"
-    | "DoorLeaf"
-    | "Floor"
-    | "FloorTriangle"
-    | "Roof"
-    | "RoofTriangle"
-    | "Stairs";
+export type KolmoC12PieceKind = PieceKind;
 
 export interface KolmoC12Batch {
     readonly kind: KolmoC12PieceKind;
@@ -176,12 +237,87 @@ export function buildRoadRibbonGeometry(road: KolmoRoadLike, options: RoadRibbon
     return geo;
 }
 
-const ROOT3 = Math.sqrt(3);
-const TRI_CORNERS_METRES: readonly [number, number, number][] = [
-    [0, 0, ROOT3],
-    [1.5, 0, -0.5 * ROOT3],
-    [-1.5, 0, -0.5 * ROOT3],
-];
+const TRI_CORNERS_METRES: readonly [number, number, number][] = triangleCorners();
+
+/**
+ * Exact transparent glass pane geometry (`1.28 m x 1.18 m x 0.018 m`) centered inside the punched C12 `Wall` aperture.
+ */
+export function createC12WindowGlassGeometry(): THREE.BufferGeometry {
+    const pane = new THREE.BoxGeometry(C12_WINDOW_WIDTH - 0.02, C12_WINDOW_HEIGHT - 0.02, 0.018);
+    pane.translate(0, C12_WINDOW_SILL_Y + C12_WINDOW_HEIGHT * 0.5, 0);
+    pane.computeBoundingBox();
+    pane.computeBoundingSphere();
+    return pane;
+}
+
+/**
+ * Resolves the best C12 lattice pose for interactive Toolgun placement:
+ * snaps magnetically to open `@khr3/c12` `worldSockets` within `maxSnapDistM` (`2.2 m`) using `PlacementIndex`,
+ * falling back to the `0.25 m` / `1.50 m` `@khr3/c12` `latticePose` on terrain when starting a new structure.
+ */
+export function snapToolgunC12Placement(
+    index: PlacementIndex,
+    kind: KolmoC12PieceKind,
+    targetPoint: readonly [number, number, number],
+    yawStep: number,
+    maxSnapDistM = 2.2,
+): PiecePose {
+    const wantedSocketKind = socketFor(kind);
+    let bestPose: PiecePose | null = null;
+    let bestDistSq = maxSnapDistM * maxSnapDistM;
+
+    for (let i = 0; i < index.pieces.length; i++) {
+        const placed = index.pieces[i]!;
+        const sockets: Socket[] =
+            placed.kind === "Wall" || placed.kind === "Doorway"
+                ? [
+                      {
+                          kind: "edge",
+                          mid: {
+                              x: placed.pose.pos.x,
+                              y: {
+                                  a: placed.pose.pos.y.a + (3n << BigInt(placed.pose.pos.y.k)),
+                                  b: placed.pose.pos.y.b,
+                                  k: placed.pose.pos.y.k,
+                              },
+                              z: placed.pose.pos.z,
+                          },
+                          yaw: placed.pose.yaw,
+                      },
+                  ]
+                : worldSockets(placed.kind, placed.pose);
+
+        for (let sIdx = 0; sIdx < sockets.length; sIdx++) {
+            const sock = sockets[sIdx]!;
+            if (sock.kind !== wantedSocketKind) continue;
+            const mid = vToFloat(sock.mid);
+            const dx = mid[0] - targetPoint[0];
+            const dy = mid[1] - targetPoint[1];
+            const dz = mid[2] - targetPoint[2];
+            const distSq = dx * dx + dy * dy + dz * dz;
+            if (distSq > bestDistSq) continue;
+            const candidate = snapPose(kind, sock, yawStep);
+            const rotated: PiecePose =
+                kind === "Wall" || kind === "Doorway" || kind === "DoorLeaf"
+                    ? { pos: candidate.pos, yaw: wrapYaw(candidate.yaw + (yawStep % 2 !== 0 ? 6 : 0)) }
+                    : kind === "Floor" || kind === "Roof"
+                      ? { pos: candidate.pos, yaw: wrapYaw(candidate.yaw + 3 * (yawStep % 4)) }
+                      : candidate;
+            if (canPlaceWithIndex(index, kind, rotated).ok) {
+                bestDistSq = distSq;
+                bestPose = rotated;
+            }
+        }
+    }
+
+    if (bestPose) return bestPose;
+
+    const halfModSteps = 6; // 1.50 m
+    const xSteps = Math.round(floatToSteps(targetPoint[0]) / halfModSteps) * halfModSteps;
+    const ySteps = Math.round(floatToSteps(targetPoint[1]));
+    const zSteps = Math.round(floatToSteps(targetPoint[2]) / halfModSteps) * halfModSteps;
+    return latticePose(xSteps, zSteps, wrapYaw(yawStep), ySteps);
+}
 
 /**
  * Exact 6-vertex equilateral triangle prism hull points for Rapier `ConvexHullCollider` (`FoundationTriangle`, `FloorTriangle`, `RoofTriangle`).
@@ -247,27 +383,62 @@ export function createC12PieceGeometry(kind: KolmoC12PieceKind): THREE.BufferGeo
     const H = C12_STOREY_METRES;
     switch (kind) {
         case "FoundationSquare": {
-            const base = new THREE.BoxGeometry(S - 0.02, 0.78, S - 0.02);
-            base.translate(0, -0.22, 0);
-            const cap = new THREE.BoxGeometry(S + 0.04, 0.08, S + 0.04);
-            cap.translate(0, 0.18, 0);
+            // Top surface sits flush at exact y = 0.00 m (no +0.22 m protrusion into doorways!).
+            const base = new THREE.BoxGeometry(S - 0.02, 0.54, S - 0.02);
+            base.translate(0, -0.33, 0);
+            const cap = new THREE.BoxGeometry(S + 0.04, 0.06, S + 0.04);
+            cap.translate(0, -0.03, 0);
             return mergeParts([base, cap]);
         }
         case "FoundationTriangle":
-            return buildEquilateralPrism(0.84, -0.62);
+            return buildEquilateralPrism(0.60, -0.60);
         case "Street": {
-            const slab = new THREE.BoxGeometry(S - 0.02, 0.26, S - 0.02);
-            slab.translate(0, -0.05, 0);
+            const slab = new THREE.BoxGeometry(S - 0.02, 0.24, S - 0.02);
+            slab.translate(0, -0.12, 0);
             return toMergeablePart(slab);
         }
         case "Wall": {
-            const panel = new THREE.BoxGeometry(S, H - 0.14, 0.22);
-            panel.translate(0, (H - 0.14) * 0.5 + 0.07, 0);
-            const cornice = new THREE.BoxGeometry(S + 0.06, 0.14, 0.30);
-            cornice.translate(0, H - 0.07, 0);
-            const baseTrim = new THREE.BoxGeometry(S + 0.03, 0.12, 0.26);
-            baseTrim.translate(0, 0.06, 0);
-            return mergeParts([panel, cornice, baseTrim]);
+            // Real 3D punched window aperture (1.30 m x 1.20 m, y in [0.90, 2.10]) through the 0.22 m wall.
+            const w = S * 0.5;
+            const wx = C12_WINDOW_WIDTH * 0.5;
+            const wy0 = C12_WINDOW_SILL_Y;
+            const wy1 = C12_WINDOW_SILL_Y + C12_WINDOW_HEIGHT;
+            const shape = new THREE.Shape();
+            shape.moveTo(-w, 0);
+            shape.lineTo(w, 0);
+            shape.lineTo(w, H);
+            shape.lineTo(-w, H);
+            shape.closePath();
+
+            const winHole = new THREE.Path();
+            winHole.moveTo(-wx, wy0);
+            winHole.lineTo(-wx, wy1);
+            winHole.lineTo(wx, wy1);
+            winHole.lineTo(wx, wy0);
+            winHole.closePath();
+            shape.holes.push(winHole);
+
+            const panel = new THREE.ExtrudeGeometry(shape, { depth: 0.22, bevelEnabled: false });
+            panel.translate(0, 0, -0.11);
+            panel.computeVertexNormals();
+            const pos = panel.getAttribute("position");
+            const uv = panel.getAttribute("uv");
+            if (uv) {
+                for (let i = 0; i < pos.count; i++) {
+                    uv.setXY(i, (pos.getX(i) + w) / S, pos.getY(i) / H);
+                }
+            }
+            const sill = new THREE.BoxGeometry(C12_WINDOW_WIDTH + 0.12, 0.05, 0.28);
+            sill.translate(0, wy0 - 0.015, 0);
+            const lintel = new THREE.BoxGeometry(C12_WINDOW_WIDTH + 0.10, 0.06, 0.26);
+            lintel.translate(0, wy1 + 0.02, 0);
+            const mullionV = new THREE.BoxGeometry(0.032, C12_WINDOW_HEIGHT, 0.045);
+            mullionV.translate(0, wy0 + C12_WINDOW_HEIGHT * 0.5, 0);
+            const cornice = new THREE.BoxGeometry(S + 0.06, 0.12, 0.28);
+            cornice.translate(0, H - 0.06, 0);
+            const baseTrim = new THREE.BoxGeometry(S + 0.02, 0.10, 0.25);
+            baseTrim.translate(0, 0.05, 0);
+            return mergeParts([panel, sill, lintel, mullionV, cornice, baseTrim]);
         }
         case "Doorway": {
             const w = S * 0.5;
@@ -294,28 +465,36 @@ export function createC12PieceGeometry(kind: KolmoC12PieceKind): THREE.BufferGeo
                     uv.setXY(i, (pos.getX(i) + w) / S, pos.getY(i) / H);
                 }
             }
-            const canopy = new THREE.BoxGeometry(1.56, 0.11, 0.56);
-            canopy.translate(0, dh + 0.12, 0.20);
-            const cornice = new THREE.BoxGeometry(S + 0.06, 0.14, 0.30);
-            cornice.translate(0, H - 0.07, 0);
-            return mergeParts([wall, canopy, cornice]);
+            const jambL = new THREE.BoxGeometry(0.04, dh + 0.04, 0.25);
+            jambL.translate(-dw - 0.02, (dh + 0.04) * 0.5, 0);
+            const jambR = new THREE.BoxGeometry(0.04, dh + 0.04, 0.25);
+            jambR.translate(dw + 0.02, (dh + 0.04) * 0.5, 0);
+            const headTrim = new THREE.BoxGeometry(C12_DOOR_OPENING_WIDTH + 0.12, 0.05, 0.25);
+            headTrim.translate(0, dh + 0.025, 0);
+            const canopy = new THREE.BoxGeometry(1.48, 0.09, 0.48);
+            canopy.translate(0, dh + 0.14, 0.18);
+            const cornice = new THREE.BoxGeometry(S + 0.06, 0.12, 0.28);
+            cornice.translate(0, H - 0.06, 0);
+            return mergeParts([wall, jambL, jambR, headTrim, canopy, cornice]);
         }
         case "DoorLeaf": {
-            // Centered in doorway frame; when hinged, pivot sits at x = -C12_DOOR_OPENING_WIDTH * 0.5 + 0.03.
-            const leafW = C12_DOOR_OPENING_WIDTH - 0.06;
-            const leafH = C12_DOOR_OPENING_HEIGHT - 0.26;
-            const leaf = new THREE.BoxGeometry(leafW, leafH, 0.06);
-            leaf.translate(0, 0.22 + leafH * 0.5, 0);
-            const handle = new THREE.BoxGeometry(0.04, 0.24, 0.13);
-            handle.translate(leafW * 0.36, 1.08, 0.02);
+            // 4 mm architectural reveal on all 4 sides inside the 1.00 m x 2.15 m Doorway (zero bottom/top/side gaps!).
+            const leafW = C12_DOOR_OPENING_WIDTH - 0.008;
+            const leafH = C12_DOOR_OPENING_HEIGHT - 0.008;
+            const leaf = new THREE.BoxGeometry(leafW, leafH, 0.048);
+            leaf.translate(0, 0.004 + leafH * 0.5, 0);
+            const handle = new THREE.BoxGeometry(0.036, 0.20, 0.12);
+            handle.translate(leafW * 0.38, 1.02, 0.02);
             return mergeParts([leaf, handle]);
         }
         case "Floor": {
-            const g = new THREE.BoxGeometry(S, 0.20, S);
+            // Finished upper floor top sits flush at exact y = 0.00 m in storey-local coordinates.
+            const g = new THREE.BoxGeometry(S, 0.16, S);
+            g.translate(0, -0.08, 0);
             return toMergeablePart(g);
         }
         case "FloorTriangle":
-            return buildEquilateralPrism(0.20, -0.10);
+            return buildEquilateralPrism(0.16, -0.16);
         case "Roof": {
             const deck = new THREE.BoxGeometry(S + 0.16, 0.18, S + 0.16);
             deck.translate(0, 0.09, 0);
@@ -353,6 +532,32 @@ export interface SurfaceSpawnPose {
     readonly rotation: [number, number, number];
     readonly quaternion: [number, number, number, number];
     readonly normal: [number, number, number];
+}
+
+/**
+ * Derives the lowest tire contact plane Y coordinate (`min(wheel.position[1] - wheel.radius)`) in asset space
+ * from a `@khr3/core` `KhrAssetBundle` (or wheel list) so `computeSurfaceSpawnPose` / `computeSplineSpawnPose`
+ * never hardcode `-0.64` vs `-0.72` vs `0`.
+ */
+export function computeBundleLowestTireY(
+    bundle: {
+        readonly wheels: ReadonlyArray<{
+            readonly position: readonly [number, number, number];
+            readonly radius: number;
+        }>;
+    },
+    fallbackY = -0.64,
+): number {
+    if (!bundle.wheels || bundle.wheels.length === 0) return fallbackY;
+    let lowest = Infinity;
+    for (let i = 0; i < bundle.wheels.length; i++) {
+        const w = bundle.wheels[i]!;
+        const bottom = w.position[1] - w.radius;
+        if (Number.isFinite(bottom) && bottom < lowest) {
+            lowest = bottom;
+        }
+    }
+    return Number.isFinite(lowest) ? lowest : fallbackY;
 }
 
 const _darbouxEx = new THREE.Vector3();

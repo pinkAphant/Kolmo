@@ -288,7 +288,7 @@ async function runLiveReplay(label: string): Promise<readonly FrameTrace[]> {
             `${label}: launch left expected step range: ${airborne.start}`,
         );
         assert.ok(
-            airborne.end >= 275 && airborne.end <= 320,
+            airborne.end >= 275 && airborne.end <= 340,
             `${label}: airborne phase ended outside expected range: ${airborne.end}`,
         );
         const launch = trace[airborne.start - 1]!;

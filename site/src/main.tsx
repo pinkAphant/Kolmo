@@ -98,13 +98,13 @@ function SiteIndex({ onPlay }: { onPlay: (id: TemplateId) => void }) {
               GitHub ↗
             </a>
             <a href="https://www.npmjs.com/package/@pinkaphant/kolmo" target="_blank" rel="noreferrer" style={{ color: "#38bdf8" }}>
-              npm 0.25.5 ↗
+              npm 0.25.6 ↗
             </a>
           </div>
         </div>
         <p style={{ margin: "10px 0 0", fontSize: 12, lineHeight: 1.5, color: "#94a3b8" }}>
-          SI [1,1,1] Three.js / R3F / Rapier / Ecctrl / Koota game engine + KHR_physics_rigid_bodies makers.
-          Desktop + mobile touch controls built into every template.
+          Open-world 3D driving, building, and physics sandbox engine on Three.js, React Three Fiber, and Rapier.
+          Desktop keyboard/mouse and mobile touch controls built into every game template.
         </p>
         <pre
           style={{

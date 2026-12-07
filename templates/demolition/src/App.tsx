@@ -14,6 +14,7 @@ import {
   Toolgun,
   Vehicle,
   VehicleTrait,
+  computeBundleLowestTireY,
   computeSurfaceSpawnPose,
   createEmptyVehicleCmd,
   kolmoActions,
@@ -29,7 +30,6 @@ import {
   formatKolmogorovGene,
   mulberry32,
   stepDerbyAutopilot,
-  unpackKolmogorovGene,
   type AutopilotDriveCmd,
   type DerbyAutopilotMemory,
   type DerbyCarKinematics,
@@ -106,7 +106,6 @@ function createBoutLineup(boutId: number): BoutSlotSpec[] {
     const lo = (Math.floor(rng() * 0x10000) & 0xffff) >>> 0;
     // Guarantee bit 31 (`6DOF` twin rocket boosters) on all derby brawlers
     const gene = (((hi << 16) | lo) | 0x80000000) >>> 0;
-    const bp = unpackKolmogorovGene(gene);
     const hex = formatKolmogorovGene(gene);
     const bundle = compileKolmogorovCarBundle(gene, { armorScale: 0.62 });
 
@@ -114,7 +113,7 @@ function createBoutLineup(boutId: number): BoutSlotSpec[] {
     const sx = Math.sin(angle) * spawnRingR;
     const sz = Math.cos(angle) * spawnRingR;
     const inwardHeading = Math.atan2(-sx, -sz);
-    const contactPlaneY = -(2 * bp.tireRadiusM);
+    const contactPlaneY = computeBundleLowestTireY(bundle);
     const pose = computeSurfaceSpawnPose(derbyBowlHeight, sx, sz, inwardHeading, contactPlaneY, 0.06);
 
     slots.push({
@@ -260,8 +259,10 @@ function DerbyReferee({
       const body = vh?.body;
       if (!vh || !body || !isLiveRapierBody(steppingWorld, body)) continue;
 
-      const pos = body.translation();
-      const rot = body.rotation();
+      const hasCurrPose =
+        vh.currQuat.lengthSq() > 0.5 && (vh.currPos.x !== 0 || vh.currPos.y !== 0 || vh.currPos.z !== 0);
+      const pos = hasCurrPose ? vh.currPos : body.translation();
+      const rot = hasCurrPose ? vh.currQuat : body.rotation();
       const lv = body.linvel();
       const av = body.angvel();
 

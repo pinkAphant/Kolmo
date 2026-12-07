@@ -101,7 +101,7 @@ export function createKolmoRoadTexture(markings: boolean): THREE.DataTexture {
 
 /**
  * 512x512 HD nearest-filtered ordered-RGB-dithered architectural C12 facade texture
- * with precast concrete coursing reveals and mullioned industrial glazing bays.
+ * with precast concrete coursing reveals and plaster micro-grain (zero painted fake 2D windows).
  */
 export function createKolmoFacadeTexture(): THREE.DataTexture {
     const S = 512;
@@ -109,51 +109,23 @@ export function createKolmoFacadeTexture(): THREE.DataTexture {
 
     for (let y = 0; y < S; y++) {
         const wy = S - 1 - y; // top-down pixel coordinate
-        const inWinY = wy >= 116 && wy < 332;
-        const isLintel = wy >= 104 && wy < 116;
-        const isSill = wy >= 332 && wy < 346;
         const courseSeam = (wy & 63) === 0 || (wy & 63) === 1;
+        const courseBevel = (wy & 63) === 2;
 
         for (let x = 0; x < S; x++) {
             const idx = (y * S + x) * 4;
             const grain = (hash2D(x, y) - 0.5) * 10;
-            const inLeftBay = x >= 68 && x < 212;
-            const inRightBay = x >= 300 && x < 444;
-            const inBayPad = (x >= 60 && x < 220) || (x >= 292 && x < 452);
+            const med = (hash2D(x >> 2, y >> 2) - 0.5) * 6;
             const vertSeam = x === 0 || x === 256;
+            const vertBevel = x === 1 || x === 257;
 
-            if (inWinY && (inLeftBay || inRightBay)) {
-                const bx = inLeftBay ? x - 68 : x - 300;
-                const by = wy - 116;
-                const isFrame =
-                    bx < 6 ||
-                    bx >= 138 ||
-                    by < 6 ||
-                    by >= 210 ||
-                    (bx >= 69 && bx < 75) ||
-                    (by >= 70 && by < 75);
-                if (isFrame) {
-                    writeDitheredPixel(data, idx, x, y, 72 + grain * 0.5, 80 + grain * 0.5, 92 + grain * 0.5);
-                } else {
-                    const skyGrad = (1 - by / 216) * 22;
-                    const diagSpec = ((bx + by) % 48) < 5 ? 12 : 0;
-                    writeDitheredPixel(
-                        data,
-                        idx,
-                        x,
-                        y,
-                        28 + skyGrad * 0.55 + diagSpec + grain * 0.4,
-                        42 + skyGrad * 0.8 + diagSpec + grain * 0.4,
-                        58 + skyGrad + diagSpec + grain * 0.4,
-                    );
-                }
-            } else if ((isLintel || isSill) && inBayPad) {
-                const lift = isSill ? -14 : 6;
-                writeDitheredPixel(data, idx, x, y, 206 + lift + grain, 201 + lift + grain, 192 + lift + grain);
-            } else if (courseSeam || vertSeam) {
+            if (courseSeam || vertSeam) {
                 writeDitheredPixel(data, idx, x, y, 188 + grain, 183 + grain, 175 + grain);
+            } else if (courseBevel || vertBevel) {
+                writeDitheredPixel(data, idx, x, y, 244 + grain * 0.8, 240 + grain * 0.8, 232 + grain * 0.8);
             } else {
-                writeDitheredPixel(data, idx, x, y, 238 + grain, 234 + grain, 226 + grain);
+                const lum = grain + med;
+                writeDitheredPixel(data, idx, x, y, 236 + lum, 232 + lum, 224 + lum);
             }
         }
     }

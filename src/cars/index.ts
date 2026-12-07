@@ -46,13 +46,28 @@ export {
     type MagicFormulaParameters,
 } from "./curves.js";
 export {
+    CAR_RECIPE_PRESETS,
     DERBY_PANEL_ROLES,
+    GENE_WORD,
+    applyCarRecipe,
+    buildProceduralVehicle,
+    buildVehicle,
     compileKolmogorovCarBundle,
+    compileKolmogorovRecipeBundle,
     compileKolmogorovSpacecraftBundle,
     exportKolmogorovCarGlb,
+    formatGarageGene,
     loadKhrGlb,
+    packGarageGene,
+    parseGarageGene,
+    rigToKhrBundle,
+    unpackGarageGene,
+    type BuiltVehicleRig,
+    type CarRecipe,
     type CompileKolmogorovCarOptions,
     type DerbyPanelRole,
+    type VehicleArchetypeId,
+    type VehicleLoadout,
 } from "./compiler.js";
 export {
     DERBY_ENGAGEMENT_GATE_NS,

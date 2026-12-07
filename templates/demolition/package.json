@@ -15,7 +15,7 @@
     "@dimforge/rapier3d-compat": "0.19.2",
     "@khr3/core": "^0.3.2",
     "@pinkaphant/ecctrl": "2.0.4-beta.14",
-    "@pinkaphant/kolmo": "^0.25.5",
+    "@pinkaphant/kolmo": "^0.25.6",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
     "@react-three/rapier": "^2.2.0",

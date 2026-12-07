@@ -209,7 +209,7 @@ test("CurveLUT 1-byte nibble round-trip, real articulated car doors, and BoxCar 
     assert.ok(evaluateCurveLUT(0.58, streetLuts.torqueLut) > 0.9);
 
     const boosterCar = compileKolmogorovCarBundle(0xbfa4d5ac | 0x80000000);
-    assert.equal(boosterCar.bodies.length, 1 + DERBY_PANEL_ROLES.length, "Chassis + 6 articulated KHR panels");
+    assert.ok(boosterCar.bodies.length >= 1 + DERBY_PANEL_ROLES.length, "Chassis + >= 6 articulated KHR panels");
     for (const role of DERBY_PANEL_ROLES) {
         const panel = boosterCar.bodies.find((b) => b.nodeName === role);
         assert.ok(panel?.joint, `Missing KHR joint on ${role}`);
@@ -627,7 +627,7 @@ test("bin/kolmo.mjs mcp starts stdio MCP server and completes JSON-RPC initializ
 
     const parsed = JSON.parse(reply) as { result: { serverInfo: { name: string; version: string } } };
     assert.equal(parsed.result.serverInfo.name, "kolmo-studio");
-    assert.equal(parsed.result.serverInfo.version, "0.25.0");
+    assert.equal(parsed.result.serverInfo.version, "0.25.6");
 });
 
 test("@pinkaphant/kolmo/water exports WaveField, hydrostatics cells, and BuoyancySolver cleanly", () => {

@@ -11,7 +11,9 @@ import type { KolmoDriverKeys } from "./ecs/index.js";
 import type { ToolgunStudioProps } from "./ToolgunStudio.js";
 import {
     compileKolmogorovCarBundle,
+    compileKolmogorovRecipeBundle,
     compileKolmogorovSpacecraftBundle,
+    type CarRecipe,
     type CompileKolmogorovCarOptions,
 } from "./cars/compiler.js";
 import type { WaterSurface } from "./water.js";
@@ -39,6 +41,9 @@ export interface PlayContextValue {
     readonly getKeys: () => KolmoDriverKeys;
     readonly actorRef: React.MutableRefObject<EcctrlHandle | null>;
     readonly camRef: React.RefObject<EcctrlCameraControlsHandle | null>;
+    readonly rapierWorldRef: React.MutableRefObject<import("@dimforge/rapier3d-compat").World | null>;
+    readonly footEyeOffsetYRef: React.MutableRefObject<number>;
+    readonly postStepCameraRig: boolean;
     readonly waterRef: React.RefObject<ActiveWaterState | null>;
     /** Mutable array passed directly to `<EcctrlCameraControls colliderMeshes={...} />` so terrain/roads block camera ground-clipping. */
     readonly cameraColliderMeshes: THREE.Object3D[];
@@ -120,6 +125,34 @@ export function useKolmogorovCarBundle(
         () => compileKolmogorovCarBundle(gene, tuneByte !== undefined ? { ...options, tuneByte } : options),
         // eslint-disable-next-line react-hooks/exhaustive-deps
         [gene, tuneByte],
+    );
+    const mountsRef = useRef(0);
+    useEffect(() => {
+        mountsRef.current += 1;
+        return () => {
+            mountsRef.current -= 1;
+            queueMicrotask(() => {
+                if (mountsRef.current === 0) disposeKhrBundle(bundle, { disposeTemplate: true });
+            });
+        };
+    }, [bundle]);
+    return bundle;
+}
+
+/**
+ * StrictMode-safe hook that compiles and disposes a procedural `[1, 1, 1]` SI Kolmogorov KHR car bundle
+ * from a named `CAR_RECIPE_PRESETS` slug (e.g. `"ae86-coupe"`, `"group-b-rally"`, `"baja-trophy"`) or `CarRecipe`.
+ */
+export function useKolmogorovRecipeBundle(
+    recipe: string | CarRecipe,
+    options?: CompileKolmogorovCarOptions,
+): KhrAssetBundle {
+    const recipeKey = typeof recipe === "string" ? recipe : JSON.stringify(recipe);
+    const tuneByte = options?.tuneByte;
+    const bundle = useMemo(
+        () => compileKolmogorovRecipeBundle(recipe, tuneByte !== undefined ? { ...options, tuneByte } : options),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [recipeKey, tuneByte],
     );
     const mountsRef = useRef(0);
     useEffect(() => {

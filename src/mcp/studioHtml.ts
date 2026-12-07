@@ -114,7 +114,7 @@ export function buildKolmoStudioHtml(): string {
 </head>
 <body>
 <header>
-  <span class="brand">KOLMO STUDIO // KHR3 [1,1,1 SI]</span>
+  <span class="brand">KOLMO STUDIO</span>
   <span class="pill" id="connStatus">BRIDGE: READY</span>
 </header>
 <nav>

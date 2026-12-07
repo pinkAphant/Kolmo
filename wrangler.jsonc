@@ -1,9 +1,22 @@
 {
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "kolmo",
+  "main": "site/worker.ts",
   "compatibility_date": "2026-03-01",
   "assets": {
     "directory": "dist-site",
-    "not_found_handling": "single-page-application"
-  }
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application",
+    "run_worker_first": ["/api/*", "/assets/*"]
+  },
+  "r2_buckets": [
+    {
+      "binding": "KOLMO_ASSETS",
+      "bucket_name": "kolmo-assets"
+    },
+    {
+      "binding": "KHR3_ASSETS",
+      "bucket_name": "khr3-assets"
+    }
+  ]
 }

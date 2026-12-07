@@ -43,12 +43,18 @@ interface LiveShardState {
     readonly massKg: number;
 }
 
+const _invExtractRoot = new THREE.Matrix4();
+const _meshExtractMat = new THREE.Matrix4();
+const _fractureQuat = new THREE.Quaternion();
+const _fractureOffset = new THREE.Vector3();
+const _fractureDir = new THREE.Vector3();
+
 function extractFirstMeshGeometryAndColor(
     root: THREE.Object3D,
     fallbackColor: string,
 ): { geometry: THREE.BufferGeometry; color: string } | null {
     root.updateMatrixWorld(true);
-    const invRoot = root.matrixWorld.clone().invert();
+    _invExtractRoot.copy(root.matrixWorld).invert();
     let pickedGeo: THREE.BufferGeometry | null = null;
     let pickedColor = fallbackColor;
     root.traverse((obj) => {
@@ -56,7 +62,8 @@ function extractFirstMeshGeometryAndColor(
         const mesh = obj as THREE.Mesh;
         if (!mesh.geometry) return;
         const cloned = mesh.geometry.clone();
-        cloned.applyMatrix4(invRoot.clone().multiply(mesh.matrixWorld));
+        _meshExtractMat.copy(_invExtractRoot).multiply(mesh.matrixWorld);
+        cloned.applyMatrix4(_meshExtractMat);
         pickedGeo = cloned;
         const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
         if (mat && "color" in mat && (mat as THREE.MeshStandardMaterial).color instanceof THREE.Color) {
@@ -191,25 +198,26 @@ function MountedBreakableJunk({
             const t = live ? live.translation() : { x: position[0], y: position[1], z: position[2] };
             const q = live ? live.rotation() : { x: 0, y: 0, z: 0, w: 1 };
             const baseVel = live && !fixed ? live.linvel() : { x: 0, y: 0, z: 0 };
-            const quat = new THREE.Quaternion(q.x, q.y, q.z, q.w);
+            _fractureQuat.set(q.x, q.y, q.z, q.w);
 
             const octants = shatterGeometryIntoOctants(source.geometry);
             if (octants.length === 0) return;
 
             const perMass = Math.max(1.5, massKg / octants.length);
-            const offsetVec = new THREE.Vector3();
             const built: LiveShardState[] = octants.map((shard) => {
-                offsetVec.set(shard.localOffset[0], shard.localOffset[1], shard.localOffset[2]).applyQuaternion(quat);
-                const dir = offsetVec.clone();
-                if (dir.lengthSq() > 1e-6) dir.normalize();
-                else dir.set(0, 1, 0);
+                _fractureOffset
+                    .set(shard.localOffset[0], shard.localOffset[1], shard.localOffset[2])
+                    .applyQuaternion(_fractureQuat);
+                _fractureDir.copy(_fractureOffset);
+                if (_fractureDir.lengthSq() > 1e-6) _fractureDir.normalize();
+                else _fractureDir.set(0, 1, 0);
                 return {
                     shard,
-                    position: [t.x + offsetVec.x, t.y + offsetVec.y, t.z + offsetVec.z],
+                    position: [t.x + _fractureOffset.x, t.y + _fractureOffset.y, t.z + _fractureOffset.z],
                     velocity: [
-                        baseVel.x + (impactVel?.x ?? 0) * 0.22 + dir.x * burstSpeed,
-                        baseVel.y + (impactVel?.y ?? 0) * 0.22 + dir.y * burstSpeed,
-                        baseVel.z + (impactVel?.z ?? 0) * 0.22 + dir.z * burstSpeed,
+                        baseVel.x + (impactVel?.x ?? 0) * 0.22 + _fractureDir.x * burstSpeed,
+                        baseVel.y + (impactVel?.y ?? 0) * 0.22 + _fractureDir.y * burstSpeed,
+                        baseVel.z + (impactVel?.z ?? 0) * 0.22 + _fractureDir.z * burstSpeed,
                     ],
                     massKg: perMass,
                 };

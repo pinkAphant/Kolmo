@@ -2,21 +2,25 @@ import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNod
 import * as THREE from "three";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Bvh } from "@react-three/drei";
+import { useRapier } from "@react-three/rapier";
 import { disposeKhrBundle, type KhrAssetBundle } from "@khr3/core";
 import { PhysicsWorld } from "@khr3/core/react";
-import { BODY_SI, BODY_SOCKET_IDS, type BodySocketId } from "@khr3/body";
+import { BODY_SI, BODY_SOCKET_IDS, bodyEyeOffsetY, type BodySocketId } from "@khr3/body";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
-import { type World } from "koota";
+import { type Entity, type World } from "koota";
 import {
     ActorTrait,
     WorldProvider,
     kolmoWorld,
+    syncPostStepRigPose,
     usePilotSession,
     useWorld,
     type KolmoDriverKeys,
     type KolmoPerspectiveMode,
 } from "./ecs/index.js";
+import { isDecalSurfaceEligible } from "./decals.js";
+import { ECCTRL_EXCLUDE_RAY_USERDATA } from "./shatter.js";
 import { compileKolmogorovCarBundle } from "./cars/index.js";
 import { loadVaultGlbBundle } from "./vault/index.js";
 import { KolmoWebMcpRegistrar, takePreloadedVaultBundle, useKolmoMcpStore, type McpSpawnedVaultAsset } from "./mcp/index.js";
@@ -39,34 +43,54 @@ import {
     type PlayContextValue,
 } from "./playContext.js";
 
+let _starfieldGeo: THREE.BufferGeometry | null = null;
+
+function getStarfieldGeometry(): THREE.BufferGeometry {
+    if (_starfieldGeo) return _starfieldGeo;
+    const count = 900;
+    const pos = new Float32Array(count * 3);
+    let state = 0x9e3779b9;
+    const nextU01 = (): number => {
+        state = (Math.imul(state ^ (state >>> 15), 0x85ebca6b) + 0x16a88000) >>> 0;
+        return state / 0xffffffff;
+    };
+    for (let i = 0; i < count; i++) {
+        const u = nextU01() * 2 - 1;
+        const theta = nextU01() * Math.PI * 2;
+        const s = Math.sqrt(Math.max(0, 1 - u * u));
+        const r = 1200 + nextU01() * 1400;
+        pos[i * 3] = r * s * Math.cos(theta);
+        pos[i * 3 + 1] = r * u;
+        pos[i * 3 + 2] = r * s * Math.sin(theta);
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+    _starfieldGeo = geo;
+    return geo;
+}
+
 function SpaceStarfield(): React.JSX.Element {
-    const geometry = useMemo(() => {
-        const count = 900;
-        const pos = new Float32Array(count * 3);
-        let state = 0x9e3779b9;
-        const nextU01 = (): number => {
-            state = (Math.imul(state ^ (state >>> 15), 0x85ebca6b) + 0x16a88000) >>> 0;
-            return state / 0xffffffff;
-        };
-        for (let i = 0; i < count; i++) {
-            const u = nextU01() * 2 - 1;
-            const theta = nextU01() * Math.PI * 2;
-            const s = Math.sqrt(Math.max(0, 1 - u * u));
-            const r = 1200 + nextU01() * 1400;
-            pos[i * 3] = r * s * Math.cos(theta);
-            pos[i * 3 + 1] = r * u;
-            pos[i * 3 + 2] = r * s * Math.sin(theta);
-        }
-        const geo = new THREE.BufferGeometry();
-        geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
-        return geo;
-    }, []);
-    useEffect(() => () => geometry.dispose(), [geometry]);
+    const geometry = useMemo(() => getStarfieldGeometry(), []);
     return (
         <points geometry={geometry} frustumCulled={false}>
             <pointsMaterial color="#e2e8f0" size={3.2} sizeAttenuation={false} depthWrite={false} />
         </points>
     );
+}
+
+function RapierWorldBridge(): null {
+    const play = usePlay();
+    const { world: rapierWorld } = useRapier();
+    play.rapierWorldRef.current = rapierWorld;
+    useEffect(
+        () => () => {
+            if (play.rapierWorldRef.current === rapierWorld) {
+                play.rapierWorldRef.current = null;
+            }
+        },
+        [play, rapierWorld],
+    );
+    return null;
 }
 
 const LazyEcctrlCameraControls = React.lazy(async () => {
@@ -107,15 +131,22 @@ interface PerspectiveRigProps {
     readonly camRef: React.RefObject<EcctrlCameraControlsHandle | null>;
     readonly socketGroups: Record<BodySocketId, THREE.Group>;
     readonly recoilRef: React.RefObject<{ z: number; pitch: number; velZ: number; velPitch: number }>;
+    readonly paused?: boolean;
 }
 
-function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef }: PerspectiveRigProps): React.JSX.Element {
+function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef, paused = false }: PerspectiveRigProps): React.JSX.Element {
     const play = usePlay();
+    const world = useWorld();
     const session = usePilotSession();
     const isFps = session.perspective === "fps";
     const gl = useThree((s) => s.gl);
     const prevPerspRef = useRef<KolmoPerspectiveMode | null>(null);
     const vmGroupRef = useRef<THREE.Group | null>(null);
+    const smoothedCamUp = useRef(new THREE.Vector3(0, 1, 0));
+    const cockpitStateRef = useRef<{ veh: Entity | null; prevAzimuth: number }>({
+        veh: null,
+        prevAzimuth: 0,
+    });
 
     const attachCamRef = useCallback(
         (handle: EcctrlCameraControlsHandle | null) => {
@@ -160,6 +191,20 @@ function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef }: Perspec
     }, [gl, camRef]);
 
     useFrame((state, rawDt) => {
+        const stepDelta = Math.min(Math.max(rawDt, 0), 0.1);
+        syncPostStepRigPose({
+            world,
+            rapierWorld: play.rapierWorldRef.current,
+            actorHandle: play.actorRef.current,
+            cam: camRef.current,
+            camera: state.camera,
+            delta: stepDelta,
+            paused,
+            footEyeOffsetY: play.footEyeOffsetYRef.current,
+            smoothedCamUp: smoothedCamUp.current,
+            cockpitState: cockpitStateRef.current,
+        });
+
         const dt = Math.min(Math.max(rawDt, 0), 0.05);
         const rec = recoilRef.current;
         if (rec && dt > 0) {
@@ -203,7 +248,12 @@ function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef }: Perspec
                     smoothTime={isFps ? 0 : 0.08}
                 />
             </React.Suspense>
-            <group ref={vmGroupRef} name="KhrBody_ViewModel" visible={isFps && session.mode === "foot"}>
+            <group
+                ref={vmGroupRef}
+                name="KhrBody_ViewModel"
+                visible={isFps && session.mode === "foot"}
+                userData={ECCTRL_EXCLUDE_RAY_USERDATA}
+            >
                 {BODY_SOCKET_IDS.map((id) => (
                     <primitive key={id} object={socketGroups[id]} dispose={null} />
                 ))}
@@ -438,6 +488,8 @@ export function Game({
     const sky = SKY_PALETTE[activeSky];
     const actorRef = useRef<EcctrlHandle | null>(null);
     const camRef = useRef<EcctrlCameraControlsHandle | null>(null);
+    const rapierWorldRef = useRef<import("@dimforge/rapier3d-compat").World | null>(null);
+    const footEyeOffsetYRef = useRef<number>(bodyEyeOffsetY(BODY_SI));
     const waterRef = useRef<ActiveWaterState | null>(null);
     const overlayHostRef = useRef<HTMLDivElement | null>(null);
     const cameraColliderMeshes = useMemo<THREE.Object3D[]>(() => [], []);
@@ -446,7 +498,13 @@ export function Game({
 
     const registerCameraCollider = useCallback(
         (obj: THREE.Object3D | null) => {
-            if (!obj) return;
+            if (
+                !obj ||
+                !isDecalSurfaceEligible(obj) ||
+                Boolean((obj.userData as { ecctrl?: { excludeRay?: boolean } } | undefined)?.ecctrl?.excludeRay)
+            ) {
+                return;
+            }
             if (!cameraColliderMeshes.includes(obj)) {
                 cameraColliderMeshes.push(obj);
             }
@@ -505,6 +563,9 @@ export function Game({
             getKeys: getFilteredKeys,
             actorRef,
             camRef,
+            rapierWorldRef,
+            footEyeOffsetYRef,
+            postStepCameraRig: cameraRig,
             waterRef,
             cameraColliderMeshes,
             registerCameraCollider,
@@ -518,7 +579,7 @@ export function Game({
                 recoilRef.current.velPitch += 1.35;
             },
         }),
-        [getFilteredKeys, cameraColliderMeshes, registerCameraCollider, actorOverrideBundle, socketGroups],
+        [getFilteredKeys, cameraRig, cameraColliderMeshes, registerCameraCollider, actorOverrideBundle, socketGroups],
     );
 
     useEffect(() => bindKeys(), []);
@@ -549,27 +610,29 @@ export function Game({
                     shadow-camera-far={220}
                 />
                 <React.Suspense fallback={null}>
-                    <PhysicsWorld
-                        gravity={gravity}
-                        {...(paused !== undefined ? { paused } : {})}
-                        {...(timeScale !== undefined ? { timeScale } : {})}
-                    >
-                        <Bvh firstHitOnly>
-                            <PlayContext.Provider value={play}>
+                    <PlayContext.Provider value={play}>
+                        <PhysicsWorld
+                            gravity={gravity}
+                            {...(paused !== undefined ? { paused } : {})}
+                            {...(timeScale !== undefined ? { timeScale } : {})}
+                        >
+                            <Bvh firstHitOnly>
+                                <RapierWorldBridge />
                                 {webMcp ? <KolmoWebMcpRegistrar /> : null}
                                 {children}
-                                {cameraRig ? (
-                                    <PerspectiveAndViewModelRig
-                                        camRef={camRef}
-                                        socketGroups={socketGroups}
-                                        recoilRef={recoilRef}
-                                    />
-                                ) : null}
                                 <McpSceneLayer />
                                 {dropSpawn ? <ZeroUiDropSpawner world={world} /> : null}
-                            </PlayContext.Provider>
-                        </Bvh>
-                    </PhysicsWorld>
+                            </Bvh>
+                        </PhysicsWorld>
+                        {cameraRig ? (
+                            <PerspectiveAndViewModelRig
+                                camRef={camRef}
+                                socketGroups={socketGroups}
+                                recoilRef={recoilRef}
+                                paused={paused}
+                            />
+                        ) : null}
+                    </PlayContext.Provider>
                 </React.Suspense>
             </Canvas>
             <div ref={overlayHostRef} style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 120 }} />

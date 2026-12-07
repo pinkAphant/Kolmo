@@ -7,6 +7,7 @@ import {
   Game,
   RoadRibbon,
   Terrain,
+  computeBundleLowestTireY,
   computeSplineSpawnPose,
   createEmptyVehicleCmd,
   type SurfaceSpawnPose,
@@ -336,9 +337,18 @@ function GauntletRunner({
     const delta = Math.min(rawDelta, 0.1);
 
     const focusIdx = Math.max(0, Math.min(slots.length - 1, st.activeFocusSlot));
-    const focusBody = vehicleRefs.current[focusIdx]?.body;
-    if (focusBody) {
-      const p = focusBody.translation();
+    const focusVeh = vehicleRefs.current[focusIdx];
+    const focusBody = focusVeh?.body;
+    const hasCurrPose =
+      Boolean(focusVeh) &&
+      focusVeh!.currQuat.lengthSq() > 0.5 &&
+      (focusVeh!.currPos.x !== 0 || focusVeh!.currPos.y !== 0 || focusVeh!.currPos.z !== 0);
+    const p = hasCurrPose
+      ? focusVeh!.currPos
+      : focusBody && isLiveRapierBody(world, focusBody)
+        ? focusBody.translation()
+        : null;
+    if (p) {
       st.desiredLook.set(p.x, p.y + 1.1, p.z + 3.5);
       st.desiredCam.set(p.x - 4.5, p.y + 5.2, p.z - 11.5);
       damp3(st.camTarget, st.desiredCam, 0.22, delta);
@@ -406,12 +416,12 @@ export default function App() {
     if (mode === "tune10") {
       // 10-Identical-Cars Experiment: frozen mesh, colliders, mass, course & inputs — vary ONLY Ecctrl CurveLUT tuneByte
       const bp = unpackKolmogorovGene(frozenGene);
-      const contactPlaneY = -(2 * bp.tireRadiusM);
       for (let i = 0; i < tuneBytes.length; i++) {
         const tb = tuneBytes[i]! & 0xff;
         const bundle = compileKolmogorovCarBundle(frozenGene, { tuneByte: tb, armorScale: 0.95 });
         const laneCol = i % 2 === 0 ? -2.8 : 2.8;
         const rowZ = 6 + Math.floor(i / 2) * 7.2;
+        const contactPlaneY = computeBundleLowestTireY(bundle);
         const pose = computeSplineSpawnPose(course.road, rowZ, laneCol, contactPlaneY, 0.05);
         out.push({
           slot: i,
@@ -434,7 +444,7 @@ export default function App() {
       const bundle = compileKolmogorovCarBundle(gene, { armorScale: 0.85 });
       const laneCol = i % 2 === 0 ? -2.8 : 2.8;
       const rowZ = 6 + Math.floor(i / 2) * 7.5;
-      const contactPlaneY = -(2 * bp.tireRadiusM);
+      const contactPlaneY = computeBundleLowestTireY(bundle);
       const pose = computeSplineSpawnPose(course.road, rowZ, laneCol, contactPlaneY, 0.05);
       const hex = formatKolmogorovGene(gene);
       out.push({
@@ -564,14 +574,21 @@ export default function App() {
     );
     const copy = new Uint8Array(bytes.byteLength);
     copy.set(bytes);
-    const blob = new Blob([copy.buffer], { type: "model/gltf-binary" });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
     const suffix = target.tuneByte !== undefined ? `-tune-0x${target.tuneByte.toString(16).padStart(2, "0")}` : "";
-    a.download = `kolmo-${target.hex}${suffix}.glb`;
+    const filename = `kolmo-${target.hex}${suffix}.glb`;
+    const file =
+      typeof File === "function"
+        ? new File([copy.buffer], filename, { type: "model/gltf-binary" })
+        : new Blob([copy.buffer], { type: "model/gltf-binary" });
+    const url = URL.createObjectURL(file);
+    const a = document.createElement("a");
+    a.style.display = "none";
+    a.href = url;
+    a.download = filename;
+    document.body.appendChild(a);
     a.click();
-    URL.revokeObjectURL(url);
+    a.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
   };
 
   const activeSpec = slots[selectedSlot] ?? slots[0];

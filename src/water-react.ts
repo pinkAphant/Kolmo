@@ -60,6 +60,7 @@ const _probe = new THREE.Vector3();
 const _propWorldPos = new THREE.Vector3();
 const _vehQuat = new THREE.Quaternion();
 const _surfaceSample = new WaterSurfaceSample();
+const _nozzleSubmergedScratch: Record<string, number> = {};
 
 const customGravity: GravityFn = (x, y, z, out) => {
     const g = useCustomGravity.getState().gravityField(_probe.set(x, y, z));
@@ -94,7 +95,9 @@ function syncVehicleWaterState(
     const r = body.rotation();
     _vehQuat.set(r.x, r.y, r.z, r.w).normalize();
 
-    const nozzleSubmergedByName: Record<string, number> = {};
+    for (const prevKey of Object.keys(_nozzleSubmergedScratch)) {
+        delete _nozzleSubmergedScratch[prevKey];
+    }
     let sumImmersion = 0;
     let count = 0;
     for (const [mapKey, propRef] of vh.propellersInfo.entries()) {
@@ -119,8 +122,8 @@ function syncVehicleWaterState(
             diskImmersion = Math.max(0, Math.min(1, 0.5 - distAbove / (2 * diskRadius)));
         }
         const key = p.name || p.id || mapKey;
-        nozzleSubmergedByName[key] = diskImmersion;
-        if (p.id && p.id !== key) nozzleSubmergedByName[p.id] = diskImmersion;
+        _nozzleSubmergedScratch[key] = diskImmersion;
+        if (p.id && p.id !== key) _nozzleSubmergedScratch[p.id] = diskImmersion;
         sumImmersion += diskImmersion;
         count += 1;
     }
@@ -128,7 +131,7 @@ function syncVehicleWaterState(
     vh.setWaterState({
         submergedFraction,
         nozzleSubmerged: count > 0 ? sumImmersion / count : submergedFraction,
-        nozzleSubmergedByName,
+        nozzleSubmergedByName: _nozzleSubmergedScratch,
     });
 }
 

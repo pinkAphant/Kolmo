@@ -16,6 +16,7 @@ import {
     type PilotLiveTelemetry,
 } from "./ecs/index.js";
 import { PlayContext, SkyTrait, ToolgunTrait } from "./playContext.js";
+import { ECCTRL_EXCLUDE_RAY_USERDATA } from "./shatter.js";
 
 export interface HudProps {
     readonly world?: World;
@@ -111,6 +112,19 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
     const scratch = useMemo(createHudScratch, []);
     const formatted = useMemo(createFormattedHudStrings, []);
     const smoothState = useRef({ speed: 0, rpm: 0, throttlePct: 0 });
+    const prevKeyRef = useRef({
+        qSpeedTenths: -1,
+        qRpm: -1,
+        qBar: -1,
+        mode: "",
+        persp: "",
+        sky: "",
+        armed: "",
+        nearVeh: "",
+        pilotedVeh: "",
+        gear: -1,
+        lights: -1,
+    });
     const signals = useMemo(
         () => ({
             modeSig: signal("FPS FOOT"),
@@ -130,8 +144,54 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
         damp(smoothState.current, "rpm", live.rpm, 0.08, dt);
         damp(smoothState.current, "throttlePct", Math.abs(live.throttle) * 100, 0.06, dt);
 
-        const next = formatHudStrings(world, live, smoothState.current.speed, smoothState.current.rpm, formatted, actorId);
-        const nextBar: `${number}%` = `${Math.round(Math.max(0, Math.min(100, smoothState.current.throttlePct)))}%`;
+        const qSpeedTenths = Math.max(0, Math.round(smoothState.current.speed * 10));
+        const qRpm = Math.max(0, Math.round(smoothState.current.rpm / 5) * 5);
+        const qBar = Math.round(Math.max(0, Math.min(100, smoothState.current.throttlePct)));
+
+        const actorEnt = actorId ? findActorById(world, actorId) : world.queryFirst(ActorTrait);
+        const actorSession = actorId && actorEnt?.isAlive() ? actorEnt.get(ActorSessionTrait) : undefined;
+        const session = actorSession ?? world.get(WorldSessionTrait);
+        const persp = session?.perspective ?? "fps";
+        const armed = world.has(ToolgunTrait) ? world.get(ToolgunTrait)?.armedName ?? "" : "";
+        const sky = world.has(SkyTrait) ? world.get(SkyTrait)?.sky ?? "day" : "day";
+        const nearVeh = session?.nearVehicleLabel ?? "";
+        const pilotedVeh = live.vehicleLabel || session?.pilotedVehicleLabel || "";
+        let lights = -1;
+        if (live.mode !== "foot") {
+            const vEnt = actorEnt && actorEnt.isAlive() ? actorEnt.targetFor(PilotLink) : undefined;
+            lights = vEnt && vEnt.isAlive() ? (vEnt.get(VehicleTrait)?.headlightsOn ?? true ? 1 : 0) : 1;
+        }
+
+        const prev = prevKeyRef.current;
+        if (
+            prev.qSpeedTenths === qSpeedTenths &&
+            prev.qRpm === qRpm &&
+            prev.qBar === qBar &&
+            prev.mode === live.mode &&
+            prev.persp === persp &&
+            prev.sky === sky &&
+            prev.armed === armed &&
+            prev.nearVeh === nearVeh &&
+            prev.pilotedVeh === pilotedVeh &&
+            prev.gear === live.gear &&
+            prev.lights === lights
+        ) {
+            return;
+        }
+        prev.qSpeedTenths = qSpeedTenths;
+        prev.qRpm = qRpm;
+        prev.qBar = qBar;
+        prev.mode = live.mode;
+        prev.persp = persp;
+        prev.sky = sky;
+        prev.armed = armed;
+        prev.nearVeh = nearVeh;
+        prev.pilotedVeh = pilotedVeh;
+        prev.gear = live.gear;
+        prev.lights = lights;
+
+        const next = formatHudStrings(world, live, qSpeedTenths * 0.1, qRpm, formatted, actorId);
+        const nextBar: `${number}%` = `${qBar}%`;
         const nextOpacity = next.showCrosshair ? 0.92 : 0;
 
         batch(() => {
@@ -145,7 +205,8 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
     });
 
     return (
-        <Fullscreen flexDirection="column" justifyContent="space-between" padding={12} pointerEvents="none">
+        <group name="Kolmo_UiKitHud" userData={ECCTRL_EXCLUDE_RAY_USERDATA}>
+            <Fullscreen flexDirection="column" justifyContent="space-between" padding={12} pointerEvents="none">
             <Container
                 alignSelf="flex-start"
                 flexDirection="column"
@@ -197,7 +258,8 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
                 opacity={signals.crosshairOpacitySig}
                 pointerEvents="none"
             />
-        </Fullscreen>
+            </Fullscreen>
+        </group>
     );
 }
 
