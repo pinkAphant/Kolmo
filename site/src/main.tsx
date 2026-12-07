@@ -68,6 +68,7 @@ const LIVE_APPS: ReadonlyArray<{
   { name: "KHR-FLIGHT", role: "Aircraft / VTOL / Spacecraft Maker · propellers + 6DOF -> .glb", url: "https://khr-flight.optimuspi.workers.dev/" },
   { name: "KHR-HOUSE", role: "C12 Cyclotomic Architecture Maker · snapped buildings + hinged doors -> .glb", url: "https://khr-house.optimuspi.workers.dev/" },
   { name: "KHR-BODY", role: "Avatar Maker · stature-measured rigs + sockets -> .glb", url: "https://khr-body.optimuspi.workers.dev/" },
+  { name: "KHR-MELEE", role: "Melee CAD Maker · procedural blades + 1H/2H palm/finger grips -> .glb", url: "https://khr-melee.optimuspi.workers.dev/" },
   { name: "KHR-ARMORY", role: "Firearm Maker · grip_primary + muzzle + prismatic slide -> .glb", url: "https://khr-armory.optimuspi.workers.dev/" },
 ];
 
@@ -97,7 +98,7 @@ function SiteIndex({ onPlay }: { onPlay: (id: TemplateId) => void }) {
               GITHUB ↗
             </a>
             <a href="https://www.npmjs.com/package/@pinkaphant/kolmo" target="_blank" rel="noreferrer" style={{ color: "#38bdf8" }}>
-              NPM 0.25.1 ↗
+              NPM 0.25.2 ↗
             </a>
           </div>
         </div>

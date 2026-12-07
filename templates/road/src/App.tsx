@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef } from "react";
+import { useFrame } from "@react-three/fiber";
+import { useRapier } from "@react-three/rapier";
+import { batch, effect, signal } from "@preact/signals-core";
 import {
   ACTOR_GROUND_CLEARANCE,
   Actor,
+  BreakableJunk,
   Game,
   Hud,
   Radar,
@@ -10,35 +14,26 @@ import {
   Terrain,
   Toolgun,
   Vehicle,
+  VehicleTrait,
   computeSplineSpawnPose,
+  kolmoActions,
   radarFootprintsFromBatches,
   radarRoadFromSpline,
+  readPilotTelemetry,
   settlementShoulderWidth,
+  useKolmogorovCarBundle,
+  useWorld,
   type EcctrlHandle,
+  type PilotLiveTelemetry,
 } from "@pinkaphant/kolmo";
-import {
-  compileKolmogorovCarBundle,
-  createInitialPopulation,
-  decodeCurveLutByte,
-  encodeCurveLutByte,
-  formatKolmogorovGene,
-  parseKolmogorovGene,
-  runBoxCarTournament,
-} from "@pinkaphant/kolmo/cars";
-import {
-  createAssetVault,
-  loadVaultGlbBundle,
-  type VaultAssetEntry,
-} from "@pinkaphant/kolmo/vault";
 import { instanceBatches, planSettlement } from "@khr3/c12";
-import { disposeKhrBundle, type KhrAssetBundle } from "@khr3/core";
 import { makeTerrain, roadFromPoints, sampleRapierHeightfield, type V3 } from "@khr3/roads";
 
-interface ActiveSpawn {
-  readonly id: string;
-  readonly label: string;
-  readonly bundle: KhrAssetBundle;
-}
+const lapSignal = signal(1);
+const lapTimeSignal = signal("00.0s");
+const bestLapSignal = signal("--.-s");
+const peakKmhSignal = signal("0 km/h");
+const smashedSignal = signal(0);
 
 function buildMileHighSpeedway(): V3[] {
   const pts: V3[] = [];
@@ -56,8 +51,126 @@ function buildMileHighSpeedway(): V3[] {
   return pts;
 }
 
+interface SpeedwayRefereeProps {
+  readonly startPos: readonly [number, number, number];
+  readonly startQuat: readonly [number, number, number, number];
+  readonly halfwayPos: readonly [number, number, number];
+}
+
+/**
+ * 2027 PMNDRS frame loop: `useRef` scratch pointers read in `useFrame`, zero `useState`,
+ * `@preact/signals-core` batched updates, and imperative `resetVehicle` on `[R]`.
+ */
+function SpeedwayReferee({ startPos, startQuat, halfwayPos }: SpeedwayRefereeProps) {
+  const world = useWorld();
+  const { world: rapierWorld } = useRapier();
+  const scratch = useRef<PilotLiveTelemetry>({
+    mode: "foot",
+    vehicleLabel: "",
+    speedKmh: 0,
+    rpm: 0,
+    gear: 1,
+    throttle: 0,
+    slip: 0,
+    position: [0, 0, 0],
+    quaternion: [0, 0, 0, 1],
+    linearVelocity: [0, 0, 0],
+  });
+  const timerRef = useRef({ lapSec: 0, bestSec: Infinity, passedHalfway: false, peakKmh: 0 });
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "KeyR" || e.repeat) return;
+      const veh = world.queryFirst(VehicleTrait);
+      if (!veh) return;
+      kolmoActions(world).resetVehicle(rapierWorld, veh, { position: startPos, quaternion: startQuat });
+      timerRef.current.lapSec = 0;
+      timerRef.current.passedHalfway = false;
+      batch(() => {
+        lapTimeSignal.value = "00.0s";
+      });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [world, rapierWorld, startPos, startQuat]);
+
+  useFrame((_, rawDt) => {
+    const dt = Math.min(Math.max(rawDt, 0), 0.1);
+    const tel = readPilotTelemetry(world, scratch.current);
+    const st = timerRef.current;
+
+    if (tel.mode !== "foot") {
+      st.lapSec += dt;
+      if (tel.speedKmh > st.peakKmh) st.peakKmh = tel.speedKmh;
+    }
+
+    const dxHalf = tel.position[0] - halfwayPos[0];
+    const dzHalf = tel.position[2] - halfwayPos[2];
+    if (!st.passedHalfway && dxHalf * dxHalf + dzHalf * dzHalf < 28 * 28) {
+      st.passedHalfway = true;
+    }
+
+    const dxStart = tel.position[0] - startPos[0];
+    const dzStart = tel.position[2] - startPos[2];
+    if (st.passedHalfway && st.lapSec > 5 && dxStart * dxStart + dzStart * dzStart < 22 * 22) {
+      if (st.lapSec < st.bestSec) st.bestSec = st.lapSec;
+      const finishedBest = `${st.bestSec.toFixed(1)}s`;
+      st.lapSec = 0;
+      st.passedHalfway = false;
+      batch(() => {
+        lapSignal.value += 1;
+        bestLapSignal.value = finishedBest;
+      });
+    }
+
+    const nextTime = `${st.lapSec.toFixed(1).padStart(4, "0")}s`;
+    const nextPeak = `${Math.round(st.peakKmh)} km/h`;
+    if (lapTimeSignal.value !== nextTime || peakKmhSignal.value !== nextPeak) {
+      batch(() => {
+        lapTimeSignal.value = nextTime;
+        peakKmhSignal.value = nextPeak;
+      });
+    }
+  });
+
+  return null;
+}
+
+function SpeedwayTimingStrip() {
+  const lineRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    return effect(() => {
+      if (!lineRef.current) return;
+      lineRef.current.textContent =
+        `LAP ${lapSignal.value} · ${lapTimeSignal.value} · BEST ${bestLapSignal.value} · PEAK ${peakKmhSignal.value} · SMASH ${smashedSignal.value} · [R] RESET`;
+    });
+  }, []);
+
+  return (
+    <div
+      ref={lineRef}
+      style={{
+        position: "fixed",
+        top: "max(12px, env(safe-area-inset-top))",
+        left: "50%",
+        transform: "translateX(-50%)",
+        zIndex: 110,
+        padding: "5px 10px",
+        background: "rgba(9, 11, 15, 0.84)",
+        border: "1px solid rgba(148, 163, 184, 0.28)",
+        color: "#e2e8f0",
+        font: "600 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace",
+        fontVariantNumeric: "tabular-nums",
+        whiteSpace: "nowrap",
+        pointerEvents: "none",
+      }}
+    />
+  );
+}
+
 export default function App() {
   const actorRef = useRef<EcctrlHandle>(null);
+  const starterCar = useKolmogorovCarBundle(0xbfa4d5ac);
 
   const world = useMemo(() => {
     const builtRoad = roadFromPoints(buildMileHighSpeedway(), 6.5, 2.0);
@@ -74,20 +187,41 @@ export default function App() {
     const hf = sampleRapierHeightfield(land, [-288, 0, -288], 576, 160);
     const spawnPose = computeSplineSpawnPose(builtRoad, 24, 0, -0.64, 0.04);
     const s0 = builtRoad.at(24);
+    const sHalf = builtRoad.at(builtRoad.length * 0.5);
     const lx = s0.left?.[0] ?? 1;
     const lz = s0.left?.[2] ?? 0;
-    const spec = {
+
+    const chicaneCrates = [60, 140, 240, 340, 440, 540].map((s, idx) => {
+      const sample = builtRoad.at(s % builtRoad.length);
+      const side = idx % 2 === 0 ? 1 : -1;
+      const sx = sample.left?.[0] ?? 1;
+      const sz = sample.left?.[2] ?? 0;
+      return {
+        id: `chicane-${idx}`,
+        position: [
+          sample.pos[0] + sx * side * 3.8,
+          sample.pos[1] + 0.9,
+          sample.pos[2] + sz * side * 3.8,
+        ] as [number, number, number],
+        seed: 101 + idx * 17,
+      };
+    });
+
+    const radarSpec = {
       range: 144,
       headingUp: true,
       roads: [radarRoadFromSpline(builtRoad, { id: "mile-high-speedway", maxStep: 8 })],
       footprints: radarFootprintsFromBatches(c12Batches),
     };
+
     return {
       road: builtRoad,
       heights: hf,
       batches: c12Batches,
-      radarSpec: spec,
+      radarSpec,
       spawnPose,
+      halfwayPos: [sHalf.pos[0], sHalf.pos[1], sHalf.pos[2]] as [number, number, number],
+      chicaneCrates,
       actorPos: [
         s0.pos[0] + lx * 4.0,
         s0.pos[1] + ACTOR_GROUND_CLEARANCE,
@@ -96,291 +230,45 @@ export default function App() {
     };
   }, []);
 
-  const [vaultUrl] = useState(() =>
-    (
-      ((import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_KOLMO_VAULT_URL) ??
-      ""
-    ).trim(),
-  );
-  const [vaultCars, setVaultCars] = useState<readonly VaultAssetEntry[]>([]);
-  const [selectedVaultKey, setSelectedVaultKey] = useState("");
-  const [geneInput, setGeneInput] = useState("0xBFA4D5AC");
-  const [torqueIdx, setTorqueIdx] = useState(2);
-  const [gripIdx, setGripIdx] = useState(1);
-  const [evoGen, setEvoGen] = useState(0);
-  const [evoPop, setEvoPop] = useState<Uint32Array>(() => createInitialPopulation(777, 8, [0xbfa4d5ac]));
-  const [statusInfo, setStatusInfo] = useState("GEN 0 · 0xBFA4D5AC · [TAB] SI GATE");
-
-  useEffect(() => {
-    if (!vaultUrl) return;
-    let cancelled = false;
-    const client = createAssetVault(vaultUrl);
-    client
-      .list("cars")
-      .then((entries) => {
-        if (cancelled) return;
-        const glbs = entries.filter((e) => /\.glb$/i.test(e.key));
-        setVaultCars(glbs);
-        if (glbs[0]) setSelectedVaultKey(glbs[0].key);
-      })
-      .catch(() => undefined);
-    return () => {
-      cancelled = true;
-    };
-  }, [vaultUrl]);
-
-  const tuneByte = useMemo(
-    () => encodeCurveLutByte(torqueIdx & 3, ((gripIdx & 3) << 2) & 0x0f),
-    [torqueIdx, gripIdx],
-  );
-  const tuneInfo = useMemo(() => decodeCurveLutByte(tuneByte), [tuneByte]);
-
-  const [activeCar, setActiveCar] = useState<ActiveSpawn>(() => {
-    const g = parseKolmogorovGene("0xBFA4D5AC") ?? 0xbfa4d5ac;
-    return {
-      id: "evo-starter",
-      label: `BoxCar ${formatKolmogorovGene(g)}`,
-      bundle: compileKolmogorovCarBundle(g, { tuneByte: 0x42 }),
-    };
-  });
-
-  const activeCarMountsRef = useRef(0);
-  useEffect(() => {
-    const prevBundle = activeCar.bundle;
-    activeCarMountsRef.current += 1;
-    return () => {
-      activeCarMountsRef.current -= 1;
-      queueMicrotask(() => {
-        if (activeCarMountsRef.current === 0) {
-          disposeKhrBundle(prevBundle, { disposeTemplate: true });
-        }
-      });
-    };
-  }, [activeCar.bundle]);
-
-  const handleSpawnVault = useCallback(
-    async (key: string) => {
-      if (!key) return;
-      setSelectedVaultKey(key);
-      setStatusInfo(`Loading ${key}...`);
-      try {
-        const res = await loadVaultGlbBundle(key, { baseUrl: vaultUrl, kind: "vehicle" });
-        const label = key.split("/").pop()?.replace(/\.glb$/i, "") || key;
-        setStatusInfo(`VAULT · ${label}`);
-        setActiveCar({
-          id: `vault-${label}-${Date.now()}`,
-          label,
-          bundle: res.bundle,
-        });
-      } catch (err) {
-        setStatusInfo(`Vault error: ${err instanceof Error ? err.message : String(err)}`);
-      }
-    },
-    [vaultUrl],
-  );
-
-  const handleSpawnGene = useCallback(
-    (geneStr: string) => {
-      const parsed = parseKolmogorovGene(geneStr) ?? 0xbfa4d5ac;
-      const hex = formatKolmogorovGene(parsed);
-      setGeneInput(hex);
-      setStatusInfo(`GENE · ${hex}`);
-      setActiveCar({
-        id: `gene-${hex}-${Date.now()}`,
-        label: `Gene ${hex}`,
-        bundle: compileKolmogorovCarBundle(parsed, { tuneByte }),
-      });
-    },
-    [tuneByte],
-  );
-
-  const handleEvolve = useCallback(() => {
-    const res = runBoxCarTournament(evoPop, evoGen + 1, 777, { tuneByte, mutationRate: 0.12 });
-    setEvoGen(res.generation);
-    setEvoPop(res.nextGenes);
-    setGeneInput(res.championHex);
-    setStatusInfo(`GEN ${res.generation} · ${res.championHex} (${res.championFitness} pts)`);
-    setActiveCar({
-      id: `evo-${res.generation}-${res.championHex}`,
-      label: `Champ ${res.championHex}`,
-      bundle: compileKolmogorovCarBundle(res.championGene, { tuneByte }),
-    });
-  }, [evoPop, evoGen, tuneByte]);
-
   return (
     <>
-      <Game skybox="day" dropSpawn>
-        <Terrain heights={world.heights} segments={160} size={[576, 576]} color="#4a5842" />
+      <Game skybox="day" dropSpawn disabledKeys={{ flip: true }}>
+        <Terrain heights={world.heights} segments={160} size={[576, 576]} color="#4d5c3b" />
         <RoadRibbon road={world.road} />
         <Settlement batches={world.batches} />
+        <Actor ref={actorRef} position={world.actorPos} view="tps" />
         <Vehicle
-          id={activeCar.id}
-          label={activeCar.label}
-          bundle={activeCar.bundle}
+          id="speedway-car"
+          label="KHR-0xBFA4D5AC"
+          bundle={starterCar}
+          defaultPiloted
           position={world.spawnPose.position}
           quaternion={world.spawnPose.quaternion}
+          headlights
         />
-        <Actor ref={actorRef} position={world.actorPos} />
-        <Toolgun actorRef={actorRef} />
-        <Hud />
-      </Game>
-
-      <aside
-        style={{
-          position: "fixed",
-          top: 12,
-          right: 12,
-          zIndex: 12,
-          width: 310,
-          display: "flex",
-          flexDirection: "column",
-          gap: 6,
-          padding: 9,
-          borderRadius: 2,
-          border: "1px solid oklch(27% 0.010 265)",
-          background: "oklch(16.5% 0.008 265 / 0.94)",
-          color: "oklch(94% 0.008 85)",
-          font: '500 11px/1.35 "IBM Plex Mono", ui-monospace, monospace',
-          fontVariantNumeric: "tabular-nums",
-        }}
-      >
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center" }}>
-          <span style={{ color: "oklch(80% 0.165 78)", fontWeight: 700 }}>MILE HIGH SPEEDWAY // KHR3</span>
-          <span style={{ color: "oklch(78% 0.135 205)" }}>[TAB] STUDIO · [E] DRIVE</span>
-        </div>
-
-        {vaultCars.length > 0 ? (
-          <div style={{ display: "flex", gap: 4 }}>
-            <select
-              value={selectedVaultKey}
-              onChange={(e) => void handleSpawnVault(e.target.value)}
-              style={{
-                flex: 1,
-                minWidth: 0,
-                padding: "4px 6px",
-                borderRadius: 2,
-                border: "1px solid oklch(27% 0.010 265)",
-                background: "oklch(21% 0.009 265)",
-                color: "oklch(94% 0.008 85)",
-                font: "inherit",
-              }}
-            >
-              {vaultCars.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.key}
-                </option>
-              ))}
-            </select>
-            <button
-              type="button"
-              onClick={() => void handleSpawnVault(selectedVaultKey)}
-              style={{
-                padding: "4px 8px",
-                borderRadius: 2,
-                border: "1px solid oklch(80% 0.165 78)",
-                background: "oklch(21% 0.009 265)",
-                color: "oklch(80% 0.165 78)",
-                font: "inherit",
-                cursor: "pointer",
-              }}
-            >
-              VAULT
-            </button>
-          </div>
-        ) : null}
-
-        <div style={{ display: "flex", gap: 4 }}>
-          <input
-            type="text"
-            value={geneInput}
-            onChange={(e) => setGeneInput(e.target.value)}
-            style={{
-              width: 96,
-              padding: "4px 6px",
-              borderRadius: 2,
-              border: "1px solid oklch(27% 0.010 265)",
-              background: "oklch(21% 0.009 265)",
-              color: "oklch(79% 0.150 158)",
-              font: "inherit",
+        {world.chicaneCrates.map((crate) => (
+          <BreakableJunk
+            key={crate.id}
+            id={crate.id}
+            position={crate.position}
+            radiusM={0.85}
+            massKg={36}
+            color="#d97706"
+            seed={crate.seed}
+            onBreak={() => {
+              smashedSignal.value += 1;
             }}
           />
-          <button
-            type="button"
-            onClick={() => handleSpawnGene(geneInput)}
-            style={{
-              padding: "4px 7px",
-              borderRadius: 2,
-              border: "1px solid oklch(27% 0.010 265)",
-              background: "oklch(21% 0.009 265)",
-              color: "oklch(94% 0.008 85)",
-              font: "inherit",
-              cursor: "pointer",
-            }}
-          >
-            GENE
-          </button>
-          <button
-            type="button"
-            onClick={handleEvolve}
-            style={{
-              flex: 1,
-              padding: "4px 7px",
-              borderRadius: 2,
-              border: "1px solid oklch(78% 0.135 205)",
-              background: "oklch(21% 0.009 265)",
-              color: "oklch(78% 0.135 205)",
-              font: "inherit",
-              cursor: "pointer",
-            }}
-          >
-            EVOLVE
-          </button>
-        </div>
-
-        <div style={{ display: "flex", gap: 4, alignItems: "center" }}>
-          <select
-            value={torqueIdx}
-            onChange={(e) => setTorqueIdx(Number(e.target.value))}
-            style={{
-              flex: 1,
-              padding: "3px 4px",
-              borderRadius: 2,
-              border: "1px solid oklch(27% 0.010 265)",
-              background: "oklch(21% 0.009 265)",
-              color: "oklch(94% 0.008 85)",
-              font: "inherit",
-            }}
-          >
-            <option value={0}>Torque: Nat-Asp</option>
-            <option value={1}>Torque: Crawler</option>
-            <option value={2}>Torque: Twin-Turbo</option>
-            <option value={3}>Torque: Screamer</option>
-          </select>
-          <select
-            value={gripIdx}
-            onChange={(e) => setGripIdx(Number(e.target.value))}
-            style={{
-              flex: 1,
-              padding: "3px 4px",
-              borderRadius: 2,
-              border: "1px solid oklch(27% 0.010 265)",
-              background: "oklch(21% 0.009 265)",
-              color: "oklch(94% 0.008 85)",
-              font: "inherit",
-            }}
-          >
-            <option value={0}>Grip: Street 1.0x</option>
-            <option value={1}>Grip: Semi-Slick 1.12x</option>
-            <option value={2}>Grip: Track 1.24x</option>
-            <option value={3}>Grip: Gravel 0.86x</option>
-          </select>
-        </div>
-
-        <div style={{ color: "oklch(66% 0.010 265)", fontSize: 10 }}>
-          {statusInfo} · LUT 0x{tuneByte.toString(16).toUpperCase().padStart(2, "0")} ({tuneInfo.tractionLabel})
-        </div>
-      </aside>
-
+        ))}
+        <SpeedwayReferee
+          startPos={world.spawnPose.position}
+          startQuat={world.spawnPose.quaternion}
+          halfwayPos={world.halfwayPos}
+        />
+        <Toolgun actorRef={actorRef} />
+        <Hud actorId="pilot" />
+      </Game>
+      <SpeedwayTimingStrip />
       <Radar spec={world.radarSpec} />
     </>
   );

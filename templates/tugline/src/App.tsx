@@ -4,7 +4,9 @@ import { Hud } from "./components/Hud.js";
 import { Scene } from "./components/Scene.js";
 import { GRAVITY } from "./game/constants.js";
 import { attachKeyboard, type Helm } from "./game/input.js";
+import { game as defaultGame, helm as defaultHelm } from "./game/session.js";
 import type { Game } from "./game/store.js";
+import "./styles.css";
 
 /** The canvas throws when the browser cannot make a WebGL context; say so instead of leaving a blank page. */
 class CanvasBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -48,4 +50,8 @@ export function App({ game, helm }: { game: Game; helm: Helm }) {
             <Hud game={game} helm={helm} />
         </>
     );
+}
+
+export default function TuglineDefaultApp() {
+    return <App game={defaultGame} helm={defaultHelm} />;
 }
