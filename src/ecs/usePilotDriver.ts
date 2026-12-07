@@ -361,10 +361,11 @@ export function usePilotDriver({
                     cmd.boost = Boolean(keys.run || btns.run);
                 } else {
                     const boostHeld = Boolean(keys.run || btns.run);
+                    const joyY = mainJoy?.active ? mainJoy.y : 0;
                     const isWheeledBooster =
                         vData.handle.wheelsInfo.size > 0 && vData.handle.propellersInfo.size > 0;
-                    cmd.forward = Boolean(keys.forward);
-                    cmd.backward = Boolean(keys.backward);
+                    cmd.forward = Boolean(keys.forward || btns.forward || joyY > 0.18);
+                    cmd.backward = Boolean(keys.backward || btns.backward || joyY < -0.18);
                     cmd.steerLeft = Boolean(keys.leftward);
                     cmd.steerRight = Boolean(keys.rightward);
                     cmd.brake = Boolean(keys.brake || keys.jump || btns.brake);

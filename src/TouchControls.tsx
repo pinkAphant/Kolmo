@@ -157,15 +157,28 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
                 buttonCapStyle={PILL_CAP_STYLE}
             />
             {inVehicle ? (
-                <VirtualButton
-                    id="lights"
-                    label="LIT"
-                    buttonWrapperStyle={makePillWrapper(
-                        "max(12px, env(safe-area-inset-top))",
-                        "calc(max(12px, env(safe-area-inset-right)) + 60px)",
-                    )}
-                    buttonCapStyle={PILL_CAP_STYLE}
-                />
+                <>
+                    <VirtualButton
+                        id="lights"
+                        label="LIT"
+                        buttonWrapperStyle={makePillWrapper(
+                            "max(12px, env(safe-area-inset-top))",
+                            "calc(max(12px, env(safe-area-inset-right)) + 60px)",
+                        )}
+                        buttonCapStyle={PILL_CAP_STYLE}
+                    />
+                    {!isFlight ? (
+                        <VirtualButton
+                            id="flip"
+                            label="FLIP"
+                            buttonWrapperStyle={makePillWrapper(
+                                "max(12px, env(safe-area-inset-top))",
+                                "calc(max(12px, env(safe-area-inset-right)) + 120px)",
+                            )}
+                            buttonCapStyle={PILL_CAP_STYLE}
+                        />
+                    ) : null}
+                </>
             ) : null}
 
             {/* Bottom-right mode-adaptive thumb cluster */}
@@ -277,59 +290,48 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
             ) : (
                 <>
                     <VirtualButton
+                        id="forward"
+                        label="GAS"
+                        buttonWrapperStyle={makeBtnWrapper(
+                            68,
+                            "calc(max(16px, env(safe-area-inset-right)) + 4px)",
+                            "calc(max(18px, env(safe-area-inset-bottom)) + 10px)",
+                            true,
+                        )}
+                        buttonCapStyle={makeBtnCap(68, true)}
+                    />
+                    <VirtualButton
+                        id="backward"
+                        label="REV"
+                        buttonWrapperStyle={makeBtnWrapper(
+                            58,
+                            "calc(max(16px, env(safe-area-inset-right)) + 82px)",
+                            "calc(max(18px, env(safe-area-inset-bottom)) + 14px)",
+                            false,
+                        )}
+                        buttonCapStyle={makeBtnCap(58, false)}
+                    />
+                    <VirtualButton
                         id="run"
                         label="BOOST"
                         buttonWrapperStyle={makeBtnWrapper(
-                            66,
-                            "calc(max(16px, env(safe-area-inset-right)) + 4px)",
-                            "calc(max(18px, env(safe-area-inset-bottom)) + 6px)",
-                            true,
-                        )}
-                        buttonCapStyle={makeBtnCap(66, true)}
-                    />
-                    <VirtualButton
-                        id="brake"
-                        label="BRK"
-                        buttonWrapperStyle={makeBtnWrapper(
-                            60,
-                            "calc(max(16px, env(safe-area-inset-right)) + 80px)",
-                            "calc(max(18px, env(safe-area-inset-bottom)) + 12px)",
+                            54,
+                            "calc(max(16px, env(safe-area-inset-right)) + 10px)",
+                            "calc(max(18px, env(safe-area-inset-bottom)) + 88px)",
                             false,
                         )}
-                        buttonCapStyle={makeBtnCap(60, false)}
-                    />
-                    <VirtualButton
-                        id="fire"
-                        label="FIRE"
-                        buttonWrapperStyle={makeBtnWrapper(
-                            52,
-                            "calc(max(16px, env(safe-area-inset-right)) + 8px)",
-                            "calc(max(18px, env(safe-area-inset-bottom)) + 84px)",
-                            false,
-                        )}
-                        buttonCapStyle={makeBtnCap(52, false)}
+                        buttonCapStyle={makeBtnCap(54, false)}
                     />
                     <VirtualButton
                         id="interact"
                         label="EXIT"
                         buttonWrapperStyle={makeBtnWrapper(
-                            52,
-                            "calc(max(16px, env(safe-area-inset-right)) + 72px)",
-                            "calc(max(18px, env(safe-area-inset-bottom)) + 84px)",
-                            false,
-                        )}
-                        buttonCapStyle={makeBtnCap(52, false)}
-                    />
-                    <VirtualButton
-                        id="flip"
-                        label="FLIP"
-                        buttonWrapperStyle={makeBtnWrapper(
-                            46,
-                            "calc(max(16px, env(safe-area-inset-right)) + 134px)",
+                            50,
+                            "calc(max(16px, env(safe-area-inset-right)) + 78px)",
                             "calc(max(18px, env(safe-area-inset-bottom)) + 86px)",
                             false,
                         )}
-                        buttonCapStyle={makeBtnCap(46, false)}
+                        buttonCapStyle={makeBtnCap(50, false)}
                     />
                 </>
             )}

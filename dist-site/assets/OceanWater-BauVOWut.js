@@ -1,4 +1,4 @@
-import{i as e,n as t,s as n}from"./index-CpqytjCO.js";import{M as r,Mn as i,Mr as a,N as o,Nr as s,O as c,P as l,Pr as u,Rn as d,Sn as f,j as p,jn as m,wr as h}from"./Game-y5vdbUx6.js";var g=n(e(),1),_=t(),v=Object.freeze({deep:`#062f4d`,shallow:`#1597a6`,horizon:`#b9dbea`,zenith:`#4f93c9`,foam:`#f2f8fb`}),y=new s(40,60,24).normalize(),b=`
+import{i as e,n as t,s as n}from"./index-kqnyxMQB.js";import{M as r,Mn as i,Mr as a,N as o,Nr as s,O as c,P as l,Pr as u,Rn as d,Sn as f,j as p,jn as m,wr as h}from"./Game-DLSBGHa2.js";var g=n(e(),1),_=t(),v=Object.freeze({deep:`#062f4d`,shallow:`#1597a6`,horizon:`#b9dbea`,zenith:`#4f93c9`,foam:`#f2f8fb`}),y=new s(40,60,24).normalize(),b=`
 uniform float uTime;
 uniform vec2 uOrigin;
 uniform float uLevel;

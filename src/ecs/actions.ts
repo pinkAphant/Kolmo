@@ -119,12 +119,14 @@ export function resolveVehicleSockets(bundle: KhrAssetBundle): {
         }
     });
 
-    const isFlight = Boolean(
-        bundle.flightTune?.controlMode === "FLIGHT" ||
-            bundle.flightTune?.controlMode === "6DOF" ||
-            bundle.droneTune ||
-            (bundle.propellers.length > 0 && bundle.wheels.length === 0),
-    );
+    const isFlight =
+        bundle.wheels.length === 0 &&
+        Boolean(
+            bundle.flightTune?.controlMode === "FLIGHT" ||
+                bundle.flightTune?.controlMode === "6DOF" ||
+                bundle.droneTune ||
+                bundle.propellers.length > 0,
+        );
     const com = bundle.centerOfMass ?? [0, 0, 0];
     const rawSeat = seatOffset ?? [0, 0.55, 0];
     const rawExit = exitOffset ?? [-1.55, 0.65, 0];
