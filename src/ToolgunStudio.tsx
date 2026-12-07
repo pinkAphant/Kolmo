@@ -95,10 +95,10 @@ const BUILTIN_VEHICLES: ReadonlyArray<{
         build: () => compileKolmogorovRecipeBundle("kei-truck"),
     },
     {
-        id: "preset-moab-crawler",
-        label: CAR_RECIPE_PRESETS["moab-crawler"].label,
+        id: "preset-rock-crawler",
+        label: CAR_RECIPE_PRESETS["rock-crawler"].label,
         subtitle: "Trail Rock Crawler",
-        build: () => compileKolmogorovRecipeBundle("moab-crawler"),
+        build: () => compileKolmogorovRecipeBundle("rock-crawler"),
     },
     {
         id: "preset-sedan-4door",
