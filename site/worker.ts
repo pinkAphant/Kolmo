@@ -203,7 +203,7 @@ export default {
             return jsonResponse({
                 ok: true,
                 service: "kolmo",
-                engine: "@pinkaphant/kolmo@0.25.6",
+                engine: "@pinkaphant/kolmo@0.25.7",
             });
         }
 
