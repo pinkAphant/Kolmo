@@ -1,4 +1,6 @@
-# Kolmo — Repo Agent Guide (`@pinkaphant/kolmo@0.25.1`)
+# Kolmo — Repo Agent Guide (`@pinkaphant/kolmo@0.25.6`)
+
+Read [docs/STACK.md](./docs/STACK.md) before touching physics, vehicles, or another repo. `wheen`, `NoFog*`, `Clarity*`, and `dream*` are dead. Do not resume them.
 
 ## 2027 Idiomatic PMNDRS Rules (Non-Negotiable)
 - **`useRef` is a C pointer (`T*`) in `useFrame`:** Mount the scene graph once in React. All continuous simulation (physics, velocity, impulses, buoyancy, triggers, camera tracking, lap timers, shader uniforms, damage flush) runs inside `useFrame` mutating `useRef` scratch objects in-place. Zero `useState` setters inside `useFrame`; zero `useEffect` / `setInterval` simulation loops.
