@@ -1,9 +1,10 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 
-type TemplateId = "longline" | "road" | "dust" | "tugline" | "demolition" | "evolution";
+type TemplateId = "fps" | "longline" | "road" | "dust" | "tugline" | "demolition" | "evolution";
 
 const TEMPLATE_APPS: Record<TemplateId, React.LazyExoticComponent<React.ComponentType>> = {
+  fps: lazy(() => import("./FpsArena.tsx")),
   longline: lazy(() => import("../../templates/longline/src/App.tsx")),
   road: lazy(() => import("../../templates/road/src/App.tsx")),
   dust: lazy(() => import("../../templates/dust/src/App.tsx")),
@@ -18,6 +19,7 @@ const TEMPLATES: ReadonlyArray<{
   spec: string;
   cmd: string;
 }> = [
+  { id: "fps", title: "CORE VAULT", spec: "First-person crystal arena · shatter all five cores", cmd: "npm run site:dev" },
   {
     id: "longline",
     title: "LONGLINE",

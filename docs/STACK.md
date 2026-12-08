@@ -29,6 +29,25 @@ Repos sit side by side under `~/Documents/GitHub`. Kolmo is the product. The oth
 
 Crash damage, door slam, and decals live in `Kolmo/src/Vehicle.tsx`. Tire forces do not.
 
+## Make a thing
+
+The garage, house, and world apps are workbenches. The builders already live in the engine. `threejs-khr-garage/src/engine/vehicleBuilder.ts` and `Kolmo/src/cars/garage/vehicleBuilder.ts` are the same CAD; Kolmo's copy only adds `.js` import suffixes. Do not fork a third builder. New cars are compiled here:
+
+```ts
+import { compileKolmogorovCarBundle, compileKolmogorovRecipeBundle } from "@pinkaphant/kolmo/cars";
+import { Vehicle } from "@pinkaphant/kolmo";
+
+const bundle = compileKolmogorovRecipeBundle("beige-bugatti");
+// or compileKolmogorovCarBundle(0xBFA4D5AC)
+<Vehicle id="bug" bundle={bundle} />;
+```
+
+`compileKolmogorovRecipeBundle` accepts `"ae86-coupe"`, `"group-b-rally"`, `"baja-trophy"`, `"beige-bugatti"`. `buildProceduralVehicle` is the same loft: cab, hinged doors, front clip, rear body, powertrain. `rigToKhrBundle` stamps the KHR joints. `KhrVehicle` then mounts `ShapeCastWheel` from `bundle.wheels`.
+
+A block of city is `<Settlement batches={...} hingedDoors />` (`Kolmo/src/Settlement.tsx`). Pieces are the C12 kit from `@khr3/c12` through `Kolmo/src/world.ts`: `FoundationSquare`, `Wall`, `Doorway`, `DoorLeaf`, `Floor`, `Roof`, `Stairs`. The house workbench (`threejs-khr-house/src/engine/houseRecipes.ts`) only places those same `@khr3/c12` pieces and saves a GLB. It is not a second architecture system.
+
+`threejs-khr-world` already consumes the engine: `src/core/worldAssetLoader.ts` calls `compileKolmogorovCarBundle`. Leave that app as the island scene. Point it at `@pinkaphant/kolmo@0.25.7`.
+
 ## Spawn
 
 WebMCP tools in `Kolmo/src/mcp/webmcp.ts`:
