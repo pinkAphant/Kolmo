@@ -11,7 +11,7 @@ import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 import { useButtonStore, useJoystickStore } from "@pinkaphant/ecctrl/input";
 import type { VehicleInput } from "@pinkaphant/ecctrl/vehicle";
 import { isLiveRapierBody } from "@khr3/core";
-import { BODY_SI, bodyEyeOffsetY, stepCameraSync } from "@khr3/body";
+import { BODY_SI, bodyEyeOffsetY } from "@khr3/body";
 import {
     ActorSessionTrait,
     ActorTrait,
@@ -66,6 +66,8 @@ const _liveVehPos = new THREE.Vector3();
 const _liveActorPos = new THREE.Vector3();
 const _tmpQuat = new THREE.Quaternion();
 const _vehFwd = new THREE.Vector3();
+const _fpsEye = new THREE.Vector3();
+const _fpsDir = new THREE.Vector3();
 const EMPTY_KEYS: KolmoDriverKeys = Object.freeze({});
 const DEFAULT_FPS_EYE_OFFSET_Y = bodyEyeOffsetY(BODY_SI);
 
@@ -84,6 +86,27 @@ type CameraControlsExt = EcctrlCameraControlsHandle & {
     rotateTo?: (azimuthAngle: number, polarAngle: number, enableTransition: boolean) => unknown;
     update?: (deltaTime: number) => unknown;
 };
+
+/**
+ * First-person camera is pinned 1:1 to the eye: exact eye position, exact
+ * mouse orientation, no orbit offset, no damped up-vector, no easing. The
+ * camera-controls instance stays on only as the mouse-delta accumulator (its
+ * spherical angles are the input state); the orbit pose it writes is discarded
+ * and the default camera is hard-attached instead.
+ */
+function hardAttachFpsCamera(
+    cam: CameraControlsExt,
+    camera: THREE.Camera,
+    eye: THREE.Vector3,
+    up: THREE.Vector3 | null,
+): void {
+    cam.update?.(0);
+    _fpsDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
+    if (up && up.lengthSq() > 0.5) camera.up.copy(up);
+    else camera.up.set(0, 1, 0);
+    camera.position.copy(eye);
+    camera.lookAt(eye.x + _fpsDir.x, eye.y + _fpsDir.y, eye.z + _fpsDir.z);
+}
 
 /**
  * Post-physics-step pose & camera synchronizer: reads live Rapier translation/rotation after
@@ -189,7 +212,7 @@ export function syncPostStepRigPose({
                 const camExt = cam as CameraControlsExt;
                 const up = vData.handle.upAxis;
                 const hasUp = up.lengthSq() > 0.5;
-                if (hasUp) {
+                if (hasUp && !isFps) {
                     damp3(smoothedCamUp, up, 0.1, delta);
                     smoothedCamUp.normalize();
                     camera.up.copy(smoothedCamUp);
@@ -220,8 +243,9 @@ export function syncPostStepRigPose({
                             }
                         }
                     }
-                    stepCameraSync(cam, _seatWorld, 0.58, false, hasUp ? up : undefined);
-                    camExt.update?.(0);
+                    if (hasUp) _fpsEye.copy(_seatWorld).addScaledVector(up, 0.58);
+                    else _fpsEye.set(_seatWorld.x, _seatWorld.y + 0.58, _seatWorld.z);
+                    hardAttachFpsCamera(camExt, camera, _fpsEye, hasUp ? up : null);
                 } else {
                     cockpitState.veh = null;
                     _camTarget.copy(_liveVehPos).addScaledVector(vData.handle.bodyYAxis, vehicleEyeOffsetY);
@@ -277,7 +301,7 @@ export function syncPostStepRigPose({
     const camExt = cam as CameraControlsExt;
     const up = actorHandle.upAxis;
     const hasUp = up.lengthSq() > 0.5;
-    if (hasUp) {
+    if (hasUp && !isFps) {
         damp3(smoothedCamUp, up, 0.1, delta);
         smoothedCamUp.normalize();
         camera.up.copy(smoothedCamUp);
@@ -298,8 +322,9 @@ export function syncPostStepRigPose({
     }
 
     if (isFps) {
-        stepCameraSync(cam, _liveActorPos, footEyeOffsetY, false, hasUp ? up : undefined);
-        camExt.update?.(0);
+        if (hasUp) _fpsEye.copy(_liveActorPos).addScaledVector(up, footEyeOffsetY);
+        else _fpsEye.set(_liveActorPos.x, _liveActorPos.y + footEyeOffsetY, _liveActorPos.z);
+        hardAttachFpsCamera(camExt, camera, _fpsEye, hasUp ? up : null);
     } else {
         if (hasUp) _camTarget.copy(_liveActorPos).addScaledVector(up, footEyeOffsetY);
         else _camTarget.set(_liveActorPos.x, _liveActorPos.y + footEyeOffsetY, _liveActorPos.z);

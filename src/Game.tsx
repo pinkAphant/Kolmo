@@ -246,6 +246,7 @@ function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef, paused = 
                     minPolarAngle={isFps ? 0.08 : 0.12}
                     maxPolarAngle={isFps ? Math.PI - 0.08 : Math.PI * 0.485}
                     smoothTime={isFps ? 0 : 0.08}
+                    draggingSmoothTime={isFps ? 0 : 0.125}
                 />
             </React.Suspense>
             <group
