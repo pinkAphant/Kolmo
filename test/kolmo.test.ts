@@ -441,7 +441,7 @@ test("built-in npx kolmo CLI scaffolds all 6 templates + lonedrive alias directl
             ).version;
             assert.equal(pkg.name, `app-${tpl}`);
             assert.equal(pkg.dependencies["@pinkaphant/kolmo"], `^${rootVersion}`);
-            assert.equal(pkg.dependencies["@khr3/core"], "^0.3.2");
+            assert.equal(pkg.dependencies["@khr3/core"], "^0.3.3");
             assert.ok(fs.existsSync(path.join(target, ".mcp.json")));
             const appSrc = fs.readFileSync(path.join(target, "src/App.tsx"), "utf8");
             assert.match(appSrc, /<(?:Kolmo)?Game\b/, `${tpl}: every built-in template must mount @pinkaphant/kolmo <Game>`);
