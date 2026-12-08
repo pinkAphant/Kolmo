@@ -65,6 +65,8 @@ function poseGun(camera: THREE.Camera, gun: THREE.Object3D, kickZ: number): void
 
 export interface FirearmProps {
     readonly enabled?: boolean;
+    /** Also equip the sidearm in first-person foot mode. */
+    readonly onFoot?: boolean;
 }
 
 /**
@@ -72,7 +74,7 @@ export interface FirearmProps {
  * button casts one Rapier ray and fractures `<BreakableJunk>`. It does not
  * write vehicle damage — a pistol is not a crash.
  */
-export function Firearm({ enabled = true }: FirearmProps): React.JSX.Element {
+export function Firearm({ enabled = true, onFoot = false }: FirearmProps): React.JSX.Element {
     const world = useWorld();
     const session = usePilotSession();
     const { world: physics, rapier } = useRapier();
@@ -81,10 +83,9 @@ export function Firearm({ enabled = true }: FirearmProps): React.JSX.Element {
     const gunRef = useRef<THREE.Group>(null);
     const tracerRef = useRef<THREE.Mesh>(null);
     const flashRef = useRef<THREE.Mesh>(null);
-    const modeRef = useRef(session.mode);
-    modeRef.current = session.mode;
-    const enabledRef = useRef(enabled);
-    enabledRef.current = enabled;
+    const equipped = enabled && (session.mode !== "foot" || (onFoot && session.perspective === "fps"));
+    const equippedRef = useRef(equipped);
+    equippedRef.current = equipped;
     const lastShotS = useRef(Number.NEGATIVE_INFINITY);
     const tracerUntilS = useRef(0);
     const kick = useRef({ z: 0, vel: 0 });
@@ -103,7 +104,7 @@ export function Firearm({ enabled = true }: FirearmProps): React.JSX.Element {
     }, []);
 
     const fire = useCallback(() => {
-        if (!enabledRef.current || modeRef.current === "foot") return;
+        if (!equippedRef.current) return;
         const nowS = performance.now() / 1000;
         if (!sidearmShotReady(nowS, lastShotS.current)) return;
         const gun = gunRef.current;
@@ -119,14 +120,14 @@ export function Firearm({ enabled = true }: FirearmProps): React.JSX.Element {
         poseGun(camera, gun, kick.current.z);
         _muzzle.set(0, 0.028, -0.2).applyMatrix4(gun.matrixWorld);
 
-        const chassis = (() => {
+        const shooterBody = (() => {
             const actor = world.queryFirst(ActorTrait);
             const veh = actor && actor.isAlive() ? actor.targetFor(PilotLink) : undefined;
-            const body = veh && veh.isAlive() ? (veh.get(VehicleTrait)?.handle?.body ?? null) : null;
+            const body = veh?.isAlive() ? veh.get(VehicleTrait)?.handle?.body : actor?.get(ActorTrait)?.handle?.body;
             return body && isLiveRapierBody(physics, body) ? body : null;
         })();
 
-        _origin.copy(camera.position).addScaledVector(_dir, 0.45);
+
         const ray = aimRay(rapier, _origin.x, _origin.y, _origin.z, _dir.x, _dir.y, _dir.z);
         const hit = physics.castRay(
             ray,
@@ -135,7 +136,7 @@ export function Firearm({ enabled = true }: FirearmProps): React.JSX.Element {
             rapier.QueryFilterFlags.EXCLUDE_SENSORS,
             undefined,
             undefined,
-            chassis ?? undefined,
+            shooterBody ?? undefined,
         );
 
         if (!hit) {
@@ -159,10 +160,11 @@ export function Firearm({ enabled = true }: FirearmProps): React.JSX.Element {
     }, [camera, physics, rapier, showTracer, world]);
 
     useEffect(() => {
-        if (session.mode === "foot") return;
+        if (!equipped) return;
         const onPointerDown = (e: PointerEvent): void => {
             if (e.button !== 0 || e.pointerType === "touch" || typingTarget()) return;
-            if (!document.pointerLockElement) return;
+            const lock = document.pointerLockElement;
+            if (!lock || !(lock === gl.domElement || lock.contains(gl.domElement))) return;
             fire();
         };
         let prevFire = Boolean(useButtonStore.getState().buttons.fire);
@@ -171,12 +173,12 @@ export function Firearm({ enabled = true }: FirearmProps): React.JSX.Element {
             if (next && !prevFire) fire();
             prevFire = next;
         });
-        gl.domElement.addEventListener("pointerdown", onPointerDown);
+        document.addEventListener("pointerdown", onPointerDown);
         return () => {
             unsub();
-            gl.domElement.removeEventListener("pointerdown", onPointerDown);
+            document.removeEventListener("pointerdown", onPointerDown);
         };
-    }, [fire, gl, session.mode]);
+    }, [fire, gl, equipped]);
 
     useFrame((_, rawDt) => {
         const gun = gunRef.current;
@@ -193,9 +195,8 @@ export function Firearm({ enabled = true }: FirearmProps): React.JSX.Element {
                 k.vel = 0;
             }
         }
-        const driving = enabledRef.current && modeRef.current !== "foot";
-        gun.visible = driving;
-        if (driving) poseGun(camera, gun, k.z);
+        gun.visible = equipped;
+        if (equipped) poseGun(camera, gun, k.z);
         if (tracer?.visible && performance.now() / 1000 >= tracerUntilS.current) {
             tracer.visible = false;
             if (flash) flash.visible = false;
