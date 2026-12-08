@@ -123,6 +123,56 @@ function SiteIndex({ onPlay }: { onPlay: (id: TemplateId) => void }) {
 
       <section style={{ marginBottom: 32 }}>
         <div style={{ fontSize: 11, letterSpacing: "0.1em", color: "#64748b", marginBottom: 10 }}>
+          THREE LAYERS
+        </div>
+        <div style={{ borderTop: "1px solid #1e2632", fontSize: 12, lineHeight: 1.5 }}>
+          <div style={{ display: "grid", gridTemplateColumns: "140px 1fr", gap: 12, padding: "12px 0", borderBottom: "1px solid #1e2632" }}>
+            <div style={{ color: "#f59e0b" }}>ecctrl</div>
+            <div style={{ color: "#cbd5e1" }}>
+              <code>EcctrlVehicle</code> plus <code>ShapeCastWheel</code>. Wheels cast, spring, and Pacejka-style slip curves.
+              Drive demand is <code>forward</code> / <code>backward</code> / <code>brake</code>. Water screws use <code>throttle</code> and <code>boost</code>.
+              Pair it with <code>{'<Physics timeStep="vary">'}</code>. Nose is +Z, up is +Y.
+            </div>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "140px 1fr", gap: 12, padding: "12px 0", borderBottom: "1px solid #1e2632" }}>
+            <div style={{ color: "#38bdf8" }}>khr3</div>
+            <div style={{ color: "#cbd5e1" }}>
+              The GLB is the car. <code>KhrVehicle</code> reads <code>KHR_physics_rigid_bodies</code> joints.
+              Doors, hoods, and bumpers are real revolute joints. A crash impulse shears them. Kolmo deforms the mesh and keeps the decals.
+            </div>
+          </div>
+          <div style={{ display: "grid", gridTemplateColumns: "140px 1fr", gap: 12, padding: "12px 0", borderBottom: "1px solid #1e2632" }}>
+            <div style={{ color: "#f8fafc" }}>kolmo</div>
+            <div style={{ color: "#cbd5e1" }}>
+              The SI gate and WebMCP. A Tripo file that says 1 m is not 1 m. Bake it, then spawn it.
+            </div>
+          </div>
+        </div>
+        <pre
+          style={{
+            margin: "14px 0 0",
+            padding: "10px 12px",
+            background: "#0f141c",
+            border: "1px solid #1e2632",
+            fontSize: 12,
+            color: "#e2e8f0",
+            overflowX: "auto",
+            lineHeight: 1.55,
+          }}
+        >{`import { bakeGateAssetGlb } from "@pinkaphant/kolmo/gate";
+
+// Beige Bugatti. Tripo exported ~1 m and faced backwards.
+const baked = await bakeGateAssetGlb(bytes, {
+  kind: "vehicle",
+  sizeAxis: "z",
+  targetMetres: 4.21,
+  rotDeg: [0, 180, 0],
+});
+// baked.sizeM is the real box. baked.glb faces +Z and sits on y = 0.`}</pre>
+      </section>
+
+      <section style={{ marginBottom: 32 }}>
+        <div style={{ fontSize: 11, letterSpacing: "0.1em", color: "#64748b", marginBottom: 10 }}>
           PLAYABLE TEMPLATES
         </div>
         <div style={{ borderTop: "1px solid #1e2632" }}>
