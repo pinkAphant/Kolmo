@@ -13,8 +13,8 @@ Repos sit side by side under `~/Documents/GitHub`. Kolmo is the product. The oth
 | Buildings | `@khr3/c12@0.4.2` | Cyclotomic 3 m kit. Real frames, not fake doors. |
 | Roads | `@khr3/roads@0.1.4` | Ribbons. Mile High uses this. |
 | World sim pieces | `@khr3/world@0.2.1` | Heightfield, water, zones. The playable world app is `threejs-khr-world`, not this package. |
-| Props | `@khr3/assets@0.2.9` | `0.2.10` was cut locally and **did not publish**. Do not bump to it. |
-| Game | `@pinkaphant/kolmo@0.25.6` | Koota ECS, SI gate, Toolgun, WebMCP, six templates, damage/decals. |
+| Props | `@khr3/assets@0.2.10` | R2 vault client and GLB CDN. |
+| Game | `@pinkaphant/kolmo@0.25.7` | Koota ECS, SI gate, Toolgun, WebMCP, six templates, damage/decals. |
 
 `@khr3/vehicles` (`khr3-cars`) `0.1.1` did not publish. Do not depend on it.
 
@@ -60,7 +60,7 @@ Python `sand3d` programs compile to Khronos-valid GLBs (real door joints, implic
 
 ## Versions Kolmo is on
 
-`Kolmo/package.json` (commit `77f1dc7`): ecctrl `2.0.4-beta.15`, core `^0.3.3`, c12 `^0.4.2`, roads `^0.1.4`, world `^0.2.1`, assets `^0.2.9`.
+`Kolmo/package.json` `@0.25.7`: ecctrl `2.0.4-beta.15`, core `^0.3.3`, c12 `^0.4.2`, roads `^0.1.4`, world `^0.2.1`, assets `^0.2.10`.
 
 ## Do not
 
