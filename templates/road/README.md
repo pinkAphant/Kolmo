@@ -12,6 +12,7 @@ Closed `@khr3/roads` Mile High Speedway loop (`<RoadRibbon>`), cyclotomic `@khr3
 - **L**: Toggle vehicle headlights
 - **N**: Cycle day / dusk / night sky
 - **T** / **Right-Click**: Spawn armed vehicle
+- **Left click** (pointer locked, while driving) / **FIRE**: Shoot shoulder junk. Cars stay clean until a real crash.
 
 ```bash
 npm run dev

@@ -16,6 +16,7 @@ import {
   RoadRibbon,
   Settlement,
   Terrain,
+  Firearm,
   Toolgun,
   Vehicle,
   VehicleTrait,
@@ -27,6 +28,8 @@ import {
   radarRoadFromSpline,
   readPilotTelemetry,
   settlementShoulderWidth,
+  heightWithHousePads,
+  housePadsFromBuildings,
   useKolmogorovCarBundle,
   useKolmogorovRecipeBundle,
   useWorld,
@@ -167,6 +170,7 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos }: SpeedwayRefere
   const raceRef = useRef<{
     cars: CarRaceProgress[];
     aiCmd: VehicleInput;
+    holdUntilMs: number;
     joyL: { x: number; y: number };
     quat: THREE.Quaternion;
     fwd: THREE.Vector3;
@@ -182,6 +186,7 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos }: SpeedwayRefere
         totalProgress: slot.startS,
       })),
       aiCmd: createEmptyVehicleCmd(false),
+      holdUntilMs: 0,
       joyL: { x: 0, y: 0 },
       quat: new THREE.Quaternion(),
       fwd: new THREE.Vector3(),
@@ -215,6 +220,7 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos }: SpeedwayRefere
       const slot = grid[slotIdx]!;
       kolmoActions(world).resetVehicle(rapierWorld, targetVeh, slot.pose);
       if (raceRef.current) {
+        raceRef.current.holdUntilMs = performance.now() + 1600;
         const c = raceRef.current.cars[slotIdx];
         if (c) {
           c.s = slot.startS;
@@ -269,6 +275,19 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos }: SpeedwayRefere
       prog.totalProgress = prog.lap * roadLen + proj.s;
 
       if (i > 0 && slot.id !== pilotedId) {
+        if (race.holdUntilMs === 0) race.holdUntilMs = performance.now() + 1600;
+        if (performance.now() < race.holdUntilMs) {
+          race.joyL.x = 0;
+          race.joyL.y = 0;
+          race.aiCmd.forward = false;
+          race.aiCmd.backward = false;
+          race.aiCmd.steerLeft = false;
+          race.aiCmd.steerRight = false;
+          race.aiCmd.brake = true;
+          race.aiCmd.joystickL = race.joyL;
+          vh.setMovement(race.aiCmd);
+          continue;
+        }
         const lookS = (proj.s + 18) % roadLen;
         const target = road.at(lookS);
         const lx = target.left?.[0] ?? target.tangent[2];
@@ -373,7 +392,7 @@ function SpeedwayTimingStrip() {
     return effect(() => {
       if (!lineRef.current) return;
       lineRef.current.textContent =
-        `POS ${posSignal.value}/4 · LAP ${lapSignal.value} · TIME ${lapTimeSignal.value} · BEST ${bestLapSignal.value} · PEAK ${peakKmhSignal.value} · SMASH ${smashedSignal.value} · [R] GRID RESET`;
+        `POS ${posSignal.value}/4 · LAP ${lapSignal.value} · TIME ${lapTimeSignal.value} · BEST ${bestLapSignal.value} · PEAK ${peakKmhSignal.value} · JUNK ${smashedSignal.value} · [LMB] SHOOT · [R] GRID RESET`;
     });
   }, []);
 
@@ -419,8 +438,13 @@ export default function App() {
       minShoulder: shoulder,
       verge: 5,
     });
-    const hf = sampleRapierHeightfield(land, [-288, 0, -288], 576, 160);
-    const s0 = builtRoad.at(24);
+    const graded = heightWithHousePads(
+      (x, z) => land.height(x, z),
+      housePadsFromBuildings(settlement.buildings),
+      { maxSlope: 0.52 },
+    );
+    const hf = sampleRapierHeightfield({ ...land, height: graded }, [-288, 0, -288], 576, 160);
+    const s0 = builtRoad.at(56);
     const sHalf = builtRoad.at(builtRoad.length * 0.5);
     const lx = s0.left?.[0] ?? 1;
     const lz = s0.left?.[2] ?? 0;
@@ -469,30 +493,30 @@ export default function App() {
       {
         id: "speedway-car",
         label: "Group B Rally",
-        startS: 24,
-        laneOffset: -2.2,
-        pose: computeSplineSpawnPose(road, 24, -2.2, computeBundleLowestTireY(starterCar), 0.03),
+        startS: 56,
+        laneOffset: -2.6,
+        pose: computeSplineSpawnPose(road, 56, -2.6, computeBundleLowestTireY(starterCar), 0.03),
       },
       {
         id: "rival-1",
         label: "86 Touge Coupe",
-        startS: 16,
-        laneOffset: 2.2,
-        pose: computeSplineSpawnPose(road, 16, 2.2, computeBundleLowestTireY(rivalCar1), 0.03),
+        startS: 36,
+        laneOffset: 2.6,
+        pose: computeSplineSpawnPose(road, 36, 2.6, computeBundleLowestTireY(rivalCar1), 0.03),
       },
       {
         id: "rival-2",
         label: "4-Door Sedan",
         startS: 16,
-        laneOffset: -2.2,
-        pose: computeSplineSpawnPose(road, 16, -2.2, computeBundleLowestTireY(rivalCar2), 0.03),
+        laneOffset: -2.6,
+        pose: computeSplineSpawnPose(road, 16, -2.6, computeBundleLowestTireY(rivalCar2), 0.03),
       },
       {
         id: "rival-3",
         label: "Baja Trophy Pickup",
-        startS: 8,
-        laneOffset: 2.2,
-        pose: computeSplineSpawnPose(road, 8, 2.2, computeBundleLowestTireY(rivalCar3), 0.03),
+        startS: 4,
+        laneOffset: 2.6,
+        pose: computeSplineSpawnPose(road, 4, 2.6, computeBundleLowestTireY(rivalCar3), 0.03),
       },
     ];
   }, [world.road, starterCar, rivalCar1, rivalCar2, rivalCar3]);
@@ -541,6 +565,7 @@ export default function App() {
           vehicleRefs={vehicleRefs}
           halfwayPos={world.halfwayPos}
         />
+        <Firearm />
         <Toolgun actorRef={actorRef} />
         <Hud actorId="pilot" />
       </Game>

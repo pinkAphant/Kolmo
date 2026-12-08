@@ -14,6 +14,27 @@ import { KolmoAssetBoundary, usePlayBuoyancy } from "./playContext.js";
 import { ECCTRL_EXCLUDE_RAY_USERDATA, shatterGeometryIntoOctants, type ShatterShard } from "./shatter.js";
 import { buildSuikaPolyhedronData } from "./suika.js";
 
+export type JunkStrikeImpulse = readonly [number, number, number];
+type JunkStrike = (impulse: JunkStrikeImpulse) => void;
+
+const junkStrikes = new Map<number, JunkStrike>();
+
+/** Registers a live junk body so a hitscan shot can fracture it without a car impact. */
+export function registerJunkStrike(bodyHandle: number, strike: JunkStrike): () => void {
+    junkStrikes.set(bodyHandle, strike);
+    return () => {
+        if (junkStrikes.get(bodyHandle) === strike) junkStrikes.delete(bodyHandle);
+    };
+}
+
+/** Fractures the junk body with this Rapier handle. Returns false when the handle is not junk. */
+export function strikeBreakableJunk(bodyHandle: number, impulse: JunkStrikeImpulse): boolean {
+    const strike = junkStrikes.get(bodyHandle);
+    if (!strike) return false;
+    strike(impulse);
+    return true;
+}
+
 export interface BreakableJunkProps {
     readonly id?: string;
     readonly position?: [number, number, number];
@@ -143,6 +164,7 @@ function MountedBreakableJunk({
     const { world: rapierWorld } = useRapier();
     const bodyRef = useRef<RapierRigidBody | null>(null);
     const brokenRef = useRef(false);
+    const unregisterStrikeRef = useRef<(() => void) | null>(null);
     const [shards, setShards] = useState<readonly LiveShardState[] | null>(null);
 
     usePlayBuoyancy(Boolean(buoyant && !fixed && !shards), () => bodyRef.current);
@@ -192,6 +214,8 @@ function MountedBreakableJunk({
         (impactVel?: { x: number; y: number; z: number }) => {
             if (brokenRef.current) return;
             brokenRef.current = true;
+            unregisterStrikeRef.current?.();
+            unregisterStrikeRef.current = null;
 
             const rb = bodyRef.current;
             const live = rb && isLiveRapierBody(rapierWorld, rb) ? rb : null;
@@ -227,6 +251,27 @@ function MountedBreakableJunk({
         },
         [rapierWorld, position, fixed, source.geometry, massKg, burstSpeed, onBreak],
     );
+
+    const triggerFractureRef = useRef(triggerFracture);
+    triggerFractureRef.current = triggerFracture;
+
+    const bindBody = useCallback((rb: RapierRigidBody | null) => {
+        unregisterStrikeRef.current?.();
+        unregisterStrikeRef.current = null;
+        bodyRef.current = rb;
+        if (!rb) return;
+        const handle = rb.handle;
+        unregisterStrikeRef.current = registerJunkStrike(handle, (impulse) => {
+            triggerFractureRef.current({ x: impulse[0], y: impulse[1], z: impulse[2] });
+        });
+    }, []);
+
+    useEffect(() => {
+        return () => {
+            unregisterStrikeRef.current?.();
+            unregisterStrikeRef.current = null;
+        };
+    }, []);
 
     const handleCollisionEnter = useCallback(
         (payload: CollisionEnterPayload) => {
@@ -273,7 +318,7 @@ function MountedBreakableJunk({
 
     return (
         <RigidBody
-            ref={bodyRef}
+            ref={bindBody}
             type={fixed ? "fixed" : "dynamic"}
             colliders={false}
             position={position}

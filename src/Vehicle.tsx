@@ -466,6 +466,28 @@ export function ensureVehicleHeadlights(bundle: KhrAssetBundle): THREE.SpotLight
     return [makeLamp("Kolmo_Headlight_L", posL), makeLamp("Kolmo_Headlight_R", posR)];
 }
 
+/**
+ * Support loads and spawn depenetration are not crashes. A hitchy first frame
+ * turns the car's own weight (`F * dt`) into an impulse past the 950 N·s yield
+ * and origami-folds a factory body before the player has moved.
+ */
+export const VEHICLE_SPAWN_DAMAGE_GRACE_S = 1.15;
+
+/** `true` once sheet-metal damage is allowed. `graceS <= 0` is open immediately. */
+export function vehicleDamageGraceOpen(ageS: number, graceS: number): boolean {
+    return !(graceS > 0) || ageS >= graceS;
+}
+
+/**
+ * Contact-force events report Newtons. Integrating them with an uncapped hitch
+ * (`dt = 100 ms`) turns a parked car's weight into a crash impulse. Cap the
+ * sample at a 45 Hz step so only a real blow clears the 950 N·s yield.
+ */
+export function contactImpulseNs(forceN: number, timestepS: number): number {
+    const dt = Math.min(timestepS > 0 ? timestepS : 1 / 60, 1 / 45);
+    return forceN * dt;
+}
+
 export interface VehicleProps {
     readonly id: string;
     readonly src?: string;
@@ -481,6 +503,11 @@ export interface VehicleProps {
     readonly defaultPiloted?: boolean;
     readonly vehicleRef?: Ref<EcctrlVehicleHandle | null>;
     readonly jointsRef?: Ref<KhrVehicleJointsHandle | null>;
+    /**
+     * Seconds after mount during which contact forces cannot crumple the body.
+     * `0` opts out (demolition wants the first hit). Default {@link VEHICLE_SPAWN_DAMAGE_GRACE_S}.
+     */
+    readonly damageGraceS?: number;
 }
 
 const WHEELED_BOOSTER_WATER_CONFIG = Object.freeze({
@@ -499,6 +526,7 @@ function MountedVehicle({
     defaultPiloted = false,
     vehicleRef: externalVehicleRef,
     jointsRef: externalJointsRef,
+    damageGraceS = VEHICLE_SPAWN_DAMAGE_GRACE_S,
 }: Omit<VehicleProps, "src" | "bundle"> & { readonly bundle: KhrAssetBundle }): React.JSX.Element {
     const world = useWorld();
     const { world: rapierWorld } = useRapier();
@@ -516,6 +544,8 @@ function MountedVehicle({
     }, [clonedGeos]);
     const vehicleRef = useRef<EcctrlVehicleHandle | null>(null);
     const jointsRef = useRef<KhrVehicleJointsHandle | null>(null);
+    const spawnedAtRef = useRef(0);
+    if (spawnedAtRef.current === 0) spawnedAtRef.current = performance.now();
     const doorDetentMapRef = useRef(new Map<string, DoorDetentState>());
     const pendingSlamSetRef = useRef(new Set<string>());
     const vehEnt = useVehicleEntity({
@@ -560,12 +590,13 @@ function MountedVehicle({
 
     const handleContactForce = useCallback(
         (payload: ContactForcePayload) => {
+            const ageS = (performance.now() - spawnedAtRef.current) / 1000;
+            if (!vehicleDamageGraceOpen(ageS, damageGraceS)) return;
             const ent = vehEnt.current;
             const chassisBody = vehicleRef.current?.body ?? payload.target.rigidBody ?? null;
             if (!ent || !chassisBody || !isLiveRapierBody(rapierWorld, chassisBody)) return;
 
-            const dt = rapierWorld.timestep > 0 ? rapierWorld.timestep : 1 / 60;
-            const impulseNs = payload.totalForceMagnitude * dt;
+            const impulseNs = contactImpulseNs(payload.totalForceMagnitude, rapierWorld.timestep);
 
             const ct = chassisBody.translation();
             const cr = chassisBody.rotation();
@@ -602,7 +633,7 @@ function MountedVehicle({
 
             applyVehicleContactForce(ent, _cfLocalPos, _cfLocalDir, impulseNs);
         },
-        [vehEnt, rapierWorld],
+        [vehEnt, rapierWorld, damageGraceS],
     );
 
     useFrame(() => {

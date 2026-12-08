@@ -1,0 +1,239 @@
+import React, { useCallback, useEffect, useRef } from "react";
+import * as THREE from "three";
+import { useFrame, useThree } from "@react-three/fiber";
+import { useRapier } from "@react-three/rapier";
+import type RAPIER from "@dimforge/rapier3d-compat";
+import { isLiveRapierBody } from "@khr3/core";
+import { useButtonStore } from "@pinkaphant/ecctrl/input";
+import { ActorTrait, PilotLink, VehicleTrait, usePilotSession, useWorld } from "./ecs/index.js";
+import { strikeBreakableJunk } from "./BreakableJunk.js";
+import { typingTarget } from "./playContext.js";
+
+/** Hitscan reach of the driver's sidearm, metres. */
+export const SIDEARM_RANGE_M = 72;
+/** Seconds between shots. A pistol, not a hose. */
+export const SIDEARM_COOLDOWN_S = 0.28;
+
+const MISS_TRACER_M = 16;
+const TRACER_LIFE_S = 0.045;
+const SHOT_KICK = 16;
+
+const _offset = new THREE.Vector3();
+const _origin = new THREE.Vector3();
+const _dir = new THREE.Vector3();
+const _muzzle = new THREE.Vector3();
+const _hit = new THREE.Vector3();
+const _gunOffset = new THREE.Vector3(0.46, -0.34, -1.15);
+
+let _shotRay: RAPIER.Ray | null = null;
+
+export function sidearmShotReady(nowS: number, lastShotS: number, cooldownS = SIDEARM_COOLDOWN_S): boolean {
+    return nowS - lastShotS >= cooldownS;
+}
+
+function aimRay(
+    rapier: typeof RAPIER,
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+): RAPIER.Ray {
+    if (!_shotRay) {
+        _shotRay = new rapier.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz });
+        return _shotRay;
+    }
+    _shotRay.origin.x = ox;
+    _shotRay.origin.y = oy;
+    _shotRay.origin.z = oz;
+    _shotRay.dir.x = dx;
+    _shotRay.dir.y = dy;
+    _shotRay.dir.z = dz;
+    return _shotRay;
+}
+
+function poseGun(camera: THREE.Camera, gun: THREE.Object3D, kickZ: number): void {
+    _offset.copy(_gunOffset);
+    _offset.z += kickZ;
+    _offset.applyQuaternion(camera.quaternion);
+    gun.position.copy(camera.position).add(_offset);
+    gun.quaternion.copy(camera.quaternion);
+    gun.scale.setScalar(0.72);
+    gun.updateMatrixWorld(true);
+}
+
+export interface FirearmProps {
+    readonly enabled?: boolean;
+}
+
+/**
+ * Driver's sidearm. Lives on the camera while seated. Left click / the FIRE
+ * button casts one Rapier ray and fractures `<BreakableJunk>`. It does not
+ * write vehicle damage — a pistol is not a crash.
+ */
+export function Firearm({ enabled = true }: FirearmProps): React.JSX.Element {
+    const world = useWorld();
+    const session = usePilotSession();
+    const { world: physics, rapier } = useRapier();
+    const camera = useThree((s) => s.camera);
+    const gl = useThree((s) => s.gl);
+    const gunRef = useRef<THREE.Group>(null);
+    const tracerRef = useRef<THREE.Mesh>(null);
+    const flashRef = useRef<THREE.Mesh>(null);
+    const modeRef = useRef(session.mode);
+    modeRef.current = session.mode;
+    const enabledRef = useRef(enabled);
+    enabledRef.current = enabled;
+    const lastShotS = useRef(Number.NEGATIVE_INFINITY);
+    const tracerUntilS = useRef(0);
+    const kick = useRef({ z: 0, vel: 0 });
+
+    const showTracer = useCallback((from: THREE.Vector3, to: THREE.Vector3) => {
+        const tracer = tracerRef.current;
+        const flash = flashRef.current;
+        if (!tracer) return;
+        const dist = Math.max(0.2, from.distanceTo(to));
+        tracer.position.copy(from).lerp(to, 0.5);
+        tracer.lookAt(to);
+        tracer.scale.set(1, 1, dist);
+        tracer.visible = true;
+        if (flash) flash.visible = true;
+        tracerUntilS.current = performance.now() / 1000 + TRACER_LIFE_S;
+    }, []);
+
+    const fire = useCallback(() => {
+        if (!enabledRef.current || modeRef.current === "foot") return;
+        const nowS = performance.now() / 1000;
+        if (!sidearmShotReady(nowS, lastShotS.current)) return;
+        const gun = gunRef.current;
+        if (!gun) return;
+        lastShotS.current = nowS;
+        kick.current.vel += 7.5;
+
+        camera.getWorldPosition(_origin);
+        camera.getWorldDirection(_dir);
+        if (_dir.lengthSq() < 1e-8) _dir.set(0, 0, -1);
+        else _dir.normalize();
+
+        poseGun(camera, gun, kick.current.z);
+        _muzzle.set(0, 0.028, -0.2).applyMatrix4(gun.matrixWorld);
+
+        const chassis = (() => {
+            const actor = world.queryFirst(ActorTrait);
+            const veh = actor && actor.isAlive() ? actor.targetFor(PilotLink) : undefined;
+            const body = veh && veh.isAlive() ? (veh.get(VehicleTrait)?.handle?.body ?? null) : null;
+            return body && isLiveRapierBody(physics, body) ? body : null;
+        })();
+
+        _origin.copy(camera.position).addScaledVector(_dir, 0.45);
+        const ray = aimRay(rapier, _origin.x, _origin.y, _origin.z, _dir.x, _dir.y, _dir.z);
+        const hit = physics.castRay(
+            ray,
+            SIDEARM_RANGE_M,
+            true,
+            rapier.QueryFilterFlags.EXCLUDE_SENSORS,
+            undefined,
+            undefined,
+            chassis ?? undefined,
+        );
+
+        if (!hit) {
+            _hit.copy(_muzzle).addScaledVector(_dir, MISS_TRACER_M);
+            showTracer(_muzzle, _hit);
+            return;
+        }
+
+        const body = hit.collider.parent();
+        if (body && isLiveRapierBody(physics, body)) {
+            const impulse: [number, number, number] = [_dir.x * SHOT_KICK, _dir.y * SHOT_KICK, _dir.z * SHOT_KICK];
+            const broke = strikeBreakableJunk(body.handle, impulse);
+            if (!broke && body.bodyType() === rapier.RigidBodyType.Dynamic) {
+                body.applyImpulse({ x: impulse[0], y: impulse[1], z: impulse[2] }, true);
+            }
+        }
+
+        const toi = Math.min(hit.timeOfImpact, 40);
+        _hit.copy(_origin).addScaledVector(_dir, toi);
+        showTracer(_muzzle, _hit);
+    }, [camera, physics, rapier, showTracer, world]);
+
+    useEffect(() => {
+        if (session.mode === "foot") return;
+        const onPointerDown = (e: PointerEvent): void => {
+            if (e.button !== 0 || e.pointerType === "touch" || typingTarget()) return;
+            if (!document.pointerLockElement) return;
+            fire();
+        };
+        let prevFire = Boolean(useButtonStore.getState().buttons.fire);
+        const unsub = useButtonStore.subscribe((st) => {
+            const next = Boolean(st.buttons.fire);
+            if (next && !prevFire) fire();
+            prevFire = next;
+        });
+        gl.domElement.addEventListener("pointerdown", onPointerDown);
+        return () => {
+            unsub();
+            gl.domElement.removeEventListener("pointerdown", onPointerDown);
+        };
+    }, [fire, gl, session.mode]);
+
+    useFrame((_, rawDt) => {
+        const gun = gunRef.current;
+        const tracer = tracerRef.current;
+        const flash = flashRef.current;
+        if (!gun) return;
+        const dt = Math.min(Math.max(rawDt, 0), 0.05);
+        const k = kick.current;
+        if (dt > 0) {
+            k.vel = (k.vel - dt * 280 * k.z) / (1 + dt * 22);
+            k.z += dt * k.vel;
+            if (Math.abs(k.z) < 1e-4 && Math.abs(k.vel) < 1e-3) {
+                k.z = 0;
+                k.vel = 0;
+            }
+        }
+        const driving = enabledRef.current && modeRef.current !== "foot";
+        gun.visible = driving;
+        if (driving) poseGun(camera, gun, k.z);
+        if (tracer?.visible && performance.now() / 1000 >= tracerUntilS.current) {
+            tracer.visible = false;
+            if (flash) flash.visible = false;
+        }
+    });
+
+    return (
+        <group>
+            <group ref={gunRef} visible={false}>
+                <mesh position={[0, 0.02, -0.02]}>
+                    <boxGeometry args={[0.034, 0.042, 0.16]} />
+                    <meshStandardMaterial color="#1c2430" roughness={0.42} metalness={0.55} flatShading />
+                </mesh>
+                <mesh position={[0, 0.028, -0.13]}>
+                    <boxGeometry args={[0.016, 0.016, 0.08]} />
+                    <meshStandardMaterial color="#2c3848" roughness={0.35} metalness={0.7} flatShading />
+                </mesh>
+                <mesh position={[0, -0.012, 0.02]}>
+                    <boxGeometry args={[0.028, 0.046, 0.09]} />
+                    <meshStandardMaterial color="#243044" roughness={0.5} metalness={0.4} flatShading />
+                </mesh>
+                <mesh position={[0, -0.058, 0.048]} rotation={[0.35, 0, 0]}>
+                    <boxGeometry args={[0.026, 0.072, 0.032]} />
+                    <meshStandardMaterial color="#7a3328" roughness={0.78} metalness={0.05} flatShading />
+                </mesh>
+                <mesh position={[0, 0.046, 0.045]}>
+                    <boxGeometry args={[0.008, 0.012, 0.014]} />
+                    <meshStandardMaterial color="#d6b25e" roughness={0.4} metalness={0.6} flatShading />
+                </mesh>
+                <mesh ref={flashRef} position={[0, 0.028, -0.19]} visible={false}>
+                    <boxGeometry args={[0.02, 0.02, 0.04]} />
+                    <meshBasicMaterial color="#fff1c9" toneMapped={false} />
+                </mesh>
+            </group>
+            <mesh ref={tracerRef} visible={false} frustumCulled={false}>
+                <boxGeometry args={[0.012, 0.012, 1]} />
+                <meshBasicMaterial color="#f3d48a" toneMapped={false} />
+            </mesh>
+        </group>
+    );
+}

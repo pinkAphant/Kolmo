@@ -26,6 +26,8 @@ import {
   radarRoadFromSpline,
   readPilotTelemetry,
   settlementShoulderWidth,
+  heightWithHousePads,
+  housePadsFromBuildings,
   useKolmogorovRecipeBundle,
   useWorld,
   type EcctrlHandle,
@@ -245,25 +247,26 @@ export default function App() {
       return raw;
     };
 
-    const heights = sampleRapierHeightfield(islandHeight, -192, -192, 384, 384, 128);
-    const carPose = computeSurfaceSpawnPose(islandHeight, 12, 6, 0.55, scrapLowestTireY, 0.03);
-    const actor: [number, number, number] = [6, islandHeight(6, 10) + ACTOR_GROUND_CLEARANCE, 10];
+    const ground = heightWithHousePads(islandHeight, housePadsFromBuildings(settlement.buildings), { maxSlope: 0.5 });
+    const heights = sampleRapierHeightfield(ground, -192, -192, 384, 384, 128);
+    const carPose = computeSurfaceSpawnPose(ground, 12, 6, 0.55, scrapLowestTireY, 0.03);
+    const actor: [number, number, number] = [6, ground(6, 10) + ACTOR_GROUND_CLEARANCE, 10];
     const lots = frontage(road, { spacing: 24, setback: 6 });
     const depotLot = lots[0];
     const canopy: [number, number, number] = depotLot
       ? [depotLot.front[0], depotLot.groundY, depotLot.front[2]]
-      : [-24, islandHeight(-24, -6), -6];
+      : [-24, ground(-24, -6), -6];
     const pump: [number, number, number] = depotLot
       ? [depotLot.front[0] + depotLot.facing[0] * 2.2, depotLot.groundY, depotLot.front[2] + depotLot.facing[2] * 2.2]
-      : [-21, islandHeight(-21, -6), -6];
+      : [-21, ground(-21, -6), -6];
 
     const salvageTargets: SalvageTargetSpec[] = [
       { id: "salvage-surf-a", position: [84, 0.4, 44], radiusM: 0.85, massKg: 45, color: "#b45309", seed: 17, buoyant: true },
       { id: "salvage-surf-b", position: [94, 0.4, 30], radiusM: 0.95, massKg: 55, color: "#0f766e", seed: 29, buoyant: true },
       { id: "salvage-cove-c", position: [70, 0.4, -76], radiusM: 0.90, massKg: 50, color: "#c2410c", seed: 41, buoyant: true },
-      { id: "salvage-spur-d", position: [-44, islandHeight(-44, -22) + 0.9, -22], radiusM: 0.85, massKg: 40, color: "#d97706", seed: 53, buoyant: false },
-      { id: "salvage-trail-e", position: [36, islandHeight(36, -16) + 0.88, -16], radiusM: 0.88, massKg: 48, color: "#0284c7", seed: 67, buoyant: false },
-      { id: "salvage-ridge-f", position: [-10, islandHeight(-10, 30) + 0.95, 30], radiusM: 0.92, massKg: 52, color: "#eab308", seed: 83, buoyant: false },
+      { id: "salvage-spur-d", position: [-44, ground(-44, -22) + 0.9, -22], radiusM: 0.85, massKg: 40, color: "#d97706", seed: 53, buoyant: false },
+      { id: "salvage-trail-e", position: [36, ground(36, -16) + 0.88, -16], radiusM: 0.88, massKg: 48, color: "#0284c7", seed: 67, buoyant: false },
+      { id: "salvage-ridge-f", position: [-10, ground(-10, 30) + 0.95, 30], radiusM: 0.92, massKg: 52, color: "#eab308", seed: 83, buoyant: false },
     ];
 
     const radarSpec = {

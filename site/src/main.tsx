@@ -27,7 +27,7 @@ const TEMPLATES: ReadonlyArray<{
   {
     id: "road",
     title: "ROAD",
-    spec: "Mile High Speedway · C12 paddock with hinged doors · BoxCar3D · [Tab] ToolgunStudio",
+    spec: "Mile High Speedway · clean grid · shoot the shoulder junk · C12 paddock · [Tab] ToolgunStudio",
     cmd: "npx create-kolmo@latest my-road -t road",
   },
   {

@@ -134,6 +134,89 @@ export function settlementShoulderWidth(tier: KolmoSettlementTier, setback = 2):
     return Math.ceil(lotSetback + totalDepth + 2);
 }
 
+/** Flat yard past every foundation wall, in metres. The hill is not allowed inside this. */
+export const HOUSE_PAD_APRON_M = 12;
+
+export interface HousePad {
+    readonly cx: number;
+    readonly cz: number;
+    readonly y: number;
+    readonly yaw: number;
+    readonly halfWidth: number;
+    readonly halfDepth: number;
+}
+
+export interface HousePadGradeOptions {
+    /** Shortest blend from the flat pad out to the surrounding ground. */
+    readonly minBlend?: number;
+    /** Steepest slope the blend is allowed to take, in radians. */
+    readonly maxSlope?: number;
+}
+
+const padSmooth = (t: number): number => t * t * (3 - 2 * t);
+const PAD_SHOULDER_K = 1.5;
+
+/**
+ * One forced-flat pad per C12 building. The pad is the foundation rectangle plus
+ * `HOUSE_PAD_APRON_M` of level ground on every side, at the building's own Y.
+ */
+export function housePadsFromBuildings(buildings: readonly Building[], apron = HOUSE_PAD_APRON_M): HousePad[] {
+    const pads: HousePad[] = [];
+    for (let i = 0; i < buildings.length; i++) {
+        const building = buildings[i]!;
+        const pose = poseToFloat(building.pose);
+        pads.push({
+            cx: pose.position[0],
+            cz: pose.position[2],
+            y: pose.position[1],
+            yaw: pose.yaw,
+            halfWidth: (building.width * C12_MODULE_METRES) / 2 + apron,
+            halfDepth: (building.depth * C12_MODULE_METRES) / 2 + apron,
+        });
+    }
+    return pads;
+}
+
+/**
+ * Road grading stays the base height. A house pad wins inside its rectangle:
+ * the sample is exactly the foundation Y. Outside, the ground eases from that
+ * Y up or down to the base, no steeper than `maxSlope`.
+ */
+export function heightWithHousePads(
+    baseHeight: (x: number, z: number) => number,
+    pads: readonly HousePad[],
+    options: HousePadGradeOptions = {},
+): (x: number, z: number) => number {
+    const minBlend = Math.max(1, options.minBlend ?? 8);
+    const tanMax = Math.tan(options.maxSlope ?? 0.45);
+    return (x, z) => {
+        const base = baseHeight(x, z);
+        if (pads.length === 0) return base;
+        let bestOutside = Infinity;
+        let bestY = base;
+        for (let i = 0; i < pads.length; i++) {
+            const pad = pads[i]!;
+            const dx = x - pad.cx;
+            const dz = z - pad.cz;
+            const c = Math.cos(pad.yaw);
+            const s = Math.sin(pad.yaw);
+            const localX = dx * c - dz * s;
+            const localZ = dx * s + dz * c;
+            const ox = Math.max(0, Math.abs(localX) - pad.halfWidth);
+            const oz = Math.max(0, Math.abs(localZ) - pad.halfDepth);
+            const outside = Math.hypot(ox, oz);
+            if (outside < bestOutside) {
+                bestOutside = outside;
+                bestY = pad.y;
+            }
+        }
+        if (bestOutside <= 0) return bestY;
+        const blend = Math.max(minBlend, (PAD_SHOULDER_K * Math.abs(base - bestY)) / tanMax);
+        if (bestOutside >= blend) return base;
+        return bestY + (base - bestY) * padSmooth(bestOutside / blend);
+    };
+}
+
 export interface RoadRibbonOptions {
     /** Sample spacing fallback in metres when `road.samples` is absent (`default: 2.0`). */
     readonly sampleStep?: number;

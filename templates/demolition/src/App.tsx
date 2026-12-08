@@ -595,6 +595,7 @@ export default function App() {
             bundle={car.bundle}
             position={car.pose.position}
             quaternion={car.pose.quaternion}
+            damageGraceS={0}
             vehicleRef={(h) => {
               vehicleRefs.current[idx] = h;
             }}

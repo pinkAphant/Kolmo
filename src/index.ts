@@ -71,17 +71,27 @@ export {
 } from "./Actor.js";
 export {
     Vehicle,
+    VEHICLE_SPAWN_DAMAGE_GRACE_S,
     applyVehicleContactForce,
+    contactImpulseNs,
     cloneDeformableVehicleGeometries,
     deformVehicleSceneAndRefitDecals,
     ensureVehicleHeadlights,
     flushDirtyVehicleDamage,
+    vehicleDamageGraceOpen,
     type BarycentricDecalRingLike,
     type VehicleDeformTarget,
     type VehicleProps,
 } from "./Vehicle.js";
 export { Prop, type PropProps } from "./Prop.js";
-export { BreakableJunk, type BreakableJunkProps } from "./BreakableJunk.js";
+export {
+    BreakableJunk,
+    registerJunkStrike,
+    strikeBreakableJunk,
+    type BreakableJunkProps,
+    type JunkStrikeImpulse,
+} from "./BreakableJunk.js";
+export { Firearm, SIDEARM_COOLDOWN_S, SIDEARM_RANGE_M, sidearmShotReady, type FirearmProps } from "./Firearm.js";
 export {
     ASTEROID_SUIKA_TIERS,
     DEFAULT_SUIKA_TIERS,
@@ -210,6 +220,9 @@ export {
     planSettlement,
     poseToFloat,
     settlementShoulderWidth,
+    HOUSE_PAD_APRON_M,
+    housePadsFromBuildings,
+    heightWithHousePads,
     snapPose,
     snapToolgunC12Placement,
     socketFor,

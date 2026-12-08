@@ -271,6 +271,23 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
             ) : (
                 <>
                     <VirtualButton
+                        id="fire"
+                        label="FIRE"
+                        buttonWrapperStyle={{
+                            position: "fixed",
+                            left: "max(16px, env(safe-area-inset-left))",
+                            bottom: "calc(max(18px, env(safe-area-inset-bottom)) + 108px)",
+                            width: "64px",
+                            height: "64px",
+                            zIndex: 130,
+                            background: "rgba(214, 178, 94, 0.28)",
+                            border: "1.5px solid rgba(214, 178, 94, 0.95)",
+                            borderRadius: "50%",
+                            boxShadow: "0 2px 10px rgba(0, 0, 0, 0.4)",
+                        }}
+                        buttonCapStyle={makeBtnCap(64, true)}
+                    />
+                    <VirtualButton
                         id="forward"
                         label="GAS"
                         buttonWrapperStyle={makeBtnWrapper(
