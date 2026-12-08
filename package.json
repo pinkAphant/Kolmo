@@ -128,7 +128,7 @@
   "peerDependencies": {
     "@dimforge/rapier3d-compat": "^0.19.2",
     "@khr3/core": "^0.3.2",
-    "@pinkaphant/ecctrl": "^2.0.4-beta.14",
+    "@pinkaphant/ecctrl": "2.0.4-beta.15",
     "@react-three/drei": ">=10.7.7",
     "@react-three/fiber": "^9.6.1",
     "@react-three/rapier": "^2.2.0",
@@ -153,7 +153,7 @@
     "@dimforge/rapier3d-compat": "0.19.2",
     "@khr3/core": "^0.3.2",
     "@khr3/world": "^0.2.0",
-    "@pinkaphant/ecctrl": "2.0.4-beta.14",
+    "@pinkaphant/ecctrl": "2.0.4-beta.15",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",
     "@react-three/rapier": "^2.2.0",
