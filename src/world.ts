@@ -151,10 +151,31 @@ export interface HousePadGradeOptions {
     readonly minBlend?: number;
     /** Steepest slope the blend is allowed to take, in radians. */
     readonly maxSlope?: number;
+    /** Preserve the already-graded carriageway and rendered shoulder through overlapping pads. */
+    readonly road?: KolmoRoadLike;
 }
 
 const padSmooth = (t: number): number => t * t * (3 - 2 * t);
 const PAD_SHOULDER_K = 1.5;
+
+function distanceToRoadXZ(road: KolmoRoadLike, samples: readonly KolmoRoadSample[], x: number, z: number): number {
+    let bestSq = Infinity;
+    const segmentCount = samples.length - 1 + (road.closed ? 1 : 0);
+    for (let i = 0; i < segmentCount; i++) {
+        const a = samples[i]!;
+        const b = samples[(i + 1) % samples.length]!;
+        const dx = b.pos[0] - a.pos[0];
+        const dz = b.pos[2] - a.pos[2];
+        const lengthSq = dx * dx + dz * dz;
+        const t = lengthSq > 0
+            ? Math.max(0, Math.min(1, ((x - a.pos[0]) * dx + (z - a.pos[2]) * dz) / lengthSq))
+            : 0;
+        const px = a.pos[0] + dx * t;
+        const pz = a.pos[2] + dz * t;
+        bestSq = Math.min(bestSq, (x - px) ** 2 + (z - pz) ** 2);
+    }
+    return Math.sqrt(bestSq);
+}
 
 /**
  * One forced-flat pad per C12 building. The pad is the foundation rectangle plus
@@ -189,8 +210,14 @@ export function heightWithHousePads(
 ): (x: number, z: number) => number {
     const minBlend = Math.max(1, options.minBlend ?? 8);
     const tanMax = Math.tan(options.maxSlope ?? 0.45);
+    const road = options.road;
+    const roadSamples = road ? extractRoadSamples(road, 2) : null;
+    const roadWidth = road
+        ? road.halfWidth + road.halfWidth * (road.halfWidth > 4.5 ? 0.24 : 0.36)
+        : 0;
     return (x, z) => {
         const base = baseHeight(x, z);
+        if (road && roadSamples && distanceToRoadXZ(road, roadSamples, x, z) <= roadWidth) return base;
         if (pads.length === 0) return base;
         let bestOutside = Infinity;
         let bestY = base;

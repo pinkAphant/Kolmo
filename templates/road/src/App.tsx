@@ -441,7 +441,7 @@ export default function App() {
     const graded = heightWithHousePads(
       (x, z) => land.height(x, z),
       housePadsFromBuildings(settlement.buildings),
-      { maxSlope: 0.52 },
+      { maxSlope: 0.52, road: builtRoad },
     );
     const hf = sampleRapierHeightfield({ ...land, height: graded }, [-288, 0, -288], 576, 160);
     const s0 = builtRoad.at(56);

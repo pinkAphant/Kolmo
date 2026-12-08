@@ -247,7 +247,7 @@ export default function App() {
       return raw;
     };
 
-    const ground = heightWithHousePads(islandHeight, housePadsFromBuildings(settlement.buildings), { maxSlope: 0.5 });
+    const ground = heightWithHousePads(islandHeight, housePadsFromBuildings(settlement.buildings), { maxSlope: 0.5, road });
     const heights = sampleRapierHeightfield(ground, -192, -192, 384, 384, 128);
     const carPose = computeSurfaceSpawnPose(ground, 12, 6, 0.55, scrapLowestTireY, 0.03);
     const actor: [number, number, number] = [6, ground(6, 10) + ACTOR_GROUND_CLEARANCE, 10];

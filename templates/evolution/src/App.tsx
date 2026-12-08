@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import "./styles.css";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";

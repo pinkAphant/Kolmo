@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { heightWithHousePads, type HousePad } from "../src/world.js";
+import { heightWithHousePads, type HousePad, type KolmoRoadLike } from "../src/world.js";
 
 const pad: HousePad = {
     cx: 0,
@@ -33,4 +33,23 @@ test("a second pad does not tilt the first pad", () => {
     const height = heightWithHousePads(() => 0, [pad, other], { maxSlope: 0.52, minBlend: 8 });
     assert.equal(height(0, 0), 4);
     assert.equal(height(40, 0), 12);
+});
+
+test("an overlapping house pad cannot overwrite the protected road or its shoulder", () => {
+    const road: KolmoRoadLike = {
+        halfWidth: 2,
+        length: 40,
+        samples: [
+            { pos: [-20, 1, 0], tangent: [1, 0, 0], left: [0, 0, -1] },
+            { pos: [20, 5, 0], tangent: [1, 0, 0], left: [0, 0, -1] },
+        ],
+        at: (s) => ({ pos: [-20 + s, 1 + s * 0.1, 0], tangent: [1, 0, 0], left: [0, 0, -1] }),
+    };
+    const base = (x: number, z: number) => 10 + x * 0.1 + z * 0.2;
+    const height = heightWithHousePads(base, [pad], { road });
+
+    assert.equal(height(0, 0), base(0, 0));
+    assert.equal(height(2.6, 0), base(2.6, 0));
+    assert.equal(height(0, 8), 4);
+    assert.equal(height(12, 0), base(12, 0));
 });

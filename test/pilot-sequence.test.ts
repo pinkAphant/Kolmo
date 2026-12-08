@@ -168,6 +168,7 @@ test("walk -> click-to-look -> board -> drive -> exit integration on garage CAD 
         const waterRef = useRef(null);
         const overlayHostRef = useRef<HTMLDivElement | null>(null);
         const footEyeOffsetYRef = useRef(1.12);
+        const afterCameraRef = useRef(new Set<(camera: THREE.Camera) => void>());
         const cameraColliderMeshes = useMemo<THREE.Object3D[]>(() => [], []);
         const play = useMemo<PlayContextValue>(
             () => ({
@@ -186,6 +187,7 @@ test("walk -> click-to-look -> board -> drive -> exit integration on garage CAD 
                 triggerWeaponRecoil: () => undefined,
                 footEyeOffsetYRef,
                 postStepCameraRig: true,
+                afterCameraRef,
             }),
             [cameraColliderMeshes],
         );

@@ -82,14 +82,14 @@ function RapierWorldBridge(): null {
     const play = usePlay();
     const { world: rapierWorld } = useRapier();
     play.rapierWorldRef.current = rapierWorld;
-    useEffect(
-        () => () => {
+    useEffect(() => {
+        play.rapierWorldRef.current = rapierWorld;
+        return () => {
             if (play.rapierWorldRef.current === rapierWorld) {
                 play.rapierWorldRef.current = null;
             }
-        },
-        [play, rapierWorld],
-    );
+        };
+    }, [play, rapierWorld]);
     return null;
 }
 
@@ -131,10 +131,11 @@ interface PerspectiveRigProps {
     readonly camRef: React.RefObject<EcctrlCameraControlsHandle | null>;
     readonly socketGroups: Record<BodySocketId, THREE.Group>;
     readonly recoilRef: React.RefObject<{ z: number; pitch: number; velZ: number; velPitch: number }>;
+    readonly afterCameraRef: React.MutableRefObject<Set<(camera: THREE.Camera) => void>>;
     readonly paused?: boolean;
 }
 
-function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef, paused = false }: PerspectiveRigProps): React.JSX.Element {
+function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef, afterCameraRef, paused = false }: PerspectiveRigProps): React.JSX.Element {
     const play = usePlay();
     const world = useWorld();
     const session = usePilotSession();
@@ -232,6 +233,7 @@ function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef, paused = 
             vm.position.copy(state.camera.position);
             vm.quaternion.copy(state.camera.quaternion);
         }
+        for (const update of afterCameraRef.current) update(state.camera);
     });
 
     return (
@@ -496,6 +498,7 @@ export function Game({
     const cameraColliderMeshes = useMemo<THREE.Object3D[]>(() => [], []);
     const socketGroups = useMemo(() => createViewModelSocketGroups(), []);
     const recoilRef = useRef({ z: 0, pitch: 0, velZ: 0, velPitch: 0 });
+    const afterCameraRef = useRef(new Set<(camera: THREE.Camera) => void>());
 
     const registerCameraCollider = useCallback(
         (obj: THREE.Object3D | null) => {
@@ -567,6 +570,7 @@ export function Game({
             rapierWorldRef,
             footEyeOffsetYRef,
             postStepCameraRig: cameraRig,
+            afterCameraRef,
             waterRef,
             cameraColliderMeshes,
             registerCameraCollider,
@@ -630,6 +634,7 @@ export function Game({
                                 camRef={camRef}
                                 socketGroups={socketGroups}
                                 recoilRef={recoilRef}
+                                afterCameraRef={afterCameraRef}
                                 paused={paused}
                             />
                         ) : null}

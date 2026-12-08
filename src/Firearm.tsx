@@ -7,7 +7,7 @@ import { isLiveRapierBody } from "@khr3/core";
 import { useButtonStore } from "@pinkaphant/ecctrl/input";
 import { ActorTrait, PilotLink, VehicleTrait, usePilotSession, useWorld } from "./ecs/index.js";
 import { strikeBreakableJunk } from "./BreakableJunk.js";
-import { typingTarget } from "./playContext.js";
+import { typingTarget, usePlay } from "./playContext.js";
 
 /** Hitscan reach of the driver's sidearm, metres. */
 export const SIDEARM_RANGE_M = 72;
@@ -23,7 +23,7 @@ const _origin = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _muzzle = new THREE.Vector3();
 const _hit = new THREE.Vector3();
-const _gunOffset = new THREE.Vector3(0.46, -0.34, -1.15);
+const _gunOffset = new THREE.Vector3(0.28, -0.26, -0.5);
 
 let _shotRay: RAPIER.Ray | null = null;
 
@@ -59,7 +59,7 @@ function poseGun(camera: THREE.Camera, gun: THREE.Object3D, kickZ: number): void
     _offset.applyQuaternion(camera.quaternion);
     gun.position.copy(camera.position).add(_offset);
     gun.quaternion.copy(camera.quaternion);
-    gun.scale.setScalar(0.72);
+    gun.scale.setScalar(1);
     gun.updateMatrixWorld(true);
 }
 
@@ -76,6 +76,7 @@ export interface FirearmProps {
  */
 export function Firearm({ enabled = true, onFoot = false }: FirearmProps): React.JSX.Element {
     const world = useWorld();
+    const play = usePlay();
     const session = usePilotSession();
     const { world: physics, rapier } = useRapier();
     const camera = useThree((s) => s.camera);
@@ -102,6 +103,18 @@ export function Firearm({ enabled = true, onFoot = false }: FirearmProps): React
         if (flash) flash.visible = true;
         tracerUntilS.current = performance.now() / 1000 + TRACER_LIFE_S;
     }, []);
+
+    useEffect(() => {
+        const callbacks = play.afterCameraRef.current;
+        const pose = (currentCamera: THREE.Camera): void => {
+            const gun = gunRef.current;
+            if (gun?.visible) poseGun(currentCamera, gun, kick.current.z);
+        };
+        callbacks.add(pose);
+        return () => {
+            callbacks.delete(pose);
+        };
+    }, [play.afterCameraRef]);
 
     const fire = useCallback(() => {
         if (!equippedRef.current) return;
@@ -196,7 +209,6 @@ export function Firearm({ enabled = true, onFoot = false }: FirearmProps): React
             }
         }
         gun.visible = equipped;
-        if (equipped) poseGun(camera, gun, k.z);
         if (tracer?.visible && performance.now() / 1000 >= tracerUntilS.current) {
             tracer.visible = false;
             if (flash) flash.visible = false;
@@ -206,28 +218,48 @@ export function Firearm({ enabled = true, onFoot = false }: FirearmProps): React
     return (
         <group>
             <group ref={gunRef} visible={false}>
-                <mesh position={[0, 0.02, -0.02]}>
-                    <boxGeometry args={[0.034, 0.042, 0.16]} />
+                {/* Slide + barrel: ~24 cm service pistol, muzzle at local z ≈ -0.20 */}
+                <mesh position={[0, 0.02, -0.06]}>
+                    <boxGeometry args={[0.036, 0.045, 0.19]} />
                     <meshStandardMaterial color="#1c2430" roughness={0.42} metalness={0.55} flatShading />
                 </mesh>
-                <mesh position={[0, 0.028, -0.13]}>
-                    <boxGeometry args={[0.016, 0.016, 0.08]} />
+                <mesh position={[0, 0.028, -0.17]}>
+                    <boxGeometry args={[0.018, 0.018, 0.05]} />
                     <meshStandardMaterial color="#2c3848" roughness={0.35} metalness={0.7} flatShading />
                 </mesh>
-                <mesh position={[0, -0.012, 0.02]}>
-                    <boxGeometry args={[0.028, 0.046, 0.09]} />
+                <mesh position={[0, -0.014, -0.02]}>
+                    <boxGeometry args={[0.032, 0.04, 0.12]} />
                     <meshStandardMaterial color="#243044" roughness={0.5} metalness={0.4} flatShading />
                 </mesh>
-                <mesh position={[0, -0.058, 0.048]} rotation={[0.35, 0, 0]}>
-                    <boxGeometry args={[0.026, 0.072, 0.032]} />
-                    <meshStandardMaterial color="#7a3328" roughness={0.78} metalness={0.05} flatShading />
-                </mesh>
-                <mesh position={[0, 0.046, 0.045]}>
-                    <boxGeometry args={[0.008, 0.012, 0.014]} />
+                <mesh position={[0, 0.048, -0.14]}>
+                    <boxGeometry args={[0.008, 0.014, 0.016]} />
                     <meshStandardMaterial color="#d6b25e" roughness={0.4} metalness={0.6} flatShading />
                 </mesh>
-                <mesh ref={flashRef} position={[0, 0.028, -0.19]} visible={false}>
-                    <boxGeometry args={[0.02, 0.02, 0.04]} />
+                {/* Grip + trigger guard */}
+                <mesh position={[0, -0.075, 0.035]} rotation={[0.28, 0, 0]}>
+                    <boxGeometry args={[0.03, 0.095, 0.044]} />
+                    <meshStandardMaterial color="#2c2320" roughness={0.8} metalness={0.08} flatShading />
+                </mesh>
+                <mesh position={[0, -0.045, -0.045]}>
+                    <boxGeometry args={[0.026, 0.012, 0.055]} />
+                    <meshStandardMaterial color="#243044" roughness={0.5} metalness={0.4} flatShading />
+                </mesh>
+                {/* Gloved firing hand wrapped on the grip */}
+                <mesh position={[0.004, -0.088, 0.04]} rotation={[0.28, 0, 0]}>
+                    <boxGeometry args={[0.078, 0.1, 0.115]} />
+                    <meshStandardMaterial color="#232a34" roughness={0.85} metalness={0.05} flatShading />
+                </mesh>
+                <mesh position={[-0.036, -0.052, -0.03]} rotation={[0.5, 0, 0.35]}>
+                    <boxGeometry args={[0.03, 0.045, 0.07]} />
+                    <meshStandardMaterial color="#232a34" roughness={0.85} metalness={0.05} flatShading />
+                </mesh>
+                {/* Forearm reaching down-right out of the view edge */}
+                <mesh position={[0.05, -0.21, 0.31]} rotation={[0.62, -0.1, -0.18]}>
+                    <boxGeometry args={[0.09, 0.1, 0.38]} />
+                    <meshStandardMaterial color="#33404d" roughness={0.9} metalness={0.02} flatShading />
+                </mesh>
+                <mesh ref={flashRef} position={[0, 0.028, -0.2]} visible={false}>
+                    <boxGeometry args={[0.024, 0.024, 0.05]} />
                     <meshBasicMaterial color="#fff1c9" toneMapped={false} />
                 </mesh>
             </group>

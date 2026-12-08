@@ -44,6 +44,7 @@ export interface PlayContextValue {
     readonly rapierWorldRef: React.MutableRefObject<import("@dimforge/rapier3d-compat").World | null>;
     readonly footEyeOffsetYRef: React.MutableRefObject<number>;
     readonly postStepCameraRig: boolean;
+    readonly afterCameraRef: React.MutableRefObject<Set<(camera: THREE.Camera) => void>>;
     readonly waterRef: React.RefObject<ActiveWaterState | null>;
     /** Mutable array passed directly to `<EcctrlCameraControls colliderMeshes={...} />` so terrain/roads block camera ground-clipping. */
     readonly cameraColliderMeshes: THREE.Object3D[];
