@@ -379,7 +379,6 @@ export const kolmoActions = createActions((world: World) => ({
                         const qy = Math.sin(halfYaw);
                         const qw = Math.cos(halfYaw);
                         actorBody.setRotation({ x: 0, y: qy, z: 0, w: qw }, true);
-                        aData.handle.currQuat.set(0, qy, 0, qw);
                         const vUp = vl.x * _upAxis.x + vl.y * _upAxis.y + vl.z * _upAxis.z;
                         const k = 0.35 - 0.5;
                         actorBody.setLinvel(
@@ -392,7 +391,6 @@ export const kolmoActions = createActions((world: World) => ({
                         );
                         actorBody.setAngvel(_zeroVec, true);
                         actorBody.wakeUp();
-                        aData.handle.currPos.copy(_exitWorld);
                     } else if (!actorBody.isEnabled()) {
                         actorBody.setEnabled(true);
                         actorBody.wakeUp();
@@ -455,8 +453,6 @@ export const kolmoActions = createActions((world: World) => ({
         rawBody.setLinvel(_zeroVec, true);
         rawBody.setAngvel(_zeroVec, true);
         rawBody.wakeUp();
-        vData?.handle?.currPos.set(nextPos.x, nextPos.y, nextPos.z);
-        vData?.handle?.currQuat.set(nextRot.x, nextRot.y, nextRot.z, nextRot.w);
         vData?.jointsHandle?.syncBodiesToParent();
         return true;
     },
@@ -496,8 +492,6 @@ export const kolmoActions = createActions((world: World) => ({
         rawBody.setAngvel(_zeroVec, true);
         rawBody.wakeUp();
         vData?.handle?.resetMovement?.();
-        vData?.handle?.currPos.set(nextPos.x, nextPos.y, nextPos.z);
-        vData?.handle?.currQuat.set(nextRot.x, nextRot.y, nextRot.z, nextRot.w);
         vData?.jointsHandle?.syncBodiesToParent();
         return true;
     },
