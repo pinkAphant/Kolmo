@@ -66,6 +66,7 @@ const _liveVehPos = new THREE.Vector3();
 const _liveActorPos = new THREE.Vector3();
 const _tmpQuat = new THREE.Quaternion();
 const _vehFwd = new THREE.Vector3();
+const _vehBodyUp = new THREE.Vector3();
 const _fpsEye = new THREE.Vector3();
 const _fpsDir = new THREE.Vector3();
 const EMPTY_KEYS: KolmoDriverKeys = Object.freeze({});
@@ -112,6 +113,7 @@ function hardAttachFpsCamera(
  * Post-physics-step pose & camera synchronizer: reads live Rapier translation/rotation after
  * `<PhysicsWorld>`'s `<TimeStepper>` so cockpit, vehicle chase, and foot camera targets match
  * rendered `<RigidBody>` matrices on the exact same frame (`0.000 m` cockpit lag).
+ * Controller-owned handle vectors are read-only here. Seated actor poses belong to the ECS.
  */
 export function syncPostStepRigPose({
     world,
@@ -170,10 +172,6 @@ export function syncPostStepRigPose({
                 vehSpeed = Math.hypot(lv.x, lv.y, lv.z);
                 _liveVehPos.set(lt.x, lt.y, lt.z);
                 _tmpQuat.set(lr.x, lr.y, lr.z, lr.w);
-                vData.handle.currPos.copy(_liveVehPos);
-                vData.handle.currQuat.copy(_tmpQuat);
-                vData.handle.bodyYAxis.set(0, 1, 0).applyQuaternion(_tmpQuat);
-                vData.handle.bodyZAxis.set(0, 0, 1).applyQuaternion(_tmpQuat);
                 const { entityId: vehId } = unpackEntity(activeVehEnt);
                 xfStore.x[vehId] = lt.x;
                 xfStore.y[vehId] = lt.y;
@@ -194,10 +192,6 @@ export function syncPostStepRigPose({
                 .add(_liveVehPos);
 
             if (actorEnt && actorEnt.isAlive()) {
-                if (actorHandle) {
-                    actorHandle.currPos.copy(_seatWorld);
-                    actorHandle.currQuat.copy(_tmpQuat);
-                }
                 const { entityId } = unpackEntity(actorEnt);
                 xfStore.x[entityId] = _seatWorld.x;
                 xfStore.y[entityId] = _seatWorld.y;
@@ -248,7 +242,8 @@ export function syncPostStepRigPose({
                     hardAttachFpsCamera(camExt, camera, _fpsEye, hasUp ? up : null);
                 } else {
                     cockpitState.veh = null;
-                    _camTarget.copy(_liveVehPos).addScaledVector(vData.handle.bodyYAxis, vehicleEyeOffsetY);
+                    _vehBodyUp.set(0, 1, 0).applyQuaternion(_tmpQuat);
+                    _camTarget.copy(_liveVehPos).addScaledVector(_vehBodyUp, vehicleEyeOffsetY);
                     cam.moveTo(_camTarget.x, _camTarget.y, _camTarget.z, true);
                     if (
                         (camExt.currentAction ?? 0) === 0 &&
@@ -257,7 +252,7 @@ export function syncPostStepRigPose({
                         typeof camExt.azimuthAngle === "number" &&
                         typeof camExt.rotate === "function"
                     ) {
-                        _vehFwd.copy(vData.handle.bodyZAxis);
+                        _vehFwd.set(0, 0, 1).applyQuaternion(_tmpQuat);
                         if (hasUp) _vehFwd.projectOnPlane(up);
                         else _vehFwd.y = 0;
                         if (_vehFwd.lengthSq() > 1e-6) {
@@ -281,8 +276,6 @@ export function syncPostStepRigPose({
         const lr = liveBody.rotation();
         _liveActorPos.set(lt.x, lt.y, lt.z);
         _tmpQuat.set(lr.x, lr.y, lr.z, lr.w);
-        actorHandle.currPos.copy(_liveActorPos);
-        actorHandle.currQuat.copy(_tmpQuat);
         if (actorEnt && actorEnt.isAlive()) {
             const { entityId } = unpackEntity(actorEnt);
             xfStore.x[entityId] = lt.x;
@@ -397,20 +390,16 @@ export function usePilotDriver({
         if (actorEnt && actorEnt.isAlive() && actorHandle) {
             const liveActorBody = isLiveRapierBody(rapierWorld, actorHandle.body) ? actorHandle.body : null;
             if (liveActorBody && liveActorBody.isEnabled()) {
-                if (actorHandle.currPos.lengthSq() === 0) {
-                    const rt = liveActorBody.translation();
-                    const rr = liveActorBody.rotation();
-                    actorHandle.currPos.set(rt.x, rt.y, rt.z);
-                    actorHandle.currQuat.set(rr.x, rr.y, rr.z, rr.w);
-                }
+                const rt = liveActorBody.translation();
+                const rr = liveActorBody.rotation();
                 const v = liveActorBody.linvel();
-                const px = actorHandle.currPos.x;
-                const py = actorHandle.currPos.y;
-                const pz = actorHandle.currPos.z;
-                const qx = actorHandle.currQuat.x;
-                const qy = actorHandle.currQuat.y;
-                const qz = actorHandle.currQuat.z;
-                const qw = actorHandle.currQuat.w;
+                const px = rt.x;
+                const py = rt.y;
+                const pz = rt.z;
+                const qx = rr.x;
+                const qy = rr.y;
+                const qz = rr.z;
+                const qw = rr.w;
                 actorPos = _liveActorPos.set(px, py, pz);
                 const { entityId } = unpackEntity(actorEnt);
                 xfStore.x[entityId] = px;
@@ -442,42 +431,15 @@ export function usePilotDriver({
                 const rawBody = handle?.body ?? null;
                 if (!handle || !rawBody || !isLiveRapierBody(rapierWorld, rawBody)) return;
 
-                let px: number;
-                let py: number;
-                let pz: number;
-                let qx: number;
-                let qy: number;
-                let qz: number;
-                let qw: number;
-                if (handle.currQuat.lengthSq() > 0.5) {
-                    if (handle.currPos.lengthSq() === 0) {
-                        const rt = rawBody.translation();
-                        if (rt.x !== 0 || rt.y !== 0 || rt.z !== 0) {
-                            const rr = rawBody.rotation();
-                            handle.currPos.set(rt.x, rt.y, rt.z);
-                            handle.currQuat.set(rr.x, rr.y, rr.z, rr.w);
-                        }
-                    }
-                    px = handle.currPos.x;
-                    py = handle.currPos.y;
-                    pz = handle.currPos.z;
-                    qx = handle.currQuat.x;
-                    qy = handle.currQuat.y;
-                    qz = handle.currQuat.z;
-                    qw = handle.currQuat.w;
-                } else {
-                    const rt = rawBody.translation();
-                    const rr = rawBody.rotation();
-                    handle.currPos.set(rt.x, rt.y, rt.z);
-                    handle.currQuat.set(rr.x, rr.y, rr.z, rr.w);
-                    px = rt.x;
-                    py = rt.y;
-                    pz = rt.z;
-                    qx = rr.x;
-                    qy = rr.y;
-                    qz = rr.z;
-                    qw = rr.w;
-                }
+                const rt = rawBody.translation();
+                const rr = rawBody.rotation();
+                const px = rt.x;
+                const py = rt.y;
+                const pz = rt.z;
+                const qx = rr.x;
+                const qy = rr.y;
+                const qz = rr.z;
+                const qw = rr.w;
                 const lv = rawBody.linvel();
 
                 xf.x = px;
