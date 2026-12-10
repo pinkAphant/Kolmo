@@ -3,6 +3,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { pathToFileURL } from "node:url";
+import { copyTemplateTree } from "./template-files.mjs";
 
 const CANONICAL_TEMPLATES = ["road", "tugline", "longline", "dust", "demolition", "evolution"];
 
@@ -80,7 +81,7 @@ if (rawArgs[0] === "mcp") {
   }
 
   const templateRoot = path.resolve(import.meta.dirname, "../templates", resolvedDir);
-  fs.cpSync(templateRoot, root, { recursive: true });
+  copyTemplateTree(templateRoot, root);
 
   const templatePkgPath = path.join(root, "package.json");
   const templatePkg = JSON.parse(fs.readFileSync(templatePkgPath, "utf8"));

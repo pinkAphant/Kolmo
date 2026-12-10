@@ -35,6 +35,14 @@ export {
     type VaultTreeResponse,
 };
 
+export {
+    loadAssetDocumentGlbBundle,
+    loadVaultManifestGlbBundle,
+    type LoadAssetDocumentGlbOptions,
+    type LoadVaultManifestGlbOptions,
+    type LoadVaultManifestGlbResult,
+} from "./manifest.js";
+
 export const DEFAULT_R2_VAULT_BASE_URL = DEFAULT_VAULT_URL;
 
 export interface LoadVaultGlbOptions {

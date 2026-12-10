@@ -13,6 +13,7 @@ export default defineConfig({
       entry: {
         index: "src/index.ts",
         autorig: "src/autorig.ts",
+        authoring: "src/authoring/index.ts",
         cars: "src/cars/index.ts",
         decals: "src/decals.ts",
         ecs: "src/ecs/index.ts",

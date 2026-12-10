@@ -1,73 +1,195 @@
 #!/usr/bin/env node
-/**
- * Single-repo multi-package publisher for Kolmo (`pinkAphant/Kolmo`):
- * Publishes `@pinkaphant/kolmo`, `@pinkaphant/create-kolmo`, and `create-kolmo`
- * directly from this repository using `bin/kolmo.mjs` and `templates/`.
- */
+import { spawnSync } from "node:child_process";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { copyTemplateTree } from "../bin/template-files.mjs";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const isWin = process.platform === "win32";
-const dryRun = process.argv.includes("--dry-run");
-const skipMain = process.argv.includes("--create-only");
+const args = process.argv.slice(2);
+const dryRun = args.includes("--dry-run");
+const packOnly = args.includes("--pack-only");
+const publishCandidates = args.includes("--publish-candidates");
+const skipMain = args.includes("--create-only");
+const packDirArg = args.includes("--pack-dir") ? args[args.indexOf("--pack-dir") + 1] : undefined;
+const rootPkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
+const createVersion = process.env.KOLMO_CREATE_VERSION || rootPkg.version;
+const manifestFilename = "release-candidates.json";
 
-function run(cmd, args, cwd = repoRoot) {
-  const res = spawnSync(cmd, args, {
-    cwd,
+const budgets = {
+  "@pinkaphant/kolmo": { entries: 500, packed: 16_777_216, unpacked: 50_331_648 },
+  "@pinkaphant/create-kolmo": { entries: 500, packed: 8_388_608, unpacked: 25_165_824 },
+  "create-kolmo": { entries: 500, packed: 8_388_608, unpacked: 25_165_824 },
+};
+
+function npmArgs(commandArgs) {
+  return { command: "npm", args: commandArgs, shell: isWin };
+}
+
+function runPublish(tarball) {
+  const invocation = npmArgs(["publish", tarball, "--access", "public"]);
+  const result = spawnSync(invocation.command, invocation.args, {
+    cwd: repoRoot,
     stdio: "inherit",
-    shell: isWin,
+    shell: invocation.shell,
   });
-  if (res.status !== 0) {
-    process.exit(res.status ?? 1);
+  if (result.status !== 0) process.exit(result.status ?? 1);
+}
+
+function packNpmPackage(cwd, destination) {
+  const invocation = npmArgs(["pack", "--ignore-scripts", "--json", "--pack-destination", destination]);
+  const result = spawnSync(invocation.command, invocation.args, {
+    cwd,
+    shell: invocation.shell,
+    encoding: "utf8",
+    maxBuffer: 16 * 1024 * 1024,
+  });
+  if (result.status !== 0) throw new Error(`npm pack failed in ${cwd}: ${result.stderr || result.stdout}`);
+  const parsed = JSON.parse(result.stdout);
+  return Array.isArray(parsed) ? parsed[0] : parsed;
+}
+
+function digestFile(filename, algorithm, encoding) {
+  return crypto.createHash(algorithm).update(fs.readFileSync(filename)).digest(encoding);
+}
+
+function assertCleanPackage(packed) {
+  const budget = budgets[packed.name];
+  if (!budget) throw new Error(`No package budget for ${packed.name}`);
+  if (packed.entryCount >= budget.entries) throw new Error(`${packed.name} has ${packed.entryCount} entries`);
+  if (packed.size > budget.packed) throw new Error(`${packed.name} has ${packed.size} packed bytes`);
+  if (packed.unpackedSize > budget.unpacked) throw new Error(`${packed.name} has ${packed.unpackedSize} unpacked bytes`);
+  for (const file of packed.files) {
+    const normalized = file.path.split(path.sep).join("/");
+    if (/(?:^|\/)(?:node_modules|\.git|\.cache|\.vite|\.wrangler|coverage)(?:\/|$)/.test(normalized)) {
+      throw new Error(`${packed.name} contains excluded path ${normalized}`);
+    }
+    if (/^templates\/.*\/dist(?:\/|$)/.test(normalized)) {
+      throw new Error(`${packed.name} contains template build output ${normalized}`);
+    }
+    if (file.size > 1_048_576) {
+      throw new Error(`${packed.name} contains unallowlisted large asset ${normalized} (${file.size} bytes)`);
+    }
   }
 }
 
-const rootPkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
-const createVersion = process.env.KOLMO_CREATE_VERSION || rootPkg.version;
-const pubArgs = ["publish", "--access", "public", ...(dryRun ? ["--dry-run"] : [])];
-
-if (!skipMain) {
-  console.log(`\n1/3 Publishing ${rootPkg.name}@${rootPkg.version} from ${repoRoot}...`);
-  run("npm", pubArgs, repoRoot);
+function recordCandidate(packed, destination) {
+  assertCleanPackage(packed);
+  const filename = path.join(destination, packed.filename);
+  if (!fs.existsSync(filename)) throw new Error(`npm pack did not create ${filename}`);
+  return {
+    name: packed.name,
+    version: packed.version,
+    filename: packed.filename,
+    entryCount: packed.entryCount,
+    size: packed.size,
+    unpackedSize: packed.unpackedSize,
+    sha256: digestFile(filename, "sha256", "hex"),
+    integrity: `sha512-${digestFile(filename, "sha512", "base64")}`,
+    files: packed.files.map((file) => ({ path: file.path, size: file.size })),
+  };
 }
 
-for (const [step, pkgName] of [
-  ["2/3", "@pinkaphant/create-kolmo"],
-  ["3/3", "create-kolmo"],
-]) {
+function createPackageManifest(name) {
+  return {
+    name,
+    version: createVersion,
+    description: "Scaffold a @pinkaphant/kolmo 3D physics game in one command (published directly from pinkAphant/Kolmo).",
+    license: rootPkg.license || "MIT",
+    type: "module",
+    engines: rootPkg.engines || { node: ">=22" },
+    bin: { "create-kolmo": "bin/kolmo.mjs" },
+    files: ["bin", "templates", "LICENSE", "README.md"],
+    publishConfig: { access: "public" },
+    repository: rootPkg.repository,
+    keywords: ["kolmo", "khr3", "react-three-fiber", "rapier", "ecctrl", "gamedev", "create"],
+  };
+}
+
+function packCreatePackage(name, destination) {
   const stageDir = fs.mkdtempSync(path.join(os.tmpdir(), "kolmo-create-pkg-"));
   try {
     fs.mkdirSync(path.join(stageDir, "bin"), { recursive: true });
-    fs.copyFileSync(path.join(repoRoot, "bin/kolmo.mjs"), path.join(stageDir, "bin/kolmo.mjs"));
-    fs.cpSync(path.join(repoRoot, "templates"), path.join(stageDir, "templates"), { recursive: true });
-    for (const doc of ["LICENSE", "README.md"]) {
-      const src = path.join(repoRoot, doc);
-      if (fs.existsSync(src)) fs.copyFileSync(src, path.join(stageDir, doc));
+    for (const file of ["kolmo.mjs", "template-files.mjs"]) {
+      fs.copyFileSync(path.join(repoRoot, "bin", file), path.join(stageDir, "bin", file));
     }
-
-    const manifest = {
-      name: pkgName,
-      version: createVersion,
-      description: `Scaffold a @pinkaphant/kolmo 3D physics game in one command (published directly from pinkAphant/Kolmo).`,
-      license: rootPkg.license || "MIT",
-      type: "module",
-      engines: rootPkg.engines || { node: ">=22" },
-      bin: {
-        "create-kolmo": "bin/kolmo.mjs",
-      },
-      files: ["bin", "templates", "LICENSE", "README.md"],
-      publishConfig: { access: "public" },
-      repository: rootPkg.repository,
-      keywords: ["kolmo", "khr3", "react-three-fiber", "rapier", "ecctrl", "gamedev", "create"],
-    };
-    fs.writeFileSync(path.join(stageDir, "package.json"), JSON.stringify(manifest, null, 2) + "\n");
-
-    console.log(`\n${step} Publishing ${pkgName}@${createVersion} directly from Kolmo/templates...`);
-    run("npm", pubArgs, stageDir);
+    copyTemplateTree(path.join(repoRoot, "templates"), path.join(stageDir, "templates"));
+    for (const doc of ["LICENSE", "README.md"]) {
+      const source = path.join(repoRoot, doc);
+      if (fs.existsSync(source)) fs.copyFileSync(source, path.join(stageDir, doc));
+    }
+    fs.writeFileSync(path.join(stageDir, "package.json"), `${JSON.stringify(createPackageManifest(name), null, 2)}\n`);
+    return recordCandidate(packNpmPackage(stageDir, destination), destination);
   } finally {
     fs.rmSync(stageDir, { recursive: true, force: true });
+  }
+}
+
+function sourceCommit() {
+  const result = spawnSync("git", ["rev-parse", "HEAD"], { cwd: repoRoot, encoding: "utf8" });
+  return result.status === 0 ? result.stdout.trim() : null;
+}
+
+function packAll(destination) {
+  fs.mkdirSync(destination, { recursive: true });
+  if (fs.readdirSync(destination).length > 0) throw new Error(`Pack directory must be empty: ${destination}`);
+  const packages = [];
+  if (!skipMain) packages.push(recordCandidate(packNpmPackage(repoRoot, destination), destination));
+  packages.push(packCreatePackage("@pinkaphant/create-kolmo", destination));
+  packages.push(packCreatePackage("create-kolmo", destination));
+  const manifest = { sourceCommit: sourceCommit(), packages };
+  fs.writeFileSync(path.join(destination, manifestFilename), `${JSON.stringify(manifest, null, 2)}\n`);
+  return manifest;
+}
+
+function verifyCandidates(destination) {
+  const manifestPath = path.join(destination, manifestFilename);
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf8"));
+  for (const candidate of manifest.packages) {
+    const filename = path.join(destination, candidate.filename);
+    if (digestFile(filename, "sha256", "hex") !== candidate.sha256) {
+      throw new Error(`Candidate SHA-256 mismatch: ${candidate.filename}`);
+    }
+    if (`sha512-${digestFile(filename, "sha512", "base64")}` !== candidate.integrity) {
+      throw new Error(`Candidate SHA-512 mismatch: ${candidate.filename}`);
+    }
+  }
+  return manifest;
+}
+
+if (!dryRun && !packOnly && !publishCandidates) {
+  console.error("Usage: --dry-run | --pack-only --pack-dir <empty-dir> | --publish-candidates --pack-dir <dir>");
+  process.exit(1);
+}
+if ((packOnly || publishCandidates) && !packDirArg) {
+  console.error("--pack-dir is required for candidate packing or publication");
+  process.exit(1);
+}
+if (dryRun && (packOnly || publishCandidates)) {
+  console.error("--dry-run cannot be combined with candidate packing or publication");
+  process.exit(1);
+}
+
+if (publishCandidates) {
+  const destination = path.resolve(packDirArg);
+  const manifest = verifyCandidates(destination);
+  for (const candidate of manifest.packages) {
+    verifyCandidates(destination);
+    console.log(`Publishing ${candidate.name}@${candidate.version} from ${candidate.filename} (${candidate.sha256})`);
+    runPublish(path.join(destination, candidate.filename));
+  }
+} else if (packOnly) {
+  const destination = path.resolve(packDirArg);
+  const manifest = packAll(destination);
+  console.log(JSON.stringify(manifest.packages.map(({ files, ...candidate }) => candidate), null, 2));
+} else {
+  const destination = fs.mkdtempSync(path.join(os.tmpdir(), "kolmo-release-dry-run-"));
+  try {
+    const manifest = packAll(destination);
+    console.log(JSON.stringify(manifest.packages.map(({ files, ...candidate }) => candidate), null, 2));
+  } finally {
+    fs.rmSync(destination, { recursive: true, force: true });
   }
 }
