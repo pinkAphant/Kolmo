@@ -15,6 +15,7 @@ import { createWorld } from "koota";
 import {
     ACTOR_GROUND_CLEARANCE,
     Actor,
+    ActorTrait,
     PilotLink,
     TransformTrait,
     Vehicle,
@@ -122,6 +123,13 @@ function PostStepCameraHarness({
     }
 
     useFrame((state, dt) => {
+        const actor = play.actorRef.current;
+        const vehicle = world.queryFirst(VehicleTrait)?.get(VehicleTrait)?.handle;
+        const actorBefore = actor ? [actor.currPos.toArray(), actor.currQuat.toArray()] : null;
+        const vehicleBefore = vehicle ? [
+            vehicle.currPos.toArray(), vehicle.currQuat.toArray(),
+            vehicle.bodyYAxis.toArray(), vehicle.bodyZAxis.toArray(),
+        ] : null;
         syncPostStepRigPose({
             world,
             rapierWorld: play.rapierWorldRef.current,
@@ -133,6 +141,16 @@ function PostStepCameraHarness({
             smoothedCamUp: smoothedUp.current,
             cockpitState: cockpitState.current,
         });
+        if (actor && actorBefore) {
+            assert.deepEqual([actor.currPos.toArray(), actor.currQuat.toArray()], actorBefore,
+                "Kolmo camera/pose synchronization must not write ecctrl actor state");
+        }
+        if (vehicle && vehicleBefore) {
+            assert.deepEqual([
+                vehicle.currPos.toArray(), vehicle.currQuat.toArray(),
+                vehicle.bodyYAxis.toArray(), vehicle.bodyZAxis.toArray(),
+            ], vehicleBefore, "Kolmo camera/pose synchronization must not write ecctrl vehicle state");
+        }
     });
     return null;
 }
@@ -311,10 +329,12 @@ test("walk -> click-to-look -> board -> drive -> exit integration on garage CAD 
         const expectedSeat = new THREE.Vector3(...vTrait.seatOffset)
             .applyQuaternion(new THREE.Quaternion(vehRotAfterDrive.x, vehRotAfterDrive.y, vehRotAfterDrive.z, vehRotAfterDrive.w))
             .add(new THREE.Vector3(vehAfterDrive.x, vehAfterDrive.y, vehAfterDrive.z));
+        const seatedActor = world.queryFirst(ActorTrait)!;
+        const seatedTransform = seatedActor.get(TransformTrait)!;
         const seatLagM = Math.hypot(
-            actor.currPos.x - expectedSeat.x,
-            actor.currPos.y - expectedSeat.y,
-            actor.currPos.z - expectedSeat.z,
+            seatedTransform.x - expectedSeat.x,
+            seatedTransform.y - expectedSeat.y,
+            seatedTransform.z - expectedSeat.z,
         );
         assert.ok(seatLagM < 1e-6, `Cockpit seat lagged post-step chassis by ${seatLagM} m (expected 0.000 m)`);
 
