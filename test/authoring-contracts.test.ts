@@ -59,7 +59,7 @@ const validManifest: AssetManifest = {
     capabilities: ["drivable", "buoyant", "boardable", "articulated"],
     maker: { id: "studio.harbor", version: "1.2.0" },
     compiler: { id: "kolmo.glb-compiler", version: "0.25.8" },
-    engine: { name: "@pinkaphant/kolmo", minVersion: "0.25.0", maxVersion: "0.25.9" },
+    engine: { name: "@pinkaphant/kolmo", minVersion: "0.25.0", maxVersion: "0.25.10" },
     source: {
         recipe: {
             generator: "harbor-cad",

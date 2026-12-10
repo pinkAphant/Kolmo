@@ -34,7 +34,7 @@ function validManifest(): AssetManifest {
         capabilities: [],
         maker: { id: "kolmo.tests", version: "1.0.0" },
         compiler: { id: "kolmo.test-compiler", version: "1.0.0" },
-        engine: { name: "@pinkaphant/kolmo", minVersion: "0.25.0", maxVersion: "0.25.9" },
+        engine: { name: "@pinkaphant/kolmo", minVersion: "0.25.0", maxVersion: "0.25.10" },
         source: { recipe: { primitive: "cube", sizeM: 1 }, blobs: [] },
         artifacts: {
             glb: {
@@ -145,7 +145,7 @@ test("engine min/max compatibility uses the actual Kolmo version and semver prer
     const minimumStub = stubFetch(newerMinimum);
     await assert.rejects(
         () => loadVaultManifestGlbBundle(manifestKey, { baseUrl, fetch: minimumStub.fetchFn }),
-        /requires @pinkaphant\/kolmo >= 2\.0\.4-beta\.18; actual version is 0\.25\.9/,
+        /requires @pinkaphant\/kolmo >= 2\.0\.4-beta\.18; actual version is 0\.25\.10/,
     );
 
     const prereleaseMaximum = validManifest();
@@ -153,7 +153,7 @@ test("engine min/max compatibility uses the actual Kolmo version and semver prer
     const maximumStub = stubFetch(prereleaseMaximum);
     await assert.rejects(
         () => loadVaultManifestGlbBundle(manifestKey, { baseUrl, fetch: maximumStub.fetchFn }),
-        /requires @pinkaphant\/kolmo <= 0\.25\.8-beta\.18; actual version is 0\.25\.9/,
+        /requires @pinkaphant\/kolmo <= 0\.25\.8-beta\.18; actual version is 0\.25\.10/,
     );
 });
 

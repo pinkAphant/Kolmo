@@ -14,7 +14,7 @@ Repos sit side by side under `~/Documents/GitHub`. Kolmo is the product. The oth
 | Roads | `@khr3/roads@0.1.4` | Ribbons. Mile High uses this. |
 | World sim pieces | `@khr3/world@0.2.1` | Heightfield, water, zones. The playable world app is `threejs-khr-world`, not this package. |
 | Props | `@khr3/assets@0.2.10` | R2 vault client and GLB CDN. |
-| Game | `@pinkaphant/kolmo@0.25.9` | Koota ECS, SI gate, Toolgun, WebMCP, six templates, damage/decals. |
+| Game | `@pinkaphant/kolmo@0.25.10` | Koota ECS, SI gate, Toolgun, WebMCP, six templates, damage/decals. |
 
 `@khr3/vehicles` (`khr3-cars`) `0.1.1` did not publish. Do not depend on it.
 
@@ -46,7 +46,7 @@ const bundle = compileKolmogorovRecipeBundle("beige-bugatti");
 
 A block of city is `<Settlement batches={...} hingedDoors />` (`Kolmo/src/Settlement.tsx`). Pieces are the C12 kit from `@khr3/c12` through `Kolmo/src/world.ts`: `FoundationSquare`, `Wall`, `Doorway`, `DoorLeaf`, `Floor`, `Roof`, `Stairs`. The house workbench (`threejs-khr-house/src/engine/houseRecipes.ts`) only places those same `@khr3/c12` pieces and saves a GLB. It is not a second architecture system.
 
-`threejs-khr-world` already consumes the engine: `src/core/worldAssetLoader.ts` calls `compileKolmogorovCarBundle`. Leave that app as the island scene. Point it at `@pinkaphant/kolmo@0.25.9`.
+`threejs-khr-world` already consumes the engine: `src/core/worldAssetLoader.ts` calls `compileKolmogorovCarBundle`. Leave that app as the island scene. Point it at `@pinkaphant/kolmo@0.25.10`.
 
 ## Spawn
 
@@ -79,7 +79,7 @@ Python `sand3d` programs compile to Khronos-valid GLBs (real door joints, implic
 
 ## Versions Kolmo is on
 
-`Kolmo/package.json` `@0.25.9`: ecctrl `2.0.4-beta.18`, core `^0.3.3`, c12 `^0.4.2`, roads `^0.1.4`, world `^0.2.1`, assets `^0.2.10`.
+`Kolmo/package.json` `@0.25.10`: ecctrl `2.0.4-beta.18`, core `^0.3.3`, c12 `^0.4.2`, roads `^0.1.4`, world `^0.2.1`, assets `^0.2.10`.
 
 ## Do not
 

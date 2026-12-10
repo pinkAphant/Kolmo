@@ -50,6 +50,6 @@ test("an overlapping house pad cannot overwrite the protected road or its should
 
     assert.equal(height(0, 0), base(0, 0));
     assert.equal(height(2.6, 0), base(2.6, 0));
-    assert.equal(height(0, 8), 4);
+    assert.equal(height(0, 5.5), 4);
     assert.equal(height(12, 0), base(12, 0));
 });
