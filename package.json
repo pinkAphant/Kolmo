@@ -60,6 +60,10 @@
       "types": "./dist/replay/index.d.ts",
       "import": "./dist/replay.js"
     },
+    "./remix": {
+      "types": "./dist/remix.d.ts",
+      "import": "./dist/remix.js"
+    },
     "./shatter": {
       "types": "./dist/shatter.d.ts",
       "import": "./dist/shatter.js"

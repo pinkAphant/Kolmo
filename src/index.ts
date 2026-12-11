@@ -54,6 +54,7 @@ export {
     type VehicleTraitData,
 } from "./ecs/index.ts";
 export { KolmoSceneReplay, sanitizeTrackNodeName } from "./replay/index.ts";
+export { remix, remixGlb, RemixRecipeSchema, type RemixRecipe } from "./remix.ts";
 export { KOLMO_SINGLETON_DEDUPE, kolmoMcpBridgePlugin } from "./vite.ts";
 export { Game, type GameProps } from "./Game.tsx";
 export { TouchControls, type TouchControlsProps } from "./TouchControls.tsx";

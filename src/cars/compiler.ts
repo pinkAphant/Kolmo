@@ -416,10 +416,12 @@ function stripTransientCadAttributesForExport(root: THREE.Object3D): void {
  * carrying `KHR_physics_rigid_bodies`, `KHR_implicit_shapes`, `OMI_vehicle_wheel`, and `OMI_vehicle_thruster`.
  */
 export async function exportKolmogorovCarGlb(
-    gene: number,
+    source: number | CarRecipe,
     options: CompileKolmogorovCarOptions = {},
 ): Promise<Uint8Array> {
-    const bundle = compileKolmogorovCarBundle(gene, options);
+    const bundle = typeof source === "number"
+        ? compileKolmogorovCarBundle(source, options)
+        : compileKolmogorovRecipeBundle(source, options);
     stripTransientCadAttributesForExport(bundle.scene);
 
     const usedNames = new Set<string>();
@@ -561,6 +563,12 @@ export async function exportKolmogorovCarGlb(
 
     const bytes = await exportKhrGlb(bundle.scene, exportNodes, {
         tune: bundle.tune,
+        kolmogorovGene: bundle.scene.userData.kolmogorovGene,
+        kolmogorovArchetype: bundle.scene.userData.kolmogorovArchetype,
+        ikSockets: bundle.sockets,
+        ...(bundle.scene.userData.kolmogorovTuneByte !== undefined
+            ? { kolmogorovTuneByte: bundle.scene.userData.kolmogorovTuneByte }
+            : {}),
         ...(bundle.droneTune ? { droneTune: bundle.droneTune } : {}),
         ...(bundle.flightTune ? { flightTune: bundle.flightTune } : {}),
     });

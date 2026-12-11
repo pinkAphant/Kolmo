@@ -22,6 +22,7 @@ export default defineConfig({
         "mcp-server": "src/mcp/server.ts",
         radar: "src/radar.ts",
         replay: "src/replay/index.ts",
+        remix: "src/remix.ts",
         shatter: "src/shatter.ts",
         suika: "src/suika.tsx",
         vault: "src/vault/index.ts",
