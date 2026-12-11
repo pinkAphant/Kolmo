@@ -16,7 +16,6 @@
     "@khr3/c12": "^0.4.2",
     "@khr3/core": "^0.3.3",
     "@khr3/roads": "^0.1.4",
-    "@khr3/world": "0.2.1",
     "@pinkaphant/ecctrl": "2.0.4-beta.18",
     "@pinkaphant/kolmo": "^0.25.11",
     "@react-three/drei": "^10.7.7",
