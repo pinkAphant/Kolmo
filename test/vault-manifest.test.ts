@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { test } from "node:test";
 import * as THREE from "three";
+import packageJson from "../package.json" with { type: "json" };
 import { disposeKhrBundle, ensureHeadlessFileReader, exportKhrGlb } from "@khr3/core";
 import { ASSET_DOCUMENT_SCHEMA_ID, ASSET_MANIFEST_SCHEMA_ID, type AssetDocument, type AssetManifest } from "../src/authoring/index.ts";
 import { loadAssetDocumentGlbBundle, loadVaultManifestGlbBundle } from "../src/vault/index.ts";
@@ -24,6 +25,9 @@ const manifestKey = "manifests/cube.json";
 const manifestUrl = `${baseUrl}/assets/${manifestKey}`;
 const artifactUrl = `${baseUrl}/assets/props/cube.glb`;
 
+const currentVersion = packageJson.version;
+const currentVersionPattern = currentVersion.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
 function validManifest(): AssetManifest {
     return {
         schema: ASSET_MANIFEST_SCHEMA_ID,
@@ -34,7 +38,7 @@ function validManifest(): AssetManifest {
         capabilities: [],
         maker: { id: "kolmo.tests", version: "1.0.0" },
         compiler: { id: "kolmo.test-compiler", version: "1.0.0" },
-        engine: { name: "@pinkaphant/kolmo", minVersion: "0.25.0", maxVersion: "0.25.10" },
+        engine: { name: "@pinkaphant/kolmo", minVersion: "0.25.0", maxVersion: packageJson.version },
         source: { recipe: { primitive: "cube", sizeM: 1 }, blobs: [] },
         artifacts: {
             glb: {
@@ -145,7 +149,7 @@ test("engine min/max compatibility uses the actual Kolmo version and semver prer
     const minimumStub = stubFetch(newerMinimum);
     await assert.rejects(
         () => loadVaultManifestGlbBundle(manifestKey, { baseUrl, fetch: minimumStub.fetchFn }),
-        /requires @pinkaphant\/kolmo >= 2\.0\.4-beta\.18; actual version is 0\.25\.10/,
+        new RegExp(`requires @pinkaphant/kolmo >= 2\\.0\\.4-beta\\.18; actual version is ${currentVersionPattern}`),
     );
 
     const prereleaseMaximum = validManifest();
@@ -153,7 +157,7 @@ test("engine min/max compatibility uses the actual Kolmo version and semver prer
     const maximumStub = stubFetch(prereleaseMaximum);
     await assert.rejects(
         () => loadVaultManifestGlbBundle(manifestKey, { baseUrl, fetch: maximumStub.fetchFn }),
-        /requires @pinkaphant\/kolmo <= 0\.25\.8-beta\.18; actual version is 0\.25\.10/,
+        new RegExp(`requires @pinkaphant/kolmo <= 0\\.25\\.8-beta\\.18; actual version is ${currentVersionPattern}`),
     );
 });
 

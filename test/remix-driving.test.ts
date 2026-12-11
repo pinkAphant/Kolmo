@@ -60,12 +60,6 @@ test("a remixed hunter-green extended-cab truck drives forward on the production
                 vehicle.setMovement({ forward: true, brake: false });
                 await renderer!.advanceFrames(1, DT);
             });
-            if ((tick + 1) % 30 === 0) {
-                const point = vehicle.body.translation();
-                const speed = vehicle.body.linvel();
-                const rotation = vehicle.body.rotation();
-                console.log("remix-drive", tick + 1, point, speed, rotation);
-            }
         }
 
         const end = vehicle.body.translation();

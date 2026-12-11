@@ -50,6 +50,11 @@ test("remixGlb round-trips the same pickup through loadKhrGlb", async () => {
         assert.ok(loaded.totalDynamicMass > 500);
         assert.ok(loaded.bodies.some((body) => body.joint?.role === "door_fl"));
         assert.ok(loaded.sockets.driverSeat);
+        for (const body of loaded.bodies) {
+            for (const collider of body.colliders) {
+                assert.equal(collider.collisionGroups, undefined, `${body.nodeName} baked a vehicle-local interaction group into the GLB`);
+            }
+        }
     } finally {
         disposeKhrBundle(loaded);
     }
