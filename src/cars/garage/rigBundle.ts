@@ -2,6 +2,8 @@ import * as THREE from 'three';
 import {
   ATTACHED_PANEL_INTERACTION_GROUPS,
   assertSceneIdentityWorldScale,
+  computeRelativePose,
+  extractMeshColliderShape,
   disposeKhrBundle,
   resolveBodyMassFromColliders,
   type EcctrlPropellerTag,
@@ -15,6 +17,7 @@ import { solveWheelLoads } from '@khr3/core/vehicle';
 import type { CarConfigType } from '@pinkaphant/ecctrl/vehicle';
 import type { KhrJointSpec } from './vehicleSpecs.ts';
 import type { BuiltVehicleRig } from './vehicleBuilder.ts';
+import { ownedPieceMeshes } from './physicalPieces.ts';
 import {
   ENGINE_TORQUE_CURVE,
   PACEJKA_LAT_SLIP_CURVE,
@@ -100,10 +103,6 @@ function buildCarTune(rig: BuiltVehicleRig): Partial<CarConfigType> | undefined 
 }
 
 export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): KhrAssetBundle {
-  if (rig.chassisColliders.length === 0) {
-    throw new Error(`rigToKhrBundle: chassis "${rig.chassisGroup.name || rig.root.name}" has no physical colliders`);
-  }
-
   const scene = consumeRigRoot ? rig.root : rig.root.clone(true);
   if (!consumeRigRoot) {
     const matMap = new Map<THREE.Material, THREE.Material>();
@@ -148,22 +147,20 @@ export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): Kh
   if (!chassisTarget.name) chassisTarget.name = 'Chassis';
 
   const claimed = new Set<string>([chassisTarget.name]);
-  const eulerScratch = new THREE.Euler();
-  const quatScratch = new THREE.Quaternion();
 
-  const chassisColliders: KhrColliderSpec[] = rig.chassisColliders.map((col) => {
-    if (col.rotation) quatScratch.setFromEuler(eulerScratch.set(col.rotation[0], col.rotation[1], col.rotation[2]));
-    else quatScratch.identity();
-    return {
-      shape: { type: 'box', size: [col.size[0], col.size[1], col.size[2]] },
-      localPosition: [col.center[0], col.center[1], col.center[2]],
-      localQuaternion: [quatScratch.x, quatScratch.y, quatScratch.z, quatScratch.w],
+  const bodyNames = new Set([chassisTarget.name, ...rig.joints.map((j) => j.nodeName), ...rig.wheels.map((w) => w.name), ...rig.thrusters.map((t) => t.name)]);
+  const isOtherBody = (o: THREE.Object3D) => bodyNames.has(o.name);
+  const pieceColliders = (body: THREE.Object3D, collisionGroups?: number): KhrColliderSpec[] =>
+    ownedPieceMeshes(body, isOtherBody).map((mesh) => ({
+      shape: extractMeshColliderShape(mesh, mesh.name, true),
+      ...computeRelativePose(body, mesh),
       friction: VEHICLE_COL_PROPS.friction,
       staticFriction: VEHICLE_COL_PROPS.friction,
       dynamicFriction: VEHICLE_COL_PROPS.friction,
       restitution: VEHICLE_COL_PROPS.restitution,
-    };
-  });
+      ...(collisionGroups === undefined ? {} : { collisionGroups }),
+    }));
+  const chassisColliders = pieceColliders(chassisTarget);
 
   chassisTarget.getWorldPosition(wp);
   chassisTarget.getWorldQuaternion(wq);
@@ -204,22 +201,11 @@ export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): Kh
   for (const j of rig.joints) {
     const jObj = objByName.get(j.nodeName);
     if (!jObj || claimed.has(j.nodeName)) continue;
-    const bounds = jointBounds.get(j.nodeName);
-    const size = j.colliderSize ?? bounds?.size;
-    if (!size) continue;
+    const colliders = pieceColliders(jObj, ATTACHED_PANEL_INTERACTION_GROUPS);
+    if (!colliders.length) continue;
     claimed.add(j.nodeName);
-
+    const bounds = jointBounds.get(j.nodeName);
     const center: [number, number, number] = bounds ? [bounds.center[0], bounds.center[1], bounds.center[2]] : [0, 0, 0];
-    const colSpec: KhrColliderSpec = {
-      shape: { type: 'box', size: [size[0], size[1], size[2]] },
-      localPosition: center,
-      localQuaternion: [0, 0, 0, 1],
-      friction: VEHICLE_COL_PROPS.friction,
-      staticFriction: VEHICLE_COL_PROPS.friction,
-      dynamicFriction: VEHICLE_COL_PROPS.friction,
-      restitution: VEHICLE_COL_PROPS.restitution,
-      collisionGroups: ATTACHED_PANEL_INTERACTION_GROUPS,
-    };
 
     const connObj = objByName.get(j.connectedNodeName) ?? chassisTarget;
     const connName = objByName.has(j.connectedNodeName) ? j.connectedNodeName : chassisTarget.name;
@@ -244,7 +230,7 @@ export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): Kh
           damping: j.damping,
         };
 
-    const solvedJointBody = resolveBodyMassFromColliders([colSpec], j.massKg, center, null, j.nodeName);
+    const solvedJointBody = resolveBodyMassFromColliders(colliders, j.massKg, center, null, j.nodeName);
 
     bodies.push({
       nodeName: j.nodeName,
@@ -259,7 +245,7 @@ export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): Kh
       inertiaOrientation: solvedJointBody.inertiaOrientation,
       localPosition: [wp.x, wp.y, wp.z],
       localQuaternion: [wq.x, wq.y, wq.z, wq.w],
-      colliders: [colSpec],
+      colliders,
       joint: {
         index: jointIndex++,
         nodeName: j.nodeName,

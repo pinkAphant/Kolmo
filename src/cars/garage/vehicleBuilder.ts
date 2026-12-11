@@ -9,7 +9,6 @@ import {
 import {
   ARCHETYPE_SPECS,
   type ArchetypeSpec,
-  type ChassisColliderBox,
   type CustomShapePartSpec,
   type EcctrlPropellerMeta,
   type EcctrlWheelMeta,
@@ -53,7 +52,6 @@ export interface BuiltVehicleRig {
   engineHp: number;
   chassisBoxSize: [number, number, number];
   chassisBoxCenter: [number, number, number];
-  chassisColliders: ChassisColliderBox[];
   ikDots: { name: string; position: [number, number, number]; color: number }[];
   carConfig?: Partial<CarConfigType>;
   dispose: () => void;
@@ -473,68 +471,8 @@ export function buildProceduralVehicle(
   }));
   const { wheels, thrusters } = buildWheelsAndThrusters(ctx, mass.centerOfMass[1]);
 
-  // Compound KHR / Rapier chassis colliders
-  const { W, L, wheelR, floorY, beltY, yNoseBelt, roofY, zFront, zCowl, zRoofFront, zRoofRear, zCabBack, zRear, xOut, xSeam, xRoofOut, xWellIn, axlesZ } = grid;
-  const colBotY = floorY;
+  const { W, L, roofY, floorY } = grid;
   const fullBodyColW = r3(W * 0.96 + ctx.flareExtraW);
-  const coreFrontZ = Math.min(zFront - 0.12, axlesZ[0]! + wheelR * 0.55);
-  const coreRearZ = Math.max(zRear + 0.12, axlesZ[axlesZ.length - 1]! - wheelR * 0.55);
-  const coreH = Math.max(0.18, beltY - colBotY);
-  const frontClipSpanZ = Math.max(0.24, zFront - zCowl);
-  const chassisColliders: ChassisColliderBox[] = [
-    {
-      name: 'Chassis_Col_Underbody',
-      size: [r3(xWellIn * 2), r3(coreH * 0.65), r3(Math.max(0.5, coreFrontZ - coreRearZ))],
-      center: [0, r3(colBotY + coreH * 0.325), r3((coreFrontZ + coreRearZ) * 0.5)],
-    },
-    {
-      name: 'Chassis_Col_FrontClip',
-      size: [fullBodyColW, r3(Math.max(0.18, yNoseBelt - (colBotY + 0.08))), r3(frontClipSpanZ)],
-      center: [0, r3((colBotY + 0.08 + yNoseBelt) * 0.5), r3(zFront - frontClipSpanZ * 0.5)],
-    },
-    {
-      name: 'Chassis_Col_Cab',
-      size: [r3(xRoofOut * 1.96), r3(Math.max(0.28, roofY - beltY)), r3(Math.max(0.32, zCowl - zCabBack - 0.08))],
-      center: [0, r3((beltY + roofY) * 0.5), r3((zRoofFront + zRoofRear) * 0.5)],
-    },
-  ];
-
-  const bedFloorY = floorY + ctx.floorT;
-  if (ctx.isPickup) {
-    const railOuterX = xOut + ctx.flarePerSideM;
-    const railW = Math.max(0.1, railOuterX - xSeam + 0.04);
-    const railH = Math.max(0.16, beltY - bedFloorY);
-    const bedSpan = Math.max(0.3, zCabBack - zRear);
-    const bedCenterZ = r3(zRear + bedSpan * 0.5);
-    chassisColliders.push(
-      {
-        name: 'Chassis_Col_BedFloor',
-        size: [fullBodyColW, r3(ctx.floorT), r3(bedSpan)],
-        center: [0, r3(floorY + ctx.floorT * 0.5), bedCenterZ],
-      },
-      {
-        name: 'Chassis_Col_BedRailL',
-        size: [r3(railW), r3(railH), r3(bedSpan)],
-        center: [r3(railOuterX - railW * 0.5), r3(bedFloorY + railH * 0.5), bedCenterZ],
-      },
-      {
-        name: 'Chassis_Col_BedRailR',
-        size: [r3(railW), r3(railH), r3(bedSpan)],
-        center: [r3(-(railOuterX - railW * 0.5)), r3(bedFloorY + railH * 0.5), bedCenterZ],
-      },
-    );
-  } else {
-    const trunkTopY = beltY - ctx.wallT;
-    const trunkBotY = Math.min(bedFloorY, trunkTopY - 0.16);
-    const trunkH = Math.max(0.16, trunkTopY - trunkBotY);
-    const trunkSpan = Math.max(0.3, zCabBack - zRear);
-    const trunkCenterZ = r3(zRear + trunkSpan * 0.5);
-    chassisColliders.push({
-      name: 'Chassis_Col_Trunk',
-      size: [fullBodyColW, r3(trunkH), r3(trunkSpan)],
-      center: [0, r3(trunkBotY + trunkH * 0.5), trunkCenterZ],
-    });
-  }
 
   const tuned = applyKolmogorovTuneToRig(loadout.tune, spec.engineHp, wheels);
 
@@ -547,9 +485,8 @@ export function buildProceduralVehicle(
     thrusters,
     mass,
     engineHp: tuned.engineHp,
-    chassisBoxSize: [fullBodyColW, r3(roofY - colBotY), r3(L + ctx.bumperDepthM * 2)],
-    chassisBoxCenter: [0, r3((roofY + colBotY) * 0.5), 0],
-    chassisColliders,
+    chassisBoxSize: [fullBodyColW, r3(roofY - floorY), r3(L + ctx.bumperDepthM * 2)],
+    chassisBoxCenter: [0, r3((roofY + floorY) * 0.5), 0],
     ikDots: ctx.ikDots,
     carConfig: tuned.carConfig,
     dispose: () => disposeObjectTree(ctx.root),

@@ -14,6 +14,7 @@ export default defineConfig({
         index: "src/index.ts",
         autorig: "src/autorig.ts",
         authoring: "src/authoring/index.ts",
+        cad: "src/cad/index.ts",
         cars: "src/cars/index.ts",
         decals: "src/decals.ts",
         ecs: "src/ecs/index.ts",

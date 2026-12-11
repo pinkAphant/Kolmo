@@ -3,7 +3,6 @@ import { exportKhrGlb, loadKhrGlb, type EcctrlWheelTag, type KhrExportNodeSpec }
 import { solveWheelLoads } from '@khr3/core/vehicle';
 import type { CarConfigType } from '@pinkaphant/ecctrl/vehicle';
 import type {
-  ChassisColliderBox,
   CustomShapePartSpec,
   EcctrlPropellerMeta,
   EcctrlWheelMeta,
@@ -13,6 +12,7 @@ import type {
   MassSummary,
 } from './vehicleSpecs.ts';
 import { buildCustomShapeMesh, type BuiltVehicleRig } from './vehicleBuilder.ts';
+import { ownedPieceMeshes } from './physicalPieces.ts';
 import {
   ENGINE_TORQUE_CURVE,
   PACEJKA_LAT_SLIP_CURVE,
@@ -129,7 +129,6 @@ function buildEcctrlSceneTune(rig: BuiltVehicleRig): EcctrlSceneExtrasTune {
 function buildKhrSpecsForVehicle(
   root: THREE.Object3D,
   chassisName: string,
-  chassisColliders: readonly ChassisColliderBox[],
   joints: readonly KhrJointSpec[],
   mass: MassSummary,
   jointBounds: ReadonlyMap<string, LocalBounds>,
@@ -155,39 +154,25 @@ function buildKhrSpecsForVehicle(
     },
   ];
 
-  for (let i = 0; i < chassisColliders.length; i++) {
-    const col = chassisColliders[i];
-    let colName = col.name || `${chassisTarget.name}_Col_${i}`;
-    while (claimed.has(colName) || objByName.has(colName)) colName += `_${i}`;
-    claimed.add(colName);
-
-    const colNode = new THREE.Object3D();
-    colNode.name = colName;
-    colNode.position.set(col.center[0], col.center[1], col.center[2]);
-    if (col.rotation) colNode.rotation.set(col.rotation[0], col.rotation[1], col.rotation[2]);
-    chassisTarget.add(colNode);
-
-    specs.push({
-      nodeName: colName,
-      collider: { shape: { type: 'box', size: col.size }, ...VEHICLE_COL_PROPS },
+  const bodyNames = new Set([chassisTarget.name, ...joints.map((j) => j.nodeName), ...wheelByName.keys(), ...thrusterByName.keys()]);
+  const pieceSpecs = (body: THREE.Object3D): KhrExportNodeSpec[] =>
+    ownedPieceMeshes(body, (o) => bodyNames.has(o.name)).map((mesh) => {
+      let name = mesh.name || `${body.name}_Piece`;
+      for (let n = 2; claimed.has(name) || (objByName.get(name) ?? mesh) !== mesh; n++) name = `${mesh.name || `${body.name}_Piece`}_${n}`;
+      mesh.name = name;
+      claimed.add(name);
+      return { nodeName: name, collider: { meshNodeName: name, convexHull: true, ...VEHICLE_COL_PROPS } };
     });
-  }
+  specs.push(...pieceSpecs(chassisTarget));
 
   for (const j of joints) {
     const jObj = objByName.get(j.nodeName);
     if (!jObj || claimed.has(j.nodeName)) continue;
     claimed.add(j.nodeName);
 
-    const bounds = jointBounds.get(j.nodeName);
-    const size = j.colliderSize ?? bounds?.size;
-    if (!size) continue;
-    const center = bounds?.center ?? [0, 0, 0];
-
-    const colNode = new THREE.Object3D();
-    colNode.name = `${j.nodeName}_Col`;
-    colNode.position.set(center[0], center[1], center[2]);
-    jObj.add(colNode);
-    claimed.add(colNode.name);
+    const pieces = pieceSpecs(jObj);
+    if (!pieces.length) continue;
+    const center = jointBounds.get(j.nodeName)?.center ?? [0, 0, 0];
 
     const jointSpec: NonNullable<KhrExportNodeSpec['joint']> =
       j.kind === 'fixed'
@@ -210,10 +195,7 @@ function buildKhrSpecsForVehicle(
           ...(j.breakawayImpulseNs > 0 ? { breakaway: { breakImpulseNs: j.breakawayImpulseNs } } : {}),
         },
       },
-      {
-        nodeName: colNode.name,
-        collider: { shape: { type: 'box', size }, ...VEHICLE_COL_PROPS },
-      }
+      ...pieces,
     );
   }
 
@@ -349,7 +331,6 @@ function validateRawJointReferences(buffer: ArrayBuffer): string[] {
 export async function validateKhrBuffer(
   buffer: ArrayBuffer,
   rig: BuiltVehicleRig,
-  sourceColliders: readonly ChassisColliderBox[],
   sceneTune: EcctrlSceneExtrasTune,
   forwardAxis: ExportForwardAxis = '+Z'
 ): Promise<GlbValidationReport> {
@@ -378,10 +359,7 @@ export async function validateKhrBuffer(
         if (!finiteArray(collider.localPosition, 3) || !finiteArray(collider.localQuaternion, 4)) {
           errors.push(`${label} collider ${i} has a non-finite transform`);
         }
-        const shape = collider.shape;
-        if (shape.type === 'box' && (!finiteArray(shape.size, 3) || shape.size.some((n) => n <= 0))) {
-          errors.push(`${label} collider ${i} has invalid box dimensions`);
-        }
+        if (collider.shape.type !== 'convexHull') errors.push(`${label} collider ${i} expected convexHull, got ${collider.shape.type}`);
       }
     }
 
@@ -389,24 +367,6 @@ export async function validateKhrBuffer(
       if (!near(chassis.mass, rig.mass.chassisMassKg)) errors.push(`Chassis mass expected ${rig.mass.chassisMassKg}, got ${chassis.mass}`);
       for (let i = 0; i < 3; i++) {
         if (!near(chassis.centerOfMass[i], rig.mass.centerOfMass[i])) errors.push(`Chassis centerOfMass[${i}] does not match source`);
-      }
-      if (chassis.colliders.length !== sourceColliders.length) {
-        errors.push(`Chassis collider count expected ${sourceColliders.length}, got ${chassis.colliders.length}`);
-      }
-      for (let i = 0; i < Math.min(chassis.colliders.length, sourceColliders.length); i++) {
-        const actual = chassis.colliders[i];
-        const expected = sourceColliders[i];
-        if (actual.shape.type !== 'box') {
-          errors.push(`Chassis collider "${expected.name}" expected box, got ${actual.shape.type}`);
-          continue;
-        }
-        for (let axis = 0; axis < 3; axis++) {
-          if (!near(actual.shape.size[axis], expected.size[axis])) errors.push(`Chassis collider "${expected.name}" size[${axis}] does not match source`);
-          if (!near(actual.localPosition[axis], expected.center[axis])) errors.push(`Chassis collider "${expected.name}" center[${axis}] does not match source`);
-        }
-        const expectedQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(...(expected.rotation ?? [0, 0, 0])));
-        const actualQ = new THREE.Quaternion(...actual.localQuaternion);
-        if (Math.abs(actualQ.dot(expectedQ)) < 1 - 1e-5) errors.push(`Chassis collider "${expected.name}" rotation does not match source`);
       }
     }
 
@@ -575,15 +535,10 @@ export async function exportVehicleGlb(
   const tempGeos = bakeFlatNormalsForExport(clone);
   try {
     const jointBounds = measureJointBounds(clone, rig.joints);
-    if (rig.chassisColliders.length === 0) {
-      throw new Error(`exportVehicleGlb: chassis "${rig.chassisGroup.name || rig.root.name}" has no physical colliders`);
-    }
-    const colliders: readonly ChassisColliderBox[] = rig.chassisColliders;
     const sceneTune = buildEcctrlSceneTune(rig);
     const specs = buildKhrSpecsForVehicle(
       clone,
       'Chassis',
-      colliders,
       rig.joints,
       rig.mass,
       jointBounds,
@@ -600,7 +555,7 @@ export async function exportVehicleGlb(
       const rawErrors = validateRawJointReferences(buffer);
       return { buffer, validation: { valid: rawErrors.length === 0, errors: rawErrors } };
     }
-    return { buffer, validation: await validateKhrBuffer(buffer, rig, colliders, sceneTune, forwardAxis) };
+    return { buffer, validation: await validateKhrBuffer(buffer, rig, sceneTune, forwardAxis) };
   } finally {
     for (const g of tempGeos) g.dispose();
   }
@@ -613,16 +568,13 @@ export async function exportStandaloneShapeGlb(spec: CustomShapePartSpec): Promi
   root.add(mesh);
   const tempGeos = bakeFlatNormalsForExport(root);
   try {
-    mesh.geometry.computeBoundingBox();
-    const sz = new THREE.Vector3();
-    mesh.geometry.boundingBox?.getSize(sz);
     return await exportKhrGlb(root, [
       {
         nodeName: root.name,
         motion: { mass: 12, centerOfMass: [0, 0, 0] },
-        collider: { shape: { type: 'box', size: [Math.max(0.04, sz.x), Math.max(0.04, sz.y), Math.max(0.04, sz.z)] }, ...VEHICLE_COL_PROPS },
         extras: { role: spec.role },
       },
+      { nodeName: mesh.name, collider: { meshNodeName: mesh.name, convexHull: true, ...VEHICLE_COL_PROPS } },
     ]);
   } finally {
     for (const g of tempGeos) g.dispose();

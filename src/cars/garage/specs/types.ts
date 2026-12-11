@@ -106,13 +106,6 @@ export interface VehicleLoadout {
   tune?: KolmogorovDriveTune;
 }
 
-export interface ChassisColliderBox {
-  name: string;
-  size: [number, number, number];
-  center: [number, number, number];
-  rotation?: [number, number, number];
-}
-
 export interface KhrJointSpec {
   nodeName: string;
   connectedNodeName: string;

@@ -1,7 +1,6 @@
 import * as THREE from 'three';
+import type { Vec2, Vec3 } from './types.ts';
 
-export type Vec2 = readonly [number, number];
-export type Vec3 = readonly [number, number, number];
 export type TriOrQuad3D = readonly [Vec3, Vec3, Vec3] | readonly [Vec3, Vec3, Vec3, Vec3];
 
 export interface PlaneBasis3D {

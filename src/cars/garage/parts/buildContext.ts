@@ -434,6 +434,7 @@ export function createVehicleBuildContext(params: {
     }
     const mesh = new THREE.Mesh(geo, material);
     mesh.name = meshName;
+    mesh.userData.hullPanel = panelId;
     mesh.castShadow = !isGlass;
     mesh.receiveShadow = true;
     return mesh;
@@ -457,6 +458,7 @@ export function createVehicleBuildContext(params: {
     });
     const mesh = new THREE.Mesh(geo, mats.glass);
     mesh.name = meshName;
+    mesh.userData.hullPanel = panelId;
     mesh.castShadow = false;
     mesh.receiveShadow = true;
     return mesh;

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ChassisColliderBox, MassSummary } from './vehicleSpecs.ts';
+import type { MassSummary } from './vehicleSpecs.ts';
 
 export interface PartMassItem {
   massKg: number;
@@ -24,7 +24,6 @@ export interface MassIntegrationOptions {
   densityKgPerM3?: number;
 }
 
-const MIN_COLLIDER_EXTENT_M = 1e-4;
 
 export function disposeObjectTree(obj: THREE.Object3D | null): void {
   if (!obj) return;
@@ -276,66 +275,4 @@ export function measureMeshMassProperties(
 /** Center of one assigned mass bucket in `root` local space. */
 export function volumeCentroid(obj: THREE.Object3D, root: THREE.Object3D): [number, number, number] | null {
   return integrateObjectMassProperties(obj, root)?.center ?? null;
-}
-
-/**
- * Conservative compound collision boxes. Every eligible mesh contributes one exact
- * root-space AABB measured from every vertex; no stride sampling or shrink factors
- * are used. Articulated and wheel subtrees are excluded only by the explicit callback.
- */
-export function buildCompoundCollidersFromObject(
-  chassisRoot: THREE.Object3D,
-  _maxWheelR: number,
-  skipSubtree?: (obj: THREE.Object3D) => boolean
-): ChassisColliderBox[] {
-  chassisRoot.updateWorldMatrix(true, true);
-  const invRoot = chassisRoot.matrixWorld.clone().invert();
-  const relative = new THREE.Matrix4();
-  const vertex = new THREE.Vector3();
-  const output: ChassisColliderBox[] = [];
-  const claimedNames = new Set<string>();
-
-  const walk = (obj: THREE.Object3D): void => {
-    if (skipSubtree?.(obj)) return;
-    if (obj instanceof THREE.Mesh && obj.geometry) {
-      const position = obj.geometry.attributes.position as THREE.BufferAttribute | undefined;
-      if (position && position.count > 0) {
-        relative.multiplyMatrices(invRoot, obj.matrixWorld);
-        const bounds = new THREE.Box3();
-        for (let i = 0; i < position.count; i++) {
-          if (!Number.isFinite(position.getX(i)) || !Number.isFinite(position.getY(i)) || !Number.isFinite(position.getZ(i))) {
-            throw new Error(`buildCompoundCollidersFromObject: mesh "${obj.name || obj.uuid}" has a non-finite vertex at index ${i}`);
-          }
-          bounds.expandByPoint(vertex.fromBufferAttribute(position, i).applyMatrix4(relative));
-        }
-        if (!bounds.isEmpty()) {
-          const center = bounds.getCenter(new THREE.Vector3());
-          const size = bounds.getSize(new THREE.Vector3());
-          const baseName = `Chassis_Col_${obj.name || `Mesh_${output.length + 1}`}`;
-          let name = baseName;
-          let suffix = 2;
-          while (claimedNames.has(name)) name = `${baseName}_${suffix++}`;
-          claimedNames.add(name);
-          output.push({
-            name,
-            size: [
-              Math.max(MIN_COLLIDER_EXTENT_M, size.x),
-              Math.max(MIN_COLLIDER_EXTENT_M, size.y),
-              Math.max(MIN_COLLIDER_EXTENT_M, size.z),
-            ],
-            center: [center.x, center.y, center.z],
-          });
-        }
-      }
-    }
-    for (const child of obj.children) walk(child);
-  };
-  walk(chassisRoot);
-
-  if (output.length === 0) {
-    throw new Error(
-      `buildCompoundCollidersFromObject: chassis "${chassisRoot.name || chassisRoot.uuid}" has no finite mesh vertices after articulated/wheel exclusions`
-    );
-  }
-  return output;
 }

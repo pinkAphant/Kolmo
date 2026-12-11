@@ -9,6 +9,7 @@ export default defineConfig({
   resolve: {
     alias: {
       "@pinkaphant/kolmo/autorig": resolve(__dirname, "src/autorig.ts"),
+      "@pinkaphant/kolmo/cad": resolve(__dirname, "src/cad/index.ts"),
       "@pinkaphant/kolmo/cars": resolve(__dirname, "src/cars/index.ts"),
       "@pinkaphant/kolmo/decals": resolve(__dirname, "src/decals.ts"),
       "@pinkaphant/kolmo/ecs": resolve(__dirname, "src/ecs/index.ts"),

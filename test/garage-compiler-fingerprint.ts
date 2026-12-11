@@ -52,6 +52,12 @@ function worldPosition(object: THREE.Object3D): number[] {
 }
 
 export function fingerprintBundle(bundle: KhrAssetBundle): Record<string, unknown> {
+  const shapeFingerprint = (shape: KhrAssetBundle['bodies'][number]['colliders'][number]['shape']) => {
+    if (shape.type !== 'convexHull') return shape;
+    const v = shape.vertices, min = [Infinity, Infinity, Infinity], max = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < v.length; i++) { min[i % 3] = Math.min(min[i % 3]!, v[i]!); max[i % 3] = Math.max(max[i % 3]!, v[i]!); }
+    return { type: shape.type, meshNodeName: shape.meshNodeName, vertexCount: v.length / 3, min, max };
+  };
   const bodies = [...bundle.bodies].sort((a, b) => a.nodeName.localeCompare(b.nodeName)).map((body) => ({
     nodeName: body.nodeName,
     role: body.role,
@@ -63,7 +69,7 @@ export function fingerprintBundle(bundle: KhrAssetBundle): Record<string, unknow
     localPosition: body.localPosition,
     localQuaternion: body.localQuaternion,
     colliders: body.colliders.map((collider) => ({
-      shape: collider.shape,
+      shape: shapeFingerprint(collider.shape),
       localPosition: collider.localPosition,
       localQuaternion: collider.localQuaternion,
       friction: collider.friction,

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { computeUnitFaceNormal, computeUnitThicknessOffset } from './cadLoft.ts';
-import { finalizeGeometry } from './cad/cadOps.ts';
+import { computeUnitFaceNormal, computeUnitThicknessOffset } from '../../cad/loft.ts';
+import { finalizeGeometry } from '../../cad/ops.ts';
 import { resolveFrame, type MasterHullFrame, type MasterHullOptions } from './masterHull.ts';
 import { DOOR_SHUT_LINE_M, computeTruckSlicePlanes, type HullBodyKind, type TruckSlicePlanes, type TruckSpec } from './truckSpec.ts';
 import type { ArchetypeSpec, VehicleLoadout } from './vehicleSpecs.ts';

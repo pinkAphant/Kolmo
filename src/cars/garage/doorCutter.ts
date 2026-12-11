@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
-import { computeUnitThicknessOffset } from './cadLoft.ts';
+import { computeUnitThicknessOffset } from '../../cad/loft.ts';
 import type { VehicleSemanticRole } from './vehicleSpecs.ts';
 import {
   ensureSemanticPart,

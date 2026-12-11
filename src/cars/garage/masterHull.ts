@@ -1,15 +1,14 @@
 import * as THREE from 'three';
+import type { ShellFace, Vec3 } from '../../cad/types.ts';
 import {
   buildMiteredQuadFrame,
   computeUnitFaceNormal,
   mirrorFaceX,
-  type ShellFace,
-  type Vec3,
-} from './cadLoft.ts';
+} from '../../cad/loft.ts';
 import {
   triangulateCoplanarShapeToFaces3D,
   type Triangle3D,
-} from './shapeCad.ts';
+} from '../../cad/shape.ts';
 import {
   DOOR_SHUT_LINE_M,
   computeCabHeaderMetrics,

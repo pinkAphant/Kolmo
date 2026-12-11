@@ -7,7 +7,7 @@ import {
   type ShellFace,
   type Vec3,
 } from '../cad/index.ts';
-import { computeUnitFaceNormal } from '../cadLoft.ts';
+import { computeUnitFaceNormal } from '../../../cad/loft.ts';
 import type { IndexedHull } from '../indexedHull.ts';
 import { computePickupBedEnvelope, r3, U, type VehicleBuildContext } from './buildContext.ts';
 import { buildRearHeaderChmsl } from './cab.ts';

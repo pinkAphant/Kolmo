@@ -28,6 +28,10 @@
       "types": "./dist/authoring/index.d.ts",
       "import": "./dist/authoring.js"
     },
+    "./cad": {
+      "types": "./dist/cad/index.d.ts",
+      "import": "./dist/cad.js"
+    },
     "./cars": {
       "types": "./dist/cars/index.d.ts",
       "import": "./dist/cars.js"

@@ -1,12 +1,11 @@
 import * as THREE from 'three';
+import type { ShellFace, Vec2, Vec3 } from './types.ts';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import {
   buildLoftedCenterSolid,
   buildQuadShellMesh,
   mirrorFacesX,
-  type ShellFace,
-  type Vec3,
-} from '../cadLoft.ts';
+} from './loft.ts';
 
 export interface LoftSection {
   z: number;
@@ -23,8 +22,7 @@ import {
   type ExtrudePlaneOptions,
   type HoleSpec2D,
   type PlaneBasis3D,
-  type Vec2,
-} from '../shapeCad.ts';
+} from './shape.ts';
 
 export type { PlaneBasis3D, ShellFace, Vec2, Vec3 };
 export {

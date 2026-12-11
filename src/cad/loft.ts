@@ -1,7 +1,6 @@
 import * as THREE from 'three';
+import type { Vec3, ShellFace } from './types.ts';
 
-export type Vec3 = readonly [number, number, number];
-export type ShellFace = readonly [Vec3, Vec3, Vec3] | readonly [Vec3, Vec3, Vec3, Vec3];
 
 /**
  * Mirrors a CCW-outward face across X (`x -> -x`) and reverses vertex order
