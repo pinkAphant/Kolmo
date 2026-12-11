@@ -139,7 +139,7 @@ Expected: the pre-migration counts remain green—armory 4, body 9, flight 7, ho
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as THREE from "three";
-import { SHARED_GRID_STEPS_PER_M, snapVertexScalar } from "../src/cad/index.js";
+import { SHARED_GRID_STEPS_PER_M, snapVertexScalar } from "../src/cad/index.ts";
 
 test("CAD entry is headless and exposes exact dyadic snapping", () => {
     assert.equal(SHARED_GRID_STEPS_PER_M, 128);
@@ -189,8 +189,8 @@ export interface GeometryDiagnostics {
 
 ```ts
 // src/cad/index.ts
-export type { GeometryDiagnostics, SharedCadOptions, ShellFace, Vec2, Vec3 } from "./types.js";
-export { SHARED_GRID_STEPS_PER_M, VERTEX_LATTICE_STEPS_PER_M, snapVertexScalar } from "./lattice.js";
+export type { GeometryDiagnostics, SharedCadOptions, ShellFace, Vec2, Vec3 } from "./types.ts";
+export { SHARED_GRID_STEPS_PER_M, VERTEX_LATTICE_STEPS_PER_M, snapVertexScalar } from "./lattice.ts";
 ```
 
 Create `src/cad/lattice.ts` as a direct move of marina's `src/engine/cad/lattice.ts`, retaining `@khr3/core` dyadic constants and the `2^-10 m` vertex lattice.
@@ -244,9 +244,9 @@ git commit -m "feat: establish shared CAD authoring entrypoint"
 // test/cad-garage-compatibility.test.ts
 import assert from "node:assert/strict";
 import test from "node:test";
-import { extrudeShapeOnPlane3D, buildMiteredQuadShellGeometry } from "../src/cad/index.js";
-import { extrudeShapeOnPlane3D as garageExtrude } from "../src/cars/garage/shapeCad.js";
-import { buildQuadShellGeometry as garageShell } from "../src/cars/garage/cadLoft.js";
+import { extrudeShapeOnPlane3D, buildMiteredQuadShellGeometry } from "../src/cad/index.ts";
+import { extrudeShapeOnPlane3D as garageExtrude } from "../src/cars/garage/shapeCad.ts";
+import { buildQuadShellGeometry as garageShell } from "../src/cars/garage/cadLoft.ts";
 
 test("garage compatibility paths reference the canonical CAD functions", () => {
     assert.equal(garageExtrude, extrudeShapeOnPlane3D);
@@ -260,12 +260,12 @@ Run the test before changing `src/cad/index.ts`; expected FAIL because the two p
 
 ```ts
 // src/cars/garage/shapeCad.ts
-export * from "../../cad/shape.js";
+export * from "../../cad/shape.ts";
 ```
 
 ```ts
 // src/cars/garage/cadLoft.ts
-export * from "../../cad/loft.js";
+export * from "../../cad/loft.ts";
 ```
 
 Add explicit public aliases without colliding with marina-style operations:
@@ -280,7 +280,7 @@ export {
     makePlaneBasis3D,
     sliceTrianglesAtCoord,
     triangulateCoplanarShapeToFaces3D,
-} from "./shape.js";
+} from "./shape.ts";
 export {
     SpatialVertexIndex,
     buildArchStripSolid,
@@ -291,7 +291,7 @@ export {
     mirrorFaceX,
     mirrorFacesX,
     translateFaces,
-} from "./loft.js";
+} from "./loft.ts";
 ```
 
 Keep `src/cars/garage/cad/cadOps.ts` and all existing garage imports pointed at the compatibility facades in this task. Do not mix in donor `vehicleBuilder`, `doorCutter`, or golden regeneration.
@@ -332,7 +332,7 @@ git commit -m "refactor: canonicalize garage sheet and loft CAD"
 import assert from "node:assert/strict";
 import test from "node:test";
 import * as THREE from "three";
-import { analyzeGeometry, ensureOutwardWinding, extrudeProfile, filletPolygon2D } from "../src/cad/index.js";
+import { analyzeGeometry, ensureOutwardWinding, extrudeProfile, filletPolygon2D } from "../src/cad/index.ts";
 
 test("diagnostics detects and repairs a reversed closed box", () => {
     const geometry = new THREE.BoxGeometry(1, 2, 3);
@@ -375,11 +375,11 @@ Public naming must avoid the garage collision:
 
 ```ts
 // src/cad/index.ts (additional exports)
-export { analyzeGeometry, ensureOutwardWinding } from "./diagnostics.js";
-export { DEFAULT_CAD_OPTIONS, resolveCadOptions } from "./options.js";
-export { ellipseProfile, extrudeProfile, filletPolygon2D, naca00Profile, roundedRectProfile } from "./profiles.js";
-export { buildCamberedSailGeometry, buildLoftedSolid } from "./shells.js";
-export { applyBoxUVs, applyCadCreaseAttributes, finalizeCadGeometry, prepareRootForGltfExport } from "./finalize.js";
+export { analyzeGeometry, ensureOutwardWinding } from "./diagnostics.ts";
+export { DEFAULT_CAD_OPTIONS, resolveCadOptions } from "./options.ts";
+export { ellipseProfile, extrudeProfile, filletPolygon2D, naca00Profile, roundedRectProfile } from "./profiles.ts";
+export { buildCamberedSailGeometry, buildLoftedSolid } from "./shells.ts";
+export { applyBoxUVs, applyCadCreaseAttributes, finalizeCadGeometry, prepareRootForGltfExport } from "./finalize.ts";
 export {
     makeChamferBox,
     makeHelmWheelGeometry,
@@ -388,7 +388,7 @@ export {
     makeRing,
     makeSweptTube,
     makeTaperedStrut,
-} from "./hardware.js";
+} from "./hardware.ts";
 ```
 
 Do not change the marina defaults (`0.48 m` UV tiles, `34°` smooth crease, `18°` ink crease, `3` fillet segments). Garage compatibility wrappers retain their own defaults.
@@ -457,10 +457,10 @@ Move `MELEE_PRESETS`, `MeleePreset`, `defaultPrimaryHand`, and `defaultOffHand` 
 
 ```ts
 // src/melee/index.ts
-export { buildAttachmentSockets, buildMeleeWeapon, buildReplacementGrip, MELEE_FINGER_SOCKET_NAMES } from "./buildMeleeWeapon.js";
-export { exportMeleeKhrGlb } from "./exporter.js";
-export { MELEE_PRESETS, defaultOffHand, defaultPrimaryHand, type MeleePreset } from "./presets.js";
-export type { FingerPoints, HandGrip, KolmoParams, MeleeManifest, WeaponKind } from "./types.js";
+export { buildAttachmentSockets, buildMeleeWeapon, buildReplacementGrip, MELEE_FINGER_SOCKET_NAMES } from "./buildMeleeWeapon.ts";
+export { exportMeleeKhrGlb } from "./exporter.ts";
+export { MELEE_PRESETS, defaultOffHand, defaultPrimaryHand, type MeleePreset } from "./presets.ts";
+export type { FingerPoints, HandGrip, KolmoParams, MeleeManifest, WeaponKind } from "./types.ts";
 ```
 
 Add `/melee` to `package.json` and Vite using the same export pattern as `/cad`.
@@ -523,12 +523,12 @@ Move all 12 vessel builders and their `VesselRig` contracts. Replace marina `src
 
 ```ts
 // src/watercraft/index.ts
-export { VESSEL_CATALOG, VESSEL_IDS, createVesselRig, disposeVesselRig } from "./vessels/registry.js";
-export { exportAndValidateVesselKhrGlb, type KhrVesselGateReport } from "./khrAuthoring.js";
-export { equilibriumLocalWaterline, rigHydroCells } from "./vesselPhysics.js";
-export { computeSingleRudderLocalForce } from "./hydroRudder.js";
-export { createAssemblyManifest, serializeAssemblyManifest } from "./manifest.js";
-export type { VesselId, VesselLoadout, VesselRig, VesselSpec } from "./vessels/types.js";
+export { VESSEL_CATALOG, VESSEL_IDS, createVesselRig, disposeVesselRig } from "./vessels/registry.ts";
+export { exportAndValidateVesselKhrGlb, type KhrVesselGateReport } from "./khrAuthoring.ts";
+export { equilibriumLocalWaterline, rigHydroCells } from "./vesselPhysics.ts";
+export { computeSingleRudderLocalForce } from "./hydroRudder.ts";
+export { createAssemblyManifest, serializeAssemblyManifest } from "./manifest.ts";
+export type { VesselId, VesselLoadout, VesselRig, VesselSpec } from "./vessels/types.ts";
 ```
 
 Move `downloadAssemblyManifest` to a donor UI helper because it touches `document`, `Blob`, and `URL`.
@@ -587,11 +587,11 @@ Keep `cadAeroParts.ts`, `cadHull.ts`, and `buildContext.ts` aircraft-specific. R
 
 ```ts
 // src/aircraft/index.ts
-export { ARCHETYPE_SPECS, DEFAULT_LOADOUT } from "./vehicleSpecs.js";
-export { buildProceduralVehicle, type BuiltVehicleRig, type VacantSocketPreview } from "./vehicleBuilder.js";
-export { exportVehicleGlb, exportVehicleGlb as exportAircraftGlb } from "./glbExporter.js";
-export { validateFlightKhrBuffer } from "./glbValidation.js";
-export type { VehicleArchetypeId, VehicleLoadout } from "./vehicleSpecs.js";
+export { ARCHETYPE_SPECS, DEFAULT_LOADOUT } from "./vehicleSpecs.ts";
+export { buildProceduralVehicle, type BuiltVehicleRig, type VacantSocketPreview } from "./vehicleBuilder.ts";
+export { exportVehicleGlb, exportVehicleGlb as exportAircraftGlb } from "./glbExporter.ts";
+export { validateFlightKhrBuffer } from "./glbValidation.ts";
+export type { VehicleArchetypeId, VehicleLoadout } from "./vehicleSpecs.ts";
 ```
 
 Keep `singleMainRotorMixer.ts`, flight controls, test-pad React scenes, thruster VFX, and runtime aerodynamics in the donor/runtime owner. They are not compiler dependencies.
@@ -769,11 +769,11 @@ Move exact C12 coordinates and decimal integer strings unchanged. Keep localStor
 
 ```ts
 // src/buildings/index.ts
-export { deserializeHouseRecipe, serializeHouseRecipe, HOUSE_PRESET_RECIPES } from "./houseRecipes.js";
-export { createC12GeometryLibrary, createParametricCutoutWallGeo } from "./c12Geometries.js";
-export { exportC12HouseGlb, exportImportedHouseGlb, inspectGlbKhrMetadata, normalizeImportedHouseScene } from "./houseExporter.js";
-export { validateLoadedHouseBundle, HouseExportValidationError } from "./houseValidation.js";
-export { autoFurnishFloorplan } from "./autoFurnishEngine.js";
+export { deserializeHouseRecipe, serializeHouseRecipe, HOUSE_PRESET_RECIPES } from "./houseRecipes.ts";
+export { createC12GeometryLibrary, createParametricCutoutWallGeo } from "./c12Geometries.ts";
+export { exportC12HouseGlb, exportImportedHouseGlb, inspectGlbKhrMetadata, normalizeImportedHouseScene } from "./houseExporter.ts";
+export { validateLoadedHouseBundle, HouseExportValidationError } from "./houseValidation.ts";
+export { autoFurnishFloorplan } from "./autoFurnishEngine.ts";
 ```
 
 The exported solver is the donor's existing `autoFurnishFloorplan`; preserve its options/result contract and seeded RNG behavior unchanged.

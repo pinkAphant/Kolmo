@@ -1,0 +1,22 @@
+---
+title: /cad
+description: Shared headless CAD kernel every Kolmo asset compiler builds on.
+nav: 3
+---
+
+`@pinkaphant/kolmo/cad` is pure three.js and `@khr3/core`: no React, R3F, Zustand, Rapier or frame loop. Right-handed SI metres, `+Y` up, `+Z` forward.
+
+```ts
+import { extrudeShapeOnPlane3D, buildQuadShellGeometry, snapVertexScalar } from '@pinkaphant/kolmo/cad'
+```
+
+| Module | What it does |
+| --- | --- |
+| `shape` | 2D contours, arbitrary-plane extrusion, slicing |
+| `loft` | Shared shell offsets, mitered frames, quad shells |
+| `ops` | Finalize geometry, crease and UV passes |
+| `decimate` | Mesh decimation |
+| `lattice` | Dyadic snapping: `128` steps/m macro, `1024` steps/m vertices |
+| `types` | `Vec2`, `Vec3` (`Readonly<Vector3Tuple>`), `ShellFace` |
+
+Physics shapes are not CAD. A piece's own mesh is its collider: khr3 turns it into a convex hull (`meshNodeName` + `convexHull: true`).

@@ -132,6 +132,7 @@
     "site:dev": "vite --config vite.site.config.ts",
     "site:build": "vite build --config vite.site.config.ts",
     "site:preview": "vite preview --config vite.site.config.ts",
+    "docs:build": "NEXT_PUBLIC_LIBNAME=Kolmo NEXT_PUBLIC_LIBNAME_SHORT=kolmo HOME_REDIRECT=/getting-started/introduction GITHUB=https://github.com/pinkAphant/Kolmo SPONSOR_CARD=false npx @pmndrs/docs@4 build docs docs-out --format website",
     "prepack": "npm run build >&2",
     "pack:dry": "npm pack --dry-run",
     "release:dry": "npm run build && node scripts/publish-all.mjs --dry-run",
