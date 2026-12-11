@@ -140,10 +140,9 @@ function clipPolygonAxis(
 }
 
 function ensureMeshBvh(geometry: THREE.BufferGeometry): MeshBVH {
-    const holder = geometry as unknown as { boundsTree?: MeshBVH };
-    if (holder.boundsTree) return holder.boundsTree;
+    if (geometry.boundsTree) return geometry.boundsTree;
     const bvh = new MeshBVH(geometry, { indirect: true });
-    holder.boundsTree = bvh;
+    geometry.boundsTree = bvh;
     return bvh;
 }
 

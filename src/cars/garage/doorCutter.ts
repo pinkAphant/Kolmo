@@ -862,7 +862,7 @@ export function cutConcaveDoorProfileZY(
     session.geometry.computeBoundingBox();
     session.geometry.computeBoundingSphere();
     session.bvh = newCount > 0 ? new MeshBVH(session.geometry, { indirect: true }) : undefined;
-    (session.geometry as unknown as { boundsTree?: MeshBVH }).boundsTree = session.bvh;
+    session.geometry.boundsTree = session.bvh;
 
     recountPartTris(session);
     syncPaintColors(session);

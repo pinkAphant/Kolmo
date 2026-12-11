@@ -171,7 +171,7 @@ function applyUndoEntry(session: PaintableMeshSession, entry: PaintUndoEntry): v
     session.geometry.computeBoundingBox();
     session.geometry.computeBoundingSphere();
     session.bvh = entry.triCount > 0 ? new MeshBVH(session.geometry, { indirect: true }) : undefined;
-    (session.geometry as unknown as { boundsTree?: MeshBVH }).boundsTree = session.bvh;
+    session.geometry.boundsTree = session.bvh;
     recountPartTris(session);
     syncPaintColors(session);
     setPaintDisplayMode(session, session.displayMode);
@@ -666,7 +666,7 @@ export function rotatePaintSession(session: PaintableMeshSession, rxDeg: number,
   session.geometry.boundingBox?.getSize(sz);
   session.boundsSizeM = [r3(sz.x), r3(sz.y), r3(sz.z)];
   session.bvh = new MeshBVH(session.geometry, { indirect: true });
-  (session.geometry as unknown as { boundsTree?: MeshBVH }).boundsTree = session.bvh;
+  session.geometry.boundsTree = session.bvh;
 
   // Keep corner wheel part names aligned with rotated +X (left) / +Z (front) quadrants
   const wheelSums = new Map<number, { sx: number; sz: number; n: number }>();
@@ -782,7 +782,7 @@ export function appendFilledTriangles(
   session.geometry.setAttribute('color', new THREE.BufferAttribute(new Float32Array(newCount * 9), 3));
   session.geometry.computeBoundingBox(); session.geometry.computeBoundingSphere();
   session.bvh = new MeshBVH(session.geometry, { indirect: true });
-  (session.geometry as unknown as { boundsTree?: MeshBVH }).boundsTree = session.bvh;
+  session.geometry.boundsTree = session.bvh;
 
   recountPartTris(session);
   syncPaintColors(session);
@@ -1338,7 +1338,7 @@ export function knifeCutPolygon(
   session.geometry.computeBoundingBox();
   session.geometry.computeBoundingSphere();
   session.bvh = newCount > 0 ? new MeshBVH(session.geometry, { indirect: true }) : undefined;
-  (session.geometry as unknown as { boundsTree?: MeshBVH }).boundsTree = session.bvh;
+  session.geometry.boundsTree = session.bvh;
 
   recountPartTris(session);
   syncPaintColors(session);
@@ -1652,7 +1652,7 @@ export function buildPaintSessionFromObject(
   geometry.computeBoundingBox(); geometry.computeBoundingSphere();
 
   const bvh = triCount > 0 ? new MeshBVH(geometry, { indirect: true }) : undefined;
-  (geometry as unknown as { boundsTree?: MeshBVH }).boundsTree = bvh;
+  geometry.boundsTree = bvh;
 
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true, roughness: 0.55, metalness: 0.1, flatShading: true,
@@ -1676,7 +1676,7 @@ export function buildPaintSessionFromObject(
     parts, nextPartId, undoStack: [], redoStack: [],
     boundsSizeM: [r3(finalSize.x), r3(finalSize.y), r3(finalSize.z)],
     dispose: () => {
-      (geometry as unknown as { boundsTree?: MeshBVH }).boundsTree = undefined;
+      geometry.boundsTree = undefined;
       geometry.dispose();
       material.dispose();
       for (const m of sourceMaterials) m.dispose();
@@ -1830,7 +1830,7 @@ export function restorePaintSession(serialized: SerializedPaintSession): Paintab
   geometry.computeBoundingSphere();
 
   const bvh = new MeshBVH(geometry, { indirect: true });
-  (geometry as unknown as { boundsTree?: MeshBVH }).boundsTree = bvh;
+  geometry.boundsTree = bvh;
 
   const material = new THREE.MeshStandardMaterial({
     vertexColors: true,
@@ -1889,7 +1889,7 @@ export function restorePaintSession(serialized: SerializedPaintSession): Paintab
     boundsSizeM: serialized.boundsSizeM,
     ...(serialized.tune ? { tune: serialized.tune } : {}),
     dispose: () => {
-      (geometry as unknown as { boundsTree?: MeshBVH }).boundsTree = undefined;
+      geometry.boundsTree = undefined;
       geometry.dispose();
       material.dispose();
     },

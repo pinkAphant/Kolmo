@@ -180,9 +180,7 @@ export function deformVehicleSceneAndRefitDecals(
             if (!(obj as THREE.Mesh).isMesh || isBarycentricDecalRing(obj)) return;
             if (isWheelSubtree(obj, root, wheelSet)) return;
             const mesh = obj as THREE.Mesh;
-            const geom = mesh.geometry as THREE.BufferGeometry & {
-                boundsTree?: { refit: () => void };
-            };
+            const geom = mesh.geometry;
             const posAttr = geom.getAttribute("position") as THREE.BufferAttribute | undefined;
             if (!posAttr || !(posAttr.array instanceof Float32Array)) return;
 
