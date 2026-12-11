@@ -160,7 +160,7 @@ export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): Kh
       restitution: VEHICLE_COL_PROPS.restitution,
       ...(collisionGroups === undefined ? {} : { collisionGroups }),
     }));
-  const chassisColliders = pieceColliders(chassisTarget);
+  const chassisColliders = pieceColliders(chassisTarget, ATTACHED_PANEL_INTERACTION_GROUPS);
 
   chassisTarget.getWorldPosition(wp);
   chassisTarget.getWorldQuaternion(wq);

@@ -443,6 +443,18 @@ export async function exportKolmogorovCarGlb(
     for (const b of bundle.bodies) {
         if (b.joint === null) {
             b.colliders.forEach((col, idx) => {
+                if (col.shape.type === "convexHull") {
+                    exportNodes.push({
+                        nodeName: col.shape.meshNodeName,
+                        collider: {
+                            meshNodeName: col.shape.meshNodeName,
+                            convexHull: true,
+                            friction: col.friction,
+                            restitution: col.restitution,
+                        },
+                    });
+                    return;
+                }
                 const colName = allocUniqueName(`${b.nodeName}_Col_${idx}`);
                 const colNode = new THREE.Object3D();
                 colNode.name = colName;
@@ -530,6 +542,18 @@ export async function exportKolmogorovCarGlb(
                     ...(b.breakaway ? { breakaway: b.breakaway } : {}),
                 },
             });
+            for (const collider of b.colliders) {
+                if (collider.shape.type !== "convexHull") continue;
+                exportNodes.push({
+                    nodeName: collider.shape.meshNodeName,
+                    collider: {
+                        meshNodeName: collider.shape.meshNodeName,
+                        convexHull: true,
+                        friction: collider.friction,
+                        restitution: collider.restitution,
+                    },
+                });
+            }
         }
     }
 
