@@ -8,10 +8,10 @@ import {
   type Vec2,
   type Vec3,
   type VehicleMaterialPalette,
-} from '../cad/index.js';
-import type { IndexedHull } from '../indexedHull.js';
-import { r3, type VehicleBuildContext } from './buildContext.js';
-import { VEHICLE_GAUGE } from '../vehicleSpecs.js';
+} from '../cad/index.ts';
+import type { IndexedHull } from '../indexedHull.ts';
+import { r3, type VehicleBuildContext } from './buildContext.ts';
+import { VEHICLE_GAUGE } from '../vehicleSpecs.ts';
 
 /**
  * Builds a perimeter-sealed interior bulkhead at longitudinal station `zCenter` whose contour

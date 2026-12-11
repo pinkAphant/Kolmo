@@ -12,7 +12,7 @@
  */
 import { Vector3 } from "three";
 import { ConvexHull } from "three/addons/math/ConvexHull.js";
-import { quatToMat3 } from "./math.js";
+import { quatToMat3 } from "./math.ts";
 
 const TWO_PI = Math.PI * 2;
 

@@ -6,15 +6,15 @@ import {
   packKolmogorovGene,
   resetBaseArchetypeLoadout,
   unpackKolmogorovGene,
-} from '../src/cars/garage/vehicleBlueprint.js';
-import type { BuiltVehicleRig } from '../src/cars/garage/vehicleBuilder.js';
+} from '../src/cars/garage/vehicleBlueprint.ts';
+import type { BuiltVehicleRig } from '../src/cars/garage/vehicleBuilder.ts';
 import {
   DEFAULT_LOADOUT,
   wheelContactPlaneY,
   type VehicleArchetypeId,
   type VehicleLoadout,
   type VehicleSemanticRole,
-} from '../src/cars/garage/vehicleSpecs.js';
+} from '../src/cars/garage/vehicleSpecs.ts';
 
 export const COMPILER_CONFORMANCE_CASES = [
   { id: 'stock-pickup', recipe: 'stock-pickup' },

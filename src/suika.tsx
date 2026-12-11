@@ -4,8 +4,8 @@ import { useFrame, useThree } from "@react-three/fiber";
 import { ConvexHullCollider, RigidBody, useRapier, type RapierRigidBody } from "@react-three/rapier";
 import { isLiveRapierBody } from "@khr3/core";
 import { useButtonStore } from "@pinkaphant/ecctrl/input";
-import { ActorTrait, PilotLink, VehicleTrait, useWorld } from "./ecs/index.js";
-import { typingTarget } from "./playContext.js";
+import { ActorTrait, PilotLink, VehicleTrait, useWorld } from "./ecs/index.ts";
+import { typingTarget } from "./playContext.ts";
 
 export interface SuikaTierDefinition {
     readonly tier: number;

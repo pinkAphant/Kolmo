@@ -5,7 +5,7 @@ import CameraControlsImpl from "camera-controls";
 import { createWorld } from "koota";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
-import { TransformTrait, WorldSessionTrait, syncPostStepRigPose } from "../src/index.js";
+import { TransformTrait, WorldSessionTrait, syncPostStepRigPose } from "../src/index.ts";
 
 type PointerControls = CameraControlsImpl & {
     _rotateInternal: (deltaX: number, deltaY: number) => void;

@@ -18,17 +18,17 @@ import {
     useWorld,
     type KolmoDriverKeys,
     type KolmoPerspectiveMode,
-} from "./ecs/index.js";
-import { isDecalSurfaceEligible } from "./decals.js";
-import { ECCTRL_EXCLUDE_RAY_USERDATA } from "./shatter.js";
-import { compileKolmogorovCarBundle } from "./cars/index.js";
-import { loadVaultGlbBundle } from "./vault/index.js";
-import { KolmoWebMcpRegistrar, takePreloadedVaultBundle, useKolmoMcpStore, type McpSpawnedVaultAsset } from "./mcp/index.js";
-import { C12SinglePiece } from "./Settlement.js";
-import type { ToolgunStudioProps } from "./ToolgunStudio.js";
-import { TouchControls } from "./TouchControls.js";
-import { Vehicle } from "./Vehicle.js";
-import { Prop } from "./Prop.js";
+} from "./ecs/index.ts";
+import { isDecalSurfaceEligible } from "./decals.ts";
+import { ECCTRL_EXCLUDE_RAY_USERDATA } from "./shatter.ts";
+import { compileKolmogorovCarBundle } from "./cars/index.ts";
+import { loadVaultGlbBundle } from "./vault/index.ts";
+import { KolmoWebMcpRegistrar, takePreloadedVaultBundle, useKolmoMcpStore, type McpSpawnedVaultAsset } from "./mcp/index.ts";
+import { C12SinglePiece } from "./Settlement.tsx";
+import type { ToolgunStudioProps } from "./ToolgunStudio.tsx";
+import { TouchControls } from "./TouchControls.tsx";
+import { Vehicle } from "./Vehicle.tsx";
+import { Prop } from "./Prop.tsx";
 import {
     PlayContext,
     SKY_ORDER,
@@ -41,7 +41,7 @@ import {
     type ActiveWaterState,
     type KolmoSky,
     type PlayContextValue,
-} from "./playContext.js";
+} from "./playContext.ts";
 
 let _starfieldGeo: THREE.BufferGeometry | null = null;
 
@@ -98,7 +98,7 @@ const LazyEcctrlCameraControls = React.lazy(async () => {
     return { default: mod.EcctrlCameraControls };
 });
 
-const LazyToolgunStudio = React.lazy(async () => import("./ToolgunStudio.js"));
+const LazyToolgunStudio = React.lazy(async () => import("./ToolgunStudio.tsx"));
 
 const VIEWMODEL_SOCKET_OFFSETS: Record<BodySocketId, [number, number, number]> = {
     Socket_Hand_R: [0.22, -0.18, -0.44],
@@ -287,7 +287,7 @@ function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Elem
         const spawnGlbFile = async (file: File): Promise<void> => {
             try {
                 const bytes = await file.arrayBuffer();
-                const { ingestPlayableGlb } = await import("./autoRigCar.js");
+                const { ingestPlayableGlb } = await import("./autoRigCar.ts");
                 const bundle = await ingestPlayableGlb(bytes);
                 const actorEnt = world.queryFirst(ActorTrait);
                 const actor = actorEnt?.isAlive() ? actorEnt.get(ActorTrait)?.handle : null;

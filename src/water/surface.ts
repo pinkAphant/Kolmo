@@ -5,8 +5,8 @@
  * water at that cell, so a curved or moving surface is followed cell by cell. Planar oceans, bounded lakes, rivers with
  * a current and water shells around a planet all fit behind the same one-method interface.
  */
-import type { Vec3Like } from "./math.js";
-import { WaveSample, type WaveField } from "./waves.js";
+import type { Vec3Like } from "./math.ts";
+import { WaveSample, type WaveField } from "./waves.ts";
 
 /** The water around a point. Reuse one instance to avoid allocation. */
 export class WaterSurfaceSample {

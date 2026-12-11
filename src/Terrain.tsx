@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { HeightfieldCollider, RigidBody } from "@react-three/rapier";
-import { usePlay } from "./playContext.js";
-import { createKolmoRoadTexture, createKolmoTerrainTexture } from "./textures.js";
-import { buildRoadRibbonGeometry, type KolmoRoadLike } from "./world.js";
+import { usePlay } from "./playContext.ts";
+import { createKolmoRoadTexture, createKolmoTerrainTexture } from "./textures.ts";
+import { buildRoadRibbonGeometry, type KolmoRoadLike } from "./world.ts";
 
 export {
     OCEAN_PALETTE,
@@ -13,9 +13,9 @@ export {
     createOceanMaterial,
     type OceanMaterialUniforms,
     type WaterProps,
-} from "./OceanWater.js";
-export { C12HingedDoorLeaf, C12SinglePiece, Settlement, type SettlementProps } from "./Settlement.js";
-export { Radar, type RadarProps } from "./RadarView.js";
+} from "./OceanWater.tsx";
+export { C12HingedDoorLeaf, C12SinglePiece, Settlement, type SettlementProps } from "./Settlement.tsx";
+export { Radar, type RadarProps } from "./RadarView.tsx";
 
 function createHeightfieldGeometry(
     heights: ArrayLike<number>,

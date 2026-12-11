@@ -163,7 +163,7 @@ import {
   type VehicleLoadout,
   type VehicleShapeOverrides,
   type WheelPresetId,
-} from './vehicleSpecs.js';
+} from './vehicleSpecs.ts';
 
 const LOADOUT_DIRECT_KEYS = new Set(['wheelbaseScale', 'trackScale', 'rideHeightM', 'suspensionTravelM']);
 const r2 = (n: number) => Math.round(n * 100) / 100;

@@ -9,7 +9,7 @@ export {
     type McpPlacedC12Module,
     type McpSpawnedGeneCar,
     type McpSpawnedVaultAsset,
-} from "./types.js";
+} from "./types.ts";
 export {
     KolmoWebMcpRegistrar,
     createKolmoWebMcpTools,
@@ -18,5 +18,5 @@ export {
     takePreloadedVaultBundle,
     useKolmoMcpStore,
     type KolmoMcpRuntimeStoreState,
-} from "./webmcp.js";
-export { buildKolmoStudioHtml } from "./studioHtml.js";
+} from "./webmcp.ts";
+export { buildKolmoStudioHtml } from "./studioHtml.ts";

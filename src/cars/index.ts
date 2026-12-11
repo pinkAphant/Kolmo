@@ -14,7 +14,7 @@ export {
     type GeneFieldDesc,
     type GenePaintPaletteSlot,
     type KolmogorovCarBlueprint,
-} from "./gene.js";
+} from "./gene.ts";
 export {
     ENGINE_TORQUE_CURVE,
     GRIP_FACTORS,
@@ -44,7 +44,7 @@ export {
     type CurvePoint,
     type KolmogorovDriveTune,
     type MagicFormulaParameters,
-} from "./curves.js";
+} from "./curves.ts";
 export {
     CAR_RECIPE_PRESETS,
     DERBY_PANEL_ROLES,
@@ -68,7 +68,7 @@ export {
     type DerbyPanelRole,
     type VehicleArchetypeId,
     type VehicleLoadout,
-} from "./compiler.js";
+} from "./compiler.ts";
 export {
     DERBY_ENGAGEMENT_GATE_NS,
     TEN_IDENTICAL_TUNE_BYTES,
@@ -92,4 +92,6 @@ export {
     type DerbyBoutStats,
     type DerbyCarKinematics,
     type GauntletRunStats,
-} from "./evolution.js";
+} from "./evolution.ts";
+export * from "./garage/monsterTire.ts";
+export * from "./garage/doorCutter.ts";

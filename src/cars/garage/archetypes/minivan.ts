@@ -1,4 +1,4 @@
-import type { ArchetypeSpec } from '../vehicleSpecs.js';
+import type { ArchetypeSpec } from '../vehicleSpecs.ts';
 
 export const spec: ArchetypeSpec = {
     id: 'minivan', label: 'Kolmogorov Minivan', shortLabel: 'Minivan',

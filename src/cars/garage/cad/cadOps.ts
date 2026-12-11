@@ -6,7 +6,7 @@ import {
   mirrorFacesX,
   type ShellFace,
   type Vec3,
-} from '../cadLoft.js';
+} from '../cadLoft.ts';
 
 export interface LoftSection {
   z: number;
@@ -24,7 +24,7 @@ import {
   type HoleSpec2D,
   type PlaneBasis3D,
   type Vec2,
-} from '../shapeCad.js';
+} from '../shapeCad.ts';
 
 export type { PlaneBasis3D, ShellFace, Vec2, Vec3 };
 export {

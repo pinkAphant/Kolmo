@@ -28,7 +28,7 @@ import {
     kolmoWorld,
     type KolmoControlMode,
     type KolmoPerspectiveMode,
-} from "./traits.js";
+} from "./traits.ts";
 
 export function createEmptyVehicleCmd(brake = false): VehicleInput {
     return {

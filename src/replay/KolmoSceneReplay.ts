@@ -10,7 +10,7 @@ import {
     TransformTrait,
     VehicleTrait,
     VelocityTrait,
-} from "../ecs/index.js";
+} from "../ecs/index.ts";
 
 /**
  * Sanitizes an identifier so `THREE.PropertyBinding.parseTrackName` never splits on `.`, `:`, `/`, or `[...]`.

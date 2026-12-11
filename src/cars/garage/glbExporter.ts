@@ -11,14 +11,14 @@ import type {
   GlbValidationReport,
   KhrJointSpec,
   MassSummary,
-} from './vehicleSpecs.js';
-import { buildCustomShapeMesh, type BuiltVehicleRig } from './vehicleBuilder.js';
+} from './vehicleSpecs.ts';
+import { buildCustomShapeMesh, type BuiltVehicleRig } from './vehicleBuilder.ts';
 import {
   ENGINE_TORQUE_CURVE,
   PACEJKA_LAT_SLIP_CURVE,
   PACEJKA_LNG_SLIP_CURVE,
   STEER_ANGLE_CURVE,
-} from './driveCurves.js';
+} from './driveCurves.ts';
 
 function isFlatMaterial(mat: THREE.Material | undefined): boolean {
   return Boolean(mat && 'flatShading' in mat && (mat as THREE.MeshStandardMaterial).flatShading === true);

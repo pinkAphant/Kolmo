@@ -11,9 +11,9 @@ import {
     type KhrAssetBundle,
     type KhrExportNodeSpec,
 } from "@khr3/core";
-import { rigPlayableVehicleGlb } from "./autoRigCar.js";
-import { splitGlbSheetToBundles, type SplitGlbItem } from "./shatter.js";
-import { preserveNearestTextures } from "./textures.js";
+import { rigPlayableVehicleGlb } from "./autoRigCar.ts";
+import { splitGlbSheetToBundles, type SplitGlbItem } from "./shatter.ts";
+import { preserveNearestTextures } from "./textures.ts";
 
 export type GateAssetKind = "character" | "vehicle" | "handheld" | "building" | "prop" | "junk";
 export type GateSizeAxis = "span" | "x" | "y" | "z";

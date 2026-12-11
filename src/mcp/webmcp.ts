@@ -9,7 +9,7 @@ import {
     WorldSessionTrait,
     kolmoWorld,
     readPilotTelemetry,
-} from "../ecs/index.js";
+} from "../ecs/index.ts";
 import {
     bakeDriveCurveLuts,
     createInitialPopulation,
@@ -17,10 +17,10 @@ import {
     formatKolmogorovGene,
     parseKolmogorovGene,
     runBoxCarTournament,
-} from "../cars/index.js";
-import { createAssetVault, loadVaultGlbBundle, normalizeVaultKey } from "../vault/index.js";
-import type { KolmoC12PieceKind } from "../world.js";
-import { KolmoSceneReplay } from "../replay/index.js";
+} from "../cars/index.ts";
+import { createAssetVault, loadVaultGlbBundle, normalizeVaultKey } from "../vault/index.ts";
+import type { KolmoC12PieceKind } from "../world.ts";
+import { KolmoSceneReplay } from "../replay/index.ts";
 import type {
     InstallKolmoWebMcpOptions,
     KolmoMcpToolDefinition,
@@ -31,7 +31,7 @@ import type {
     McpPlacedC12Module,
     McpSpawnedGeneCar,
     McpSpawnedVaultAsset,
-} from "./types.js";
+} from "./types.ts";
 
 export interface KolmoMcpRuntimeStoreState {
     readonly spawnedVaultAssets: readonly McpSpawnedVaultAsset[];

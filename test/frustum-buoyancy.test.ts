@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { Cone } from "@dimforge/rapier3d-compat";
-import { buildCells, cellsFromRapierBody, cellSubmerged, Submerged } from "../src/water.js";
+import { buildCells, cellsFromRapierBody, cellSubmerged, Submerged } from "../src/water.ts";
 
 function close(actual: number, expected: number) {
     assert.ok(Math.abs(actual - expected) <= 1e-10 * Math.max(1, Math.abs(expected)), `${actual} vs ${expected}`);

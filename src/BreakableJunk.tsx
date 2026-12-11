@@ -10,9 +10,9 @@ import {
 } from "@react-three/rapier";
 import { isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
 import { useKhrGlb } from "@khr3/core/react";
-import { KolmoAssetBoundary, usePlayBuoyancy } from "./playContext.js";
-import { ECCTRL_EXCLUDE_RAY_USERDATA, shatterGeometryIntoOctants, type ShatterShard } from "./shatter.js";
-import { buildSuikaPolyhedronData } from "./suika.js";
+import { KolmoAssetBoundary, usePlayBuoyancy } from "./playContext.ts";
+import { ECCTRL_EXCLUDE_RAY_USERDATA, shatterGeometryIntoOctants, type ShatterShard } from "./shatter.ts";
+import { buildSuikaPolyhedronData } from "./suika.tsx";
 
 export type JunkStrikeImpulse = readonly [number, number, number];
 type JunkStrike = (impulse: JunkStrikeImpulse) => void;

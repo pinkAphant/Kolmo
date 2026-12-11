@@ -10,7 +10,7 @@ import {
     type KhrAssetBundle,
     type KhrExportNodeSpec,
 } from "@khr3/core";
-import { preserveNearestTextures } from "./textures.js";
+import { preserveNearestTextures } from "./textures.ts";
 
 export const MAX_GLASS_CRACKS = 8;
 export const GLASS_GASKET_CLING_M = 0.038;

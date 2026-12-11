@@ -1,4 +1,4 @@
-import type { KolmoC12PieceKind } from "../world.js";
+import type { KolmoC12PieceKind } from "../world.ts";
 
 export const KOLMO_STUDIO_RESOURCE_URI = "ui://kolmo/studio.html";
 

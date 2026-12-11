@@ -4,9 +4,9 @@ import React, { act, createElement } from "react";
 import { create } from "@react-three/test-renderer";
 import { PhysicsWorld } from "@khr3/core/react";
 import { createWorld } from "koota";
-import { Actor } from "../src/Actor.js";
-import { ActorSessionTrait, ActorTrait, WorldProvider, WorldSessionTrait } from "../src/ecs/index.js";
-import { PlayContext, type PlayContextValue } from "../src/playContext.js";
+import { Actor } from "../src/Actor.tsx";
+import { ActorSessionTrait, ActorTrait, WorldProvider, WorldSessionTrait } from "../src/ecs/index.ts";
+import { PlayContext, type PlayContextValue } from "../src/playContext.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

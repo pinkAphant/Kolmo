@@ -3,9 +3,9 @@ import { createHash } from "node:crypto";
 import { test } from "node:test";
 import * as THREE from "three";
 import { disposeKhrBundle, ensureHeadlessFileReader, exportKhrGlb } from "@khr3/core";
-import { ASSET_DOCUMENT_SCHEMA_ID, ASSET_MANIFEST_SCHEMA_ID, type AssetDocument, type AssetManifest } from "../src/authoring/index.js";
-import { loadAssetDocumentGlbBundle, loadVaultManifestGlbBundle } from "../src/vault/index.js";
-import { compareSemanticVersions } from "../src/vault/manifest.js";
+import { ASSET_DOCUMENT_SCHEMA_ID, ASSET_MANIFEST_SCHEMA_ID, type AssetDocument, type AssetManifest } from "../src/authoring/index.ts";
+import { loadAssetDocumentGlbBundle, loadVaultManifestGlbBundle } from "../src/vault/index.ts";
+import { compareSemanticVersions } from "../src/vault/manifest.ts";
 
 ensureHeadlessFileReader();
 const exportRoot = new THREE.Scene();

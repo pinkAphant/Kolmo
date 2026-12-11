@@ -42,9 +42,9 @@
  * The core has no React, Rapier or ecctrl imports: the body is a small structural interface that Rapier's RigidBody
  * satisfies, so the tests run it against a real Rapier world and against plain objects under Node.
  */
-import { ClipScratch, Submerged, buildCells, cellSubmerged, type BuildCellsOptions, type HydroCell, type HydroShapeEntry } from "./hydro.js";
-import { mat3Mul, quatToMat3, type QuatLike, type Vec3Like } from "./math.js";
-import { WaterSurfaceSample, type WaterSurface } from "./surface.js";
+import { ClipScratch, Submerged, buildCells, cellSubmerged, type BuildCellsOptions, type HydroCell, type HydroShapeEntry } from "./hydro.ts";
+import { mat3Mul, quatToMat3, type QuatLike, type Vec3Like } from "./math.ts";
+import { WaterSurfaceSample, type WaterSurface } from "./surface.ts";
 
 /** Gravitational acceleration at a world point, written into `out`: it points down and its length is g. */
 export type GravityFn = (x: number, y: number, z: number, out: Vec3Like) => void;

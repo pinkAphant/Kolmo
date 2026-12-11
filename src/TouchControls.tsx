@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Joystick, VirtualButton } from "@pinkaphant/ecctrl/input";
-import { usePilotSession } from "./ecs/index.js";
+import { usePilotSession } from "./ecs/index.ts";
 
 export interface TouchControlsProps {
     /**

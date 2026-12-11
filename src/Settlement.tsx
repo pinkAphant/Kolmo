@@ -3,8 +3,8 @@ import * as THREE from "three";
 import { ConvexHullCollider, CuboidCollider, RigidBody, useRapier, type RapierRigidBody } from "@react-three/rapier";
 import type RAPIER from "@dimforge/rapier3d-compat";
 import { isLiveRapierBody } from "@khr3/core";
-import { usePlay } from "./playContext.js";
-import { createKolmoFacadeTexture, createKolmoPaverTexture } from "./textures.js";
+import { usePlay } from "./playContext.ts";
+import { createKolmoFacadeTexture, createKolmoPaverTexture } from "./textures.ts";
 import {
     C12_DOOR_OPENING_HEIGHT,
     C12_DOOR_OPENING_WIDTH,
@@ -18,7 +18,7 @@ import {
     createC12WindowGlassGeometry,
     type KolmoC12Batch,
     type KolmoC12PieceKind,
-} from "./world.js";
+} from "./world.ts";
 
 const NOOP_RAYCAST = (): null => null;
 const _stairEuler = new THREE.Euler();

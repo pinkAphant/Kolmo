@@ -6,9 +6,9 @@ import {
   finalizeGeometry,
   loftSections,
   makePlaneBasis3D,
-} from '../cad/index.js';
-import { VEHICLE_GAUGE } from '../vehicleSpecs.js';
-import type { VehicleBuildContext } from './buildContext.js';
+} from '../cad/index.ts';
+import { VEHICLE_GAUGE } from '../vehicleSpecs.ts';
+import type { VehicleBuildContext } from './buildContext.ts';
 
 /**
  * Builds the cabin interior: surface-inset dashboard (never pokes through the cowl/A-pillar),

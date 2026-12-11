@@ -43,5 +43,11 @@ export default defineConfig({
     outDir: resolve(__dirname, "dist-site"),
     emptyOutDir: true,
     chunkSizeWarningLimit: 5000,
+    rollupOptions: {
+      input: {
+        main: resolve(__dirname, "site/index.html"),
+        wheelLab: resolve(__dirname, "site/wheel-lab.html"),
+      },
+    },
   },
 });

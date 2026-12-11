@@ -1,5 +1,5 @@
 import { DEFAULT_VAULT_URL } from "@khr3/assets";
-import { KOLMO_STUDIO_RESOURCE_URI } from "./types.js";
+import { KOLMO_STUDIO_RESOURCE_URI } from "./types.ts";
 
 /**
  * Self-contained interactive Kolmo Studio MCP App (`ui://kolmo/studio.html`).

@@ -3,13 +3,13 @@ import { test } from "node:test";
 import React from "react";
 import ReactThreeTestRenderer from "@react-three/test-renderer";
 import { createWorld } from "koota";
-import { WorldProvider } from "../src/ecs/index.js";
-import { useKolmoMcpStore } from "../src/mcp/index.js";
+import { WorldProvider } from "../src/ecs/index.ts";
+import { useKolmoMcpStore } from "../src/mcp/index.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 test("McpSceneLayer retains excess sampling time and captures once per render", async () => {
-    const gameModule = await import("../src/Game.js");
+    const gameModule = await import("../src/Game.tsx");
     const McpSceneLayer = (gameModule as unknown as { McpSceneLayer?: React.ComponentType }).McpSceneLayer;
     assert.equal(typeof McpSceneLayer, "function", "McpSceneLayer should expose its real frame behavior");
 

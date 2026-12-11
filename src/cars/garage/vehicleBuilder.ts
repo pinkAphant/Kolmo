@@ -5,7 +5,7 @@ import {
   extrudeProfile,
   makePlaneBasis3D,
   type Vec3,
-} from './cad/index.js';
+} from './cad/index.ts';
 import {
   ARCHETYPE_SPECS,
   type ArchetypeSpec,
@@ -17,30 +17,30 @@ import {
   type MassSummary,
   type PartOffsetMap,
   type VehicleLoadout,
-} from './vehicleSpecs.js';
-import { STATION_GAUGE } from './vehicleBlueprint.js';
-import { computeCompositeMass, disposeObjectTree, volumeCentroid } from './massInertia.js';
-import { applyKolmogorovTuneToRig } from './kolmogorovTune.js';
+} from './vehicleSpecs.ts';
+import { STATION_GAUGE } from './vehicleBlueprint.ts';
+import { computeCompositeMass, disposeObjectTree, volumeCentroid } from './massInertia.ts';
+import { applyKolmogorovTuneToRig } from './kolmogorovTune.ts';
 import {
   archetypeSpecToTruckSpec,
   buildIndexedHull,
   type HullShapeSpec,
   type IndexedHull,
-} from './indexedHull.js';
-import type { TruckSpec } from './truckSpec.js';
+} from './indexedHull.ts';
+import type { TruckSpec } from './truckSpec.ts';
 import {
   createVehicleBuildContext,
   r3,
   U,
   type ArchSpan,
   type StationGrid,
-} from './parts/buildContext.js';
-import { buildFrontClipAndChassis } from './parts/frontClip.js';
-import { buildCabAssembly } from './parts/cab.js';
-import { buildDoorAssemblies } from './parts/doorAssembly.js';
-import { buildRearBodyAssembly } from './parts/rearBody.js';
-import { buildEngineAndExhaust, buildWheelsAndThrusters } from './parts/powertrain.js';
-import { buildInteriorAssembly } from './parts/interior.js';
+} from './parts/buildContext.ts';
+import { buildFrontClipAndChassis } from './parts/frontClip.ts';
+import { buildCabAssembly } from './parts/cab.ts';
+import { buildDoorAssemblies } from './parts/doorAssembly.ts';
+import { buildRearBodyAssembly } from './parts/rearBody.ts';
+import { buildEngineAndExhaust, buildWheelsAndThrusters } from './parts/powertrain.ts';
+import { buildInteriorAssembly } from './parts/interior.ts';
 
 export interface BuiltVehicleRig {
   root: THREE.Group;

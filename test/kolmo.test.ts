@@ -7,13 +7,13 @@ import { test } from "node:test";
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { assertSceneIdentityWorldScale, ensureHeadlessFileReader, loadKhrGlb } from "@khr3/core";
-import { ingestPlayableGlb } from "../src/autorig.js";
-import { actorHalfHeightForStature } from "../src/Actor.js";
-import { bakeGateAssetGlb } from "../src/gate.js";
-import { DEFAULT_SUIKA_TIERS, SuikaMergeArbiter, buildSuikaPolyhedronData } from "../src/suika.js";
-import { shatterGeometryIntoOctants, splitGlbSheetToBundles } from "../src/shatter.js";
-import { KolmoDecalPool } from "../src/decals.js";
-import { compileKolmogorovToolgunBundle, computeToolgunSnapPose } from "../src/Toolgun.js";
+import { ingestPlayableGlb } from "../src/autorig.ts";
+import { actorHalfHeightForStature } from "../src/Actor.tsx";
+import { bakeGateAssetGlb } from "../src/gate.ts";
+import { DEFAULT_SUIKA_TIERS, SuikaMergeArbiter, buildSuikaPolyhedronData } from "../src/suika.tsx";
+import { shatterGeometryIntoOctants, splitGlbSheetToBundles } from "../src/shatter.ts";
+import { KolmoDecalPool } from "../src/decals.ts";
+import { compileKolmogorovToolgunBundle, computeToolgunSnapPose } from "../src/Toolgun.tsx";
 import {
     DERBY_PANEL_ROLES,
     TEN_IDENTICAL_TUNE_BYTES,
@@ -28,9 +28,9 @@ import {
     mutateTuneLineupAroundWinner,
     packKolmogorovDriveTune,
     runBoxCarTournament,
-} from "../src/cars/index.js";
-import { createAssetVault, loadVaultGlbBundle } from "../src/vault/index.js";
-import { installKolmoWebMcp } from "../src/mcp/index.js";
+} from "../src/cars/index.ts";
+import { createAssetVault, loadVaultGlbBundle } from "../src/vault/index.ts";
+import { installKolmoWebMcp } from "../src/mcp/index.ts";
 import {
     BuoyancySolver,
     Submerged,
@@ -40,7 +40,7 @@ import {
     cellSubmerged,
     createWaveSurface,
     uniformGravity,
-} from "../src/water.js";
+} from "../src/water.ts";
 import {
     AssemblyTrait,
     createEmptyFootCmd,
@@ -48,13 +48,13 @@ import {
     kolmoActions,
     kolmoWorld,
     resolveVehicleSockets,
-} from "../src/ecs/index.js";
+} from "../src/ecs/index.ts";
 import {
     createKolmoFacadeTexture,
     createKolmoPaverTexture,
     createKolmoRoadTexture,
     createKolmoTerrainTexture,
-} from "../src/textures.js";
+} from "../src/textures.ts";
 
 const repoRoot = path.resolve(import.meta.dirname, "..");
 const binPath = path.resolve(repoRoot, "bin/kolmo.mjs");

@@ -9,7 +9,7 @@ import {
     compileKolmogorovRecipeBundle,
     exportKolmogorovCarGlb,
     loadKhrGlb,
-} from "../src/cars/index.js";
+} from "../src/cars/index.ts";
 
 test("Kolmogorov GLB round-trip preserves breakaway, car tune, and flight tune metadata", async () => {
     const gene = 0xbfa4d5ac | 0x80000000;

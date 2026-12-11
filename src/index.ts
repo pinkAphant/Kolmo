@@ -52,11 +52,11 @@ export {
     type UseVehicleEntityOptions,
     type VehicleEntityRefHandle,
     type VehicleTraitData,
-} from "./ecs/index.js";
-export { KolmoSceneReplay, sanitizeTrackNodeName } from "./replay/index.js";
-export { KOLMO_SINGLETON_DEDUPE, kolmoMcpBridgePlugin } from "./vite.js";
-export { Game, type GameProps } from "./Game.js";
-export { TouchControls, type TouchControlsProps } from "./TouchControls.js";
+} from "./ecs/index.ts";
+export { KolmoSceneReplay, sanitizeTrackNodeName } from "./replay/index.ts";
+export { KOLMO_SINGLETON_DEDUPE, kolmoMcpBridgePlugin } from "./vite.ts";
+export { Game, type GameProps } from "./Game.tsx";
+export { TouchControls, type TouchControlsProps } from "./TouchControls.tsx";
 export {
     ACTOR_FLOAT_HEIGHT,
     ACTOR_GROUND_CLEARANCE,
@@ -68,7 +68,7 @@ export {
     generateHumanoidLocomotionClips,
     type ActorProps,
     type HumanoidBoneName,
-} from "./Actor.js";
+} from "./Actor.tsx";
 export {
     Vehicle,
     VEHICLE_SPAWN_DAMAGE_GRACE_S,
@@ -82,16 +82,16 @@ export {
     type BarycentricDecalRingLike,
     type VehicleDeformTarget,
     type VehicleProps,
-} from "./Vehicle.js";
-export { Prop, type PropProps } from "./Prop.js";
+} from "./Vehicle.tsx";
+export { Prop, type PropProps } from "./Prop.tsx";
 export {
     BreakableJunk,
     registerJunkStrike,
     strikeBreakableJunk,
     type BreakableJunkProps,
     type JunkStrikeImpulse,
-} from "./BreakableJunk.js";
-export { Firearm, SIDEARM_COOLDOWN_S, SIDEARM_RANGE_M, sidearmShotReady, type FirearmProps } from "./Firearm.js";
+} from "./BreakableJunk.tsx";
+export { Firearm, SIDEARM_COOLDOWN_S, SIDEARM_RANGE_M, sidearmShotReady, type FirearmProps } from "./Firearm.tsx";
 export {
     ASTEROID_SUIKA_TIERS,
     DEFAULT_SUIKA_TIERS,
@@ -106,7 +106,7 @@ export {
     type SuikaMergeEvent,
     type SuikaPolyhedronData,
     type SuikaTierDefinition,
-} from "./suika.js";
+} from "./suika.tsx";
 export {
     CAR_RECIPE_PRESETS,
     GENE_WORD,
@@ -120,7 +120,7 @@ export {
     type CompileKolmogorovCarOptions,
     type VehicleArchetypeId,
     type VehicleLoadout,
-} from "./cars/index.js";
+} from "./cars/index.ts";
 export {
     C12HingedDoorLeaf,
     C12SinglePiece,
@@ -139,7 +139,7 @@ export {
     type SettlementProps,
     type TerrainProps,
     type WaterProps,
-} from "./Terrain.js";
+} from "./Terrain.tsx";
 export {
     createKolmoFacadeTexture,
     createKolmoPaverTexture,
@@ -147,7 +147,7 @@ export {
     createKolmoTerrainTexture,
     preserveNearestTextures,
     writeDitheredPixel,
-} from "./textures.js";
+} from "./textures.ts";
 export {
     Toolgun,
     compileKolmogorovToolgunBundle,
@@ -157,9 +157,9 @@ export {
     type ToolgunMode,
     type ToolgunProps,
     type ToolgunSnapPose,
-} from "./Toolgun.js";
-export type { ToolgunStudioProps } from "./ToolgunStudio.js";
-export { Hud, type HudProps } from "./Hud.js";
+} from "./Toolgun.tsx";
+export type { ToolgunStudioProps } from "./ToolgunStudio.tsx";
+export { Hud, type HudProps } from "./Hud.tsx";
 export {
     SkyTrait,
     ToolgunTrait,
@@ -171,8 +171,8 @@ export {
     usePlayBuoyancy,
     type KolmoSky,
     type PlayContextValue,
-} from "./playContext.js";
-export { ECCTRL_EXCLUDE_RAY_USERDATA, shatterGeometryIntoOctants, type ShatterShard } from "./shatter.js";
+} from "./playContext.ts";
+export { ECCTRL_EXCLUDE_RAY_USERDATA, shatterGeometryIntoOctants, type ShatterShard } from "./shatter.ts";
 export {
     KolmoRadar,
     RADAR_BLIP_PROP_DYNAMIC,
@@ -187,7 +187,7 @@ export {
     type RadarSpec,
     type RadarSpecJSON,
     type RadarSplineSource,
-} from "./radar.js";
+} from "./radar.ts";
 export {
     C12_DOOR_OPENING_HEIGHT,
     C12_DOOR_OPENING_WIDTH,
@@ -246,7 +246,7 @@ export {
     type Socket,
     type SocketKind,
     type SurfaceSpawnPose,
-} from "./world.js";
+} from "./world.ts";
 export type { EcctrlHandle } from "@pinkaphant/ecctrl";
 export type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 export type { KhrAssetBundle } from "@khr3/core";

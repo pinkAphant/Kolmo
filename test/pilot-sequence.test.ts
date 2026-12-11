@@ -28,8 +28,8 @@ import {
     generateHumanoidLocomotionClips,
     syncPostStepRigPose,
     type KolmoDriverKeys,
-} from "../src/index.js";
-import { PlayContext, type PlayContextValue } from "../src/playContext.js";
+} from "../src/index.ts";
+import { PlayContext, type PlayContextValue } from "../src/playContext.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 

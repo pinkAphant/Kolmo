@@ -5,7 +5,7 @@
  * `@pinkaphant/kolmo/water/react`.
  */
 
-export type { QuatLike, Vec3Like } from "./water/math.js";
+export type { QuatLike, Vec3Like } from "./water/math.ts";
 export {
     WaveField,
     WaveSample,
@@ -14,7 +14,7 @@ export {
     type WaveFieldOptions,
     type WaveSpectrumOptions,
     type WaveUniforms,
-} from "./water/waves.js";
+} from "./water/waves.ts";
 export {
     ClipScratch,
     Submerged,
@@ -28,7 +28,7 @@ export {
     type HydroShape,
     type HydroShapeEntry,
     type Polyhedron,
-} from "./water/hydro.js";
+} from "./water/hydro.ts";
 export {
     WaterSurfaceSample,
     createFlatSurface,
@@ -40,7 +40,7 @@ export {
     type WaterCurrent,
     type WaterSurface,
     type WaveSurfaceOptions,
-} from "./water/surface.js";
+} from "./water/surface.ts";
 export {
     BuoyancySolver,
     BuoyancyStats,
@@ -55,10 +55,10 @@ export {
     type RapierBodyShapes,
     type RapierColliderLike,
     type ResolvedBuoyancyOptions,
-} from "./water/solver.js";
+} from "./water/solver.ts";
 export {
     BuoyancyController,
     type BuoyancyControllerOptions,
     type WaterBody,
     type WaterWorld,
-} from "./water/controller.js";
+} from "./water/controller.ts";

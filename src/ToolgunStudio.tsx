@@ -3,14 +3,14 @@ import * as THREE from "three";
 import { DEFAULT_VAULT_URL, createAssetVault, type VaultAssetEntry } from "@khr3/assets";
 import { loadKhrGlb, type KhrAssetBundle } from "@khr3/core";
 import type { World } from "koota";
-import { rigPlayableVehicleGlb } from "./autoRigCar.js";
+import { rigPlayableVehicleGlb } from "./autoRigCar.ts";
 import {
     CAR_RECIPE_PRESETS,
     GENE_WORD,
     compileKolmogorovCarBundle,
     compileKolmogorovRecipeBundle,
     compileKolmogorovSpacecraftBundle,
-} from "./cars/index.js";
+} from "./cars/index.ts";
 import {
     ActorTrait,
     AssemblyTrait,
@@ -20,7 +20,7 @@ import {
     assemblySimQuery,
     kolmoActions,
     vehicleSimQuery,
-} from "./ecs/index.js";
+} from "./ecs/index.ts";
 import {
     DEFAULT_GATE_TARGETS,
     bakeGateAssetGlb,
@@ -29,10 +29,10 @@ import {
     type GateBakeResult,
     type GateSizeAxis,
     type RawGatePreview,
-} from "./gate.js";
-import { DEFAULT_SUIKA_TIERS } from "./suika.js";
-import type { KolmoArmedAsset, ToolgunMode } from "./Toolgun.js";
-import type { KolmoC12PieceKind } from "./world.js";
+} from "./gate.ts";
+import { DEFAULT_SUIKA_TIERS } from "./suika.tsx";
+import type { KolmoArmedAsset, ToolgunMode } from "./Toolgun.tsx";
+import type { KolmoC12PieceKind } from "./world.ts";
 
 const PRIMARY_CLOUD_ORIGIN = "https://kolmo.optimuspi.workers.dev";
 

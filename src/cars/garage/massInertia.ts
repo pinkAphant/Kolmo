@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ChassisColliderBox, MassSummary } from './vehicleSpecs.js';
+import type { ChassisColliderBox, MassSummary } from './vehicleSpecs.ts';
 
 export interface PartMassItem {
   massKg: number;

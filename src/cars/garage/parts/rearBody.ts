@@ -6,11 +6,11 @@ import {
   quadShellPart,
   type ShellFace,
   type Vec3,
-} from '../cad/index.js';
-import { computeUnitFaceNormal } from '../cadLoft.js';
-import type { IndexedHull } from '../indexedHull.js';
-import { computePickupBedEnvelope, r3, U, type VehicleBuildContext } from './buildContext.js';
-import { buildRearHeaderChmsl } from './cab.js';
+} from '../cad/index.ts';
+import { computeUnitFaceNormal } from '../cadLoft.ts';
+import type { IndexedHull } from '../indexedHull.ts';
+import { computePickupBedEnvelope, r3, U, type VehicleBuildContext } from './buildContext.ts';
+import { buildRearHeaderChmsl } from './cab.ts';
 
 function buildIndexedBedTubMesh(
   hull: IndexedHull,

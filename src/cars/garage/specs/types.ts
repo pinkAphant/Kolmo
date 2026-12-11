@@ -1,5 +1,5 @@
-import type { KolmogorovDriveTune } from '../kolmogorovTune.js';
-import type { HullShapeSpec } from '../indexedHull.js';
+import type { KolmogorovDriveTune } from '../kolmogorovTune.ts';
+import type { HullShapeSpec } from '../indexedHull.ts';
 
 export type VehicleArchetypeId = 'pickup' | 'pickup-ext' | 'car-2door-trunk' | 'car-4door-trunk' | 'minivan' | 'suv-4door';
 

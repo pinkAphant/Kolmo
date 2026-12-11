@@ -1,6 +1,6 @@
 import { createAssetVault, normalizeVaultKey, resolveVaultBaseUrl } from "@khr3/assets";
 import { loadKhrGlb, type KhrAssetBundle } from "@khr3/core";
-import { AssetDocumentSchema, AssetManifestSchema, type AssetDocument, type AssetManifest } from "../authoring/index.js";
+import { AssetDocumentSchema, AssetManifestSchema, type AssetDocument, type AssetManifest } from "../authoring/index.ts";
 import packageMetadata from "../../package.json" with { type: "json" };
 
 const DEFAULT_TIMEOUT_MS = 8000;

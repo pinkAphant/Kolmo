@@ -1,9 +1,9 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import { createWaveSpectrum, createWaveSurface, WaveField, type WaterSurface } from "./water.js";
-import { usePhysicsClock, type PhysicsClock } from "./water-react.js";
-import { usePlay, type ActiveWaterState } from "./playContext.js";
+import { createWaveSpectrum, createWaveSurface, WaveField, type WaterSurface } from "./water.ts";
+import { usePhysicsClock, type PhysicsClock } from "./water-react.ts";
+import { usePlay, type ActiveWaterState } from "./playContext.ts";
 
 export const OCEAN_PALETTE = Object.freeze({
     deep: "#062f4d",

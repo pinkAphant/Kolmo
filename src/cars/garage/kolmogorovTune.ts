@@ -4,7 +4,7 @@ import {
   PACEJKA_LAT_SLIP_CURVE,
   PACEJKA_LNG_SLIP_CURVE,
   STEER_ANGLE_CURVE,
-} from './driveCurves.js';
+} from './driveCurves.ts';
 import {
   CAR_RECIPE_PRESETS,
   applyCarRecipe,
@@ -15,8 +15,8 @@ import {
   parseKolmogorovByte,
   parseKolmogorovGene,
   unpackKolmogorovGene,
-} from './vehicleBlueprint.js';
-import { DEFAULT_LOADOUT, type EcctrlWheelMeta, type VehicleLoadout } from './vehicleSpecs.js';
+} from './vehicleBlueprint.ts';
+import { DEFAULT_LOADOUT, type EcctrlWheelMeta, type VehicleLoadout } from './vehicleSpecs.ts';
 
 export type HermiteCurveData = NonNullable<CarConfigType['engineTorqueCurveData']>;
 export type HermitePoint = HermiteCurveData['points'][number];

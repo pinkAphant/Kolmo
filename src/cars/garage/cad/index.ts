@@ -1,3 +1,3 @@
-export * from './cadMaterials.js';
-export * from './cadOps.js';
-export * from './cadSurface.js';
+export * from './cadMaterials.ts';
+export * from './cadOps.ts';
+export * from './cadSurface.ts';

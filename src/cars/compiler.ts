@@ -18,11 +18,11 @@ import {
 import { solveWheelLoads } from "@khr3/core/vehicle";
 import {
     formatKolmogorovGene,
-} from "./gene.js";
+} from "./gene.ts";
 import {
     bakeDriveCurveLuts,
     unpackKolmogorovDriveTune,
-} from "./curves.js";
+} from "./curves.ts";
 import {
     CAR_RECIPE_PRESETS,
     GENE_WORD,
@@ -32,17 +32,17 @@ import {
     parseKolmogorovGene as parseGarageGene,
     unpackKolmogorovGene as unpackGarageGene,
     type CarRecipe,
-} from "./garage/vehicleBlueprint.js";
+} from "./garage/vehicleBlueprint.ts";
 import {
     buildProceduralVehicle,
     type BuiltVehicleRig,
-} from "./garage/vehicleBuilder.js";
-import { rigToKhrBundle } from "./garage/rigBundle.js";
+} from "./garage/vehicleBuilder.ts";
+import { rigToKhrBundle } from "./garage/rigBundle.ts";
 import {
     DEFAULT_LOADOUT,
     type VehicleArchetypeId,
     type VehicleLoadout,
-} from "./garage/vehicleSpecs.js";
+} from "./garage/vehicleSpecs.ts";
 
 export {
     CAR_RECIPE_PRESETS,

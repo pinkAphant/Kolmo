@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { INTERSECTED, MeshBVH, NOT_INTERSECTED } from "three-mesh-bvh";
 import { refitBarycentricDecals } from "@khr3/core";
-import { writeDitheredPixel } from "./textures.js";
+import { writeDitheredPixel } from "./textures.ts";
 
 export const NOOP_RAYCAST = (): null => null;
 export const DEFAULT_DECAL_MAX_SLOTS = 64;

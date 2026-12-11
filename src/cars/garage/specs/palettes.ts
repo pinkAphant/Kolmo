@@ -1,4 +1,4 @@
-import type { FinishPresetId, VehicleSemanticRole } from './types.js';
+import type { FinishPresetId, VehicleSemanticRole } from './types.ts';
 
 export const HARLEQUIN_PALETTE: Record<string, number> = {
   chassis: 0x5eead4,

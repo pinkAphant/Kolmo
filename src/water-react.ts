@@ -17,9 +17,9 @@ import { useRapier, type RapierRigidBody } from "@react-three/rapier";
 import { useCustomGravity } from "@pinkaphant/ecctrl/gravity";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import { isLiveRapierBody } from "@khr3/core";
-import { BuoyancyController, type BuoyancyControllerOptions } from "./water/controller.js";
-import { WaterSurfaceSample } from "./water/surface.js";
-import type { GravityFn } from "./water/solver.js";
+import { BuoyancyController, type BuoyancyControllerOptions } from "./water/controller.ts";
+import { WaterSurfaceSample } from "./water/surface.ts";
+import type { GravityFn } from "./water/solver.ts";
 
 /** The physics clock: water time as the sum of the `world.timestep` intervals taken. */
 export interface PhysicsClock {

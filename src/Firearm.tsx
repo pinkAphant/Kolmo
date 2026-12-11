@@ -5,9 +5,9 @@ import { useRapier } from "@react-three/rapier";
 import type RAPIER from "@dimforge/rapier3d-compat";
 import { isLiveRapierBody } from "@khr3/core";
 import { useButtonStore } from "@pinkaphant/ecctrl/input";
-import { ActorTrait, PilotLink, VehicleTrait, usePilotSession, useWorld } from "./ecs/index.js";
-import { strikeBreakableJunk } from "./BreakableJunk.js";
-import { typingTarget, usePlay } from "./playContext.js";
+import { ActorTrait, PilotLink, VehicleTrait, usePilotSession, useWorld } from "./ecs/index.ts";
+import { strikeBreakableJunk } from "./BreakableJunk.tsx";
+import { typingTarget, usePlay } from "./playContext.ts";
 
 /** Hitscan reach of the driver's sidearm, metres. */
 export const SIDEARM_RANGE_M = 72;

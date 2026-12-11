@@ -11,10 +11,10 @@ import {
     type EcctrlAnimationState,
     type EcctrlHandle,
 } from "@pinkaphant/ecctrl";
-import { kolmoActions, usePilotDriver, usePilotSession, useWorld, type KolmoPerspectiveMode } from "./ecs/index.js";
-import { discoverHumanoidBones, generateHumanoidLocomotionClips, type HumanoidBoneName } from "./humanoidClips.js";
-import { KolmoAssetBoundary, assignHandle, useClonedKhrBundle, usePlay } from "./playContext.js";
-import { preserveNearestTextures } from "./textures.js";
+import { kolmoActions, usePilotDriver, usePilotSession, useWorld, type KolmoPerspectiveMode } from "./ecs/index.ts";
+import { discoverHumanoidBones, generateHumanoidLocomotionClips, type HumanoidBoneName } from "./humanoidClips.ts";
+import { KolmoAssetBoundary, assignHandle, useClonedKhrBundle, usePlay } from "./playContext.ts";
+import { preserveNearestTextures } from "./textures.ts";
 
 export { discoverHumanoidBones, generateHumanoidLocomotionClips, type HumanoidBoneName };
 

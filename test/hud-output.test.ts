@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { createWorld, type World } from "koota";
-import { WorldSessionTrait, type PilotLiveTelemetry } from "../src/ecs/index.js";
-import { SkyTrait, ToolgunTrait } from "../src/playContext.js";
+import { WorldSessionTrait, type PilotLiveTelemetry } from "../src/ecs/index.ts";
+import { SkyTrait, ToolgunTrait } from "../src/playContext.ts";
 
 interface HudOutput {
     modeLabel: string;
@@ -13,7 +13,7 @@ interface HudOutput {
 }
 
 test("formatHudStrings uses supplied telemetry and reuses caller-owned formatted output", async () => {
-    const hudModule = await import("../src/Hud.js");
+    const hudModule = await import("../src/Hud.tsx");
     const formatHudStrings = (
         hudModule as unknown as {
             formatHudStrings?: (

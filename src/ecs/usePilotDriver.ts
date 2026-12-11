@@ -27,13 +27,13 @@ import {
     commitWorldSession,
     vehicleSimQuery,
     type KolmoDriverKeys,
-} from "./traits.js";
+} from "./traits.ts";
 import {
     createEmptyFootCmd,
     createEmptyVehicleCmd,
     kolmoActions,
-} from "./actions.js";
-import { useActorEntity, type EntityRefHandle } from "./entities.js";
+} from "./actions.ts";
+import { useActorEntity, type EntityRefHandle } from "./entities.ts";
 
 export interface UsePilotDriverOptions {
     readonly ecctrlRef: React.RefObject<EcctrlHandle | null>;

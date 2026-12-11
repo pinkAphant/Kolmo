@@ -30,16 +30,16 @@ import {
     dirtyVehicleDamageQuery,
     useVehicleEntity,
     useWorld,
-} from "./ecs/index.js";
-import { DecalRingMesh } from "./decals.js";
-import { preserveNearestTextures } from "./textures.js";
+} from "./ecs/index.ts";
+import { DecalRingMesh } from "./decals.ts";
+import { preserveNearestTextures } from "./textures.ts";
 import {
     KolmoAssetBoundary,
     assignHandle,
     useClonedKhrBundle,
     usePlay,
     usePlayBuoyancy,
-} from "./playContext.js";
+} from "./playContext.ts";
 
 const _hlBox = new THREE.Box3();
 const _hlMeshBox = new THREE.Box3();

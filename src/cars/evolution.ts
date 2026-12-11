@@ -2,8 +2,8 @@ import {
     GENE_FIELDS,
     formatKolmogorovGene,
     unpackKolmogorovGene,
-} from "./gene.js";
-import { bakeDriveCurveLuts, evaluateCurveLUT } from "./curves.js";
+} from "./gene.ts";
+import { bakeDriveCurveLuts, evaluateCurveLUT } from "./curves.ts";
 
 export function mulberry32(seed: number): () => number {
     let a = seed >>> 0;

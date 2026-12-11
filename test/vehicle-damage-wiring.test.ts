@@ -15,14 +15,14 @@ import {
     VehicleDamageTrait,
     VehicleTrait,
     WorldSessionTrait,
-} from "../src/ecs/index.js";
+} from "../src/ecs/index.ts";
 import {
     applyVehicleContactForce,
     cycleJointRuntimeDetent,
     flushDirtyVehicleDamage,
     stepPendingDoorSlams,
     type BarycentricDecalRingLike,
-} from "../src/Vehicle.js";
+} from "../src/Vehicle.tsx";
 
 function makeTestVehicleEntity(world: ReturnType<typeof createWorld>, id: string) {
     return world.spawn(

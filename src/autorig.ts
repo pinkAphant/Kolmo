@@ -1,4 +1,4 @@
 export {
     ingestPlayableGlb,
     type IngestPlayableGlbOptions,
-} from "./autoRigCar.js";
+} from "./autoRigCar.ts";

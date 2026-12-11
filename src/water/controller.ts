@@ -12,8 +12,8 @@
  * exact length the force was computed for: a force held over a different duration is the wrong impulse, so any
  * mismatch throws a `RangeError` rather than drifting silently.
  */
-import type { BuildCellsOptions } from "./hydro.js";
-import type { Vec3Like } from "./math.js";
+import type { BuildCellsOptions } from "./hydro.ts";
+import type { Vec3Like } from "./math.ts";
 import {
     BuoyancySolver,
     BuoyancyStats,
@@ -22,8 +22,8 @@ import {
     type BuoyancyOptions,
     type GravityFn,
     type RapierBodyShapes,
-} from "./solver.js";
-import type { WaterSurface } from "./surface.js";
+} from "./solver.ts";
+import type { WaterSurface } from "./surface.ts";
 
 /** What the controller reads from the physics world. Rapier's `World` satisfies it. */
 export interface WaterWorld {

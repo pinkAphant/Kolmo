@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { IndexedHull, HullShapeSpec } from '../indexedHull.js';
-import { resolveHullShape } from '../indexedHull.js';
+import type { IndexedHull, HullShapeSpec } from '../indexedHull.ts';
+import { resolveHullShape } from '../indexedHull.ts';
 
 const clamp = THREE.MathUtils.clamp;
 const lerp = THREE.MathUtils.lerp;

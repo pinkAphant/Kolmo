@@ -3,7 +3,7 @@ import {
   HARLEQUIN_PALETTE,
   resolvePanelColor,
   type VehicleLoadout,
-} from '../vehicleSpecs.js';
+} from '../vehicleSpecs.ts';
 
 const BAYER_4X4: readonly number[] = [
   0, 8, 2, 10,

@@ -35,7 +35,7 @@ export {
     type PersistentPartTraitData,
     type PilotSessionSnapshot,
     type VehicleTraitData,
-} from "./traits.js";
+} from "./traits.ts";
 export {
     createEmptyFootCmd,
     createEmptyVehicleCmd,
@@ -44,7 +44,7 @@ export {
     readPilotTelemetry,
     resolveVehicleSockets,
     type PilotLiveTelemetry,
-} from "./actions.js";
+} from "./actions.ts";
 export {
     useActorEntity,
     useAssemblyEntity,
@@ -54,10 +54,10 @@ export {
     type UseAssemblyEntityOptions,
     type UseVehicleEntityOptions,
     type VehicleEntityRefHandle,
-} from "./entities.js";
+} from "./entities.ts";
 export {
     syncPostStepRigPose,
     usePilotDriver,
     type PostStepRigPoseOptions,
     type UsePilotDriverOptions,
-} from "./usePilotDriver.js";
+} from "./usePilotDriver.ts";

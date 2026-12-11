@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { heightWithHousePads, type HousePad, type KolmoRoadLike } from "../src/world.js";
+import { heightWithHousePads, type HousePad, type KolmoRoadLike } from "../src/world.ts";
 
 const pad: HousePad = {
     cx: 0,

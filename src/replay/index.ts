@@ -1,4 +1,4 @@
 export {
     KolmoSceneReplay,
     sanitizeTrackNodeName,
-} from "./KolmoSceneReplay.js";
+} from "./KolmoSceneReplay.ts";

@@ -16,10 +16,10 @@ import {
     formatKolmogorovGene,
     parseKolmogorovGene,
     runBoxCarTournament,
-} from "../cars/index.js";
-import { createAssetVault, normalizeVaultKey, resolveVaultBaseUrl } from "../vault/index.js";
-import { buildKolmoStudioHtml } from "./studioHtml.js";
-import { KOLMO_STUDIO_RESOURCE_URI } from "./types.js";
+} from "../cars/index.ts";
+import { createAssetVault, normalizeVaultKey, resolveVaultBaseUrl } from "../vault/index.ts";
+import { buildKolmoStudioHtml } from "./studioHtml.ts";
+import { KOLMO_STUDIO_RESOURCE_URI } from "./types.ts";
 
 const DEFAULT_BRIDGE_URL = (process.env.KOLMO_BRIDGE_URL || "http://127.0.0.1:5173/__kolmo_mcp").replace(/\/+$/, "");
 

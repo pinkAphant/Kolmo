@@ -1,4 +1,4 @@
-import type { ArchetypeSpec } from '../specs/types.js';
+import type { ArchetypeSpec } from '../specs/types.ts';
 
 export const spec: ArchetypeSpec = {
   id: 'pickup',

@@ -1,9 +1,9 @@
 import React, { useCallback, useMemo, useRef } from "react";
 import type { KhrAssetBundle } from "@khr3/core";
 import { KhrAssembly, useKhrGlb, type KhrAssemblyHandle } from "@khr3/core/react";
-import { useAssemblyEntity } from "./ecs/index.js";
-import { preserveNearestTextures } from "./textures.js";
-import { KolmoAssetBoundary, useClonedKhrBundle, usePlay, usePlayBuoyancy } from "./playContext.js";
+import { useAssemblyEntity } from "./ecs/index.ts";
+import { preserveNearestTextures } from "./textures.ts";
+import { KolmoAssetBoundary, useClonedKhrBundle, usePlay, usePlayBuoyancy } from "./playContext.ts";
 
 export interface PropProps {
     readonly src?: string;

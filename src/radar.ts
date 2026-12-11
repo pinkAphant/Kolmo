@@ -9,7 +9,7 @@ import {
     actorSimQuery,
     assemblySimQuery,
     vehicleSimQuery,
-} from "./ecs/index.js";
+} from "./ecs/index.ts";
 
 const ENTITY_ID_MASK = (1 << 20) - 1;
 

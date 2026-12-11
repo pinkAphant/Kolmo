@@ -7,17 +7,17 @@ import type { BodySocketId } from "@khr3/body";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
-import type { KolmoDriverKeys } from "./ecs/index.js";
-import type { ToolgunStudioProps } from "./ToolgunStudio.js";
+import type { KolmoDriverKeys } from "./ecs/index.ts";
+import type { ToolgunStudioProps } from "./ToolgunStudio.tsx";
 import {
     compileKolmogorovCarBundle,
     compileKolmogorovRecipeBundle,
     compileKolmogorovSpacecraftBundle,
     type CarRecipe,
     type CompileKolmogorovCarOptions,
-} from "./cars/compiler.js";
-import type { WaterSurface } from "./water.js";
-import { useBuoyancy, type PhysicsClock } from "./water-react.js";
+} from "./cars/compiler.ts";
+import type { WaterSurface } from "./water.ts";
+import { useBuoyancy, type PhysicsClock } from "./water-react.ts";
 
 export type KolmoSky = "day" | "dusk" | "night" | "space";
 export const SKY_ORDER: readonly KolmoSky[] = ["day", "dusk", "night", "space"];

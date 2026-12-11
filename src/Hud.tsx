@@ -14,9 +14,9 @@ import {
     kolmoWorld,
     readPilotTelemetry,
     type PilotLiveTelemetry,
-} from "./ecs/index.js";
-import { PlayContext, SkyTrait, ToolgunTrait } from "./playContext.js";
-import { ECCTRL_EXCLUDE_RAY_USERDATA } from "./shatter.js";
+} from "./ecs/index.ts";
+import { PlayContext, SkyTrait, ToolgunTrait } from "./playContext.ts";
+import { ECCTRL_EXCLUDE_RAY_USERDATA } from "./shatter.ts";
 
 export interface HudProps {
     readonly world?: World;

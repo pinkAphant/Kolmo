@@ -16,8 +16,8 @@ import {
     PACEJKA_LAT_SLIP_CURVE,
     PACEJKA_LNG_SLIP_CURVE,
     STEER_ANGLE_CURVE,
-} from "./cars/curves.js";
-import { preserveNearestTextures } from "./textures.js";
+} from "./cars/curves.ts";
+import { preserveNearestTextures } from "./textures.ts";
 
 export interface IngestPlayableGlbOptions {
     /** Target vehicle length in SI metres when raw mesh dimensions fall outside `[2.0 .. 9.0] m` (`default: 4.4`). */

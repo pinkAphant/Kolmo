@@ -7,7 +7,7 @@ import {
   type HullSurfaceQuery,
   type Vec3,
   type VehicleMaterialPalette,
-} from '../cad/index.js';
+} from '../cad/index.ts';
 import {
   HULL_GLASS_IDS,
   buildPanelSolid,
@@ -15,9 +15,9 @@ import {
   panelSolidToGeometry,
   type HullPanelId,
   type IndexedHull,
-} from '../indexedHull.js';
-import type { PartMassItem } from '../massInertia.js';
-import type { TruckSpec } from '../truckSpec.js';
+} from '../indexedHull.ts';
+import type { PartMassItem } from '../massInertia.ts';
+import type { TruckSpec } from '../truckSpec.ts';
 import {
   VEHICLE_GAUGE,
   isPickupArchetype,
@@ -25,7 +25,7 @@ import {
   type KhrJointSpec,
   type PartOffsetMap,
   type VehicleLoadout,
-} from '../vehicleSpecs.js';
+} from '../vehicleSpecs.ts';
 
 export const r3 = (n: number) => Math.round(n * 1000) / 1000;
 

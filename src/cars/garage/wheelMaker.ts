@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { WheelPresetId, WheelPuckSpec } from './vehicleSpecs.js';
+import type { WheelPresetId, WheelPuckSpec } from './vehicleSpecs.ts';
 
 export const WHEEL_LIBRARY_PRESETS: { id: WheelPresetId; label: string }[] = [
   { id: 'steelie', label: 'Truck Steelie' },

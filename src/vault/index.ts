@@ -15,8 +15,8 @@ import {
     type VaultTreeResponse,
 } from "@khr3/assets";
 import { loadKhrGlb, type KhrAssetBundle } from "@khr3/core";
-import { rigPlayableVehicleGlb } from "../autoRigCar.js";
-import { bakeGateAssetGlb } from "../gate.js";
+import { rigPlayableVehicleGlb } from "../autoRigCar.ts";
+import { bakeGateAssetGlb } from "../gate.ts";
 
 export {
     DEFAULT_VAULT_URL,
@@ -41,7 +41,7 @@ export {
     type LoadAssetDocumentGlbOptions,
     type LoadVaultManifestGlbOptions,
     type LoadVaultManifestGlbResult,
-} from "./manifest.js";
+} from "./manifest.ts";
 
 export const DEFAULT_R2_VAULT_BASE_URL = DEFAULT_VAULT_URL;
 

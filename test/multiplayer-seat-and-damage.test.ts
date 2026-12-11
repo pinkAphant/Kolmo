@@ -19,9 +19,9 @@ import {
     kolmoActions,
     pilotOf,
     readPilotTelemetry,
-} from "../src/ecs/index.js";
-import { formatHudStrings } from "../src/Hud.js";
-import { SkyTrait, ToolgunTrait } from "../src/playContext.js";
+} from "../src/ecs/index.ts";
+import { formatHudStrings } from "../src/Hud.tsx";
+import { SkyTrait, ToolgunTrait } from "../src/playContext.ts";
 
 function makeStubActorHandle(): EcctrlHandle {
     return {

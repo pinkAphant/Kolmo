@@ -22,12 +22,12 @@ import { useKhrGlb } from "@khr3/core/react";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import { useButtonStore } from "@pinkaphant/ecctrl/input";
 import { type World } from "koota";
-import { usePilotSession, useWorld } from "./ecs/index.js";
-import { ACTOR_GROUND_CLEARANCE } from "./Actor.js";
-import { Vehicle } from "./Vehicle.js";
-import { Prop } from "./Prop.js";
-import { C12SinglePiece } from "./Settlement.js";
-import { KolmoDecalPool, isDecalSurfaceEligible } from "./decals.js";
+import { usePilotSession, useWorld } from "./ecs/index.ts";
+import { ACTOR_GROUND_CLEARANCE } from "./Actor.tsx";
+import { Vehicle } from "./Vehicle.tsx";
+import { Prop } from "./Prop.tsx";
+import { C12SinglePiece } from "./Settlement.tsx";
+import { KolmoDecalPool, isDecalSurfaceEligible } from "./decals.ts";
 import {
     ECCTRL_EXCLUDE_RAY_USERDATA,
     applyLaminatedGlassShader,
@@ -39,9 +39,9 @@ import {
     type GlassVoronoiShard,
     type LaminatedGlassUniforms,
     type ShatterShard,
-} from "./shatter.js";
-import { DEFAULT_SUIKA_TIERS, SuikaBody, SuikaMergeArbiter, type SuikaMergeEvent } from "./suika.js";
-import { compileKolmogorovCarBundle } from "./cars/compiler.js";
+} from "./shatter.ts";
+import { DEFAULT_SUIKA_TIERS, SuikaBody, SuikaMergeArbiter, type SuikaMergeEvent } from "./suika.tsx";
+import { compileKolmogorovCarBundle } from "./cars/compiler.ts";
 import {
     C12_MODULE_METRES,
     addPieceToPlacementIndex,
@@ -49,8 +49,8 @@ import {
     poseToFloat,
     snapToolgunC12Placement,
     type KolmoC12PieceKind,
-} from "./world.js";
-import { KolmoAssetBoundary, ToolgunTrait, typingTarget, useClonedKhrBundle, usePlay } from "./playContext.js";
+} from "./world.ts";
+import { KolmoAssetBoundary, ToolgunTrait, typingTarget, useClonedKhrBundle, usePlay } from "./playContext.ts";
 
 export type ToolgunMode = "spawn" | "c12" | "suika" | "shatter" | "decal" | "inspect";
 

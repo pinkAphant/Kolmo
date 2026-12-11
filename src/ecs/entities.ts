@@ -20,8 +20,8 @@ import {
     VehicleTrait,
     VelocityTrait,
     ensureWorldSession,
-} from "./traits.js";
-import { kolmoActions, pilotOf, resolveVehicleSockets } from "./actions.js";
+} from "./traits.ts";
+import { kolmoActions, pilotOf, resolveVehicleSockets } from "./actions.ts";
 
 export type EntityRefHandle<T> = React.RefObject<Entity | null> & {
     readonly attachRef: (obj: T | null) => (() => void) | void;

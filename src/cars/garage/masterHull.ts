@@ -5,18 +5,18 @@ import {
   mirrorFaceX,
   type ShellFace,
   type Vec3,
-} from './cadLoft.js';
+} from './cadLoft.ts';
 import {
   triangulateCoplanarShapeToFaces3D,
   type Triangle3D,
-} from './shapeCad.js';
+} from './shapeCad.ts';
 import {
   DOOR_SHUT_LINE_M,
   computeCabHeaderMetrics,
   computeTruckSlicePlanes,
   type SlicePlaneShapeContext,
   type TruckSpec,
-} from './truckSpec.js';
+} from './truckSpec.ts';
 
 export interface MasterHullFrame {
   wheelRadius: number;

@@ -14,7 +14,7 @@ import {
     KolmoDecalPool,
     createKolmoImpactDecalTexture,
     getOrAttachDecalRingMesh,
-} from "../src/decals.js";
+} from "../src/decals.ts";
 import {
     GLASS_GASKET_CLING_M,
     GLASS_SHARD_THICKNESS_M,
@@ -25,7 +25,7 @@ import {
     ensureMeterTangentUv2,
     fractureGlassPaneVoronoi,
     stampLaminatedGlassCrack,
-} from "../src/shatter.js";
+} from "../src/shatter.ts";
 
 test("DecalRingMesh: zero backface bleed on 20 mm thin double-sided door slab + grazing rejection + 64-slot ring", () => {
     // 20 mm (0.02 m) thin door slab: outer skin at z = +0.01 m, inner wall at z = -0.01 m

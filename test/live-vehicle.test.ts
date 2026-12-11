@@ -7,7 +7,7 @@ import { disposeKhrBundle } from "@khr3/core";
 import { PhysicsWorld } from "@khr3/core/react";
 import { KhrVehicle } from "@khr3/core/vehicle";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
-import { compileKolmogorovCarBundle } from "../src/cars/index.js";
+import { compileKolmogorovCarBundle } from "../src/cars/index.ts";
 
 const DT = 1 / 120;
 const TICKS = 360;

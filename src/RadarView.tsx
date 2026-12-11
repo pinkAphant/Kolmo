@@ -1,13 +1,13 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { type World } from "koota";
-import { kolmoWorld } from "./ecs/index.js";
+import { kolmoWorld } from "./ecs/index.ts";
 import {
     KolmoRadar,
     RADAR_BLIP_PROP_DYNAMIC,
     RADAR_BLIP_SELF,
     RADAR_BLIP_VEHICLE,
     type RadarSpec,
-} from "./radar.js";
+} from "./radar.ts";
 
 export interface RadarProps {
     readonly spec?: RadarSpec;

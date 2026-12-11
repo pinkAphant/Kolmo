@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { boxPart, filletedPlate, finalizeGeometry, loftSections, type Vec3 } from '../cad/index.js';
-import { computeHullPanelBounds, type HullPanelId, type IndexedHull } from '../indexedHull.js';
-import { DOOR_SHUT_LINE_M } from '../truckSpec.js';
-import { r3, type VehicleBuildContext } from './buildContext.js';
+import { boxPart, filletedPlate, finalizeGeometry, loftSections, type Vec3 } from '../cad/index.ts';
+import { computeHullPanelBounds, type HullPanelId, type IndexedHull } from '../indexedHull.ts';
+import { DOOR_SHUT_LINE_M } from '../truckSpec.ts';
+import { r3, type VehicleBuildContext } from './buildContext.ts';
 
 /**
  * Builds a strictly vertical 0°-roll-down glass prism inset inside the door's actual window

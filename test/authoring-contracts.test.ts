@@ -40,7 +40,7 @@ import {
     type SceneAuthoringCommandType,
     type SceneDocument,
     type TrsTransform,
-} from "../src/authoring/index.js";
+} from "../src/authoring/index.ts";
 
 const clone = <T>(value: T): T => structuredClone(value);
 const identityTransform = (): TrsTransform => ({

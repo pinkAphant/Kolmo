@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { registerJunkStrike, strikeBreakableJunk } from "../src/BreakableJunk.js";
-import { VEHICLE_SPAWN_DAMAGE_GRACE_S, contactImpulseNs, vehicleDamageGraceOpen } from "../src/Vehicle.js";
-import { sidearmShotReady } from "../src/Firearm.js";
+import { registerJunkStrike, strikeBreakableJunk } from "../src/BreakableJunk.tsx";
+import { VEHICLE_SPAWN_DAMAGE_GRACE_S, contactImpulseNs, vehicleDamageGraceOpen } from "../src/Vehicle.tsx";
+import { sidearmShotReady } from "../src/Firearm.tsx";
 
 test("spawn contact inside the grace window is not allowed to crumple a factory body", () => {
     assert.equal(vehicleDamageGraceOpen(0, VEHICLE_SPAWN_DAMAGE_GRACE_S), false);

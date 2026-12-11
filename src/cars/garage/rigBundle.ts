@@ -13,14 +13,14 @@ import {
 } from '@khr3/core';
 import { solveWheelLoads } from '@khr3/core/vehicle';
 import type { CarConfigType } from '@pinkaphant/ecctrl/vehicle';
-import type { KhrJointSpec } from './vehicleSpecs.js';
-import type { BuiltVehicleRig } from './vehicleBuilder.js';
+import type { KhrJointSpec } from './vehicleSpecs.ts';
+import type { BuiltVehicleRig } from './vehicleBuilder.ts';
 import {
   ENGINE_TORQUE_CURVE,
   PACEJKA_LAT_SLIP_CURVE,
   PACEJKA_LNG_SLIP_CURVE,
   STEER_ANGLE_CURVE,
-} from './driveCurves.js';
+} from './driveCurves.ts';
 
 const SOCKET_PREFIX_RE = /^(?:socket|ik)_(.+)$/i;
 const VEHICLE_COL_PROPS = { friction: 0.6, restitution: 0.08 };

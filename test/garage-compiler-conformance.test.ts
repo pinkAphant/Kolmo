@@ -2,20 +2,20 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { ATTACHED_PANEL_INTERACTION_GROUPS, disposeKhrBundle, loadKhrGlb } from '@khr3/core';
-import { exportVehicleGlb } from '../src/cars/garage/glbExporter.js';
-import { disposeRigBundle, rigToKhrBundle } from '../src/cars/garage/rigBundle.js';
+import { exportVehicleGlb } from '../src/cars/garage/glbExporter.ts';
+import { disposeRigBundle, rigToKhrBundle } from '../src/cars/garage/rigBundle.ts';
 import {
     formatKolmogorovGene,
     packKolmogorovGene,
     unpackKolmogorovGene,
-} from '../src/cars/garage/vehicleBlueprint.js';
-import { buildProceduralVehicle } from '../src/cars/garage/vehicleBuilder.js';
+} from '../src/cars/garage/vehicleBlueprint.ts';
+import { buildProceduralVehicle } from '../src/cars/garage/vehicleBuilder.ts';
 import {
     COMPILER_CONFORMANCE_CASES,
     createConformanceLoadout,
     fingerprintBundle,
     fingerprintVehicle,
-} from './garage-compiler-fingerprint.js';
+} from './garage-compiler-fingerprint.ts';
 
 const GOLDEN_URL = new URL('./fixtures/vehicleCompiler.golden.json', import.meta.url);
 const GOLDENS = JSON.parse(readFileSync(GOLDEN_URL, 'utf8')) as Record<string, Record<string, unknown>>;
