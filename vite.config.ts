@@ -10,8 +10,8 @@ import { resolve } from "node:path";
 const stripPrivateDocs = {
   name: "kolmo-strip-private-docs",
   apply: "build" as const,
-  closeBundle() {
-    rmSync(resolve(__dirname, "dist/assets/aistudio"), { recursive: true, force: true });
+  writeBundle(options: { dir?: string }) {
+    if (options.dir) rmSync(resolve(options.dir, "assets/aistudio"), { recursive: true, force: true });
   },
 };
 
