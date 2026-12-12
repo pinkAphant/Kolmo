@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { type ThreeEvent, useFrame, useThree } from "@react-three/fiber";
-import { CuboidCollider, RigidBody, useRapier, type RapierRigidBody } from "@react-three/rapier";
+import { CuboidCollider, RigidBody, TrimeshCollider, useRapier, type RapierRigidBody } from "@react-three/rapier";
 import { acceleratedRaycast, computeBoundsTree, disposeBoundsTree } from "three-mesh-bvh";
 import {
   canPlaceWithIndex,
@@ -712,6 +712,18 @@ export function TerrainSystem({
     }
     return geo;
   }, [built.roadGores, craterOps]);
+
+  // Solid road surface: wheels ride the exact ribbon they see, not the 5 m terrain grid under it.
+  const networkRoadCollider = useMemo(() => {
+    const pos = networkRoadGeo.getAttribute("position") as THREE.BufferAttribute | undefined;
+    if (!pos || pos.count < 3) return null;
+    const vertices = new Float32Array(pos.array as ArrayLike<number>);
+    const index = networkRoadGeo.getIndex();
+    const indices = index
+      ? new Uint32Array(index.array as ArrayLike<number>)
+      : Uint32Array.from({ length: pos.count }, (_, i) => i);
+    return { vertices, indices };
+  }, [networkRoadGeo]);
 
   useEffect(() => {
     return () => {
@@ -1668,6 +1680,11 @@ export function TerrainSystem({
 
       <CliffOutcropBatch cliffs={built.cliffs} />
 
+      {networkRoadCollider && (
+        <RigidBody type="fixed" colliders={false} friction={0.95}>
+          <TrimeshCollider args={[networkRoadCollider.vertices, networkRoadCollider.indices]} />
+        </RigidBody>
+      )}
       {Boolean(networkRoadGeo.getAttribute("position")) && (
         <mesh geometry={networkRoadGeo} raycast={NOOP_RAYCAST} receiveShadow>
           <meshStandardMaterial
