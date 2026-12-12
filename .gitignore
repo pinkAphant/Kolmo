@@ -143,5 +143,8 @@ dist
 !.dev.vars.example
 !.env.example
 
-# private docs, never commit
+# private docs, never commit or ship
 public/assets/aistudio/
+**/aistudio/
+*.zip
+*.bundle

@@ -3,9 +3,20 @@ import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 
 import { cloudflare } from "@cloudflare/vite-plugin";
+import { rmSync } from "node:fs";
+import { resolve } from "node:path";
+
+/** Private docs dropped into public/ must never reach the deployed site. */
+const stripPrivateDocs = {
+  name: "kolmo-strip-private-docs",
+  apply: "build" as const,
+  closeBundle() {
+    rmSync(resolve(__dirname, "dist/assets/aistudio"), { recursive: true, force: true });
+  },
+};
 
 export default defineConfig({
-  plugins: [react(), tailwindcss(), cloudflare()],
+  plugins: [react(), tailwindcss(), cloudflare(), stripPrivateDocs],
   resolve: {
     dedupe: [
       "react",
