@@ -173,7 +173,7 @@
     "prepack": "npm run build >&2",
     "pack:dry": "npm pack --dry-run",
     "release:dry": "npm run build && node scripts/publish-all.mjs --dry-run",
-    "release:all": "npm test && npm run test:dist && node scripts/publish-all.mjs --publish"
+    "release:all": "npm run build && npm test && node --test test/dist-exports.test.mjs && node scripts/publish-all.mjs --publish"
   },
   "peerDependencies": {
     "@dimforge/rapier3d-compat": "^0.19.2",
