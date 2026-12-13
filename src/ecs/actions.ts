@@ -10,6 +10,7 @@ import {
     openTargetForLimits,
     type KhrAssetBundle,
 } from "@khr3/core";
+import type { KhrVehicleJointsHandle } from "@khr3/core/vehicle";
 import {
     ActorSessionTrait,
     ActorTrait,
@@ -28,6 +29,7 @@ import {
     kolmoWorld,
     type KolmoControlMode,
     type KolmoPerspectiveMode,
+    type VehicleTraitData,
 } from "./traits.ts";
 
 export function createEmptyVehicleCmd(brake = false): VehicleInput {
@@ -283,6 +285,69 @@ const _rightAxis = new THREE.Vector3();
 const _rotMat = new THREE.Matrix4();
 const _zeroVec = { x: 0, y: 0, z: 0 };
 
+const DRIVER_DOOR_CANDIDATES = ["door_fl", "door_driver", "door_l"] as const;
+
+export function resolveDriverDoorTargets(
+    jointsHandle: KhrVehicleJointsHandle | null | undefined,
+    explicitName?: string,
+): { readonly nodeName: string; readonly openTarget: number; readonly closedTarget: number } | null {
+    if (!jointsHandle || !jointsHandle.hasJoints) return null;
+
+    let matchedName: string | null = null;
+    if (explicitName) {
+        const rt = jointsHandle.getJointRuntime(explicitName);
+        if (rt && !rt.detached) matchedName = rt.nodeName;
+    }
+    if (!matchedName) {
+        for (const cand of DRIVER_DOOR_CANDIDATES) {
+            const rt = jointsHandle.getJointRuntime(cand);
+            if (rt && !rt.detached) {
+                matchedName = rt.nodeName;
+                break;
+            }
+        }
+    }
+    if (!matchedName) {
+        for (const jn of jointsHandle.jointNames) {
+            const rt = jointsHandle.getJointRuntime(jn);
+            if (!rt || rt.detached) continue;
+            if (rt.role === "door" || /^door/i.test(jn)) {
+                matchedName = rt.nodeName;
+                break;
+            }
+        }
+    }
+    if (!matchedName) return null;
+
+    const rt = jointsHandle.getJointRuntime(matchedName);
+    if (!rt || rt.detached) return null;
+    const lim = rt.limits;
+    const closedTarget = lim ? closedTargetForLimits(lim) : 0;
+    const openTarget = lim ? openTargetForLimits(lim) : 1.05;
+    return { nodeName: matchedName, openTarget, closedTarget };
+}
+
+export function pulseDriverDoorOpen(vData: VehicleTraitData, autoCloseSec = 0.65): boolean {
+    const resolved = resolveDriverDoorTargets(vData.jointsHandle, vData.activeDoorJointName);
+    if (!resolved || !vData.jointsHandle) return false;
+    vData.jointsHandle.setJointTarget(resolved.nodeName, resolved.openTarget);
+    const rt = vData.jointsHandle.getJointRuntime(resolved.nodeName);
+    if (rt?.childBody && rt.childBody.isSleeping()) rt.childBody.wakeUp();
+    vData.activeDoorJointName = resolved.nodeName;
+    vData.doorAutoCloseSec = autoCloseSec;
+    return true;
+}
+
+export function latchDriverDoorClosed(vData: VehicleTraitData): boolean {
+    const resolved = resolveDriverDoorTargets(vData.jointsHandle, vData.activeDoorJointName);
+    if (!resolved || !vData.jointsHandle) return false;
+    vData.jointsHandle.setJointTarget(resolved.nodeName, resolved.closedTarget);
+    const rt = vData.jointsHandle.getJointRuntime(resolved.nodeName);
+    if (rt?.childBody && rt.childBody.isSleeping()) rt.childBody.wakeUp();
+    vData.doorAutoCloseSec = 0;
+    return true;
+}
+
 export const kolmoActions = createActions((world: World) => ({
     boardVehicle: (
         rapierWorld: Pick<RAPIER.World, "getRigidBody"> | null | undefined,
@@ -325,6 +390,7 @@ export const kolmoActions = createActions((world: World) => ({
                 ? vData.handle.body
                 : null;
         if (chassisBody && chassisBody.isSleeping()) chassisBody.wakeUp();
+        pulseDriverDoorOpen(vData);
 
         commitActorSession(world, actorEntity, {
             mode: vData.isFlight ? "flight" : "car",
@@ -348,6 +414,7 @@ export const kolmoActions = createActions((world: World) => ({
         const aData = actorEntity.get(ActorTrait);
 
         if (vData?.handle) {
+            pulseDriverDoorOpen(vData);
             vData.handle.resetMovement?.();
             vData.handle.setMovement(createEmptyVehicleCmd(true));
             if (aData?.handle && rapierWorld) {
@@ -562,5 +629,19 @@ export const kolmoActions = createActions((world: World) => ({
             actuated = true;
         }
         return actuated;
+    },
+
+    setVehicleDoorOpen: (vehicleEntity: Entity, open: boolean, doorName?: string): boolean => {
+        if (!vehicleEntity.isAlive() || !vehicleEntity.has(VehicleTrait)) return false;
+        const vData = vehicleEntity.get(VehicleTrait);
+        if (!vData) return false;
+        const resolved = resolveDriverDoorTargets(vData.jointsHandle, doorName ?? vData.activeDoorJointName);
+        if (!resolved || !vData.jointsHandle) return false;
+        vData.activeDoorJointName = resolved.nodeName;
+        vData.doorAutoCloseSec = 0;
+        vData.jointsHandle.setJointTarget(resolved.nodeName, open ? resolved.openTarget : resolved.closedTarget);
+        const rt = vData.jointsHandle.getJointRuntime(resolved.nodeName);
+        if (rt?.childBody && rt.childBody.isSleeping()) rt.childBody.wakeUp();
+        return true;
     },
 }));

@@ -40,8 +40,11 @@ export {
     createEmptyFootCmd,
     createEmptyVehicleCmd,
     kolmoActions,
+    latchDriverDoorClosed,
     pilotOf,
+    pulseDriverDoorOpen,
     readPilotTelemetry,
+    resolveDriverDoorTargets,
     resolveVehicleSockets,
     type PilotLiveTelemetry,
 } from "./actions.ts";

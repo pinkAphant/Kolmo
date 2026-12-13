@@ -32,6 +32,7 @@ import {
     createEmptyFootCmd,
     createEmptyVehicleCmd,
     kolmoActions,
+    latchDriverDoorClosed,
 } from "./actions.ts";
 import { useActorEntity, type EntityRefHandle } from "./entities.ts";
 
@@ -468,6 +469,15 @@ export function usePilotDriver({
                     if (s > maxSlip) maxSlip = s;
                 }
                 tel.slip = maxSlip;
+
+                if (v.doorAutoCloseSec && v.doorAutoCloseSec > 0) {
+                    const rem = v.doorAutoCloseSec - delta;
+                    if (rem <= 0) {
+                        latchDriverDoorClosed(v);
+                    } else {
+                        v.doorAutoCloseSec = rem;
+                    }
+                }
 
                 if (!pilotedVehEnt && !autoBoardCandidate && v.defaultPiloted && !v.autoBoarded && !ent.has(PilotedTag)) {
                     autoBoardCandidate = ent;

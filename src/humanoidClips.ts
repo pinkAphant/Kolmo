@@ -43,10 +43,10 @@ const HUMANOID_BONE_ALIASES: ReadonlyArray<readonly [HumanoidBoneName, readonly 
     ["rightUpperLeg", ["rightupperleg", "rightupleg", "thigh_r", "upperleg_r"]],
     ["rightLowerLeg", ["rightlowerleg", "rightleg", "calf_r", "shin_r", "lowerleg_r"]],
     ["rightFoot", ["rightfoot", "foot_r"]],
-    ["leftUpperArm", ["leftupperarm", "leftarm", "upperarm_l"]],
-    ["leftLowerArm", ["leftlowerarm", "leftforearm", "forearm_l", "lowerarm_l"]],
-    ["rightUpperArm", ["rightupperarm", "rightarm", "upperarm_r"]],
-    ["rightLowerArm", ["rightlowerarm", "rightforearm", "forearm_r", "lowerarm_r"]],
+    ["leftUpperArm", ["leftupperarm", "leftarm", "upperarm_l", "upper_arm_l"]],
+    ["leftLowerArm", ["leftlowerarm", "leftforearm", "forearm_l", "lowerarm_l", "lower_arm_l"]],
+    ["rightUpperArm", ["rightupperarm", "rightarm", "upperarm_r", "upper_arm_r"]],
+    ["rightLowerArm", ["rightlowerarm", "rightforearm", "forearm_r", "lowerarm_r", "lower_arm_r"]],
 ];
 
 const ALIAS_LOOKUP = new Map<string, HumanoidBoneName>();
@@ -60,9 +60,13 @@ function normalizeBoneName(rawName: string): string {
     let s = rawName.trim().toLowerCase();
     s = s.replace(/^mixamorig:?/, "");
     s = s.replace(/^armature_/, "");
+    s = s.replace(/^def[-_]/, "");
     s = s.replace(/^j_bip_c_/, "");
     s = s.replace(/^j_bip_l_/, "left");
     s = s.replace(/^j_bip_r_/, "right");
+    s = s.replace(/^spine\.0*1$/, "spine1");
+    s = s.replace(/^spine\.0*2$/, "spine2");
+    s = s.replace(/^spine\.0*3$/, "spine3");
     s = s.replace(/\.(l|r)$/, "_$1");
     return s;
 }
@@ -335,4 +339,223 @@ export function generateHumanoidLocomotionClips(
     });
 
     return [idle, walk, jog, jumpStart, jumpLoop, jumpFall, jumpLand];
+}
+
+export function generateHumanoidDrivingClip(
+    bones: Partial<Record<HumanoidBoneName, THREE.Bone>>,
+): THREE.AnimationClip {
+    const restQuats = new Map<HumanoidBoneName, THREE.Quaternion>();
+    const armDownSign = new Map<"left" | "right", number>();
+    for (const key of Object.keys(bones) as HumanoidBoneName[]) {
+        const b = bones[key];
+        if (!b) continue;
+        restQuats.set(key, b.quaternion.clone());
+        if (key === "leftUpperArm" || key === "rightUpperArm") {
+            const side = key === "leftUpperArm" ? "left" : "right";
+            const child = bones[side === "left" ? "leftLowerArm" : "rightLowerArm"] ?? (b.children[0] as THREE.Object3D | undefined);
+            let dirX = side === "left" ? 1 : -1;
+            if (child && child.position.lengthSq() > 1e-6) {
+                dirX = child.position.x >= 0 ? 1 : -1;
+            }
+            armDownSign.set(side, dirX >= 0 ? -1 : 1);
+        }
+    }
+    const upperArmQuat = (side: "left" | "right", pitchX: number, relaxFromT = 1.15): [number, number, number, number] => {
+        const dropZ = (armDownSign.get(side) ?? (side === "left" ? -1 : 1)) * relaxFromT;
+        _qDrop.setFromEuler(_e.set(0, 0, dropZ, "XYZ"));
+        _qSwing.setFromEuler(_e.set(pitchX, 0, 0, "XYZ"));
+        _qDelta.multiplyQuaternions(_qSwing, _qDrop);
+        return [_qDelta.x, _qDelta.y, _qDelta.z, _qDelta.w];
+    };
+    const steps = 12;
+    const duration = 2.0;
+    const times = new Float32Array(steps + 1);
+    for (let i = 0; i <= steps; i++) times[i] = (i / steps) * duration;
+    const trackValues = new Map<HumanoidBoneName, Float32Array>();
+    for (let i = 0; i <= steps; i++) {
+        const u = i === steps ? 0 : i / steps;
+        const breathe = Math.sin(u * Math.PI * 2);
+        const deltas: Partial<Record<HumanoidBoneName, [number, number, number, number]>> = {
+            spine: eulerQuatTuple(-0.08 + breathe * 0.015, 0, 0),
+            chest: eulerQuatTuple(0.06, 0, 0),
+            leftUpperLeg: eulerQuatTuple(-1.32, 0.06, 0),
+            leftLowerLeg: eulerQuatTuple(1.18, 0, 0),
+            rightUpperLeg: eulerQuatTuple(-1.28, -0.06, 0),
+            rightLowerLeg: eulerQuatTuple(1.08, 0, 0),
+            leftUpperArm: upperArmQuat("left", -0.82, 0.08),
+            leftLowerArm: eulerQuatTuple(-0.42, 0.12, 0),
+            rightUpperArm: upperArmQuat("right", -0.82, 0.08),
+            rightLowerArm: eulerQuatTuple(-0.42, -0.12, 0),
+        };
+        for (const [boneKey, rest] of restQuats) {
+            const d = deltas[boneKey];
+            if (!d) continue;
+            let buf = trackValues.get(boneKey);
+            if (!buf) {
+                buf = new Float32Array((steps + 1) * 4);
+                trackValues.set(boneKey, buf);
+            }
+            _qDelta.set(d[0], d[1], d[2], d[3]);
+            _q.multiplyQuaternions(rest, _qDelta).normalize();
+            const o = i * 4;
+            buf[o] = _q.x;
+            buf[o + 1] = _q.y;
+            buf[o + 2] = _q.z;
+            buf[o + 3] = _q.w;
+        }
+    }
+    const tracks: THREE.KeyframeTrack[] = [];
+    for (const [boneKey, vals] of trackValues) {
+        const bone = bones[boneKey];
+        if (!bone) continue;
+        tracks.push(new THREE.QuaternionKeyframeTrack(`${bone.name}.quaternion`, times, vals));
+    }
+    return new THREE.AnimationClip("Driving_Loop", duration, tracks);
+}
+
+interface RestBonePose {
+    readonly bone: THREE.Bone;
+    readonly localQuat: THREE.Quaternion;
+    readonly worldQuat: THREE.Quaternion;
+    readonly worldQuatInv: THREE.Quaternion;
+    readonly parentWorldQuatInv: THREE.Quaternion;
+    readonly localPos: THREE.Vector3;
+    readonly worldPos: THREE.Vector3;
+}
+
+function captureRestBonePoses(root: THREE.Object3D): Map<string, RestBonePose> {
+    root.updateMatrixWorld(true);
+    const rootWorldQuat = new THREE.Quaternion();
+    root.getWorldQuaternion(rootWorldQuat);
+    const rootWorldQuatInv = rootWorldQuat.clone().invert();
+    const out = new Map<string, RestBonePose>();
+    root.traverse((obj) => {
+        const bone = obj as THREE.Bone;
+        if (!bone.isBone) return;
+        const wq = new THREE.Quaternion();
+        bone.getWorldQuaternion(wq);
+        wq.premultiply(rootWorldQuatInv);
+        const pwq = new THREE.Quaternion();
+        if (bone.parent) {
+            bone.parent.getWorldQuaternion(pwq);
+            pwq.premultiply(rootWorldQuatInv);
+        }
+        const wp = new THREE.Vector3();
+        bone.getWorldPosition(wp);
+        out.set(bone.name, {
+            bone,
+            localQuat: bone.quaternion.clone(),
+            worldQuat: wq,
+            worldQuatInv: wq.clone().invert(),
+            parentWorldQuatInv: pwq.invert(),
+            localPos: bone.position.clone(),
+            worldPos: wp,
+        });
+    });
+    return out;
+}
+
+/**
+ * Retargets keyframed `AnimationLibrary.glb` (or Mixamo/VRM) `THREE.AnimationClip[]` from `sourceRoot`
+ * onto `targetRoot` via exact rest-pose world quaternion delta mapping:
+ *   ΔQ_s(t) = Q_s(t) · Q_{s,rest}^{-1}
+ *   q_t(t)  = Q_{p,t,rest}^{-1} · ΔQ_s(t) · Q_{t,rest}
+ * Preserves exact identity on matching bind poses and cancels root Z-up / Y-up coordinate offsets.
+ */
+export function retargetHumanoidClips(
+    sourceRoot: THREE.Object3D,
+    sourceClips: readonly THREE.AnimationClip[],
+    targetRoot: THREE.Object3D,
+): THREE.AnimationClip[] {
+    if (sourceClips.length === 0) return [];
+    const srcPoses = captureRestBonePoses(sourceRoot);
+    const dstPoses = captureRestBonePoses(targetRoot);
+    if (srcPoses.size === 0 || dstPoses.size === 0) return [];
+
+    const dstByNorm = new Map<string, RestBonePose>();
+    const dstByCanon = new Map<HumanoidBoneName, RestBonePose>();
+    for (const [name, pose] of dstPoses) {
+        const norm = normalizeBoneName(name);
+        if (!dstByNorm.has(norm)) dstByNorm.set(norm, pose);
+        const canon = ALIAS_LOOKUP.get(norm);
+        if (canon && !dstByCanon.has(canon)) dstByCanon.set(canon, pose);
+    }
+
+    const bonePairs = new Map<string, { readonly src: RestBonePose; readonly dst: RestBonePose; readonly isHips: boolean }>();
+    for (const [srcName, srcPose] of srcPoses) {
+        const norm = normalizeBoneName(srcName);
+        const canon = ALIAS_LOOKUP.get(norm);
+        const dstPose = dstPoses.get(srcName) ?? dstByNorm.get(norm) ?? (canon ? dstByCanon.get(canon) : undefined);
+        if (dstPose) {
+            bonePairs.set(srcName, { src: srcPose, dst: dstPose, isHips: canon === "hips" });
+        }
+    }
+    if (bonePairs.size === 0) return [];
+
+    const srcBox = new THREE.Box3().setFromObject(sourceRoot);
+    const dstBox = new THREE.Box3().setFromObject(targetRoot);
+    let hipsScale = 1;
+    for (const pair of bonePairs.values()) {
+        if (pair.isHips) {
+            const srcH = Math.max(0.25, pair.src.worldPos.y - (Number.isFinite(srcBox.min.y) ? srcBox.min.y : 0));
+            const dstH = Math.max(0.25, pair.dst.worldPos.y - (Number.isFinite(dstBox.min.y) ? dstBox.min.y : 0));
+            hipsScale = dstH / srcH;
+            break;
+        }
+    }
+
+    const qLocalSrc = new THREE.Quaternion();
+    const qWorldSrc = new THREE.Quaternion();
+    const qWorldDelta = new THREE.Quaternion();
+    const qLocalDst = new THREE.Quaternion();
+    const qParentSrcRest = new THREE.Quaternion();
+    const vSrc = new THREE.Vector3();
+    const vDelta = new THREE.Vector3();
+
+    return sourceClips.map((clip) => {
+        const outTracks: THREE.KeyframeTrack[] = [];
+        for (const track of clip.tracks) {
+            const dot = track.name.lastIndexOf(".");
+            if (dot <= 0) continue;
+            const rawNode = track.name.slice(0, dot);
+            const slash = rawNode.lastIndexOf("/");
+            const srcBoneName = slash >= 0 ? rawNode.slice(slash + 1) : rawNode;
+            const prop = track.name.slice(dot + 1);
+            const pair = bonePairs.get(srcBoneName);
+            if (!pair) continue;
+
+            if (prop === "quaternion" && track.values.length >= 4) {
+                qParentSrcRest.copy(pair.src.parentWorldQuatInv).invert();
+                const vals = new Float32Array(track.values.length);
+                for (let i = 0; i < track.values.length; i += 4) {
+                    qLocalSrc.set(track.values[i]!, track.values[i + 1]!, track.values[i + 2]!, track.values[i + 3]!);
+                    qWorldSrc.copy(qParentSrcRest).multiply(qLocalSrc);
+                    qWorldDelta.copy(qWorldSrc).multiply(pair.src.worldQuatInv);
+                    qLocalDst
+                        .copy(pair.dst.parentWorldQuatInv)
+                        .multiply(qWorldDelta)
+                        .multiply(pair.dst.worldQuat)
+                        .normalize();
+                    vals[i] = qLocalDst.x;
+                    vals[i + 1] = qLocalDst.y;
+                    vals[i + 2] = qLocalDst.z;
+                    vals[i + 3] = qLocalDst.w;
+                }
+                outTracks.push(new THREE.QuaternionKeyframeTrack(`${pair.dst.bone.name}.quaternion`, track.times.slice(), vals));
+            } else if (prop === "position" && pair.isHips && track.values.length >= 3) {
+                qParentSrcRest.copy(pair.src.parentWorldQuatInv).invert();
+                const vals = new Float32Array(track.values.length);
+                for (let i = 0; i < track.values.length; i += 3) {
+                    vSrc.set(track.values[i]!, track.values[i + 1]!, track.values[i + 2]!);
+                    vDelta.copy(vSrc).sub(pair.src.localPos).applyQuaternion(qParentSrcRest).multiplyScalar(hipsScale);
+                    vDelta.applyQuaternion(pair.dst.parentWorldQuatInv).add(pair.dst.localPos);
+                    vals[i] = vDelta.x;
+                    vals[i + 1] = vDelta.y;
+                    vals[i + 2] = vDelta.z;
+                }
+                outTracks.push(new THREE.VectorKeyframeTrack(`${pair.dst.bone.name}.position`, track.times.slice(), vals));
+            }
+        }
+        return new THREE.AnimationClip(clip.name, clip.duration, outTracks);
+    });
 }

@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import * as THREE from "three";
 import { createWorld } from "koota";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
+import type { KhrVehicleJointsHandle } from "@khr3/core/vehicle";
+import { discoverHumanoidBones, retargetHumanoidClips } from "../src/Actor.tsx";
 import {
     ActorSessionTrait,
     ActorTrait,
@@ -17,6 +20,7 @@ import {
     WorldSessionTrait,
     dirtyVehicleDamageQuery,
     kolmoActions,
+    latchDriverDoorClosed,
     pilotOf,
     readPilotTelemetry,
 } from "../src/ecs/index.ts";
@@ -194,4 +198,129 @@ test("DamageDirty archetype tag skips untouched fleet in O(1) and PersistentPart
     );
     assert.equal(donorDoor.get(PersistentPartTrait)?.donorVehicleId, "car-7");
     assert.equal(donorDoor.get(VehicleDamageTrait)?.w0, 6);
+});
+
+test("boardVehicle and exitVehicle physically swing door_fl revolute hinge open and latchDriverDoorClosed latches shut", () => {
+    const world = createWorld(WorldSessionTrait, ToolgunTrait, SkyTrait);
+    const actions = kolmoActions(world);
+
+    let doorTarget = 0;
+    const stubJoints: KhrVehicleJointsHandle = {
+        hasJoints: true,
+        jointNames: ["door_fl", "door_fr"],
+        getBody: () => null,
+        getJointRuntime: (name: string) =>
+            name === "door_fl"
+                ? ({
+                      nodeName: "door_fl",
+                      role: "door",
+                      kind: "revolute",
+                      limits: [-1.12, 0],
+                      detached: false,
+                      childBody: null,
+                      applyTarget: (t: number) => {
+                          doorTarget = t;
+                      },
+                  } as never)
+                : null,
+        getJointCoordinate: () => doorTarget,
+        getJointAngle: () => doorTarget,
+        resolveHitJoint: () => null,
+        setJointTarget: (name: string, target: number) => {
+            if (name === "door_fl") doorTarget = target;
+        },
+        setRoleTarget: () => {},
+        shiftBodies: () => {},
+        syncBodiesToParent: () => {},
+    };
+
+    const pilot = world.spawn(
+        ActorTrait({ id: "pilot", handle: makeStubActorHandle() }),
+        ActorSessionTrait,
+        TransformTrait,
+        VelocityTrait,
+    );
+    const coupe = world.spawn(
+        VehicleTrait({
+            id: "coupe-01",
+            label: "Kolmo Coupe",
+            handle: makeStubVehicleHandle(),
+            jointsHandle: stubJoints,
+            seatOffset: [-0.42, 0.54, 0.12],
+            exitOffset: [-1.45, 0.58, 0.12],
+            isFlight: false,
+            enterRadius: 3.8,
+        }),
+        TransformTrait,
+        VelocityTrait,
+        VehicleTelemetryTrait,
+    );
+
+    assert.equal(actions.boardVehicle(null, pilot, coupe), true);
+    assert.equal(doorTarget, -1.12);
+    assert.equal(coupe.get(VehicleTrait)?.doorAutoCloseSec, 0.65);
+
+    assert.equal(latchDriverDoorClosed(coupe.get(VehicleTrait)!), true);
+    assert.equal(doorTarget, 0);
+    assert.equal(coupe.get(VehicleTrait)?.doorAutoCloseSec, 0);
+
+    assert.equal(actions.exitVehicle(null, pilot), true);
+    assert.equal(doorTarget, -1.12);
+    assert.equal(actions.setVehicleDoorOpen(coupe, false), true);
+    assert.equal(doorTarget, 0);
+});
+
+test("discoverHumanoidBones recognizes DEF-* Rigify skeletons and retargetHumanoidClips cancels root rest offsets", () => {
+    const srcRoot = new THREE.Group();
+    const srcHips = new THREE.Bone();
+    srcHips.name = "DEF-hips";
+    srcHips.position.set(0, 0.95, 0);
+    srcHips.quaternion.setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI * 0.5);
+    const srcThighL = new THREE.Bone();
+    srcThighL.name = "DEF-thigh.L";
+    const srcThighR = new THREE.Bone();
+    srcThighR.name = "DEF-thigh.R";
+    srcHips.add(srcThighL, srcThighR);
+    srcRoot.add(srcHips);
+
+    assert.ok(discoverHumanoidBones(srcRoot)?.hips === srcHips);
+
+    const dstRoot = new THREE.Group();
+    const dstHips = new THREE.Bone();
+    dstHips.name = "hips";
+    dstHips.position.set(0, 0.95, 0);
+    const dstThighL = new THREE.Bone();
+    dstThighL.name = "leftUpperLeg";
+    const dstThighR = new THREE.Bone();
+    dstThighR.name = "rightUpperLeg";
+    dstHips.add(dstThighL, dstThighR);
+    dstRoot.add(dstHips);
+
+    const yawSwing = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), 0.4);
+    const keyedHipsQuat = yawSwing.clone().multiply(srcHips.quaternion);
+    const srcClip = new THREE.AnimationClip("Driving_Loop", 1.0, [
+        new THREE.QuaternionKeyframeTrack(
+            "DEF-hips.quaternion",
+            [0, 1],
+            [
+                srcHips.quaternion.x,
+                srcHips.quaternion.y,
+                srcHips.quaternion.z,
+                srcHips.quaternion.w,
+                keyedHipsQuat.x,
+                keyedHipsQuat.y,
+                keyedHipsQuat.z,
+                keyedHipsQuat.w,
+            ],
+        ),
+    ]);
+
+    const retargeted = retargetHumanoidClips(srcRoot, [srcClip], dstRoot);
+    assert.equal(retargeted.length, 1);
+    const track = retargeted[0]!.tracks[0]!;
+    assert.equal(track.name, "hips.quaternion");
+    const q0 = new THREE.Quaternion(track.values[0], track.values[1], track.values[2], track.values[3]);
+    const q1 = new THREE.Quaternion(track.values[4], track.values[5], track.values[6], track.values[7]);
+    assert.ok(q0.angleTo(new THREE.Quaternion()) < 1e-5, "rest keyframe maps to identity on Y-up target");
+    assert.ok(q1.angleTo(yawSwing) < 1e-5, "world +0.4 rad yaw delta preserved across -90 deg root rest rotation");
 });

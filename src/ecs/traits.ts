@@ -53,6 +53,8 @@ export interface VehicleTraitData {
     headlightsOn?: boolean;
     defaultPiloted?: boolean;
     autoBoarded?: boolean;
+    doorAutoCloseSec?: number;
+    activeDoorJointName?: string;
 }
 
 export interface AssemblyTraitData {
@@ -89,6 +91,8 @@ export const VehicleTrait = trait((): VehicleTraitData => ({
     headlightsOn: true,
     defaultPiloted: false,
     autoBoarded: false,
+    doorAutoCloseSec: 0,
+    activeDoorJointName: "",
 }));
 
 export const AssemblyTrait = trait((): AssemblyTraitData => ({
