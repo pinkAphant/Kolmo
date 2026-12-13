@@ -6,6 +6,7 @@ import type { KhrAssemblyHandle } from "@khr3/core/react";
 import type { KhrVehicleJointsHandle } from "@khr3/core/ecctrl";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
+import { useWorld } from "koota/react";
 import { resolveVehicleSockets } from "./actions.ts";
 import {
     ActorSessionTrait,
@@ -17,7 +18,6 @@ import {
     VehicleTelemetryTrait,
     VehicleTrait,
     VelocityTrait,
-    useWorld,
 } from "./traits.ts";
 
 export interface EntityRefHandle<T> {

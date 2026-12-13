@@ -32,7 +32,7 @@ export type PistolChassisId = "service-9" | "subcompact-snub" | "heavy-handcanno
 
 export type RevolverChassisId = "snub-nose" | "magnum-long";
 
-export type SmgChassisId = "mp5-roller" | "mac-ingram" | "thompson-1928";
+export type SmgChassisId = "roller-smg" | "compact-smg" | "drum-smg";
 
 export type RifleChassisId = "field-walnut" | "precision-marksman";
 
@@ -49,8 +49,8 @@ export type SightZeroPresetM = 50 | 100 | 150 | 200 | 500;
 export type TargetMaterialId = "steel" | "wood" | "concrete";
 
 export type AmmoPayloadId =
-  | "parabellum-9mm"
-  | "acp-45"
+  | "service-9mm"
+  | "heavy-45"
   | "magnum-44"
   | "spire-556"
   | "rifle-762"

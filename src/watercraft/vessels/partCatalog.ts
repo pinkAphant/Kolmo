@@ -13,7 +13,7 @@ export interface SocketPartCatalog {
 }
 
 export const VESSEL_PART_CATALOG = {
-  jetski: [
+  pwc: [
     {
       id: "rider-seat",
       label: "Saddle",

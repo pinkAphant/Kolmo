@@ -1,15 +1,30 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
-import { assertSceneIdentityWorldScale, disposeKhrBundle } from '@khr3/core';
+import { assertSceneIdentityWorldScale, disposeKhrBundle, exportKhrGlb } from '@khr3/core';
 import {
+  analyzeGeometry,
+  applyBoxUVs as sharedApplyBoxUVs,
+  applyCadCreaseAttributes as sharedApplyCadCreaseAttributes,
+  disposeObjectTree as sharedDisposeObjectTree,
+  getRgb555SurfaceTextures,
+} from '../src/cad/index.ts';
+import {
+  BUILTIN_GLB_CATALOG_TUPLES,
+  C12_SKIN_THEMES,
   DEFAULT_NODE_PHYSICS_TAG,
   HOUSE_PRESET_RECIPES,
   analyzeFloorplanRooms,
+  applyBoxUVs,
+  applyCadCreaseAttributes,
   autoFurnishFloorplan,
+  buildInteriorModuleStaticGeo,
   buildPropObb2D,
   canonicalPhysicsManifest,
+  classifyGlbCategory,
+  classifyGlbSlot,
   compileBuildingBundle,
+  createC12GeometryLibrary,
   deserializeHouseRecipe,
   disposeObjectTree,
   ensureGlbCatalogLoaded,
@@ -17,14 +32,23 @@ import {
   exportC12HouseGlb,
   exportImportedHouseGlb,
   getGlbCatalogItem,
+  getPieceStoreyIndex,
+  getSharedRgb555Textures,
+  indexGlbBufferToCatalogTuple,
+  inferC12SkinKind,
+  inferDefaultNodeTag,
   inspectGlbKhrMetadata,
   isFlatFloorRug,
+  listCompatibleSockets,
   normalizeImportedHouseScene,
   obbOverlap2D,
   parseHouseRecipeJson,
   queryGlbCatalog,
   recipeToJsonFile,
+  selectFurnishCandidatePool,
   serializeHouseRecipe,
+  synthesizeCatalogPropBundle,
+  validateHouseRecipe,
   type NodePhysicsTag,
   type PlacedGlbProp,
 } from '../src/buildings/index.ts';
@@ -346,4 +370,121 @@ test('compileBuildingBundle builds synchronous [1,1,1] SI KhrAssetBundles matchi
       disposeKhrBundle(glbExport.bundle);
     }
   }
+});
+
+test('buildings CAD deduplicates against src/cad and synthesizes watertight multi-part outward props with zero box-slop', async () => {
+  // Shared CAD deduplication identity checks
+  assert.equal(applyBoxUVs, sharedApplyBoxUVs);
+  assert.equal(applyCadCreaseAttributes, sharedApplyCadCreaseAttributes);
+  assert.equal(disposeObjectTree, sharedDisposeObjectTree);
+  const sharedTex = getRgb555SurfaceTextures();
+  const buildingTex = getSharedRgb555Textures();
+  assert.equal(buildingTex.albedoMap, sharedTex.grainMap);
+  assert.equal(buildingTex.roughnessMap, sharedTex.roughnessMap);
+
+  // Every built-in catalog prop synthesizes watertight, outward-facing multi-part CAD (>= 24 tris)
+  const catalog = await ensureGlbCatalogLoaded();
+  assert.equal(catalog.length, BUILTIN_GLB_CATALOG_TUPLES.length);
+  for (const item of catalog) {
+    const bundle = synthesizeCatalogPropBundle(item.file, 'rambler');
+    try {
+      assertSceneIdentityWorldScale(bundle.scene);
+      let meshCount = 0;
+      bundle.scene.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        meshCount++;
+        const diag = analyzeGeometry(obj.geometry);
+        assert.equal(diag.finite, true, `${item.file}/${obj.name} non-finite`);
+        assert.ok(diag.triangleCount >= 24, `${item.file}/${obj.name} box-slop triangleCount=${diag.triangleCount}`);
+        assert.ok(diag.signedVolume > 0, `${item.file}/${obj.name} non-positive volume ${diag.signedVolume}`);
+        assert.equal(diag.boundaryEdgeKeys.length, 0, `${item.file}/${obj.name} open boundary edges`);
+        assert.equal(diag.degenerateTriangleCount, 0, `${item.file}/${obj.name} degenerate triangles`);
+      });
+      assert.ok(meshCount >= 1, `${item.file} expected meshes`);
+    } finally {
+      disposeKhrBundle(bundle);
+    }
+  }
+
+  // Marine helm interior includes spoked helm wheel geometry from src/cad
+  const helmGeo = buildInteriorModuleStaticGeo('helm', 'marine');
+  const helmDiag = analyzeGeometry(helmGeo);
+  assert.ok(helmDiag.triangleCount > 500, `expected detailed spoked helm wheel CAD, got ${helmDiag.triangleCount} tris`);
+  assert.ok(helmDiag.signedVolume > 0);
+  assert.equal(helmDiag.boundaryEdgeKeys.length, 0);
+  helmGeo.dispose();
+
+  // All C12 piece kinds are watertight outward solids
+  const c12Lib = createC12GeometryLibrary(undefined, 'marine');
+  for (const [kind, geo] of Object.entries(c12Lib)) {
+    const diag = analyzeGeometry(geo);
+    assert.ok(diag.signedVolume > 0, `C12 ${kind} signedVolume=${diag.signedVolume}`);
+    assert.equal(diag.boundaryEdgeKeys.length, 0, `C12 ${kind} open boundary`);
+    assert.equal(diag.degenerateTriangleCount, 0, `C12 ${kind} degenerate tris`);
+    geo.dispose();
+  }
+});
+
+test('migrated headless socket listing, recipe validation, node tag inference, candidate ranking, GLB indexing, and prop loader work without DOM', async () => {
+  const starterPieces = HOUSE_PRESET_RECIPES.find((p) => p.id === 'starter-pad')!.build();
+  const wallSockets = listCompatibleSockets(starterPieces, 'Wall');
+  assert.equal(wallSockets.length, 4, 'square pad should expose 4 open perimeter Wall sockets');
+  assert.equal(getPieceStoreyIndex(starterPieces[0]!), 0);
+
+  const dinerPieces = HOUSE_PRESET_RECIPES.find((p) => p.id === 'diner-loft')!.build();
+  assert.ok(dinerPieces.some((p) => getPieceStoreyIndex(p) >= 1), 'multi-storey preset should report upper storey >= 1');
+
+  const validCheck = validateHouseRecipe(serializeHouseRecipe('Valid Cabin', starterPieces));
+  assert.equal(validCheck.valid, true);
+  if (validCheck.valid) assert.equal(validCheck.pieceCount, 1);
+
+  const invalidCheck = validateHouseRecipe('{ "version": 99 }');
+  assert.equal(invalidCheck.valid, false);
+
+  // Heuristic node physics tag inference
+  assert.equal(inferDefaultNodeTag('FrontDoor_Leaf').jointKind, 'revolute');
+  assert.equal(inferDefaultNodeTag('SashWindow_01').jointKind, 'prismatic');
+  assert.equal(inferDefaultNodeTag('RoofWindRotor').driveMode, 'velocity');
+  assert.equal(inferDefaultNodeTag('WeatherVane').role, 'vane');
+  assert.equal(inferDefaultNodeTag('PorchChime').role, 'pendulum');
+  assert.equal(inferDefaultNodeTag('StaticWallBlock').bodyMode, 'static');
+
+  // Furnish candidate pool ranking
+  const catalog = await ensureGlbCatalogLoaded();
+  const pool = selectFurnishCandidatePool(catalog, 'arcade pinball lounge', 'arcade', { wall: 6, surface: 4 });
+  assert.ok(pool.length > 0);
+  assert.ok(pool.every((it) => it.slot !== 'c12'));
+  assert.equal(pool[0]!.category, 'arcade');
+
+  // Headless GLB binary catalog indexer & prop loader round-trip
+  const synthProp = synthesizeCatalogPropBundle('living_credenza_hinged.glb', 'rambler');
+  const propGlb = await exportKhrGlb(synthProp.scene, [
+    { nodeName: 'Structure_Static', motion: { isKinematic: true } },
+    {
+      nodeName: 'Prop_Carcass_Col',
+      collider: { shape: { type: 'box', size: [1.52, 0.78, 0.42] } },
+    },
+  ]);
+  disposeKhrBundle(synthProp);
+
+  const tuple = indexGlbBufferToCatalogTuple('living_credenza_hinged.glb', propGlb);
+  assert.ok(tuple, 'expected GLB buffer indexed into RawCatalogTuple');
+  assert.equal(tuple[0], 'living_credenza_hinged.glb');
+  assert.equal(tuple[7], 'living');
+  assert.equal(tuple[8], 'wall');
+  assert.ok(tuple[1] > 1.3 && tuple[2] > 0.6);
+
+  assert.equal(classifyGlbCategory('kitchen_sink_base', 1.2, 0.9, 0.6), 'kitchen');
+  assert.equal(classifyGlbSlot('dining_trestle_table', 'dining', 1.4, 0.76, 0.84), 'surface');
+  assert.equal(inferC12SkinKind('c12_wall_planks_3x3', 3.0, 3.0, 0.12), 'Wall');
+
+  // Verify generic naming across built-in catalog & skin themes
+  assert.ok(
+    BUILTIN_GLB_CATALOG_TUPLES.some((t) => t[0] === 'diner_laminate_table.glb'),
+    'expected generic diner_laminate_table.glb entry in built-in catalog',
+  );
+  for (const tupleEntry of BUILTIN_GLB_CATALOG_TUPLES) {
+    assert.match(tupleEntry[0], /^[a-z0-9_]+\.glb$/, `catalog file must be lowercase generic snake_case: ${tupleEntry[0]}`);
+  }
+  assert.ok(Object.keys(C12_SKIN_THEMES).length >= 5);
 });

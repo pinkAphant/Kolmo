@@ -4,7 +4,7 @@ import {
   makeRing,
   makeSweptTube,
   type Vec3,
-} from "../cad/index.ts";
+} from "../../cad/index.ts";
 import { VesselAssembly } from "./assembly.ts";
 import { DEFAULT_PALETTE, vesselMaterials } from "./materials.ts";
 import { convexCell, shapedBoardVertices } from "./primitives.ts";
@@ -18,7 +18,7 @@ function surfboardOutlineHalfW(u: number, maxHalfW: number): number {
   return Math.max(0.008, maxHalfW * (0.38 + 0.62 * tailTaper) * noseTaper);
 }
 
-function boogieOutlineHalfW(u: number, maxHalfW: number): number {
+function bodyboardOutlineHalfW(u: number, maxHalfW: number): number {
   if (u <= 0.58) {
     const t = u / 0.58;
     return maxHalfW * (0.74 + 0.26 * Math.sin((t * Math.PI) / 2));
@@ -27,14 +27,14 @@ function boogieOutlineHalfW(u: number, maxHalfW: number): number {
   return maxHalfW * (1 - 0.46 * t * t);
 }
 
-export function buildBoogieBoard(): VesselRig {
+export function buildBodyboard(): VesselRig {
   const length = 1.05;
   const width = 0.58;
   const thickness = 0.056;
   const spec: VesselSpec = {
-    id: "boogie",
+    id: "bodyboard",
     family: "personal",
-    label: "Boogie board",
+    label: "Bodyboard",
     description: "Closed-cell bodyboard with lofted chine rails, HDPE slick bottom skin, graduated tail channels, nose bulbs, and leash plug.",
     dimensions: { length, width, height: 0.085 },
     designMassKg: 8,
@@ -60,7 +60,7 @@ export function buildBoogieBoard(): VesselRig {
   for (let i = 0; i < stationCount; i += 1) {
     const u = i / (stationCount - 1);
     const z = -length * 0.5 + u * length;
-    const hw = boogieOutlineHalfW(u, maxHalfW);
+    const hw = bodyboardOutlineHalfW(u, maxHalfW);
     const rocker = 0.012 * Math.pow(Math.max(0, (0.35 - u) / 0.35), 2) + 0.042 * Math.pow(Math.max(0, (u - 0.55) / 0.45), 2.1);
     const th = thickness * (0.78 + 0.22 * Math.sin(Math.PI * Math.min(0.96, 0.08 + u * 0.84)));
     const yBot = rocker - th * 0.36;
@@ -124,7 +124,7 @@ export function buildBoogieBoard(): VesselRig {
   });
 
   const dispVerts = shapedBoardVertices(length, width, thickness * 1.15, 0.035);
-  a.displacement(convexCell("boogie-foam-displacement", dispVerts));
+  a.displacement(convexCell("bodyboard-foam-displacement", dispVerts));
   a.anchors = { rider: [0, thickness / 2 + 0.04, -length * 0.1], camera: [0, 0.1, 0] };
   return a.finish();
 }

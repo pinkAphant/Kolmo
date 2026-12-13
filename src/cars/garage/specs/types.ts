@@ -1,5 +1,8 @@
+import type { MassSummary, WheelPresetId, WheelPuckSpec } from '../../../cad/index.ts';
 import type { KolmogorovDriveTune } from '../kolmogorovTune.ts';
 import type { HullShapeSpec } from '../indexedHull.ts';
+
+export type { MassSummary, WheelPresetId, WheelPuckSpec };
 
 export type VehicleArchetypeId = 'pickup' | 'pickup-ext' | 'car-2door-trunk' | 'car-4door-trunk' | 'minivan' | 'suv-4door';
 
@@ -7,7 +10,6 @@ export type VehicleArchetypeId = 'pickup' | 'pickup-ext' | 'car-2door-trunk' | '
 export const isPickupArchetype = (id: VehicleArchetypeId): boolean => id === 'pickup' || id === 'pickup-ext';
 
 export type FinishPresetId = 'cad-harlequin' | 'factory-gloss' | 'matte-primer' | 'kolmo-flat';
-export type WheelPresetId = 'steelie' | 'rally' | 'five-spoke' | 'turbofan' | 'beadlock' | 'lunar-mesh';
 export type ExportForwardAxis = '+Z' | '-Z';
 export type GarageMode = 'build' | 'trace' | 'paint' | 'test' | 'evolve';
 export type PartOffsetMap = Record<string, [number, number, number]>;
@@ -36,15 +38,6 @@ export type VehicleSemanticRole =
   | 'seat'
   | 'bumper'
   | 'static_part';
-
-export interface WheelPuckSpec {
-  preset?: WheelPresetId;
-  sides: number;
-  radius: number;
-  width: number;
-  rimRatio: number;
-  cullInnerBackface: boolean;
-}
 
 export type ShapeExtrudePlaneId = 'side-zy' | 'front-xy' | 'top-xz';
 
@@ -118,13 +111,6 @@ export interface KhrJointSpec {
   massKg: number;
   breakawayImpulseNs: number;
   colliderSize?: [number, number, number];
-}
-
-export interface MassSummary {
-  totalMassKg: number;
-  chassisMassKg: number;
-  centerOfMass: [number, number, number];
-  clampWarnings?: string[];
 }
 
 export interface EcctrlWheelMeta {

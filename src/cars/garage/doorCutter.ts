@@ -1,6 +1,10 @@
 import * as THREE from 'three';
 import { MeshBVH } from 'three-mesh-bvh';
-import { computeUnitThicknessOffset } from '../../cad/loft.ts';
+import {
+  VERTEX_LATTICE_QUANTUM_M,
+  VERTEX_LATTICE_STEPS_PER_M,
+  computeUnitThicknessOffset,
+} from '../../cad/index.ts';
 import type { VehicleSemanticRole } from './vehicleSpecs.ts';
 import {
   ensureSemanticPart,
@@ -15,9 +19,9 @@ import {
 export const DOOR_JAMB_DEPTH_M = 0.064;
 /** Default outer-skin depth gate (`140 mm` from smooth hull envelope) so seats/steering wheel/dash stay 100% on `Chassis`. */
 export const DOOR_OUTER_SKIN_MAX_DEPTH_M = 0.14;
-/** Sub-millimeter (`2^-10 m = 0.9765625 mm`) seam interning quantum strictly for cut-ring topology welding. */
-export const SEAM_WELD_STEPS_PER_M = 1024;
-export const SEAM_WELD_QUANTUM_M = 1 / SEAM_WELD_STEPS_PER_M;
+/** Sub-millimeter (`2^-10 m = 0.9765625 mm`) seam interning quantum shared with `src/cad/lattice.ts`. */
+export const SEAM_WELD_STEPS_PER_M = VERTEX_LATTICE_STEPS_PER_M;
+export const SEAM_WELD_QUANTUM_M = VERTEX_LATTICE_QUANTUM_M;
 
 export type SideDoorRole = 'door_fl' | 'door_fr' | 'door_rl' | 'door_rr';
 

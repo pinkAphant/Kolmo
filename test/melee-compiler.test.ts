@@ -2,28 +2,44 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import * as THREE from 'three';
 import { ensureHeadlessFileReader, loadKhrGlb } from '@khr3/core';
+import { analyzeGeometry } from '../src/cad/index.ts';
 import {
   buildAttachmentSockets,
   buildGlbWrapperMatrix,
   buildMeleeWeapon,
   buildReplacementGrip,
   clipSceneBelowY,
+  compileMeleeBundle,
+  computeAlignGlbToPlusYTransform,
+  computeAutoNormalizeScale,
   computeMeleeMassProperties,
+  computeSignedGeometryVolume,
   countGeometryTriangles,
+  createMeleeManifest,
+  defaultHandGripsForPreset,
   defaultOffHand,
   defaultPrimaryHand,
   disposeObjectTree,
   enumerateMeshes,
+  evaluateFpsMeleeSwingPose,
+  evaluateMeleePreviewPose,
+  evaluateMeleeStrikeCone,
+  evaluateRadialBlastWave,
   exportMeleeKhrGlb,
   extractBladeSegmentLocal,
+  getChainDriveTangent,
+  getChainGuideCorrection,
+  getChainServoMotion,
   getMeleeSwingWindow,
   inspectImportedGlb,
   isWithinMeleeSwingWindow,
   MELEE_FINGER_SOCKET_NAMES,
   MELEE_PRESETS,
   restoreOriginalScene,
+  sampleChainPath,
   stepChainsawContact,
   stepMeleeSwingContact,
+  updateWeaponHandSockets,
   validateMeleeSiBounds,
 } from '../src/melee/index.ts';
 
@@ -177,16 +193,26 @@ test('stepMeleeSwingContact detects physical longsword hit at z=0.46 and misses 
   assert.equal(farDummyMiss.impulseNs, 0);
 });
 
-test('KHR melee physics GLB export -> loadKhrGlb round-trip preserves rigid body, collider, and canonical sockets', async () => {
+test('KHR melee physics GLB export -> loadKhrGlb round-trip preserves rigid body, collider, canonical sockets, and strips internal shader attrs', async () => {
   ensureHeadlessFileReader();
   const preset = MELEE_PRESETS.find((p) => p.id === 'long_sword')!;
-  const root = buildMeleeWeapon(
-    preset.params,
-    defaultPrimaryHand(preset.params.gripRadius),
-    defaultOffHand(preset.params.gripRadius),
-  );
-  const glbBuffer = await exportMeleeKhrGlb(root, preset.params);
+  const primary = defaultPrimaryHand(preset.params.gripRadius);
+  const offhand = defaultOffHand(preset.params.gripRadius);
+  const root = buildMeleeWeapon(preset.params, primary, offhand);
+  const manifest = createMeleeManifest({
+    name: preset.label,
+    handedness: preset.handedness,
+    primaryHand: primary,
+    offHand: offhand,
+    params: preset.params,
+  });
+
+  const glbBuffer = await exportMeleeKhrGlb(root, preset.params, manifest);
   assert.ok(glbBuffer.byteLength > 1000);
+
+  // Live scene still retains its CAD crease attributes after export
+  const bladeMesh = root.getObjectByName('Blade_Main') as THREE.Mesh;
+  assert.ok(bladeMesh.geometry.getAttribute('_cadBary'), 'live blade should retain _cadBary after export');
 
   const bundle = await loadKhrGlb(glbBuffer);
   assert.equal(bundle.bodies.length, 1);
@@ -194,6 +220,14 @@ test('KHR melee physics GLB export -> loadKhrGlb round-trip preserves rigid body
   assert.ok(bundle.bodies[0]!.mass > 0.3);
   assert.equal(bundle.bodies[0]!.colliders.length, 1);
   assert.equal(bundle.bodies[0]!.colliders[0]!.shape.type, 'box');
+
+  // Exported GLB meshes must not carry internal _cadBary/_cadEdge attributes
+  bundle.scene.traverse((obj) => {
+    if (obj instanceof THREE.Mesh) {
+      assert.equal(obj.geometry.getAttribute('_cadBary'), undefined);
+      assert.equal(obj.geometry.getAttribute('_cadEdge'), undefined);
+    }
+  });
 
   assert.ok(bundle.sockets.grip_primary, 'expected grip_primary socket in loaded bundle');
   assert.ok(bundle.sockets.grip_secondary, 'expected grip_secondary socket in loaded bundle');
@@ -296,7 +330,7 @@ test('getMeleeSwingWindow and isWithinMeleeSwingWindow scale linearly with anima
   assert.equal(isWithinMeleeSwingWindow(0.2, 1.0), true);
 });
 
-test('all 13 MELEE_PRESETS have positive signed volume, FrontSide solid materials, UVs, and valid polyhedral principal inertia', () => {
+test('all 13 MELEE_PRESETS have strictly watertight 2-manifold positive signed volume (including Chainsaw_Front_Handle), FrontSide solid materials, UVs, and valid polyhedral principal inertia', () => {
   for (const preset of MELEE_PRESETS) {
     const root = buildMeleeWeapon(
       preset.params,
@@ -308,7 +342,7 @@ test('all 13 MELEE_PRESETS have positive signed volume, FrontSide solid material
     assert.ok(props.massKg > 0.05, `${preset.id}: expected positive polyhedral mass, got ${props.massKg}`);
 
     for (const entry of props.meshVolumes) {
-      if (entry.name === 'Chainsaw_Front_Handle') continue;
+      if (entry.name === 'Saber_Core' || entry.name === 'Saber_Glow') continue;
       assert.ok(
         entry.signedVolumeM3 > 0,
         `${preset.id} mesh "${entry.name}" has non-positive signed volume ${entry.signedVolumeM3}`,
@@ -322,6 +356,12 @@ test('all 13 MELEE_PRESETS have positive signed volume, FrontSide solid material
       assert.notEqual(mat.side, THREE.DoubleSide, `${preset.id} solid mesh "${obj.name}" must not use DoubleSide`);
       const uv = obj.geometry.getAttribute('uv');
       assert.ok(uv && uv.count > 0, `${preset.id} mesh "${obj.name}" missing UV attribute`);
+      const diag = analyzeGeometry(obj.geometry);
+      assert.equal(diag.finite, true, `${preset.id} mesh "${obj.name}" non-finite vertices`);
+      assert.equal(diag.boundaryEdgeKeys.length, 0, `${preset.id} mesh "${obj.name}" has open boundary edges`);
+      assert.equal(diag.nonManifoldEdgeKeys.length, 0, `${preset.id} mesh "${obj.name}" has non-manifold edges`);
+      assert.equal(diag.inconsistentOrientationEdgeCount, 0, `${preset.id} mesh "${obj.name}" inconsistent winding`);
+      assert.ok(computeSignedGeometryVolume(obj.geometry) > 0, `${preset.id} mesh "${obj.name}" signed volume <= 0`);
     });
 
     const [ix, iy, iz] = props.inertiaDiagonal;
@@ -336,6 +376,27 @@ test('all 13 MELEE_PRESETS have positive signed volume, FrontSide solid material
 
     disposeObjectTree(root);
   }
+});
+
+test('extreme minimum-dimension metalwork sliders remain strictly watertight with positive signed volume', () => {
+  const dagger = MELEE_PRESETS.find((p) => p.id === 'dagger')!;
+  const thinParams = {
+    ...dagger.params,
+    gripRadius: 0.01,
+    gripSides: 20,
+    bladeThickness: 0.006,
+    bladeBevel: 0.002,
+    guardWidth: 0.04,
+    guardHeight: 0.01,
+    guardDepth: 0.012,
+  };
+  const root = buildMeleeWeapon(thinParams, defaultPrimaryHand(0.01), defaultOffHand(0.01));
+  const props = computeMeleeMassProperties(root);
+  assert.ok(props.massKg > 0.05);
+  for (const entry of props.meshVolumes) {
+    assert.ok(entry.signedVolumeM3 > 0, `thin dagger mesh "${entry.name}" non-positive volume ${entry.signedVolumeM3}`);
+  }
+  disposeObjectTree(root);
 });
 
 test('enumerateMeshes computes world-space Box3 bounds under parent transforms', () => {
@@ -353,7 +414,7 @@ test('enumerateMeshes computes world-space Box3 bounds under parent transforms',
   disposeObjectTree(parent);
 });
 
-test('inspectImportedGlb reports single fused mesh, texture count, longest axis, and +Y alignment snap', () => {
+test('inspectImportedGlb and computeAlignGlbToPlusYTransform report axis, auto-scale, and +Y palm alignment', () => {
   const root = new THREE.Group();
   const texA = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1);
   const texB = new THREE.DataTexture(new Uint8Array([128, 128, 255, 255]), 1, 1);
@@ -370,6 +431,14 @@ test('inspectImportedGlb reports single fused mesh, texture count, longest axis,
   assert.equal(diag.longestAxis, 'X');
   assert.deepEqual(diag.recommendedRotationDeg, [0, 0, 90]);
   assert.equal(diag.siPassed, true);
+  assert.equal(computeAutoNormalizeScale(diag), 1);
+  assert.equal(computeAutoNormalizeScale({ siPassed: false, lengthM: 9.0 }), 0.1);
+
+  const aligned = computeAlignGlbToPlusYTransform(root, diag, 1, 0.22);
+  assert.deepEqual(aligned.rotationDeg, [0, 0, 90]);
+  assert.ok(Math.abs(aligned.yRange[0] - -0.11) < 1e-3, `expected base seated at -0.11, got ${aligned.yRange[0]}`);
+  assert.ok(Math.abs(aligned.yRange[1] - 0.89) < 1e-3, `expected tip at 0.89, got ${aligned.yRange[1]}`);
+  assert.equal(aligned.recommendedCutY, 0.11);
 
   texA.dispose();
   texB.dispose();
@@ -414,11 +483,11 @@ test('clipSceneBelowY cleanly guillotines a rotated single-mesh sword, preserves
   disposeObjectTree(root);
 });
 
-test('Franken-sword (clipped blade + buildReplacementGrip with guard + sockets) exports cleanly through exportMeleeKhrGlb', async () => {
+test('Composite sword (clipped blade + buildReplacementGrip with guard + sockets) exports cleanly through exportMeleeKhrGlb', async () => {
   ensureHeadlessFileReader();
   const preset = MELEE_PRESETS.find((p) => p.id === 'long_sword')!;
   const assembly = new THREE.Group();
-  assembly.name = 'Franken_Sword';
+  assembly.name = 'Composite_Sword';
 
   const blade = new THREE.Mesh(
     new THREE.BoxGeometry(0.05, 0.72, 0.015),
@@ -449,4 +518,99 @@ test('Franken-sword (clipped blade + buildReplacementGrip with guard + sockets) 
   assert.ok(bundle.scene.getObjectByName('Imported_Blade'));
 
   disposeObjectTree(assembly);
+});
+
+test('chainPath capsule track kinematics produce equal-pitch samples, unit tangents, sprocket angular velocity, and radial guide impulses', () => {
+  const straight = 0.62;
+  const radius = 0.047;
+  const samples = sampleChainPath(30, straight, radius);
+  assert.equal(samples.length, 30);
+  const expectedPerimeter = straight * 2 + 2 * Math.PI * radius;
+  assert.ok(Math.abs(samples[0]!.pitch * 30 - expectedPerimeter) < 1e-6);
+
+  for (const s of samples) {
+    const tanLen = Math.hypot(s.tangent[0], s.tangent[1], s.tangent[2]);
+    assert.ok(Math.abs(tanLen - 1) < 1e-6);
+  }
+
+  // Straight +Z run moves +Y with zero sprocket angular velocity
+  const straightTan = getChainDriveTangent([0, 0, radius], straight, radius);
+  assert.deepEqual(straightTan, [0, 1, 0]);
+  const straightServo = getChainServoMotion([0, 0, radius], 2.0, straight, radius);
+  assert.deepEqual(straightServo.linear, [0, 2.0, 0]);
+  assert.equal(straightServo.angularX, 0);
+
+  // Top sprocket apex (y > half) rotates with omega = speed / radius
+  const topServo = getChainServoMotion([0, straight * 0.5 + radius, 0], 2.0, straight, radius);
+  assert.ok(Math.abs(topServo.angularX - 2.0 / radius) < 1e-6);
+  assert.ok(topServo.linear[2] < 0);
+
+  // Off-track radial displacement produces inward restoring impulse
+  const correction = getChainGuideCorrection([0, 0, radius + 0.02], [0, 0, 0], straight, radius);
+  assert.ok(correction[2] < 0, `expected negative Z restoring impulse, got ${correction[2]}`);
+});
+
+test('swing/parry preview poses, FPS swing curves, strike cone, and radial blast wave evaluate deterministically', () => {
+  assert.equal(evaluateMeleePreviewPose('idle').phase, 'idle');
+  assert.equal(evaluateMeleePreviewPose('parry').phase, 'parry');
+  assert.equal(evaluateMeleePreviewPose('swing', 0.05, 1.0).phase, 'windup');
+  assert.equal(evaluateMeleePreviewPose('swing', 0.25, 1.0).phase, 'strike');
+  assert.equal(evaluateMeleePreviewPose('swing', 0.5, 1.0).phase, 'recovery');
+
+  const punchMid = evaluateFpsMeleeSwingPose('knucks', 0.5, false);
+  assert.ok(punchMid.position[2] < -0.4);
+  const heavyPeak = evaluateFpsMeleeSwingPose('axe', 0.3, true);
+  assert.ok(heavyPeak.position[1] > 0.2);
+  const slashL = evaluateFpsMeleeSwingPose('sword', 0.5, false, 1);
+  assert.ok(slashL.rotation[0] < -1.0);
+
+  const hits = evaluateMeleeStrikeCone(
+    [0, 1, 0],
+    [0, 0, -1],
+    [
+      { id: 'front_crate', position: [0, 1, -2.0] },
+      { id: 'behind_crate', position: [0, 1, 2.0] },
+      { id: 'far_crate', position: [0, 1, -6.0] },
+    ],
+    2.5,
+    18,
+    true,
+  );
+  assert.equal(hits.length, 1);
+  assert.equal(hits[0]!.id, 'front_crate');
+  assert.equal(hits[0]!.damage, 2);
+  assert.ok(hits[0]!.impulse[2] < 0);
+
+  const blast = evaluateRadialBlastWave(
+    [0, 0.5, 0],
+    [
+      { id: 'near', position: [1, 0.5, 0] },
+      { id: 'far', position: [10, 0.5, 0] },
+    ],
+    5.5,
+    42,
+  );
+  assert.equal(blast.length, 1);
+  assert.equal(blast[0]!.id, 'near');
+  assert.ok(blast[0]!.impulse[0] > 0 && blast[0]!.impulse[1] > 0);
+});
+
+test('compileMeleeBundle, defaultHandGripsForPreset, and updateWeaponHandSockets wire chainsaw front handle and live socket updates', () => {
+  const chainsawPreset = MELEE_PRESETS.find((p) => p.id === 'chainsaw')!;
+  const grips = defaultHandGripsForPreset(chainsawPreset);
+  assert.deepEqual(grips.offHand.palm, [0, 0.14, 0.075]);
+
+  const bundle = compileMeleeBundle('chainsaw');
+  assert.equal(bundle.bodies.length, 1);
+  assert.ok(bundle.totalDynamicMass > 1);
+  assert.ok(bundle.sockets.Socket_Hand_R);
+  assert.ok(bundle.sockets.grip_primary);
+  assert.ok(bundle.sockets.grip_secondary);
+
+  const updatedPrimary = defaultPrimaryHand(0.025);
+  updatedPrimary.palm = [0.01, 0.02, -0.025];
+  updateWeaponHandSockets(bundle.scene, updatedPrimary, grips.offHand);
+  const palmNode = bundle.scene.getObjectByName('IK_Palm_Primary')!;
+  assert.deepEqual([palmNode.position.x, palmNode.position.y, palmNode.position.z], [0.01, 0.02, -0.025]);
+  disposeObjectTree(bundle.scene);
 });

@@ -10,6 +10,7 @@ import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 import { useButtonStore, useJoystickStore } from "@pinkaphant/ecctrl/input";
 import type { MovementInput } from "@pinkaphant/ecctrl";
 import type { VehicleInput } from "@pinkaphant/ecctrl/vehicle";
+import { useWorld } from "koota/react";
 import { kolmoActions, latchDriverDoorClosed } from "./actions.ts";
 import { useActorEntity, type EntityRefHandle } from "./entities.ts";
 import {
@@ -25,7 +26,6 @@ import {
     actorSimQuery,
     assemblySimQuery,
     commitActorSession,
-    useWorld,
     vehicleSimQuery,
     type KolmoDriverKeys,
 } from "./traits.ts";

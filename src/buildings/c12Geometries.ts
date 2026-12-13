@@ -20,12 +20,12 @@ import {
   mergeCadParts,
   mm,
   orderedC12TriangleXZ,
-} from './cad/cadOps.ts';
+} from './c12MeshOps.ts';
 import {
   C12_SKIN_THEMES,
   createRgb555CadMaterial,
   type C12SkinPalette,
-} from './cad/rgb555Materials.ts';
+} from './c12Themes.ts';
 
 const S = SIDE_METRES; // 3.000 m
 const H = STOREY_METRES; // 3.000 m

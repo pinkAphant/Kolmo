@@ -165,11 +165,11 @@ export function computeWeaponBarrelBallistics(
       };
     }
     case "smg": {
-      const chassis = loadout?.smgChassis ?? "mp5-roller";
-      const boreRadiusM = chassis === "thompson-1928" ? 0.0057 : 0.0045;
-      const barrelLengthM = chassis === "mac-ingram" ? 0.146 : 0.225;
+      const chassis = loadout?.smgChassis ?? "roller-smg";
+      const boreRadiusM = chassis === "drum-smg" ? 0.0057 : 0.0045;
+      const barrelLengthM = chassis === "compact-smg" ? 0.146 : 0.225;
       return {
-        muzzleSpeedMps: chassis === "thompson-1928" ? 350 : 395,
+        muzzleSpeedMps: chassis === "drum-smg" ? 350 : 395,
         boreRadiusM,
         barrelLengthM,
         boltLengthM: Math.max(0.09, barrelLengthM),

@@ -23,6 +23,8 @@ export interface SharedCadOptions {
   translate?: Vec3;
   /** Recompute box-projected UVs even when UV coordinates already exist. */
   forceBoxUVs?: boolean;
+  /** Snap vertices to the 1/1024 m dyadic lattice during finalization (default `true`; set `false` for sub-mm mechanical assemblies). */
+  snapToLattice?: boolean;
 }
 
 export type ResolvedCadOptions = Required<Omit<SharedCadOptions, 'rotate' | 'translate'>> &
@@ -38,6 +40,7 @@ export const DEFAULT_CAD_OPTIONS: Required<Omit<SharedCadOptions, 'rotate' | 'tr
   bevelM: 0,
   seamGapM: 0.005,
   forceBoxUVs: false,
+  snapToLattice: true,
 };
 
 export function resolveCadOptions(opts?: SharedCadOptions): ResolvedCadOptions {
@@ -51,6 +54,7 @@ export function resolveCadOptions(opts?: SharedCadOptions): ResolvedCadOptions {
     bevelM: opts?.bevelM ?? DEFAULT_CAD_OPTIONS.bevelM,
     seamGapM: opts?.seamGapM ?? DEFAULT_CAD_OPTIONS.seamGapM,
     forceBoxUVs: opts?.forceBoxUVs ?? DEFAULT_CAD_OPTIONS.forceBoxUVs,
+    snapToLattice: opts?.snapToLattice ?? DEFAULT_CAD_OPTIONS.snapToLattice,
     rotate: opts?.rotate,
     translate: opts?.translate,
   };

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ArchetypeGeometryResult, VehicleBuildContext } from '../cad/buildContext.ts';
+import type { ArchetypeGeometryResult, VehicleBuildContext } from '../buildContext.ts';
 import {
   buildAeroPodAssembly,
   buildAirfoilTailSurface,
@@ -7,15 +7,15 @@ import {
   buildDetailedCockpit,
   buildNacaWingWithNestedFlap,
   buildOleoGearStrut,
-} from '../cad/cadAeroParts.ts';
+} from '../aeroParts.ts';
 import {
   buildHullStationBulkhead,
   buildIndexedCraftHull,
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
-} from '../cad/cadHull.ts';
-import { buildChamferBox, loftClosedSectionRings, qMm, sweepTube } from '../cad/cadOps.ts';
+} from '../craftHull.ts';
+import { buildChamferBox, loftClosedSectionRings, qMm, sweepTube } from '../craftOps.ts';
 import type { Vec3 } from '../cadLoft.ts';
 
 /**

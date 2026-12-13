@@ -14,7 +14,7 @@ import {
   type SharedCadOptions,
   type Vec2,
   type Vec3,
-} from "../cad/index.ts";
+} from "../../cad/index.ts";
 import { compositeMassProperties } from "../mass.ts";
 import { createHarlequinMaterialCache, type VesselMaterials } from "./materials.ts";
 import type {

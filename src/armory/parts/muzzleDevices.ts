@@ -1,7 +1,12 @@
 import * as THREE from "three";
 import type { MuzzleAttachmentId } from "../physicsSchema.ts";
 import type { ArmoryMaterials } from "../materials.ts";
-import { buildHollowTubeZ, extrudeFrontProfile, mergeClean } from "./cadKernel.ts";
+import {
+  buildHollowTubeZ,
+  buildMachinedBlock,
+  extrudeFrontProfile,
+  mergeClean,
+} from "./cadKernel.ts";
 
 /**
  * Crisp flat-shaded Muzzle Attachments seated dead-flush at `z = 0` (`effectiveMuzzlePos`)
@@ -48,17 +53,17 @@ export function buildMuzzleAttachment(
     ];
     for (const pz of portCenters) {
       geos.push(
-        new THREE.BoxGeometry(boreRadius * 2.4, boreRadius * 0.44, 0.006).translate(
+        buildMachinedBlock(boreRadius * 2.4, boreRadius * 0.44, 0.006, 0.0004, 3).translate(
           0,
           -boreRadius * 0.9,
           pz,
         ),
-        new THREE.BoxGeometry(boreRadius * 0.38, boreRadius * 0.4, 0.006).translate(
+        buildMachinedBlock(boreRadius * 0.38, boreRadius * 0.4, 0.006, 0.0004, 3).translate(
           -boreRadius * 1.08,
           boreRadius * 0.9,
           pz,
         ),
-        new THREE.BoxGeometry(boreRadius * 0.38, boreRadius * 0.4, 0.006).translate(
+        buildMachinedBlock(boreRadius * 0.38, boreRadius * 0.4, 0.006, 0.0004, 3).translate(
           boreRadius * 1.08,
           boreRadius * 0.9,
           pz,
@@ -89,7 +94,7 @@ export function buildMuzzleAttachment(
   const parts: THREE.BufferGeometry[] = [hub];
   for (let i = 0; i < 3; i++) {
     const ang = (i * Math.PI * 2) / 3 + Math.PI / 6;
-    const prong = new THREE.BoxGeometry(0.0034, 0.0042, 0.026);
+    const prong = buildMachinedBlock(0.0034, 0.0042, 0.026, 0.0004, 3);
     prong.rotateZ(ang);
     prong.translate(
       Math.cos(ang) * boreRadius * 0.96,

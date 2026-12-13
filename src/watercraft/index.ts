@@ -13,7 +13,11 @@ export {
 } from "./vessels/partCatalog.ts";
 
 export {
+  DEFAULT_PALETTE,
+  HARLEQUIN_KIT_SWATCHES,
   applyVesselFinishMode,
+  createHarlequinMaterialCache,
+  inferHarlequinSlotKey,
   vesselMaterials,
   type VesselMaterialSlot,
   type VesselMaterials,
@@ -26,6 +30,51 @@ export {
   setAssemblyExploded,
   type AddPartOptions,
 } from "./vessels/assembly.ts";
+
+export {
+  addModularHull,
+  buildHullLoft,
+  buildHullWaterMaskGeometry,
+  createMarineHullSurface,
+  resampleHullStations,
+  stationOutline,
+  stationSection,
+  type AddModularHullOptions,
+  type HullLoft,
+  type HullPanel,
+  type HullPieceZone,
+  type HullStation,
+  type MarineHullSurface,
+} from "./vessels/hullLoft.ts";
+
+export {
+  addKitBenchSeat,
+  addKitBucketSeat,
+  addKitHBitt,
+  addKitHandlebar,
+  addKitHelmStation,
+  addKitHydroRudder,
+  addKitOutboardMotor,
+  addKitPortlight,
+  addKitPwcSaddle,
+  addKitTowingWinch,
+  makeKitPropellerGeometry,
+} from "./vessels/kitParts.ts";
+
+export {
+  addOpenDoor,
+  addStairFlight,
+  deckWithHoles,
+  rectangle,
+  wallXY,
+  wallYZ,
+} from "./vessels/interiors.ts";
+
+export {
+  convexCell,
+  convexGeometry,
+  shapedBoardVertices,
+} from "./vessels/primitives.ts";
 
 export {
   assemblyCoincidentTriangles,

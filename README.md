@@ -1,4 +1,4 @@
-# `@pinkaphant/kolmo` (`0.26.0`)
+# `@pinkaphant/kolmo` (`0.26.1`)
 
 **Live Hub (all 6 playable templates + KHR workbenches, mobile + desktop):** https://kolmo.optimuspi.workers.dev/
 
@@ -111,7 +111,7 @@ export function SpaceSuikaGame() {
 ## Modules
 
 - `@pinkaphant/kolmo` — `<Game>`, `<TouchControls>`, `<Actor>`, `<Vehicle defaultPiloted />`, `<Prop>`, `<BreakableJunk buoyant />`, `<Firearm>`, `<DiegeticScreen>`, `<SuikaCannon>`, `<SuikaBody>`, `useKolmogorovCarBundle`, `useKolmogorovPersonBundle`, `useKolmogorovSpacecraftBundle`, `useClonedKhrBundle`, `usePlay`, `usePlayBuoyancy`, `compileKolmogorovCarBundle`, `compilePersonBundle`, `compileScreenBundle`, `compileKolmogorovSpacecraftBundle`, `TEN_IDENTICAL_TUNE_BYTES`, `mutateTuneLineupAroundWinner`, `<Terrain>`, `<RoadRibbon>`, `<Settlement>`, `<C12HingedDoorLeaf>`, `<C12SinglePiece>`, `<Water>`, `<Toolgun>`, `<Hud actorId />`, `<Radar>`, `ECCTRL_EXCLUDE_RAY_USERDATA`, `shatterGeometryIntoOctants`, `cloneDeformableVehicleGeometries`, `deformVehicleSceneAndRefitDecals`, `flushDirtyVehicleDamage`.
-- `@pinkaphant/kolmo/ecs` — `ActorSessionTrait`, `commitActorSession`, `findActorById`, `readPilotTelemetry` (pose + velocity + telemetry), `kolmoActions` (`boardVehicle`, `exitVehicle`, `flipVehicleUpright`, `resetVehicle`, `toggleAssemblyJoints`), 20-byte `VehicleDamageTrait` + `DamageDirty` + `dirtyVehicleDamageQuery`, `PersistentPartTrait`, `syncPostStepWorldKinematics`, `syncPostStepRigPose`, `usePilotDriver`, `usePilotSession`.
+- `@pinkaphant/kolmo/ecs` (`./ecs` + pure headless `./ecs/headless`) — `ActorSessionTrait`, `commitActorSession`, `findActorById`, `readPilotTelemetry` (pose + velocity + telemetry), `kolmoActions` (`boardVehicle`, `exitVehicle`, `flipVehicleUpright`, `resetVehicle`, `toggleAssemblyJoints`), 20-byte `VehicleDamageTrait` + `DamageDirty` + `dirtyVehicleDamageQuery`, `PersistentPartTrait`, `syncPostStepWorldKinematics`, `syncPostStepRigPose`, `usePilotDriver`, `usePilotSession`.
 - `@pinkaphant/kolmo/cars`, `/aircraft`, `/watercraft`, `/buildings`, `/firearms`, `/blades`, `/people`, `/screens`, `/cad` — 8 headless `[1, 1, 1]` SI `KHR_physics_rigid_bodies` domain compilers (`compileKolmogorovCarBundle`, `compileAircraftBundle`, `compileVesselBundle`, `compileBuildingBundle`, `compileArmoryWeaponBundle`, `compileMeleeBundle`, `compilePersonBundle`, `fitWardrobeToPersonBundle`, `autoRigCharacterBundle`, `compileScreenBundle`, `stampScreenApertureSocket`).
 - `@pinkaphant/kolmo/decals` — `DecalRingMesh`, `getOrAttachDecalRingMesh`, `KolmoDecalPool`, `createKolmoImpactDecalTexture`.
 - `@pinkaphant/kolmo/shatter` — `applyLaminatedGlassShader`, `stampLaminatedGlassCrack`, `fractureGlassPaneVoronoi`, `GlassShardPool`, `shatterGeometryIntoOctants`, `splitGlbSheetToBundles`, `decimateClusterMesh`.

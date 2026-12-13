@@ -1,23 +1,23 @@
 import * as THREE from 'three';
-import type { ArchetypeGeometryResult, VehicleBuildContext } from '../cad/buildContext.ts';
+import type { ArchetypeGeometryResult, VehicleBuildContext } from '../buildContext.ts';
 import {
   buildAirfoilTailSurface,
   buildDeLavalBellNozzle,
   buildDetailedCockpit,
   buildOleoGearStrut,
-} from '../cad/cadAeroParts.ts';
+} from '../aeroParts.ts';
 import {
   buildHullStationBulkhead,
   buildIndexedCraftHull,
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
-} from '../cad/cadHull.ts';
-import { buildChamferBox, qMm, revolveProfile, sweepTube } from '../cad/cadOps.ts';
+} from '../craftHull.ts';
+import { buildChamferBox, qMm, revolveProfile, sweepTube } from '../craftOps.ts';
 
 /**
  * 6DOF Space Interceptor — 8-station hexagonal chined spacecraft hull,
- * forward-hinged armored framed canopy, 4 articulated X-foil strike wings (`flap_l`, `flap_r` + upper pair)
+ * forward-hinged armored framed canopy, 4 articulated split-dihedral strike wings (`flap_l`, `flap_r` + upper pair)
  * with outboard turbine nacelles & wingtip pulse-emitter barrels, 3 de Laval main fusion bells,
  * 2 forward retro-braking bells, and 12 orthogonal 6DOF RCS attitude bells.
  */
@@ -58,7 +58,7 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
       wShoulder: 0.68,
       wCrown: 0.42,
     },
-    // s1: X-wing spar saddle bay
+    // s1: Cruciform wing spar saddle bay
     {
       z: -1.55 * fS,
       yBot: baseY + 0.06,
@@ -173,7 +173,7 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
   registerPart(coreHull, 340, [0, qMm(baseY + 0.38), qMm(-1.1 * fS)]);
   registerPart(reactorSpine, 110, [0, qMm(baseY + 0.78), qMm(-1.6 * fS)]);
 
-  // Dorsal astromech / tactical sensor dome behind canopy
+  // Dorsal telemetry / tactical sensor dome behind canopy
   const sensorDome = revolveProfile(
     'dorsal_sensor_dome',
     [
@@ -242,7 +242,7 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
     colliderSize: [0.74, 0.26, qMm(1.68 * fS)],
   });
 
-  // 4. Four X-Foil Strike Wings (Upper Fixed Pair + Lower Articulated S-Foil Pair `flap_l`, `flap_r`)
+  // 4. Four Cruciform Split-Dihedral Strike Wings (Upper Fixed Pair + Lower Articulated Pair `flap_l`, `flap_r`)
   // Each wing carries an inboard turbine nacelle & an outboard wingtip pulse-emitter barrel!
   const foilSpan = qMm(2.42 * wS);
   const foilConfigs: {
@@ -252,8 +252,8 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
     dihedral: number;
     hingedRole?: 'flap_l' | 'flap_r';
   }[] = [
-    { name: 'xwing_ul', side: 1, upper: true, dihedral: 0.3 },
-    { name: 'xwing_ur', side: -1, upper: true, dihedral: 0.3 },
+    { name: 'wing_ul', side: 1, upper: true, dihedral: 0.3 },
+    { name: 'wing_ur', side: -1, upper: true, dihedral: 0.3 },
     { name: 'flap_l', side: 1, upper: false, dihedral: -0.22, hingedRole: 'flap_l' },
     { name: 'flap_r', side: -1, upper: false, dihedral: -0.22, hingedRole: 'flap_r' },
   ];
@@ -484,12 +484,12 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
     );
   }
 
-  // Keep StarfighterCore_Col cleanly below hinged canopy (yMin = baseY + 0.563) and inboard of lower X-foils (x = ±0.962)
+  // Keep StarfighterCore_Col cleanly below hinged canopy (yMin = baseY + 0.563) and inboard of lower articulated wings (x = ±0.962)
   const chassisBoxSize: [number, number, number] = [1.44, 0.48, qMm(6.1 * fS)];
   const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.28), qMm(0.18 * fS)];
   chassisColliders.push(
     { name: 'StarfighterCore_Col', size: chassisBoxSize, center: chassisBoxCenter },
-    { name: 'XFoilSpan_Col', size: [qMm(foilSpan * 2.05), 0.18, qMm(1.25 * fS)], center: [0, qMm(baseY + 0.86), qMm(-1.58 * fS)] }
+    { name: 'CruciformWingSpan_Col', size: [qMm(foilSpan * 2.05), 0.18, qMm(1.25 * fS)], center: [0, qMm(baseY + 0.86), qMm(-1.58 * fS)] }
   );
   const aeroCenter: [number, number, number] = [0, qMm(baseY + 0.44), qMm(-0.4 * fS)];
 

@@ -1,7 +1,13 @@
 import * as THREE from "three";
 import type { MagazineVariantId } from "../physicsSchema.ts";
 import type { ArmoryMaterials } from "../materials.ts";
-import { buildSafeLathe, extrudeFrontProfile, mergeClean, projectPrimitive } from "./cadKernel.ts";
+import {
+  buildMachinedBlock,
+  buildSafeLathe,
+  extrudeFrontProfile,
+  mergeClean,
+  projectPrimitive,
+} from "./cadKernel.ts";
 
 /**
  * Low-poly modular magazine builder supporting:
@@ -66,7 +72,7 @@ export function buildBoxMagazine(
     const drumDepthZ = 0.038;
     const drumCenterY = towerBotY - drumR + 0.012;
 
-    const towerGeo = new THREE.BoxGeometry(w, towerH, zLen).translate(
+    const towerGeo = buildMachinedBlock(w, towerH, zLen, 0.0005, 3).translate(
       0,
       (towerTopY + towerBotY) * 0.5,
       0,
@@ -82,7 +88,7 @@ export function buildBoxMagazine(
     const drumHubRear = new THREE.CylinderGeometry(drumR * 0.38, drumR * 0.38, hubLen, 12)
       .rotateX(Math.PI / 2)
       .translate(0, drumCenterY, -drumDepthZ * 0.5 - hubLen * 0.5);
-    const winderKeyGeo = new THREE.BoxGeometry(drumR * 0.95, 0.007, 0.005).translate(
+    const winderKeyGeo = buildMachinedBlock(drumR * 0.95, 0.007, 0.005, 0.0005, 3).translate(
       0,
       drumCenterY,
       drumDepthZ * 0.5 + hubLen + 0.0025,
@@ -103,7 +109,7 @@ export function buildBoxMagazine(
     const isExtended = resolvedVariant === "extended";
     const h = (isSmg ? 0.165 : 0.112) + (isExtended ? 0.055 : 0);
 
-    const bodyGeo = new THREE.BoxGeometry(w, h - 0.007, zLen).translate(
+    const bodyGeo = buildMachinedBlock(w, h - 0.007, zLen, 0.0005, 3).translate(
       0,
       -0.007 - (h - 0.007) * 0.5,
       0,
@@ -200,14 +206,14 @@ export function buildRifleBoxMagazine(
     3,
   ).translate(0, 0, -zLen * 0.06);
 
-  const bodyGeo = new THREE.BoxGeometry(w, bodyH, zLen).translate(0, -0.006 - bodyH * 0.5, 0);
+  const bodyGeo = buildMachinedBlock(w, bodyH, zLen, 0.0005, 3).translate(0, -0.006 - bodyH * 0.5, 0);
   const ribThick = 0.0018;
-  const ribL = new THREE.BoxGeometry(ribThick, bodyH * 0.78, 0.012).translate(
+  const ribL = buildMachinedBlock(ribThick, bodyH * 0.78, 0.012, 0.0003, 3).translate(
     -w * 0.5 - ribThick * 0.5,
     -0.008 - bodyH * 0.45,
     0.006,
   );
-  const ribR = new THREE.BoxGeometry(ribThick, bodyH * 0.78, 0.012).translate(
+  const ribR = buildMachinedBlock(ribThick, bodyH * 0.78, 0.012, 0.0003, 3).translate(
     w * 0.5 + ribThick * 0.5,
     -0.008 - bodyH * 0.45,
     0.006,

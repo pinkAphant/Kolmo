@@ -1,5 +1,13 @@
 import type { KhrFlightConfig } from '@khr3/core';
-import { DEFAULT_WHEEL_PUCK } from './wheelMaker.ts';
+import {
+  DEFAULT_WHEEL_PUCK,
+  type ChassisColliderBox,
+  type MassSummary,
+  type WheelPresetId,
+  type WheelPuckSpec,
+} from '../cad/index.ts';
+
+export type { ChassisColliderBox, MassSummary, WheelPresetId, WheelPuckSpec };
 
 export type VehicleArchetypeId =
   | 'helicopter'
@@ -10,7 +18,6 @@ export type VehicleArchetypeId =
   | 'jetpack';
 
 export type FinishPresetId = 'cad-harlequin' | 'factory-gloss' | 'matte-primer' | 'studio-flat';
-export type WheelPresetId = 'steelie' | 'rally' | 'five-spoke' | 'turbofan' | 'beadlock' | 'lunar-mesh';
 export type ExportForwardAxis = '+Z' | '-Z';
 export type GarageMode = 'build' | 'trace' | 'paint' | 'test';
 export type PartOffsetMap = Record<string, [number, number, number]>;
@@ -44,15 +51,6 @@ export type VehicleSemanticRole =
   | 'bumper'
   | 'static_part';
 
-export interface WheelPuckSpec {
-  preset?: WheelPresetId;
-  sides: number;
-  radius: number;
-  width: number;
-  rimRatio: number;
-  cullInnerBackface: boolean;
-}
-
 export interface VehicleLoadout {
   archetype: VehicleArchetypeId;
   finish: FinishPresetId;
@@ -71,13 +69,6 @@ export interface VehicleLoadout {
   seatStyle: 'bucket' | 'bench';
 }
 
-export interface ChassisColliderBox {
-  name: string;
-  size: [number, number, number];
-  center: [number, number, number];
-  rotation?: [number, number, number];
-}
-
 export interface KhrJointSpec {
   nodeName: string;
   connectedNodeName: string;
@@ -91,14 +82,6 @@ export interface KhrJointSpec {
   massKg: number;
   breakawayImpulseNs: number;
   colliderSize?: [number, number, number];
-}
-
-export interface MassSummary {
-  totalMassKg: number;
-  chassisMassKg: number;
-  centerOfMass: [number, number, number];
-  /** Explicit design-constraint adjustments applied to requested part masses. */
-  clampWarnings?: string[];
 }
 
 export interface EcctrlWheelMeta {

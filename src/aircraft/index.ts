@@ -51,7 +51,7 @@ export {
   DEFAULT_WHEEL_PUCK,
   WHEEL_LIBRARY_PRESETS,
   buildWheelPuckGroup,
-} from './wheelMaker.ts';
+} from '../cad/index.ts';
 
 export {
   SpatialVertexIndex,
@@ -88,7 +88,14 @@ export {
   type MeasuredMeshMassProperties,
   type MeshMassProperties,
   type PartMassItem,
-} from './massInertia.ts';
+} from '../cad/index.ts';
+
+export {
+  countObjectRawTris,
+  extractAndDecimateMeshes,
+  type DecimatedMeshBatch,
+  type DecimatedPartStat,
+} from '../cad/index.ts';
 
 export {
   applyRgb555ShaderToScene,
@@ -99,7 +106,7 @@ export {
   syncRgb555DitherStyle,
   type CadShaderOptions,
   type CraftMaterialPalette,
-} from './cad/cadMaterials.ts';
+} from './craftMaterials.ts';
 
 export {
   HULL_ROW_COUNT,
@@ -114,7 +121,7 @@ export {
   type HullPatchRange,
   type HullStationSpec,
   type IndexedCraftHull,
-} from './cad/cadHull.ts';
+} from './craftHull.ts';
 
 export {
   buildChamferBox,
@@ -123,7 +130,7 @@ export {
   revolveProfile,
   sweepTube,
   type TransformOpts,
-} from './cad/cadOps.ts';
+} from './craftOps.ts';
 
 export {
   buildAeroPodAssembly,
@@ -137,12 +144,12 @@ export {
   buildTubularSkidGear,
   type AirfoilStationSpec,
   type WingWithFlapResult,
-} from './cad/cadAeroParts.ts';
+} from './aeroParts.ts';
 
 export type {
   ArchetypeGeometryResult,
   VehicleBuildContext,
-} from './cad/buildContext.ts';
+} from './buildContext.ts';
 
 export { buildHelicopterArchetype } from './archetypes/buildHelicopter.ts';
 export { buildQuadDroneArchetype } from './archetypes/buildQuadDrone.ts';

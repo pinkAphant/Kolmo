@@ -1,4 +1,4 @@
-import { makeRing, type Vec3 } from "../cad/index.ts";
+import { makeRing, type Vec3 } from "../../cad/index.ts";
 import { VesselAssembly } from "./assembly.ts";
 import { addModularHull, buildHullLoft, stationOutline, type HullStation } from "./hullLoft.ts";
 import { addOpenDoor, addStairFlight, deckWithHoles, rectangle, wallXY, wallYZ } from "./interiors.ts";

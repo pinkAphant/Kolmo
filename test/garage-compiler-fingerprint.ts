@@ -18,7 +18,7 @@ import {
 
 export const COMPILER_CONFORMANCE_CASES = [
   { id: 'stock-pickup', recipe: 'stock-pickup' },
-  { id: 'beige-bugatti', recipe: 'beige-bugatti' },
+  { id: 'sand-hypercar', recipe: 'sand-hypercar' },
   { id: 'baja-trophy', recipe: 'baja-trophy' },
   { id: 'kei-truck', recipe: 'kei-truck' },
   { id: 'minivan', archetype: 'minivan' },

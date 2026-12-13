@@ -62,9 +62,9 @@ describe("Watercraft 3D Geometry Winding & Manifold Integrity", () => {
     });
   }
 
-  it("boogie board and surfboard rockered noses have strictly upward-facing top deck normals", () => {
+  it("bodyboard and surfboard rockered noses have strictly upward-facing top deck normals", () => {
     for (const [id, partIds, noseZThreshold] of [
-      ["boogie", ["shaped-core"], 0.3],
+      ["bodyboard", ["shaped-core"], 0.3],
       ["surfboard", ["shaped-core-port", "shaped-core-stbd"], 0.65],
     ] as const) {
       const rig = createVesselRig(id);
@@ -107,8 +107,8 @@ describe("Watercraft 3D Geometry Winding & Manifold Integrity", () => {
     }
   });
 
-  it("jet ski has enclosed cockpit subdeck, stern reboarding deck, center tunnel, mirror stalks, and steering stem", () => {
-    const rig = createVesselRig("jetski");
+  it("personal watercraft has enclosed cockpit subdeck, stern reboarding deck, center tunnel, mirror stalks, and steering stem", () => {
+    const rig = createVesselRig("pwc");
     try {
       const ids = new Set(rig.parts.map((p) => p.id));
       for (const required of [
@@ -121,7 +121,7 @@ describe("Watercraft 3D Geometry Winding & Manifold Integrity", () => {
         "handlebar",
         "rear-grab-bar",
       ]) {
-        assert.ok(ids.has(required), `jetski missing structural part ${required}`);
+        assert.ok(ids.has(required), `pwc missing structural part ${required}`);
       }
     } finally {
       disposeVesselRig(rig);
@@ -373,16 +373,16 @@ describe("Headless KHR GLB Gate & Synchronous KhrAssetBundle Compiler", () => {
     }
   });
 
-  it("compileVesselBundle() supports default archetype, jetski custom loadout, and boardable yacht convex colliders", () => {
+  it("compileVesselBundle() supports default archetype, pwc custom loadout, and boardable yacht convex colliders", () => {
     const defBundle = compileVesselBundle();
-    const pwcBundle = compileVesselBundle("jetski", {
+    const pwcBundle = compileVesselBundle("pwc", {
       "rider-seat": "sport-saddle",
       waterjet: "high-flow-nozzle",
     });
     const yachtBundle = compileVesselBundle("yacht");
     try {
       assert.equal(defBundle.scene.name, "Kolmo_Vessel_speed");
-      assert.equal(pwcBundle.scene.name, "Kolmo_Vessel_jetski");
+      assert.equal(pwcBundle.scene.name, "Kolmo_Vessel_pwc");
       assert.equal(pwcBundle.propellers[0]?.maxThrust, 8400);
       assert.doesNotThrow(() => resolveVehicleSockets(pwcBundle));
       assert.doesNotThrow(() => resolveVehicleSockets(yachtBundle));

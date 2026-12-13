@@ -1,10 +1,10 @@
 import {
   buildLoftedSolid,
-  extrudeProfile,
+  extrudeProfileGeometry as extrudeProfile,
   makeLathe,
   makeRing,
   type Vec2,
-} from "../cad/index.ts";
+} from "../../cad/index.ts";
 import { VesselAssembly } from "./assembly.ts";
 import { addModularHull, buildHullLoft, type HullStation } from "./hullLoft.ts";
 import { addKitHandlebar, addKitPwcSaddle } from "./kitParts.ts";
@@ -21,27 +21,27 @@ const STATIONS: HullStation[] = [
   { z: 1.65, width: 0.06, chineWidth: 0.045, bottomY: 0.06, chineY: 0.14, sheerY: 0.52 },
 ];
 
-export function buildJetSki(loadout: VesselLoadout = {}): VesselRig {
+export function buildPwc(loadout: VesselLoadout = {}): VesselRig {
   const selected: Record<string, string> = {};
-  for (const socket of VESSEL_PART_CATALOG.jetski) {
+  for (const socket of VESSEL_PART_CATALOG.pwc) {
     const variantId = loadout[socket.id] ?? socket.defaultVariantId;
     if (!socket.variants.some((variant) => variant.id === variantId)) {
-      throw new Error(`jetski socket ${socket.id} has no compatible variant ${variantId}`);
+      throw new Error(`pwc socket ${socket.id} has no compatible variant ${variantId}`);
     }
     selected[socket.id] = variantId;
   }
   for (const socketId of Object.keys(loadout)) {
     if (loadout[socketId] !== undefined && !(socketId in selected)) {
-      throw new Error(`jetski has no configurable socket ${socketId}`);
+      throw new Error(`pwc has no configurable socket ${socketId}`);
     }
   }
   const saddleVariant = selected["rider-seat"]!;
   const nozzleVariant = selected.waterjet!;
 
   const spec: VesselSpec = {
-    id: "jetski",
+    id: "pwc",
     family: "personal",
-    label: "Jet ski",
+    label: "Personal watercraft",
     description: "Modular sit-down personal watercraft with low-bilge 3-cylinder marine engine, sculpted cowling, open footwells, and articulated waterjet.",
     dimensions: { length: 3.3, width: 1.44, height: 1.24 },
     designMassKg: 445,
@@ -62,7 +62,7 @@ export function buildJetSki(loadout: VesselLoadout = {}): VesselRig {
 
   const m = vesselMaterials(spec);
   const a = new VesselAssembly(spec, selected);
-  const loft = buildHullLoft({ id: "jetski", stations: STATIONS, thickness: 0.036, subdivisions: 3 });
+  const loft = buildHullLoft({ id: "pwc", stations: STATIONS, thickness: 0.036, subdivisions: 3 });
   addModularHull(a, loft, m, 186, { rubRailRadius: 0.025 });
 
   a.features.push("footwells", "saddle", "handlebar", "intake-grate", "ride-plate", "pump-nozzle", "bilge-engine");

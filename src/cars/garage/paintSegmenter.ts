@@ -8,7 +8,7 @@ import {
   ARCHETYPE_SPECS, DEFAULT_LOADOUT, PAINT_ROLE_OPTIONS,
   type PaintPartEntry, type VehicleArchetypeId, type VehicleSemanticRole,
 } from './vehicleSpecs.ts';
-import { countObjectRawTris, extractAndDecimateMeshes } from '../../cad/decimate.ts';
+import { countObjectRawTris, extractAndDecimateMeshes } from '../../cad/index.ts';
 import { buildProceduralVehicle } from './vehicleBuilder.ts';
 import type { KolmogorovDriveTune } from './kolmogorovTune.ts';
 

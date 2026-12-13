@@ -149,7 +149,7 @@ export function useKolmogorovCarBundle(
 
 /**
  * StrictMode-safe hook that compiles and disposes a procedural `[1, 1, 1]` SI Kolmogorov KHR car bundle
- * from a named `CAR_RECIPE_PRESETS` slug (e.g. `"ae86-coupe"`, `"group-b-rally"`, `"baja-trophy"`) or `CarRecipe`.
+ * from a named `CAR_RECIPE_PRESETS` slug (e.g. `"drift-coupe"`, `"group-b-rally"`, `"baja-trophy"`) or `CarRecipe`.
  */
 export function useKolmogorovRecipeBundle(
     recipe: string | CarRecipe,

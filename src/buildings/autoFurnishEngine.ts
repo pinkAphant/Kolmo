@@ -1123,3 +1123,68 @@ export function autoFurnishFloorplan(
     preservedPinnedCount: pinnedProps.length,
   };
 }
+
+/**
+ * Deterministically ranks and caps a balanced per-slot catalog candidate pool for prompt/theme
+ * interior furnishing directors (pure headless solver with zero network or SDK dependencies).
+ */
+export function selectFurnishCandidatePool(
+  catalog: readonly GlbCatalogItem[],
+  promptText: string,
+  theme: FurnishThemeId | string = 'auto',
+  slotLimits?: Partial<Record<Exclude<GlbCatalogItem['slot'], 'c12'>, number>>,
+): GlbCatalogItem[] {
+  const tokens = `${promptText} ${theme}`
+    .toLowerCase()
+    .split(/[^a-z0-9]+/)
+    .filter((t) => t.length >= 3);
+
+  const interior = catalog.filter((item) => item.slot !== 'c12');
+  const scored = interior.map((item, idx) => {
+    const slug = item.slug.toLowerCase();
+    const cat = item.category.toLowerCase();
+    let score = (item.jointCount > 0 ? 1.5 : 0) + ((idx * 2654435761) % 97) * 0.004;
+    for (const tok of tokens) {
+      if (cat === tok) score += 8;
+      else if (slug.startsWith(`${tok}_`)) score += 7;
+      else if (slug.includes(tok)) score += 4;
+    }
+    return { item, score };
+  });
+
+  scored.sort((a, b) => b.score - a.score);
+
+  const bySlot: Record<Exclude<GlbCatalogItem['slot'], 'c12'>, GlbCatalogItem[]> = {
+    wall: [],
+    surface: [],
+    seat: [],
+    floor: [],
+    top: [],
+    mount: [],
+  };
+  const limits: Record<Exclude<GlbCatalogItem['slot'], 'c12'>, number> = {
+    wall: slotLimits?.wall ?? 56,
+    surface: slotLimits?.surface ?? 34,
+    seat: slotLimits?.seat ?? 32,
+    floor: slotLimits?.floor ?? 34,
+    top: slotLimits?.top ?? 54,
+    mount: slotLimits?.mount ?? 18,
+  };
+
+  for (const entry of scored) {
+    const slot = entry.item.slot;
+    if (slot === 'c12') continue;
+    if (bySlot[slot].length < limits[slot]) {
+      bySlot[slot].push(entry.item);
+    }
+  }
+
+  return [
+    ...bySlot.wall,
+    ...bySlot.surface,
+    ...bySlot.seat,
+    ...bySlot.floor,
+    ...bySlot.top,
+    ...bySlot.mount,
+  ];
+}

@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type { GripStyleId } from "../physicsSchema.ts";
 import type { ArmoryMaterials } from "../materials.ts";
 import {
+  buildMachinedBlock,
   extrudeFrontProfile,
   extrudeSideProfile,
   mergeClean,
@@ -385,8 +386,8 @@ export function buildFireControlAndGrip(
         new THREE.CylinderGeometry(0.0018, 0.0018, pinSpanX, 6)
           .rotateZ(Math.PI / 2)
           .translate(0, -0.008, 0.025),
-        new THREE.BoxGeometry(magBtnWidth, 0.0056, 0.0092).translate(-magBtnCenterX, -0.0195, -0.029),
-        new THREE.BoxGeometry(magBtnWidth, 0.0056, 0.0092).translate(magBtnCenterX, -0.0195, -0.029),
+        buildMachinedBlock(magBtnWidth, 0.0056, 0.0092, 0.0004, 0).translate(-magBtnCenterX, -0.0195, -0.029),
+        buildMachinedBlock(magBtnWidth, 0.0056, 0.0092, 0.0004, 0).translate(magBtnCenterX, -0.0195, -0.029),
       ],
       0,
     ),
@@ -479,13 +480,10 @@ export function buildFireControlAndGrip(
   if (!hasThroughMagwell) {
     const capH = 0.0032;
     const heelCap = new THREE.Mesh(
-      projectPrimitive(
-        new THREE.BoxGeometry(0.021, capH, 0.041).translate(
-          0,
-          -0.107 - bezelHeight - capH * 0.5,
-          -0.0005,
-        ),
-        3,
+      buildMachinedBlock(0.021, capH, 0.041, 0.0004, 3).translate(
+        0,
+        -0.107 - bezelHeight - capH * 0.5,
+        -0.0005,
       ),
       mats.machinedRail,
     );

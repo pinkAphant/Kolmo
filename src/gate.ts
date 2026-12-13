@@ -14,6 +14,7 @@ import { rigPlayableVehicleGlb } from "./autoRigCar.ts";
 import { autoRigCharacterBundle, exportPersonBundleToKhrGlb } from "./people/index.ts";
 import { splitGlbSheetToBundles, type SplitGlbItem } from "./shatter.ts";
 import { preserveNearestTextures } from "./textures.ts";
+import { attachScreenSocketNode, stampScreenApertureSocket } from "./screens/index.ts";
 
 export interface SiExtentRange {
     readonly min: number;
@@ -317,6 +318,14 @@ export interface GateBakeConfig {
     readonly massKg?: number;
     /** Optional horsepower override for `vehicle` (`default: 240`). */
     readonly engineHorsepower?: number;
+    /** When true, runs direction-aware BVH `stampScreenApertureSocket(bodyNode, { assetKind: kind })` onto the baked asset. */
+    readonly stampScreen?: boolean;
+    /** Optional explicit `Socket_Screen` override (e.g. from interactive click-to-stamp in `<ToolgunStudio>`). */
+    readonly screenSocketOverride?: {
+        readonly position: readonly [number, number, number];
+        readonly quaternion: readonly [number, number, number, number];
+        readonly screenSizeM: readonly [number, number];
+    };
 }
 
 export const DEFAULT_GATE_TARGETS: Readonly<
@@ -619,6 +628,34 @@ export async function bakeGateAssetGlb(
     const sz = Math.max(0.04, gate.sizeM[2]);
     const r3 = (n: number): number => Math.round(n * 1000) / 1000;
 
+    const applyOptionalScreenSocket = (targetSpecs: KhrExportNodeSpec[]): void => {
+        if (config.screenSocketOverride) {
+            const ov = config.screenSocketOverride;
+            const stamped = attachScreenSocketNode(
+                bodyNode,
+                ov.position,
+                ov.quaternion,
+                ov.screenSizeM,
+                "Socket_Screen",
+            );
+            targetSpecs.push({
+                nodeName: stamped.node.name,
+                extras: { ...(stamped.node.userData ?? {}), socketId: "Socket_Screen" },
+            });
+            return;
+        }
+        if (config.stampScreen) {
+            stampScreenApertureSocket(bodyNode, { assetKind: config.kind });
+            const sockNode = bodyNode.getObjectByName("Socket_Screen");
+            if (sockNode) {
+                targetSpecs.push({
+                    nodeName: sockNode.name,
+                    extras: { ...(sockNode.userData ?? {}), socketId: "Socket_Screen" },
+                });
+            }
+        }
+    };
+
     if (config.kind === "handheld") {
         let hasHandSocket = false;
         let hasMuzzleSocket = false;
@@ -665,6 +702,7 @@ export async function bakeGateAssetGlb(
                 },
             },
         );
+        applyOptionalScreenSocket(specs);
         const glb = await exportKhrGlb(root, specs);
         const bundle = await loadKhrGlb(glb);
         return { kind: "handheld", glb, bundle, sizeM: gate.sizeM, scaleApplied: gate.scaleApplied };
@@ -681,6 +719,7 @@ export async function bakeGateAssetGlb(
                 restitution: 0.05,
             },
         }));
+        applyOptionalScreenSocket(specs);
         const glb = await exportKhrGlb(root, specs);
         const bundle = await loadKhrGlb(glb);
         return { kind: "building", glb, bundle, sizeM: gate.sizeM, scaleApplied: gate.scaleApplied };
@@ -722,6 +761,7 @@ export async function bakeGateAssetGlb(
             });
         }
     }
+    applyOptionalScreenSocket(specs);
     const glb = await exportKhrGlb(root, specs);
     const bundle = await loadKhrGlb(glb);
     return { kind: "prop", glb, bundle, sizeM: gate.sizeM, scaleApplied: gate.scaleApplied };

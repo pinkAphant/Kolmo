@@ -1,8 +1,8 @@
 import {
-  buildQuadShellGeometry,
-  extrudeProfile,
+  buildLatticeQuadShellGeometry as buildQuadShellGeometry,
+  extrudeProfileGeometry as extrudeProfile,
   type ShellFace,
-} from "../cad/index.ts";
+} from "../../cad/index.ts";
 import { VesselAssembly } from "./assembly.ts";
 import { addModularHull, buildHullLoft, type HullStation } from "./hullLoft.ts";
 import { addKitBenchSeat, addKitBucketSeat, addKitOutboardMotor } from "./kitParts.ts";

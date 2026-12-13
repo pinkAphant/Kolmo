@@ -100,7 +100,7 @@ function SiteIndex({ onPlay }: { onPlay: (id: TemplateId) => void }) {
               GitHub ↗
             </a>
             <a href="https://www.npmjs.com/package/@pinkaphant/kolmo" target="_blank" rel="noreferrer" style={{ color: "#38bdf8" }}>
-              npm 0.26.0 ↗
+              npm 0.26.1 ↗
             </a>
           </div>
         </div>
@@ -146,7 +146,7 @@ function SiteIndex({ onPlay }: { onPlay: (id: TemplateId) => void }) {
           <div style={{ display: "grid", gridTemplateColumns: "140px 1fr", gap: 12, padding: "12px 0", borderBottom: "1px solid #1e2632" }}>
             <div style={{ color: "#f8fafc" }}>kolmo</div>
             <div style={{ color: "#cbd5e1" }}>
-              The SI gate and WebMCP. A Tripo file that says 1 m is not 1 m. Bake it, then spawn it.
+              The SI gate and WebMCP. An imported mesh that says 1 m is not 1 m. Bake it, then spawn it.
             </div>
           </div>
         </div>
@@ -163,7 +163,7 @@ function SiteIndex({ onPlay }: { onPlay: (id: TemplateId) => void }) {
           }}
         >{`import { bakeGateAssetGlb } from "@pinkaphant/kolmo/gate";
 
-// Beige Bugatti. Tripo exported ~1 m and faced backwards.
+// Sand Hypercar. Imported mesh exported ~1 m and faced backwards.
 const baked = await bakeGateAssetGlb(bytes, {
   kind: "vehicle",
   sizeAxis: "z",

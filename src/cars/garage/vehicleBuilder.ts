@@ -5,7 +5,7 @@ import {
   extrudeProfile,
   makePlaneBasis3D,
   type Vec3,
-} from './cad/index.ts';
+} from './carSurface.ts';
 import {
   ARCHETYPE_SPECS,
   type ArchetypeSpec,
@@ -18,7 +18,7 @@ import {
   type VehicleLoadout,
 } from './vehicleSpecs.ts';
 import { STATION_GAUGE } from './vehicleBlueprint.ts';
-import { computeCompositeMass, disposeObjectTree, volumeCentroid } from './massInertia.ts';
+import { computeCompositeMass, disposeObjectTree, volumeCentroid } from '../../cad/index.ts';
 import { applyKolmogorovTuneToRig } from './kolmogorovTune.ts';
 import {
   archetypeSpecToTruckSpec,

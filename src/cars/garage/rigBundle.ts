@@ -23,7 +23,7 @@ import {
   PACEJKA_LAT_SLIP_CURVE,
   PACEJKA_LNG_SLIP_CURVE,
   STEER_ANGLE_CURVE,
-} from './driveCurves.ts';
+} from '../curves.ts';
 
 const SOCKET_PREFIX_RE = /^(?:socket|ik)_(.+)$/i;
 const VEHICLE_COL_PROPS = { friction: 0.6, restitution: 0.08 };

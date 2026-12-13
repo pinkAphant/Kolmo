@@ -4,7 +4,7 @@ import { spec as car2DoorTrunk } from './archetypes/car2DoorTrunk.ts';
 import { spec as car4DoorTrunk } from './archetypes/car4DoorTrunk.ts';
 import { spec as minivan } from './archetypes/minivan.ts';
 import { spec as suv4Door } from './archetypes/suv4Door.ts';
-import { DEFAULT_WHEEL_PUCK } from './wheelMaker.ts';
+import { DEFAULT_WHEEL_PUCK } from '../../cad/index.ts';
 import type { ArchetypeSpec, VehicleArchetypeId, VehicleLoadout } from './specs/types.ts';
 
 export * from './specs/types.ts';

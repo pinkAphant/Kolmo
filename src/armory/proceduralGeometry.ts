@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { countObjectRawTris, makeSocket } from "../cad/index.ts";
 import type {
   AmmoCrafterSpec,
   CustomCadPartSpec,
@@ -22,6 +23,7 @@ import {
   buildCustomCadPartGroup,
   buildHelicalSpringZ,
   buildHollowTubeZ,
+  buildMachinedBlock,
   buildSafeLathe,
   extrudeFrontProfile,
   extrudeSideProfile,
@@ -93,15 +95,7 @@ function tagMovableSubtree(node: THREE.Object3D, partId: MovablePartId): void {
 }
 
 export function countObjectTriangles(node: THREE.Object3D): number {
-  let tris = 0;
-  node.traverse((child) => {
-    if (child instanceof THREE.Mesh && child.geometry) {
-      const g = child.geometry;
-      if (g.index) tris += Math.round(g.index.count / 3);
-      else tris += Math.round((g.attributes.position?.count ?? 0) / 3);
-    }
-  });
-  return tris;
+  return countObjectRawTris(node);
 }
 
 export function tagInspectableSubtree(
@@ -221,9 +215,9 @@ export function buildWeaponRig(
     });
   };
 
-  const smgChassis = loadout.smgChassis ?? "mp5-roller";
-  const isMacSmg = archetypeId === "smg" && smgChassis === "mac-ingram";
-  const isTommySmg = archetypeId === "smg" && smgChassis === "thompson-1928";
+  const smgChassis = loadout.smgChassis ?? "roller-smg";
+  const isCompactSmg = archetypeId === "smg" && smgChassis === "compact-smg";
+  const isDrumSmg = archetypeId === "smg" && smgChassis === "drum-smg";
 
   const pistolChassis = loadout.pistolChassis ?? "service-9";
   const revolverChassis = loadout.revolverChassis ?? "magnum-long";
@@ -251,7 +245,7 @@ export function buildWeaponRig(
   const fcg = buildFireControlAndGrip(activeMats, receiverShellMeshes, {
     gripStyle: loadout.gripStyle,
     gripRakeDeg: loadout.gripRakeDeg,
-    hasThroughMagwell: archetypeId === "pistol" || isMacSmg,
+    hasThroughMagwell: archetypeId === "pistol" || isCompactSmg,
     receiverHalfWidthX,
   });
   const isStandaloneCustom = customCadPart?.mode === "standalone";
@@ -309,7 +303,7 @@ export function buildWeaponRig(
     (archetypeId !== "revolver" || revolverChassis !== "snub-nose" || loadout.optic !== "iron") &&
     (archetypeId !== "bolt-rifle" || loadout.optic !== "iron" || rifleChassis === "precision-marksman");
 
-  const effectiveRailLengthM = isMacSmg
+  const effectiveRailLengthM = isCompactSmg
     ? 0.13
     : archetypeId === "pistol" && pistolChassis === "heavy-handcannon"
       ? 0.09
@@ -318,7 +312,7 @@ export function buildWeaponRig(
         : archetypeId === "revolver" && revolverChassis === "snub-nose"
           ? 0.07
           : cfg.railLengthM;
-  const effectiveRailPos: [number, number, number] = isMacSmg
+  const effectiveRailPos: [number, number, number] = isCompactSmg
     ? [0, 0.062, 0.04]
     : archetypeId === "revolver" && revolverChassis === "snub-nose"
       ? [0, 0.046, 0.018]
@@ -355,9 +349,9 @@ export function buildWeaponRig(
   }
 
   // Inverted Lower 21.2mm Picatinny Rail + Clamped Underbarrel Attachment
-  const effectiveUnderRailPos: [number, number, number] | null = isMacSmg
+  const effectiveUnderRailPos: [number, number, number] | null = isCompactSmg
     ? [0, -0.0057, 0.116]
-    : isTommySmg
+    : isDrumSmg
       ? loadout.underbarrel !== "none"
         ? [0, 0.008, 0.335]
         : null
@@ -372,9 +366,9 @@ export function buildWeaponRig(
                 loadout.underbarrel === "none"
               ? null
               : cfg.underRailPos;
-  const effectiveUnderRailLen = isMacSmg
+  const effectiveUnderRailLen = isCompactSmg
     ? 0.06
-    : isTommySmg
+    : isDrumSmg
       ? 0.054
       : archetypeId === "pistol" && pistolChassis === "subcompact-snub"
         ? 0.044
@@ -384,7 +378,7 @@ export function buildWeaponRig(
 
   let underRailGroupRef: THREE.Group | null = null;
   let underAttachRef: THREE.Group | null = null;
-  let tommyForegripMeshRef: THREE.Mesh | null = null;
+  let drumSmgForegripMeshRef: THREE.Mesh | null = null;
 
   if (!isStandaloneCustom && effectiveUnderRailPos) {
     const underRailGroup = new THREE.Group();
@@ -532,7 +526,7 @@ export function buildWeaponRig(
     ).translate(-0.017, 0, 0);
     const roofBotY = 0.0395;
     const roofH = railDeckY - roofBotY;
-    const wallTop = new THREE.BoxGeometry(0.0288, roofH, 0.208).translate(
+    const wallTop = buildMachinedBlock(0.0288, roofH, 0.208, 0.0005, 3).translate(
       0,
       roofBotY + roofH * 0.5,
       0.036,
@@ -570,7 +564,7 @@ export function buildWeaponRig(
       ],
       3,
     ).translate(0, 0, 0.136);
-    const rearCap = new THREE.BoxGeometry(0.0288, 0.0395, 0.006).translate(0, 0.01525, -0.077);
+    const rearCap = buildMachinedBlock(0.0288, 0.0395, 0.006, 0.0005, 3).translate(0, 0.01525, -0.077);
 
     const recMesh = new THREE.Mesh(
       mergeClean([wallLeftSolid, wallRightPorted, wallTop, frontBulkhead, rearCap], 3),
@@ -605,7 +599,7 @@ export function buildWeaponRig(
     );
     stockGroup.add(
       new THREE.Mesh(
-        projectPrimitive(new THREE.BoxGeometry(0.03, 0.07, 0.014).translate(0, -0.016, -0.282), 2),
+        buildMachinedBlock(0.03, 0.07, 0.014, 0.0008, 2).translate(0, -0.016, -0.282),
         activeMats.polymerGrip,
       ),
     );
@@ -690,8 +684,8 @@ export function buildWeaponRig(
 
     const actionBars = mergeClean(
       [
-        new THREE.BoxGeometry(0.0026, 0.0052, 0.215).translate(-0.0124, 0.006, -0.175),
-        new THREE.BoxGeometry(0.0026, 0.0052, 0.215).translate(0.0124, 0.006, -0.175),
+        buildMachinedBlock(0.0026, 0.0052, 0.215, 0.0003, 3).translate(-0.0124, 0.006, -0.175),
+        buildMachinedBlock(0.0026, 0.0052, 0.215, 0.0003, 3).translate(0.0124, 0.006, -0.175),
       ],
       3,
     );
@@ -706,7 +700,7 @@ export function buildWeaponRig(
     slideNode.position.set(0, 0.024, 0.068);
     slideNode.add(
       new THREE.Mesh(
-        projectPrimitive(new THREE.BoxGeometry(0.024, 0.022, 0.082), 3),
+        buildMachinedBlock(0.024, 0.022, 0.082, 0.0006, 3),
         activeMats.slideSteel,
       ),
     );
@@ -719,7 +713,7 @@ export function buildWeaponRig(
     hammerNode.position.set(0, 0.006, -0.008);
     hammerNode.add(
       new THREE.Mesh(
-        projectPrimitive(new THREE.BoxGeometry(0.007, 0.028, 0.011).translate(0, 0.013, 0), 3),
+        buildMachinedBlock(0.007, 0.028, 0.011, 0.0005, 3).translate(0, 0.013, 0),
         activeMats.machinedRail,
       ),
     );
@@ -733,7 +727,7 @@ export function buildWeaponRig(
     chamberNode.position.set(0, -0.0045, 0.045);
     chamberNode.add(
       new THREE.Mesh(
-        projectPrimitive(new THREE.BoxGeometry(0.021, 0.0028, 0.058).translate(0, 0, 0.029), 3),
+        buildMachinedBlock(0.021, 0.0028, 0.058, 0.0003, 3).translate(0, 0, 0.029),
         activeMats.slideSteel,
       ),
     );
@@ -757,11 +751,11 @@ export function buildWeaponRig(
     basePositions.Magazine_Well = magNode.position.clone();
   }
   // =========================================================================
-  // ARCHETYPE C: COMPACT SMG (`mp5-roller` | `mac-ingram` | `thompson-1928`)
+  // ARCHETYPE C: COMPACT SMG (`roller-smg` | `compact-smg` | `drum-smg`)
   // =========================================================================
   else if (archetypeId === "smg") {
-    const recRearZ = isMacSmg ? -0.088 : -0.075;
-    const recFrontZ = isMacSmg ? 0.162 : 0.192;
+    const recRearZ = isCompactSmg ? -0.088 : -0.075;
+    const recFrontZ = isCompactSmg ? 0.162 : 0.192;
     const zInnerRear = recRearZ + 0.004;
     const wallTopY = 0.0568;
 
@@ -778,10 +772,10 @@ export function buildWeaponRig(
       [recFrontZ - 0.11, 0.045],
     ];
     const ejectPortHole: [number, number][] = [
-      [isMacSmg ? 0.03 : 0.045, 0.023],
-      [isMacSmg ? 0.106 : 0.12, 0.023],
-      [isMacSmg ? 0.106 : 0.12, 0.048],
-      [isMacSmg ? 0.03 : 0.045, 0.048],
+      [isCompactSmg ? 0.03 : 0.045, 0.023],
+      [isCompactSmg ? 0.106 : 0.12, 0.023],
+      [isCompactSmg ? 0.106 : 0.12, 0.048],
+      [isCompactSmg ? 0.03 : 0.045, 0.048],
     ];
 
     const frontTrunnion = extrudeFrontProfile(
@@ -798,7 +792,7 @@ export function buildWeaponRig(
     ).translate(0, 0, recFrontZ - 0.003);
 
     const recGeos: THREE.BufferGeometry[] = [
-      new THREE.BoxGeometry(0.0364, wallTopY - -0.0045, 0.008).translate(
+      buildMachinedBlock(0.0364, wallTopY - -0.0045, 0.008, 0.0005, 3).translate(
         0,
         (wallTopY + -0.0045) * 0.5,
         recRearZ,
@@ -808,10 +802,10 @@ export function buildWeaponRig(
       extrudeSideProfile(wallOuterZY, 0.0052, 0, [ejectPortHole], 3).translate(-0.0156, 0, 0),
     ];
 
-    if (isMacSmg) {
+    if (isCompactSmg) {
       const floorLen = recFrontZ - -0.02;
       recGeos.push(
-        new THREE.BoxGeometry(0.026, 0.005, floorLen).translate(
+        buildMachinedBlock(0.026, 0.005, floorLen, 0.0004, 3).translate(
           0,
           -0.002,
           (-0.02 + recFrontZ) * 0.5,
@@ -821,26 +815,26 @@ export function buildWeaponRig(
       const rearFloorLen = 0.072 - zInnerRear;
       const frontFloorLen = recFrontZ - 0.118;
       recGeos.push(
-        new THREE.BoxGeometry(0.026, 0.005, rearFloorLen).translate(
+        buildMachinedBlock(0.026, 0.005, rearFloorLen, 0.0004, 3).translate(
           0,
           -0.002,
           (zInnerRear + 0.072) * 0.5,
         ),
-        new THREE.BoxGeometry(0.026, 0.005, frontFloorLen).translate(
+        buildMachinedBlock(0.026, 0.005, frontFloorLen, 0.0004, 3).translate(
           0,
           -0.002,
           (0.118 + recFrontZ) * 0.5,
         ),
-        new THREE.BoxGeometry(0.0042, 0.025, 0.046).translate(-0.0146, -0.017, 0.095),
-        new THREE.BoxGeometry(0.0042, 0.025, 0.046).translate(0.0146, -0.017, 0.095),
-        new THREE.BoxGeometry(0.025, 0.025, 0.0042).translate(0, -0.017, 0.1159),
-        new THREE.BoxGeometry(0.025, 0.025, 0.0042).translate(0, -0.017, 0.0741),
+        buildMachinedBlock(0.0042, 0.025, 0.046, 0.0004, 3).translate(-0.0146, -0.017, 0.095),
+        buildMachinedBlock(0.0042, 0.025, 0.046, 0.0004, 3).translate(0.0146, -0.017, 0.095),
+        buildMachinedBlock(0.025, 0.025, 0.0042, 0.0004, 3).translate(0, -0.017, 0.1159),
+        buildMachinedBlock(0.025, 0.025, 0.0042, 0.0004, 3).translate(0, -0.017, 0.0741),
       );
     }
 
     const recMesh = new THREE.Mesh(
       mergeClean(recGeos, 3),
-      isTommySmg ? activeMats.darkGunmetal : activeMats.receiverShell,
+      isDrumSmg ? activeMats.darkGunmetal : activeMats.receiverShell,
     );
     recMesh.name = "SMG_HollowMonolithicReceiver";
     recMesh.castShadow = true;
@@ -851,15 +845,15 @@ export function buildWeaponRig(
     const frontGroup = new THREE.Group();
     frontGroup.name = "SMG_HollowHandguardAndBarrel";
 
-    if (isMacSmg) {
+    if (isCompactSmg) {
       const stubBarrel = new THREE.Mesh(
         buildHollowTubeZ(0.0105, 0.0052, recFrontZ, 0.215, 12, 0.0008, 0).translate(0, 0.024, 0),
         activeMats.darkGunmetal,
       );
       stubBarrel.castShadow = true;
       frontGroup.add(stubBarrel);
-    } else if (isTommySmg) {
-      const tommyBarrelPts: [number, number][] = [
+    } else if (isDrumSmg) {
+      const drumSmgBarrelPts: [number, number][] = [
         [0.0052, recFrontZ],
         [0.0145, recFrontZ],
         [0.0145, 0.295],
@@ -869,13 +863,13 @@ export function buildWeaponRig(
         [0.0052, recFrontZ],
       ];
       const finnedBarrel = new THREE.Mesh(
-        buildSafeLathe(tommyBarrelPts, 12, true, 0, 18.0).translate(0, 0.024, 0),
+        buildSafeLathe(drumSmgBarrelPts, 12, true, 0, 18.0).translate(0, 0.024, 0),
         activeMats.darkGunmetal,
       );
       finnedBarrel.castShadow = true;
       frontGroup.add(finnedBarrel);
 
-      const tommyWoodProfile: [number, number][] = [
+      const drumSmgWoodProfile: [number, number][] = [
         [recFrontZ, 0.0095],
         [0.3, 0.0095],
         [0.295, -0.004],
@@ -890,13 +884,13 @@ export function buildWeaponRig(
         [recFrontZ, -0.002],
       ];
       const woodGripMesh = new THREE.Mesh(
-        extrudeSideProfile(tommyWoodProfile, 0.024, 0, [], 1),
+        extrudeSideProfile(drumSmgWoodProfile, 0.024, 0, [], 1),
         activeMats.woodForend,
       );
       woodGripMesh.name = "SMG_WalnutVerticalForegrip";
       woodGripMesh.castShadow = true;
       frontGroup.add(woodGripMesh);
-      tommyForegripMeshRef = woodGripMesh;
+      drumSmgForegripMeshRef = woodGripMesh;
 
       if (loadout.underbarrel !== "none") {
         const barrelAccessoryCollar = new THREE.Mesh(
@@ -928,7 +922,7 @@ export function buildWeaponRig(
       barrelMesh.castShadow = true;
       frontGroup.add(barrelMesh);
 
-      const mp5ForendOuter: [number, number][] = [
+      const rollerForendOuter: [number, number][] = [
         [-0.015, 0.001],
         [0.015, 0.001],
         [0.02, 0.013],
@@ -936,7 +930,7 @@ export function buildWeaponRig(
         [-0.018, 0.036],
         [-0.02, 0.013],
       ];
-      const mp5ForendHole = [
+      const rollerForendHole = [
         {
           kind: "poly" as const,
           points: [
@@ -949,13 +943,13 @@ export function buildWeaponRig(
           ] as [number, number][],
         },
       ];
-      const mp5Forend = new THREE.Mesh(
-        extrudeFrontProfile(mp5ForendOuter, 0.154, 0, mp5ForendHole, 2).translate(0, 0, 0.269),
+      const rollerForend = new THREE.Mesh(
+        extrudeFrontProfile(rollerForendOuter, 0.154, 0, rollerForendHole, 2).translate(0, 0, 0.269),
         activeMats.polymerGrip,
       );
-      mp5Forend.name = "SMG_TropicalPolymerForend";
-      mp5Forend.castShadow = true;
-      frontGroup.add(mp5Forend);
+      rollerForend.name = "SMG_TropicalPolymerForend";
+      rollerForend.castShadow = true;
+      frontGroup.add(rollerForend);
 
       const cockingTube = new THREE.Mesh(
         projectPrimitive(
@@ -976,17 +970,17 @@ export function buildWeaponRig(
     // Variant Rear Stock Assembly
     const stockGroup = new THREE.Group();
     stockGroup.name = "SMG_StockAssembly";
-    if (isMacSmg) {
+    if (isCompactSmg) {
       const wireGeo = mergeClean(
         [
-          new THREE.BoxGeometry(0.0045, 0.0055, 0.11).translate(-0.014, 0.032, -0.147),
-          new THREE.BoxGeometry(0.0045, 0.0055, 0.11).translate(0.014, 0.032, -0.147),
-          new THREE.BoxGeometry(0.032, 0.052, 0.006).translate(0, 0.012, -0.205),
+          buildMachinedBlock(0.0045, 0.0055, 0.11, 0.0004, 3).translate(-0.014, 0.032, -0.147),
+          buildMachinedBlock(0.0045, 0.0055, 0.11, 0.0004, 3).translate(0.014, 0.032, -0.147),
+          buildMachinedBlock(0.032, 0.052, 0.006, 0.0005, 3).translate(0, 0.012, -0.205),
         ],
         3,
       );
       stockGroup.add(new THREE.Mesh(wireGeo, activeMats.slideSteel));
-    } else if (isTommySmg) {
+    } else if (isDrumSmg) {
       const walnutStockGeo = extrudeSideProfile(
         [
           [-0.079, 0.038],
@@ -1007,9 +1001,9 @@ export function buildWeaponRig(
     } else {
       const stockGeo = mergeClean(
         [
-          new THREE.BoxGeometry(0.006, 0.009, 0.166).translate(-0.0165, 0.032, -0.162),
-          new THREE.BoxGeometry(0.006, 0.009, 0.166).translate(0.0165, 0.032, -0.162),
-          new THREE.BoxGeometry(0.024, 0.094, 0.014).translate(0, 0.006, -0.252),
+          buildMachinedBlock(0.006, 0.009, 0.166, 0.0005, 2).translate(-0.0165, 0.032, -0.162),
+          buildMachinedBlock(0.006, 0.009, 0.166, 0.0005, 2).translate(0.0165, 0.032, -0.162),
+          buildMachinedBlock(0.024, 0.094, 0.014, 0.0008, 2).translate(0, 0.006, -0.252),
         ],
         2,
       );
@@ -1021,10 +1015,10 @@ export function buildWeaponRig(
     slideNode = new THREE.Group();
     slideNode.name = "Slide_Blowback";
     slideNode.userData.weaponRole = "slide_blowback";
-    slideNode.position.set(0, 0.036, isMacSmg ? 0.055 : 0.092);
+    slideNode.position.set(0, 0.036, isCompactSmg ? 0.055 : 0.092);
     const boltGeo = mergeClean(
       [
-        projectPrimitive(new THREE.BoxGeometry(0.023, 0.024, isMacSmg ? 0.078 : 0.094), 3),
+        buildMachinedBlock(0.023, 0.024, isCompactSmg ? 0.078 : 0.094, 0.0006, 3),
         new THREE.CylinderGeometry(0.0036, 0.0036, 0.016, 10)
           .rotateZ(Math.PI / 2)
           .translate(0.0195, 0.005, 0.02),
@@ -1040,10 +1034,10 @@ export function buildWeaponRig(
     registerExplode(slideNode, [0, 0.02, -0.065]);
 
     recoilSpringNode = new THREE.Mesh(
-      buildHelicalSpringZ(0.0055, 0.001, isMacSmg ? 0.088 : 0.112, 14),
+      buildHelicalSpringZ(0.0055, 0.001, isCompactSmg ? 0.088 : 0.112, 14),
       activeMats.machinedRail,
     );
-    recoilSpringNode.position.set(0, 0.036, isMacSmg ? -0.074 : -0.07);
+    recoilSpringNode.position.set(0, 0.036, isCompactSmg ? -0.074 : -0.07);
     recoilSpringNode.name = "SMG_BoltReturnSpring";
     receiverNode.add(recoilSpringNode);
 
@@ -1056,15 +1050,12 @@ export function buildWeaponRig(
     chamberNode.position.set(0, 0.058, recFrontZ);
     chamberNode.add(
       new THREE.Mesh(
-        projectPrimitive(
-          new THREE.BoxGeometry(0.0364, coverH, coverLen).translate(
-            0,
-            (wallTopY + coverTopY) * 0.5 - 0.058,
-            -coverLen * 0.5,
-          ),
-          3,
+        buildMachinedBlock(0.0364, coverH, coverLen, 0.0005, 3).translate(
+          0,
+          (wallTopY + coverTopY) * 0.5 - 0.058,
+          -coverLen * 0.5,
         ),
-        isTommySmg ? activeMats.darkGunmetal : activeMats.slideSteel,
+        isDrumSmg ? activeMats.darkGunmetal : activeMats.slideSteel,
       ),
     );
     topRailGroup.position.set(
@@ -1092,26 +1083,26 @@ export function buildWeaponRig(
     hammerNode.position.set(0, 0.008, -0.012);
     hammerNode.add(
       new THREE.Mesh(
-        projectPrimitive(new THREE.BoxGeometry(0.0085, 0.025, 0.011).translate(0, 0.012, 0), 3),
+        buildMachinedBlock(0.0085, 0.025, 0.011, 0.0005, 3).translate(0, 0.012, 0),
         activeMats.machinedRail,
       ),
     );
     receiverNode.add(hammerNode);
     basePositions.Hammer_Revolute = hammerNode.position.clone();
 
-    if (isMacSmg) {
-      const macMagChannel = new THREE.Group();
-      macMagChannel.name = "MAC_GripMagChannel";
-      macMagChannel.position.set(0, -0.008, -0.048);
-      macMagChannel.rotation.x = fcg.gripRakeRad;
-      receiverNode.add(macMagChannel);
+    if (isCompactSmg) {
+      const compactMagChannel = new THREE.Group();
+      compactMagChannel.name = "CompactSmg_GripMagChannel";
+      compactMagChannel.position.set(0, -0.008, -0.048);
+      compactMagChannel.rotation.x = fcg.gripRakeRad;
+      receiverNode.add(compactMagChannel);
 
       magNode = new THREE.Group();
       magNode.name = "Magazine_Well";
       magNode.userData.weaponRole = "magazine_well";
       magNode.position.set(0, 0, 0);
       magNode.add(buildBoxMagazine(true, magVariant, activeMats, true));
-      macMagChannel.add(magNode);
+      compactMagChannel.add(magNode);
       basePositions.Magazine_Well = magNode.position.clone();
       registerExplode(magNode, [0, -0.12, 0]);
     } else {
@@ -1177,13 +1168,13 @@ export function buildWeaponRig(
     const rpgTopDeckY = cfg.railPos[1] + RAIL_BASE_SKIRT_Y;
     const bossesGeo = mergeClean(
       [
-        new THREE.BoxGeometry(0.0168, rpgTopDeckY - 0.06, 0.146).translate(
+        buildMachinedBlock(0.0168, rpgTopDeckY - 0.06, 0.146, 0.0005, 3).translate(
           0,
           (0.06 + rpgTopDeckY) * 0.5,
           0.14,
         ),
-        new THREE.BoxGeometry(0.0196, 0.0138, 0.098).translate(0, 0.0021, 0.24),
-        new THREE.BoxGeometry(0.0292, 0.0135, 0.194).translate(0, 0.00225, 0.017),
+        buildMachinedBlock(0.0196, 0.0138, 0.098, 0.0005, 3).translate(0, 0.0021, 0.24),
+        buildMachinedBlock(0.0292, 0.0135, 0.194, 0.0005, 3).translate(0, 0.00225, 0.017),
       ],
       3,
     );
@@ -1244,7 +1235,7 @@ export function buildWeaponRig(
     hammerNode.position.set(0, 0.002, -0.01);
     hammerNode.add(
       new THREE.Mesh(
-        projectPrimitive(new THREE.BoxGeometry(0.0085, 0.026, 0.011).translate(0, 0.012, 0), 3),
+        buildMachinedBlock(0.0085, 0.026, 0.011, 0.0005, 3).translate(0, 0.012, 0),
         activeMats.machinedRail,
       ),
     );
@@ -1257,25 +1248,28 @@ export function buildWeaponRig(
     magNode.position.set(0, 0.032, 0.4);
 
     const warheadPts: [number, number][] = [
+      [0, -0.14],
       [0.008, -0.14],
       [0.014, -0.04],
       [0.043, 0.055],
       [0.041, 0.095],
       [0.016, 0.168],
       [0.007, 0.196],
+      [0, 0.196],
     ];
     magNode.add(new THREE.Mesh(buildSafeLathe(warheadPts, 14, true, 3), activeMats.warheadOlive));
     const fuzePts: [number, number][] = [
+      [0, 0.196],
       [0.007, 0.196],
       [0.0062, 0.214],
-      [0.0001, 0.222],
+      [0, 0.222],
     ];
     magNode.add(new THREE.Mesh(buildSafeLathe(fuzePts, 12, true, 3), activeMats.machinedRail));
     const finGeos: THREE.BufferGeometry[] = [];
     for (let i = 0; i < 4; i++) {
       const ang = (i * Math.PI) / 2 + Math.PI / 4;
       finGeos.push(
-        new THREE.BoxGeometry(0.0028, 0.026, 0.046)
+        buildMachinedBlock(0.0028, 0.026, 0.046, 0.0003, 3)
           .rotateZ(ang)
           .translate(Math.cos(ang) * 0.018, Math.sin(ang) * 0.018, -0.11),
       );
@@ -1287,7 +1281,7 @@ export function buildWeaponRig(
   }
 
   const effectiveMuzzlePos: [number, number, number] =
-    customMuzzlePos ?? (isMacSmg ? [0, 0.024, 0.215] : [...cfg.muzzlePos]);
+    customMuzzlePos ?? (isCompactSmg ? [0, 0.024, 0.215] : [...cfg.muzzlePos]);
 
   // Hollow-Bore Muzzle Attachment (Pistol, Revolver, Shotgun, SMG, Bolt-Rifle)
   let muzzleGroupRef: THREE.Group | null = null;
@@ -1507,10 +1501,10 @@ export function buildWeaponRig(
         anchorBias: "bottom",
       });
     }
-    if (tommyForegripMeshRef) {
-      tagInspectableSubtree(tommyForegripMeshRef, {
+    if (drumSmgForegripMeshRef) {
+      tagInspectableSubtree(drumSmgForegripMeshRef, {
         partKey: "Bottom_Picatinny_Rail",
-        displayName: "Walnut Tommy Foregrip",
+        displayName: "Walnut Ribbed Foregrip",
         subtitle: "Underbarrel Mount",
         mountKind: "bottom-rail",
         anchorBias: "bottom",
@@ -1578,9 +1572,7 @@ export function buildWeaponRig(
 
   const ikNodes = {} as Record<IkAnchorId, THREE.Object3D>;
   for (const anchor of cfg.anchors) {
-    const empty = new THREE.Object3D();
-    empty.name = anchor.id;
-    empty.position.set(...anchor.defaultLocalPos);
+    const empty = makeSocket(anchor.id, anchor.defaultLocalPos);
     empty.userData.isIkAnchor = true;
 
     if (anchor.id === "Socket_Muzzle" && archetypeId !== "rpg" && archetypeId !== "rotary-gl") {
@@ -1617,9 +1609,7 @@ export function buildWeaponRig(
       socketNodes[id] = existing;
       return existing;
     }
-    const socket = new THREE.Object3D();
-    socket.name = id;
-    socket.position.set(...pos);
+    const socket = makeSocket(id, pos);
     socket.scale.set(1, 1, 1);
     socket.userData.isWeaponSocket = true;
     parent.add(socket);
@@ -1707,9 +1697,7 @@ export function buildWeaponRig(
     socketNodes.Socket_LaserEmitter = laserEmitterNode;
   }
   if (!adsEyeAnchor) {
-    const fallbackEye = new THREE.Object3D();
-    fallbackEye.name = "Socket_AdsEye";
-    fallbackEye.position.set(0, effectiveRailPos[1] + 0.014, effectiveRailPos[2] - 0.22);
+    const fallbackEye = makeSocket("Socket_AdsEye", [0, effectiveRailPos[1] + 0.014, effectiveRailPos[2] - 0.22]);
     receiverNode.add(fallbackEye);
     adsEyeAnchor = fallbackEye;
   }
@@ -1762,7 +1750,7 @@ export function buildWeaponRig(
       archetypeId === "smg",
       magVariant,
       activeMats,
-      archetypeId === "pistol" || isMacSmg,
+      archetypeId === "pistol" || isCompactSmg,
     );
   };
 
@@ -1870,11 +1858,11 @@ function computeAmmoDimensionsAndBuilders(
     baseR = 0.0056;
     projL = 0.018;
     caseL = 0.0326;
-  } else if (payload === "acp-45") {
+  } else if (payload === "heavy-45") {
     baseR = 0.0058;
     projL = 0.0165;
     caseL = 0.0228;
-  } else if (archetypeId === "rpg" && payload === "parabellum-9mm") {
+  } else if (archetypeId === "rpg" && payload === "service-9mm") {
     baseR = 0.0046;
     projL = 0.015;
     caseL = 0.019;
@@ -1925,7 +1913,7 @@ function computeAmmoDimensionsAndBuilders(
         [R * 0.72, L * 0.42],
         [0.0001, L * 0.5],
       ];
-    } else if (payload === "acp-45" || payload === "magnum-44") {
+    } else if (payload === "heavy-45" || payload === "magnum-44") {
       pts = [
         [0.0001, -L * 0.46],
         [R, -L * 0.46],

@@ -77,7 +77,9 @@ export function finalizeCadGeometry(
   if (opts.translate && (opts.translate[0] !== 0 || opts.translate[1] !== 0 || opts.translate[2] !== 0)) {
     rawGeo.translate(opts.translate[0], opts.translate[1], opts.translate[2]);
   }
-  snapGeometryToLattice(rawGeo);
+  if (opts.snapToLattice) {
+    snapGeometryToLattice(rawGeo);
+  }
   const pruned = pruneDegenerateSnappedTriangles(rawGeo);
   if (pruned !== rawGeo) rawGeo.dispose();
 
@@ -85,19 +87,24 @@ export function finalizeCadGeometry(
   if (opts.flatShading) {
     geo = pruned.index ? pruned.toNonIndexed() : pruned;
     if (geo !== pruned) pruned.dispose();
-    snapGeometryToLattice(geo);
+    if (opts.snapToLattice) {
+      snapGeometryToLattice(geo);
+    }
     geo.computeVertexNormals();
   } else {
     const creased = toCreasedNormals(pruned, THREE.MathUtils.degToRad(opts.creaseDeg));
     if (creased !== pruned) pruned.dispose();
-    geo = snapGeometryToLattice(creased);
+    geo = opts.snapToLattice ? snapGeometryToLattice(creased) : creased;
   }
 
   if (opts.forceBoxUVs || !geo.getAttribute('uv')) {
     applyBoxUVs(geo, opts.uvTileM);
   }
-  // Use lattice vertex resolution for crease adjacency on lattice-snapped geometry
-  geo = applyLatticeCadCreaseAttributes(geo, opts.edgeInkDeg);
+  // Use lattice vertex resolution for crease adjacency on lattice-snapped geometry;
+  // preserve sub-mm coordinates when snapToLattice === false.
+  geo = opts.snapToLattice
+    ? applyLatticeCadCreaseAttributes(geo, opts.edgeInkDeg)
+    : applyCadCreaseAttributes(geo, opts.edgeInkDeg);
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   return geo;

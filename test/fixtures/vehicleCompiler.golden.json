@@ -3601,8 +3601,8 @@
       }
     }
   },
-  "beige-bugatti": {
-    "id": "beige-bugatti",
+  "sand-hypercar": {
+    "id": "sand-hypercar",
     "gene": {
       "value": 3492075303,
       "hex": "0xD024D727",

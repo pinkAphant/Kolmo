@@ -97,6 +97,57 @@ export {
     type WeldedGraph,
 };
 
+export { buildAnatomicalBodyGeometry, type AnatomicalBodyGeometryOptions } from "./scaffold.ts";
+
+export {
+    BODY_RIG_SOCKET_IDS,
+    VRM_FINGER_BONES,
+    VRM_OPTIONAL_CORE_BONES,
+    VRM_REQUIRED_BONES,
+    type BodyRigSocketId,
+    type FingerName,
+    type FingerPoseTag,
+    type VrmHumanoidBoneName,
+    type WeaponIkAnchorId,
+} from "./types.ts";
+
+export { applyForearmRollConstraint, solveTwoBoneIk } from "./ikSolver.ts";
+
+export {
+    FINGER_POSE_PRESETS,
+    createBodyFingerPoser,
+    type BodyFingerPoser,
+    type DigitJointPose,
+    type HandPoseSpec,
+} from "./fingerPoser.ts";
+
+export {
+    DEF_TO_HUMANOID_ROLE,
+    retargetAnimationLibraryFromGlb,
+    retargetAnimationLibraryFromScene,
+    retargetEcctrlAnimationLibrary,
+    type RetargetAnimationLibraryOptions,
+} from "./animationLibraryRetargeter.ts";
+
+export {
+    DEFAULT_KOLMO_BODY_RECIPE,
+    buildKolmoHomologousTemplate,
+    collectSkinnedMeshes,
+    parseHomologousGlbScene,
+    resolveKolmoBodyRecipe,
+    smoothBand,
+    type HomologousBasePairBuffers,
+    type KolmoBodyRecipe,
+    type KolmoHomologousTemplate,
+    type MeshMorphTemplate,
+} from "./homologousTemplate.ts";
+
+export {
+    applyKolmoMorphToLiveScene,
+    compileKolmoBodyGlb,
+    evaluateHomologousBodyMorph,
+} from "./homologousCompiler.ts";
+
 function buildPersonBundleFromRoot(root: THREE.Group, heightM: number): KhrAssetBundle {
     assertSceneIdentityWorldScale(root);
     const bonesMap = discoverHumanoidBones(root);

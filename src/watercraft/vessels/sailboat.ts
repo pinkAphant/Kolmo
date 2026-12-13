@@ -3,7 +3,7 @@ import {
   buildLoftedSolid,
   makeLathe,
   type Vec3,
-} from "../cad/index.ts";
+} from "../../cad/index.ts";
 import { VesselAssembly } from "./assembly.ts";
 import { addModularHull, buildHullLoft, type HullStation } from "./hullLoft.ts";
 import { addKitHydroRudder, makeKitPropellerGeometry } from "./kitParts.ts";

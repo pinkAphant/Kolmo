@@ -7,9 +7,9 @@ import type {
   EcctrlWheelMeta,
   KhrJointSpec,
   VehicleLoadout,
-} from '../vehicleSpecs.ts';
-import type { VacantSocketPreview } from '../vehicleBuilder.ts';
-import type { CraftMaterialPalette } from './cadMaterials.ts';
+} from './vehicleSpecs.ts';
+import type { VacantSocketPreview } from './vehicleBuilder.ts';
+import type { CraftMaterialPalette } from './craftMaterials.ts';
 
 export interface VehicleBuildContext {
   spec: ArchetypeSpec;

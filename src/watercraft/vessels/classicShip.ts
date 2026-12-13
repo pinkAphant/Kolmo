@@ -3,7 +3,7 @@ import {
   makeChamferBox,
   makeLathe,
   type Vec3,
-} from "../cad/index.ts";
+} from "../../cad/index.ts";
 import { VesselAssembly } from "./assembly.ts";
 import { addModularHull, buildHullLoft, stationOutline, type HullStation } from "./hullLoft.ts";
 import { deckWithHoles, rectangle, wallXY, wallYZ } from "./interiors.ts";

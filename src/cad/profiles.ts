@@ -70,6 +70,36 @@ export function ellipseProfile(
 }
 
 /**
+ * Evaluates a NACA 4-digit cambered airfoil at normalized chord station `uRaw in [0, 1]`.
+ * Returns mean camber line `yc`, camber slope `dyc`, and half-thickness `yt`.
+ */
+export function evaluateNaca4(
+  m: number,
+  p: number,
+  t: number,
+  uRaw: number,
+): { yc: number; dyc: number; yt: number } {
+  const u = THREE.MathUtils.clamp(uRaw, 0, 1);
+  const yt =
+    5 *
+    t *
+    (0.2969 * Math.sqrt(u) - 0.126 * u - 0.3516 * u * u + 0.2843 * u * u * u - 0.1015 * u * u * u * u);
+
+  if (m <= 1e-6 || p <= 1e-4 || p >= 0.9999) {
+    return { yc: 0, dyc: 0, yt };
+  }
+  if (u < p) {
+    const yc = (m / (p * p)) * (2 * p * u - u * u);
+    const dyc = ((2 * m) / (p * p)) * (p - u);
+    return { yc, dyc, yt };
+  }
+  const denom = (1 - p) * (1 - p);
+  const yc = (m / denom) * (1 - 2 * p + 2 * p * u - u * u);
+  const dyc = ((2 * m) / denom) * (p - u);
+  return { yc, dyc, yt };
+}
+
+/**
  * Generates a closed NACA-00xx symmetric hydrofoil 2D cross-section along X (`[0..chord]` shifted by `leadX`).
  * Leading edge is at `leadX + chord` (+Z forward when rotated) or `leadX` depending on orientation.
  */
@@ -240,5 +270,5 @@ export function extrudeProfileGeometry(
     }
   }
 
-  return finalizeCadGeometry(geometryFromTriangles(triangles), options);
+  return finalizeCadGeometry(geometryFromTriangles(triangles, options?.snapToLattice !== false), options);
 }

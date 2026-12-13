@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ArchetypeGeometryResult, VehicleBuildContext } from '../cad/buildContext.ts';
+import type { ArchetypeGeometryResult, VehicleBuildContext } from '../buildContext.ts';
 import {
   buildAeroPodAssembly,
   buildAirfoilTailSurface,
@@ -7,15 +7,15 @@ import {
   buildDetailedCockpit,
   buildNacaWingWithNestedFlap,
   buildOleoGearStrut,
-} from '../cad/cadAeroParts.ts';
+} from '../aeroParts.ts';
 import {
   buildHullStationBulkhead,
   buildIndexedCraftHull,
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
-} from '../cad/cadHull.ts';
-import { buildChamferBox, qMm, revolveProfile, sweepTube } from '../cad/cadOps.ts';
+} from '../craftHull.ts';
+import { buildChamferBox, qMm, revolveProfile, sweepTube } from '../craftOps.ts';
 
 /**
  * STOL Utility Bush Plane — 9-station click-clack taildragger fuselage,
@@ -432,7 +432,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     chassisGroup.add(hStab);
   }
 
-  // 7. Taildragger Bush Landing Gear (Main Sprung Oleo Legs + Tundra Wheels + Steerable Tailwheel)
+  // 7. Taildragger Bush Landing Gear (Main Sprung Oleo Legs + Balloon Bush Wheels + Steerable Tailwheel)
   const mainWheelR = qMm(loadout.wheelPuck.radius * 1.18);
   const tailWheelR = qMm(loadout.wheelPuck.radius * 0.55);
   for (const s of [1, -1] as const) {

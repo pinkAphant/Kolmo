@@ -371,13 +371,13 @@ test("walk -> click-to-look -> board -> drive -> exit integration on garage CAD 
 test("discoverHumanoidBones + generateHumanoidLocomotionClips produce all 7 seamless Ecctrl clips for T-pose skeletons", () => {
     const root = new THREE.Group();
     const hips = new THREE.Bone();
-    hips.name = "mixamorig:Hips";
+    hips.name = "rig:Hips";
     hips.position.set(0, 0.95, 0);
     const spine = new THREE.Bone();
-    spine.name = "mixamorig:Spine";
+    spine.name = "rig:Spine";
     spine.position.set(0, 0.15, 0);
     const head = new THREE.Bone();
-    head.name = "mixamorig:Head";
+    head.name = "rig:Head";
     head.position.set(0, 0.45, 0);
     const lUpLeg = new THREE.Bone();
     lUpLeg.name = "LeftUpperLeg";

@@ -1,9 +1,15 @@
 /**
- * `@pinkaphant/kolmo/screens` — Headless `[1, 1, 1]` SI procedural screen CAD compiler.
+ * `@pinkaphant/kolmo/screens` — Headless `[1, 1, 1]` SI procedural screen CAD compiler (v2).
  *
  * Pure `three` + `@khr3/core` + `src/cad/` module with zero React, DOM, Rapier, or frame-loop imports.
- * Compiles 5 faceted `[1, 1, 1]` SI display archetypes (`"crt-tv" | "flat-monitor" | "handheld-phone" | "arcade-cabinet" | "jumbotron"`)
- * stamping the canonical `Socket_Screen` contract (`screenSizeM: [widthM, heightM]`, `screenAspect`, `+Z` outward normal, `+Y` screen-up).
+ * Compiles 12 faceted `[1, 1, 1]` SI display archetypes:
+ *   `crt-tv | flat-monitor | arcade-cabinet | jumbotron | smart-phone | y2k-phone | toolgun-deck | car-headunit | appliance-vfd | led-marquee | fuel-totem | cash-register`
+ *
+ * Coordinate & Orientation Law:
+ * - Asset root is always `+Y` up, `+Z` forward, `[1, 1, 1]` SI scale.
+ * - `Socket_Screen` always defines local `+Z` outward from the glass toward the viewer, `+Y` text-up, `+X` text-right.
+ * - Compound KHR colliders and KHR joints (`revolute` on `appliance-vfd` `door_fl`, `prismatic` on `cash-register` drawer)
+ *   are authored directly into both `KhrAssetBundle` and exported `.glb`.
  */
 import * as THREE from "three";
 import {
@@ -16,15 +22,20 @@ import {
     type KhrColliderSpec,
     type KhrExportNodeSpec,
     type KhrImplicitShape,
+    type KhrJointSpec,
     type KhrSocketPose,
 } from "@khr3/core";
 import {
-    boxPart,
+    buildLoftedSolid,
     createCadMaterial,
     extrudeProfile,
     finalizeGeometry,
     loftSections,
+    makeChamferBox,
+    makeLathe,
     makePlaneBasis3D,
+    makeRing,
+    makeTaperedStrut,
     sweepPipe,
     type PlaneBasis3D,
     type Vec2,
@@ -34,12 +45,21 @@ import {
 export const SCREEN_ARCHETYPE_IDS = [
     "crt-tv",
     "flat-monitor",
-    "handheld-phone",
     "arcade-cabinet",
     "jumbotron",
+    "smart-phone",
+    "y2k-phone",
+    "toolgun-deck",
+    "car-headunit",
+    "appliance-vfd",
+    "led-marquee",
+    "fuel-totem",
+    "cash-register",
 ] as const;
 
 export type ScreenArchetypeId = (typeof SCREEN_ARCHETYPE_IDS)[number];
+
+export type ScreenDisplayTech = "rgb-crt" | "rgb-lcd" | "vfd" | "led-marquee" | "mono-lcd";
 
 export interface CompileScreenOptions {
     /** Optional chassis hex color override (e.g. `0xcfd6e0` or `"#334155"`). */
@@ -48,7 +68,7 @@ export interface CompileScreenOptions {
     readonly bezelColor?: number | string;
     /** Optional mass override in kg (defaults to realistic SI mass per archetype). */
     readonly massKg?: number;
-    /** Optional kinematic flag (`default: true` for `"jumbotron"`, `false` for all other archetypes). */
+    /** Optional kinematic flag (`default: true` for `"jumbotron"`, `"led-marquee"`, `"fuel-totem"`, `false` for all other archetypes). */
     readonly isKinematic?: boolean;
 }
 
@@ -56,6 +76,7 @@ export interface ScreenSocketMetadata {
     readonly socketId: string;
     readonly screenSizeM: readonly [number, number];
     readonly screenAspect: number;
+    readonly screenTech?: ScreenDisplayTech;
 }
 
 interface BuiltAperture {
@@ -66,10 +87,130 @@ interface BuiltAperture {
     readonly screenSizeM: [number, number];
 }
 
+interface SecondaryBodyBuild {
+    readonly group: THREE.Group;
+    readonly massKg: number;
+    readonly role: string;
+    readonly colliders: Array<{ shape: KhrImplicitShape; pos: [number, number, number] }>;
+    readonly exportJoint: NonNullable<KhrExportNodeSpec["joint"]>;
+    readonly runtimeJoint: KhrJointSpec;
+}
+
 function toHexColor(c: number | string | undefined, fallback: number): number {
     if (typeof c === "number" && Number.isFinite(c)) return c;
     if (typeof c === "string" && c.trim().length > 0) return new THREE.Color(c).getHex();
     return fallback;
+}
+
+function roundedRectProfile(width: number, height: number, radius: number, segsPerCorner = 3): Vec2[] {
+    const hw = width * 0.5;
+    const hh = height * 0.5;
+    const r = Math.min(radius, hw * 0.45, hh * 0.45);
+    const pts: Vec2[] = [];
+    const corners: Array<[number, number, number]> = [
+        [hw - r, -hh + r, -Math.PI * 0.5],
+        [hw - r, hh - r, 0],
+        [-hw + r, hh - r, Math.PI * 0.5],
+        [-hw + r, -hh + r, Math.PI],
+    ];
+    for (const [cx, cy, startAngle] of corners) {
+        for (let i = 0; i <= segsPerCorner; i++) {
+            const a = startAngle + (Math.PI * 0.5 * i) / segsPerCorner;
+            pts.push([cx + Math.cos(a) * r, cy + Math.sin(a) * r]);
+        }
+    }
+    return pts;
+}
+
+function chamferPart(
+    name: string,
+    size: [number, number, number],
+    pos: [number, number, number],
+    mat: THREE.Material,
+    bevelM?: number,
+    rot?: [number, number, number],
+): THREE.Mesh {
+    const minDim = Math.min(size[0], size[1], size[2]);
+    const b = bevelM ?? Math.min(0.008, Math.max(0.0004, minDim * 0.14));
+    const geo = finalizeGeometry(makeChamferBox(size, Math.min(b, minDim * 0.32)), {
+        flatShading: true,
+        forceBoxUVs: true,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = name;
+    mesh.position.set(pos[0], pos[1], pos[2]);
+    if (rot) mesh.rotation.set(rot[0], rot[1], rot[2]);
+    mesh.scale.set(1, 1, 1);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+}
+
+function lathePart(
+    name: string,
+    profile: readonly Vec2[],
+    sides: number,
+    pos: [number, number, number],
+    mat: THREE.Material,
+    rot?: [number, number, number],
+): THREE.Mesh {
+    const geo = finalizeGeometry(makeLathe(profile, sides), {
+        flatShading: true,
+        forceBoxUVs: true,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = name;
+    mesh.position.set(pos[0], pos[1], pos[2]);
+    if (rot) mesh.rotation.set(rot[0], rot[1], rot[2]);
+    mesh.scale.set(1, 1, 1);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+}
+
+function ringPart(
+    name: string,
+    outerRadius: number,
+    innerRadius: number,
+    depth: number,
+    sides: number,
+    pos: [number, number, number],
+    mat: THREE.Material,
+    rot?: [number, number, number],
+): THREE.Mesh {
+    const geo = finalizeGeometry(makeRing(outerRadius, innerRadius, depth, sides), {
+        flatShading: true,
+        forceBoxUVs: true,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = name;
+    mesh.position.set(pos[0], pos[1], pos[2]);
+    if (rot) mesh.rotation.set(rot[0], rot[1], rot[2]);
+    mesh.scale.set(1, 1, 1);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
+}
+
+function strutPart(
+    name: string,
+    start: Vec3,
+    end: Vec3,
+    startRadius: number,
+    endRadius: number,
+    sides: number,
+    mat: THREE.Material,
+): THREE.Mesh {
+    const geo = finalizeGeometry(makeTaperedStrut(start, end, startRadius, endRadius, sides), {
+        flatShading: true,
+        forceBoxUVs: true,
+    });
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.name = name;
+    mesh.scale.set(1, 1, 1);
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    return mesh;
 }
 
 function buildSlopedAperture(
@@ -118,55 +259,111 @@ function buildSlopedAperture(
     const bezelRaw = new THREE.BufferGeometry();
     bezelRaw.setAttribute("position", new THREE.Float32BufferAttribute(bPos, 3));
     const bezelMesh = new THREE.Mesh(finalizeGeometry(bezelRaw, { flatShading: true, forceBoxUVs: true }), bezelMat);
-    bezelMesh.name = "InnerBezel";
-    bezelMesh.castShadow = true;
-    bezelMesh.receiveShadow = true;
+    bezelMesh.name = "ScreenBezel";
 
-    const gPos = new Float32Array([
+    const gPos: number[] = [
         I0[0], I0[1], I0[2], I1[0], I1[1], I1[2], I2[0], I2[1], I2[2],
         I0[0], I0[1], I0[2], I2[0], I2[1], I2[2], I3[0], I3[1], I3[2],
-    ]);
+    ];
     const glassRaw = new THREE.BufferGeometry();
-    glassRaw.setAttribute("position", new THREE.BufferAttribute(gPos, 3));
+    glassRaw.setAttribute("position", new THREE.Float32BufferAttribute(gPos, 3));
     const glassMesh = new THREE.Mesh(finalizeGeometry(glassRaw, { flatShading: true, forceBoxUVs: true }), glassMat);
     glassMesh.name = "ScreenGlass";
-    glassMesh.userData = { isScreenGlass: true };
-    glassMesh.receiveShadow = true;
+
+    const xAxis = new THREE.Vector3(plane.uAxis[0], plane.uAxis[1], plane.uAxis[2]).normalize();
+    const yAxis = new THREE.Vector3(plane.vAxis[0], plane.vAxis[1], plane.vAxis[2]).normalize();
+    const zAxis = new THREE.Vector3().crossVectors(xAxis, yAxis).normalize();
+    yAxis.crossVectors(zAxis, xAxis).normalize();
+    const rotMat = new THREE.Matrix4().makeBasis(xAxis, yAxis, zAxis);
+    const quat = new THREE.Quaternion().setFromRotationMatrix(rotMat);
 
     const center = toWorld(0, 0, -recessDepth);
-    const basisMat = new THREE.Matrix4().set(
-        plane.uAxis[0], plane.vAxis[0], plane.normal[0], 0,
-        plane.uAxis[1], plane.vAxis[1], plane.normal[1], 0,
-        plane.uAxis[2], plane.vAxis[2], plane.normal[2], 0,
-        0, 0, 0, 1,
-    );
-    const quat = new THREE.Quaternion().setFromRotationMatrix(basisMat).normalize();
-
     return {
         bezelMesh,
         glassMesh,
-        center: [center[0], center[1], center[2]],
-        quaternion: [quat.x, quat.y, quat.z, quat.w],
-        screenSizeM: [Math.round(innerW * 10000) / 10000, Math.round(innerH * 10000) / 10000],
+        center: [
+            Math.round(center[0] * 10000) / 10000,
+            Math.round(center[1] * 10000) / 10000,
+            Math.round(center[2] * 10000) / 10000,
+        ],
+        quaternion: [
+            Math.round(quat.x * 100000) / 100000,
+            Math.round(quat.y * 100000) / 100000,
+            Math.round(quat.z * 100000) / 100000,
+            Math.round(quat.w * 100000) / 100000,
+        ],
+        screenSizeM: [
+            Math.round(innerW * 10000) / 10000,
+            Math.round(innerH * 10000) / 10000,
+        ],
     };
 }
 
 /**
- * Reads `[widthM, heightM]` in SI metres from `Socket_Screen`'s `node.userData.screenSizeM`.
+ * Stamps a canonical `[1, 1, 1]` `Socket_Screen` (or indexed `Socket_Screen_0`, etc.) node onto `parent`
+ * with `userData.screenSizeM = [widthM, heightM]`, `userData.screenAspect`, and optional `userData.screenTech`.
+ */
+export function attachScreenSocketNode(
+    parent: THREE.Object3D,
+    position: readonly [number, number, number],
+    quaternion: readonly [number, number, number, number],
+    screenSizeM: readonly [number, number],
+    socketName = "Socket_Screen",
+    screenTech?: ScreenDisplayTech,
+): { node: THREE.Object3D; pose: KhrSocketPose; metadata: ScreenSocketMetadata } {
+    const existing = parent.getObjectByName(socketName);
+    if (existing && existing.parent) {
+        existing.parent.remove(existing);
+    }
+
+    const w = Math.max(0.004, Math.round(screenSizeM[0] * 10000) / 10000);
+    const h = Math.max(0.004, Math.round(screenSizeM[1] * 10000) / 10000);
+    const aspect = Math.round((w / h) * 10000) / 10000;
+
+    const node = new THREE.Object3D();
+    node.name = socketName;
+    node.position.set(position[0], position[1], position[2]);
+    node.quaternion.set(quaternion[0], quaternion[1], quaternion[2], quaternion[3]).normalize();
+    node.scale.set(1, 1, 1);
+
+    const metadata: ScreenSocketMetadata = {
+        socketId: socketName,
+        screenSizeM: [w, h],
+        screenAspect: aspect,
+        ...(screenTech ? { screenTech } : {}),
+    };
+    node.userData = {
+        ...node.userData,
+        socketId: socketName,
+        screenSizeM: [w, h],
+        screenAspect: aspect,
+        ...(screenTech ? { screenTech } : {}),
+    };
+    parent.add(node);
+
+    const pose: KhrSocketPose = {
+        name: socketName,
+        parentPartName: parent.name || null,
+        position: [node.position.x, node.position.y, node.position.z],
+        quaternion: [node.quaternion.x, node.quaternion.y, node.quaternion.z, node.quaternion.w],
+    };
+    return { node, pose, metadata };
+}
+
+/**
+ * Reads `[widthM, heightM]` from a stamped `Socket_Screen` node inside a loaded `KhrAssetBundle` or `THREE.Object3D`.
  */
 export function readScreenSocketSizeM(
-    root: THREE.Object3D,
+    scene: THREE.Object3D,
     socketName = "Socket_Screen",
 ): [number, number] | null {
-    const node = root.getObjectByName(socketName);
+    const node = scene.getObjectByName(socketName);
     const raw = node?.userData?.screenSizeM;
     if (
         Array.isArray(raw) &&
-        raw.length === 2 &&
+        raw.length >= 2 &&
         typeof raw[0] === "number" &&
         typeof raw[1] === "number" &&
-        Number.isFinite(raw[0]) &&
-        Number.isFinite(raw[1]) &&
         raw[0] > 0 &&
         raw[1] > 0
     ) {
@@ -176,431 +373,43 @@ export function readScreenSocketSizeM(
 }
 
 /**
- * Stamps a canonical `Socket_Screen` node onto `host` with `[1, 1, 1]` scale, `+Z` outward normal,
- * `+Y` screen-up, and `userData: { socketId, screenSizeM: [widthM, heightM], screenAspect }`.
+ * Reads the authored `ScreenDisplayTech` hint from a stamped `Socket_Screen` node, if present.
  */
-export function attachScreenSocketNode(
-    host: THREE.Object3D,
-    position: readonly [number, number, number],
-    quaternion: readonly [number, number, number, number],
-    screenSizeM: readonly [number, number],
+export function readScreenSocketTech(
+    scene: THREE.Object3D,
     socketName = "Socket_Screen",
-): { readonly node: THREE.Object3D; readonly pose: KhrSocketPose } {
-    const existing = host.getObjectByName(socketName);
-    if (existing && existing.parent) {
-        existing.parent.remove(existing);
+): ScreenDisplayTech | null {
+    const node = scene.getObjectByName(socketName);
+    const raw = node?.userData?.screenTech;
+    if (
+        raw === "rgb-crt" ||
+        raw === "rgb-lcd" ||
+        raw === "vfd" ||
+        raw === "led-marquee" ||
+        raw === "mono-lcd"
+    ) {
+        return raw;
     }
-    const widthM = Math.max(1e-4, screenSizeM[0]);
-    const heightM = Math.max(1e-4, screenSizeM[1]);
-    const aspect = Math.round((widthM / heightM) * 10000) / 10000;
-
-    const node = new THREE.Object3D();
-    node.name = socketName;
-    node.position.set(position[0], position[1], position[2]);
-    node.quaternion.set(quaternion[0], quaternion[1], quaternion[2], quaternion[3]).normalize();
-    node.scale.set(1, 1, 1);
-    const meta: ScreenSocketMetadata = {
-        socketId: socketName,
-        screenSizeM: [widthM, heightM],
-        screenAspect: aspect,
-    };
-    node.userData = { ...meta };
-    host.add(node);
-
-    const pose: KhrSocketPose = {
-        name: socketName,
-        position: [position[0], position[1], position[2]],
-        quaternion: [node.quaternion.x, node.quaternion.y, node.quaternion.z, node.quaternion.w],
-        parentPartName: host.name || null,
-    };
-    return { node, pose };
+    return null;
 }
 
-/**
- * Synchronously compiles one of the 5 `[1, 1, 1]` SI faceted screen archetypes into a validated `KhrAssetBundle`.
- */
-export function compileScreenBundle(
-    archetype: ScreenArchetypeId = "crt-tv",
-    options?: CompileScreenOptions,
-): KhrAssetBundle {
-    const root = new THREE.Group();
-    root.name = `KolmoScreen_${archetype}`;
-    const bodyGroup = new THREE.Group();
-    bodyGroup.name = "Chassis";
-    root.add(bodyGroup);
-
-    const matBody = createCadMaterial(
-        "Mat_ScreenBody",
-        toHexColor(options?.bodyColor, archetype === "crt-tv" ? 0xcfd6e0 : archetype === "arcade-cabinet" ? 0x1e293b : 0x334155),
-        { roughness: 0.48, metalness: 0.24 },
-    );
-    const matBezel = createCadMaterial(
-        "Mat_ScreenBezel",
-        toHexColor(options?.bezelColor, 0x1e222a),
-        { roughness: 0.64, metalness: 0.12 },
-    );
-    const matRear = createCadMaterial("Mat_ScreenRear", 0x3b4252, { roughness: 0.72, metalness: 0.08 });
-    const matGrille = createCadMaterial("Mat_ScreenGrille", 0x4b5565, { roughness: 0.6, metalness: 0.18 });
-    const matGlass = createCadMaterial("Mat_ScreenGlass", 0x070b12, { roughness: 0.16, metalness: 0.14 });
-    const matCord = createCadMaterial("Mat_ScreenCord", 0x181b22, { roughness: 0.75, metalness: 0.04 });
-    const matLed = createCadMaterial("Mat_ScreenLed", 0x38bdf8, {
-        emissive: 0x38bdf8,
-        emissiveIntensity: 0.9,
-        noCadShader: true,
-    });
-    const matAccent = createCadMaterial("Mat_ScreenAccent", 0xf59e0b, {
-        emissive: 0xd97706,
-        emissiveIntensity: 0.45,
-        roughness: 0.35,
-        noCadShader: true,
-    });
-
-    let builtScreen: BuiltAperture;
-    let defaultMassKg: number;
-    let colliderSpecs: Array<{
-        readonly name: string;
-        readonly shape: KhrImplicitShape;
-        readonly pos: [number, number, number];
-    }>;
-    const sockets: Record<string, [number, number, number]> = {};
-    const socketPoses: Record<string, KhrSocketPose> = {};
-
-    if (archetype === "crt-tv") {
-        // 24-inch 4:3 Flat CRT (`screenSizeM: [0.48, 0.36]`)
-        const w = 0.68;
-        const h = 0.54;
-        const zFront = 0.22;
-        const screenCenterY = 0.295;
-        const outerApW = 0.516;
-        const outerApH = 0.396;
-        const innerW = 0.48;
-        const innerH = 0.36;
-
-        bodyGroup.add(boxPart("PlinthBase", [0.58, 0.036, 0.36], [0, 0.018, 0.01], matBezel));
-        const hw = w * 0.5;
-        const outer: Vec2[] = [
-            [-hw, 0.036],
-            [hw, 0.036],
-            [hw, h],
-            [-hw, h],
-        ];
-        const hole: Vec2[] = [
-            [-outerApW * 0.5, screenCenterY - outerApH * 0.5],
-            [outerApW * 0.5, screenCenterY - outerApH * 0.5],
-            [outerApW * 0.5, screenCenterY + outerApH * 0.5],
-            [-outerApW * 0.5, screenCenterY + outerApH * 0.5],
-        ];
-        bodyGroup.add(
-            extrudeProfile("FrontFascia", outer, [hole], makePlaneBasis3D([0, 0, zFront], [1, 0, 0], [0, 1, 0]), 0.065, matBody, {
-                offsetMode: "inward",
-                cornerRadiusM: 0.012,
-                cornerSegs: 1,
-            }),
-            boxPart("SpeakerWingL", [0.048, 0.38, 0.008], [-0.295, screenCenterY, zFront + 0.002], matGrille),
-            boxPart("SpeakerWingR", [0.048, 0.38, 0.008], [0.295, screenCenterY, zFront + 0.002], matGrille),
-            boxPart("PowerButton", [0.024, 0.012, 0.008], [-0.18, 0.064, zFront + 0.003], matBezel),
-            boxPart("PowerLed", [0.007, 0.007, 0.007], [-0.145, 0.064, zFront + 0.003], matLed),
-            loftSections(
-                "RearBell",
-                { z: -0.14, yBot: 0.08, yTop: 0.49, halfWBot: 0.25, halfWTop: 0.24 },
-                { z: zFront - 0.065, yBot: 0.036, yTop: 0.535, halfWBot: 0.33, halfWTop: 0.33 },
-                matRear,
-            ),
-            loftSections(
-                "CathodeNeck",
-                { z: -0.25, yBot: 0.19, yTop: 0.39, halfWBot: 0.11, halfWTop: 0.11 },
-                { z: -0.14, yBot: 0.14, yTop: 0.44, halfWBot: 0.18, halfWTop: 0.18 },
-                matBezel,
-            ),
-            sweepPipe(
-                "PowerCord",
-                [
-                    [0.12, 0.11, -0.15],
-                    [0.16, 0.04, -0.28],
-                    [0.06, 0.008, -0.44],
-                ],
-                0.0075,
-                matCord,
-            ),
-        );
-
-        const apPlane = makePlaneBasis3D([0, screenCenterY, zFront], [1, 0, 0], [0, 1, 0]);
-        builtScreen = buildSlopedAperture(outerApW, outerApH, innerW, innerH, 0.016, apPlane, matBezel, matGlass);
-        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
-
-        defaultMassKg = 34;
-        colliderSpecs = [
-            {
-                name: "Col_CrtMain",
-                shape: { type: "box", size: [0.68, 0.54, 0.47] },
-                pos: [0, 0.27, -0.015],
-            },
-        ];
-    } else if (archetype === "flat-monitor") {
-        // 27-inch 16:9 desktop monitor (`screenSizeM: [0.598, 0.336]`)
-        const innerW = 0.598;
-        const innerH = 0.336;
-        const outerW = 0.626;
-        const outerH = 0.366;
-        const screenCenterY = 0.315;
-        const zFront = 0.036;
-
-        bodyGroup.add(
-            boxPart("StandFoot", [0.24, 0.012, 0.19], [0, 0.006, 0.01], matBezel),
-            boxPart("StandNeck", [0.052, 0.24, 0.032], [0, 0.13, -0.032], matBody),
-            boxPart("VesaHub", [0.11, 0.11, 0.024], [0, screenCenterY, -0.006], matBezel),
-            boxPart("PanelBack", [outerW, outerH, 0.028], [0, screenCenterY, zFront - 0.022], matBody),
-            boxPart("StatusLed", [0.008, 0.004, 0.006], [0.27, screenCenterY - outerH * 0.5 + 0.007, zFront + 0.002], matLed),
-        );
-
-        const outer: Vec2[] = [
-            [-outerW * 0.5, screenCenterY - outerH * 0.5],
-            [outerW * 0.5, screenCenterY - outerH * 0.5],
-            [outerW * 0.5, screenCenterY + outerH * 0.5],
-            [-outerW * 0.5, screenCenterY + outerH * 0.5],
-        ];
-        const hole: Vec2[] = [
-            [-innerW * 0.5 - 0.004, screenCenterY - innerH * 0.5 - 0.004],
-            [innerW * 0.5 + 0.004, screenCenterY - innerH * 0.5 - 0.004],
-            [innerW * 0.5 + 0.004, screenCenterY + innerH * 0.5 + 0.004],
-            [-innerW * 0.5 - 0.004, screenCenterY + innerH * 0.5 + 0.004],
-        ];
-        bodyGroup.add(
-            extrudeProfile("SlimBezel", outer, [hole], makePlaneBasis3D([0, 0, zFront], [1, 0, 0], [0, 1, 0]), 0.008, matBezel, {
-                offsetMode: "inward",
-                cornerRadiusM: 0.006,
-                cornerSegs: 1,
-            }),
-        );
-
-        const apPlane = makePlaneBasis3D([0, screenCenterY, zFront], [1, 0, 0], [0, 1, 0]);
-        builtScreen = buildSlopedAperture(innerW + 0.008, innerH + 0.008, innerW, innerH, 0.003, apPlane, matBezel, matGlass);
-        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
-
-        defaultMassKg = 5.4;
-        colliderSpecs = [
-            {
-                name: "Col_MonitorFoot",
-                shape: { type: "box", size: [0.24, 0.02, 0.19] },
-                pos: [0, 0.01, 0.01],
-            },
-            {
-                name: "Col_MonitorPanel",
-                shape: { type: "box", size: [outerW, outerH, 0.044] },
-                pos: [0, screenCenterY, zFront - 0.018],
-            },
-        ];
-    } else if (archetype === "handheld-phone") {
-        // Pocket smartphone (`screenSizeM: [0.068, 0.142]`, includes `Socket_Hand_R` grip mount)
-        const innerW = 0.068;
-        const innerH = 0.142;
-        const outerW = 0.076;
-        const outerH = 0.156;
-        const depth = 0.0095;
-        const centerY = outerH * 0.5;
-        const zFront = depth * 0.5;
-
-        bodyGroup.add(
-            boxPart("PhoneChassis", [outerW, outerH, depth - 0.002], [0, centerY, -0.001], matBody),
-            boxPart("CameraBump", [0.026, 0.028, 0.0025], [-0.018, centerY + 0.048, -depth * 0.5 - 0.001], matBezel),
-            boxPart("SidePowerKey", [0.0018, 0.016, 0.0035], [outerW * 0.5 + 0.0008, centerY + 0.02, 0], matAccent),
-        );
-
-        const outer: Vec2[] = [
-            [-outerW * 0.5, 0],
-            [outerW * 0.5, 0],
-            [outerW * 0.5, outerH],
-            [-outerW * 0.5, outerH],
-        ];
-        const hole: Vec2[] = [
-            [-innerW * 0.5 - 0.0015, centerY - innerH * 0.5 - 0.0015],
-            [innerW * 0.5 + 0.0015, centerY - innerH * 0.5 - 0.0015],
-            [innerW * 0.5 + 0.0015, centerY + innerH * 0.5 + 0.0015],
-            [-innerW * 0.5 - 0.0015, centerY + innerH * 0.5 + 0.0015],
-        ];
-        bodyGroup.add(
-            extrudeProfile("PhoneFrame", outer, [hole], makePlaneBasis3D([0, 0, zFront], [1, 0, 0], [0, 1, 0]), 0.0022, matBezel, {
-                offsetMode: "inward",
-                cornerRadiusM: 0.007,
-                cornerSegs: 1,
-            }),
-        );
-
-        const apPlane = makePlaneBasis3D([0, centerY, zFront], [1, 0, 0], [0, 1, 0]);
-        builtScreen = buildSlopedAperture(innerW + 0.003, innerH + 0.003, innerW, innerH, 0.0008, apPlane, matBezel, matGlass);
-        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
-
-        // Stamp `Socket_Hand_R` rotated 180° around +Y so the screen faces the player (`-Z` camera view in FPS)
-        const handQuat = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.PI);
-        const handNode = new THREE.Object3D();
-        handNode.name = "Socket_Hand_R";
-        handNode.position.set(0, centerY - 0.032, -depth * 0.5 - 0.008);
-        handNode.quaternion.copy(handQuat);
-        handNode.scale.set(1, 1, 1);
-        handNode.userData = { socketId: "Socket_Hand_R" };
-        bodyGroup.add(handNode);
-
-        const hPos: [number, number, number] = [handNode.position.x, handNode.position.y, handNode.position.z];
-        const hQuat: [number, number, number, number] = [handQuat.x, handQuat.y, handQuat.z, handQuat.w];
-        sockets.Socket_Hand_R = hPos;
-        socketPoses.Socket_Hand_R = {
-            name: "Socket_Hand_R",
-            position: hPos,
-            quaternion: hQuat,
-            parentPartName: bodyGroup.name,
-        };
-
-        defaultMassKg = 0.21;
-        colliderSpecs = [
-            {
-                name: "Col_PhoneSlab",
-                shape: { type: "box", size: [outerW, outerH, Math.max(0.012, depth)] },
-                pos: [0, centerY, 0],
-            },
-        ];
-    } else if (archetype === "arcade-cabinet") {
-        // Upright RambutanOS arcade cabinet with 20° raked CRT (`screenSizeM: [0.46, 0.345]`)
-        const tiltRad = THREE.MathUtils.degToRad(20);
-        const sinT = Math.sin(tiltRad);
-        const cosT = Math.cos(tiltRad);
-        const vDir: Vec3 = [0, cosT, -sinT];
-        const innerW = 0.46;
-        const innerH = 0.345;
-        const outerW = 0.54;
-        const outerH = 0.41;
-
-        bodyGroup.add(
-            boxPart("CabPedestal", [0.68, 0.92, 0.72], [0, 0.46, -0.02], matBody),
-            boxPart("CoinDoor", [0.34, 0.42, 0.018], [0, 0.44, 0.345], matBezel),
-            boxPart("ControlDeck", [0.68, 0.11, 0.30], [0, 0.96, 0.27], matBezel),
-            boxPart("JoystickP1", [0.024, 0.075, 0.024], [-0.18, 1.045, 0.28], matAccent),
-            boxPart("JoystickP2", [0.024, 0.075, 0.024], [0.10, 1.045, 0.28], matLed),
-            boxPart("SideWallL", [0.036, 0.92, 0.62], [-0.322, 1.38, -0.05], matBody),
-            boxPart("SideWallR", [0.036, 0.92, 0.62], [0.322, 1.38, -0.05], matBody),
-            boxPart("RearBackboard", [0.64, 0.92, 0.04], [0, 1.38, -0.34], matRear),
-            boxPart("MarqueeCanopy", [0.68, 0.16, 0.26], [0, 1.76, 0.14], matAccent),
-        );
-
-        const facePlane = makePlaneBasis3D([0, 1.31, 0.11], [1, 0, 0], vDir);
-        const outer: Vec2[] = [
-            [-outerW * 0.5, -outerH * 0.5],
-            [outerW * 0.5, -outerH * 0.5],
-            [outerW * 0.5, outerH * 0.5],
-            [-outerW * 0.5, outerH * 0.5],
-        ];
-        const hole: Vec2[] = [
-            [-innerW * 0.5 - 0.016, -innerH * 0.5 - 0.016],
-            [innerW * 0.5 + 0.016, -innerH * 0.5 - 0.016],
-            [innerW * 0.5 + 0.016, innerH * 0.5 + 0.016],
-            [-innerW * 0.5 - 0.016, innerH * 0.5 + 0.016],
-        ];
-        bodyGroup.add(
-            extrudeProfile("ArcadeShroud", outer, [hole], facePlane, 0.04, matBezel, {
-                offsetMode: "inward",
-            }),
-        );
-        builtScreen = buildSlopedAperture(innerW + 0.032, innerH + 0.032, innerW, innerH, 0.018, facePlane, matBezel, matGlass);
-        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
-
-        defaultMassKg = 115;
-        colliderSpecs = [
-            {
-                name: "Col_ArcadeLower",
-                shape: { type: "box", size: [0.68, 1.02, 0.78] },
-                pos: [0, 0.51, 0.03],
-            },
-            {
-                name: "Col_ArcadeUpper",
-                shape: { type: "box", size: [0.68, 0.82, 0.62] },
-                pos: [0, 1.43, -0.05],
-            },
-        ];
-    } else {
-        // `"jumbotron"` — Stadium / rally arena LED jumbotron (`screenSizeM: [9.6, 5.4]`)
-        const innerW = 9.6;
-        const innerH = 5.4;
-        const outerW = 10.4;
-        const outerH = 6.1;
-        const pylonH = 4.2;
-        const screenCenterY = pylonH + outerH * 0.5;
-        const zFront = 0.55;
-
-        bodyGroup.add(
-            boxPart("FootingL", [1.6, 0.35, 2.2], [-3.4, 0.175, 0], matBezel),
-            boxPart("FootingR", [1.6, 0.35, 2.2], [3.4, 0.175, 0], matBezel),
-            boxPart("PylonL", [0.72, pylonH, 0.72], [-3.4, pylonH * 0.5 + 0.15, 0], matRear),
-            boxPart("PylonR", [0.72, pylonH, 0.72], [3.4, pylonH * 0.5 + 0.15, 0], matRear),
-            boxPart("CrossBeam", [8.2, 0.48, 0.64], [0, pylonH - 0.1, 0], matBezel),
-            boxPart("JumbotronCabinet", [outerW, outerH, 1.02], [0, screenCenterY, 0], matBody),
-            boxPart("SpeakerArrayL", [0.85, 3.6, 0.65], [-outerW * 0.5 - 0.48, screenCenterY, 0.08], matGrille),
-            boxPart("SpeakerArrayR", [0.85, 3.6, 0.65], [outerW * 0.5 + 0.48, screenCenterY, 0.08], matGrille),
-            boxPart("TopSponsorCrown", [6.4, 0.68, 0.38], [0, pylonH + outerH + 0.34, 0.12], matAccent),
-        );
-
-        const outer: Vec2[] = [
-            [-outerW * 0.5, screenCenterY - outerH * 0.5],
-            [outerW * 0.5, screenCenterY - outerH * 0.5],
-            [outerW * 0.5, screenCenterY + outerH * 0.5],
-            [-outerW * 0.5, screenCenterY + outerH * 0.5],
-        ];
-        const hole: Vec2[] = [
-            [-innerW * 0.5 - 0.08, screenCenterY - innerH * 0.5 - 0.08],
-            [innerW * 0.5 + 0.08, screenCenterY - innerH * 0.5 - 0.08],
-            [innerW * 0.5 + 0.08, screenCenterY + innerH * 0.5 + 0.08],
-            [-innerW * 0.5 - 0.08, screenCenterY + innerH * 0.5 + 0.08],
-        ];
-        bodyGroup.add(
-            extrudeProfile("JumbotronHood", outer, [hole], makePlaneBasis3D([0, 0, zFront], [1, 0, 0], [0, 1, 0]), 0.18, matBezel, {
-                offsetMode: "inward",
-            }),
-        );
-        const apPlane = makePlaneBasis3D([0, screenCenterY, zFront], [1, 0, 0], [0, 1, 0]);
-        builtScreen = buildSlopedAperture(innerW + 0.16, innerH + 0.16, innerW, innerH, 0.08, apPlane, matBezel, matGlass);
-        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
-
-        defaultMassKg = 4200;
-        colliderSpecs = [
-            {
-                name: "Col_PylonL",
-                shape: { type: "box", size: [1.5, pylonH + 0.2, 1.8] },
-                pos: [-3.4, (pylonH + 0.2) * 0.5, 0],
-            },
-            {
-                name: "Col_PylonR",
-                shape: { type: "box", size: [1.5, pylonH + 0.2, 1.8] },
-                pos: [3.4, (pylonH + 0.2) * 0.5, 0],
-            },
-            {
-                name: "Col_JumbotronHead",
-                shape: { type: "box", size: [outerW + 1.9, outerH, 1.15] },
-                pos: [0, screenCenterY, 0.05],
-            },
-        ];
-    }
-
-    const stamped = attachScreenSocketNode(
-        bodyGroup,
-        builtScreen.center,
-        builtScreen.quaternion,
-        builtScreen.screenSizeM,
-        "Socket_Screen",
-    );
-    sockets.Socket_Screen = [...stamped.pose.position];
-    socketPoses.Socket_Screen = stamped.pose;
-
-    const massKg = Math.max(0.05, options?.massKg ?? defaultMassKg);
-    const isKinematic = options?.isKinematic ?? archetype === "jumbotron";
-
-    root.updateMatrixWorld(true);
-    assertSceneIdentityWorldScale(root);
-
-    const bbox = new THREE.Box3().setFromObject(root);
-    const size = bbox.isEmpty() ? new THREE.Vector3(0.5, 0.5, 0.5) : bbox.getSize(new THREE.Vector3());
-    const center = bbox.isEmpty() ? new THREE.Vector3(0, 0.25, 0) : bbox.getCenter(new THREE.Vector3());
+function buildBodySpecFromGroup(
+    group: THREE.Group,
+    massKg: number,
+    isKinematic: boolean,
+    colliderSpecs: Array<{ shape: KhrImplicitShape; pos: [number, number, number] }>,
+    role: string,
+    joint: KhrJointSpec | null,
+): KhrBodySpec {
+    group.updateMatrixWorld(true);
+    const bbox = new THREE.Box3().setFromObject(group);
+    const size = bbox.isEmpty() ? new THREE.Vector3(0.2, 0.2, 0.2) : bbox.getSize(new THREE.Vector3());
+    const center = bbox.isEmpty() ? new THREE.Vector3(0, 0.1, 0) : bbox.getCenter(new THREE.Vector3());
+    const localCenter = center.clone().sub(group.position);
     const com: [number, number, number] = [
-        Math.round(center.x * 10000) / 10000,
-        Math.round(center.y * 10000) / 10000,
-        Math.round(center.z * 10000) / 10000,
+        Math.round(localCenter.x * 10000) / 10000,
+        Math.round(localCenter.y * 10000) / 10000,
+        Math.round(localCenter.z * 10000) / 10000,
     ];
     const approxBoxShape: KhrImplicitShape = {
         type: "box",
@@ -616,9 +425,9 @@ export function compileScreenBundle(
         restitution: 0.08,
     }));
 
-    const bodySpec: KhrBodySpec = {
-        nodeName: bodyGroup.name,
-        object: bodyGroup,
+    return {
+        nodeName: group.name,
+        object: group,
         isKinematic,
         mass: massKg,
         centerOfMass: com,
@@ -627,29 +436,1192 @@ export function compileScreenBundle(
         linearVelocity: [0, 0, 0],
         angularVelocity: [0, 0, 0],
         gravityFactor: 1,
-        localPosition: [0, 0, 0],
-        localQuaternion: [0, 0, 0, 1],
+        localPosition: [group.position.x, group.position.y, group.position.z],
+        localQuaternion: [group.quaternion.x, group.quaternion.y, group.quaternion.z, group.quaternion.w],
         colliders,
-        joint: null,
-        role: "screen",
+        joint,
+        role,
     };
+}
+
+const exportJointByNode = new WeakMap<THREE.Object3D, NonNullable<KhrExportNodeSpec["joint"]>>();
+
+/**
+ * Compiles any of the 12 `[1, 1, 1]` SI procedural screen archetypes into a live `KhrAssetBundle`
+ * with compound KHR colliders, KHR joints where specified, and canonical `Socket_Screen` metadata.
+ */
+export function compileScreenBundle(
+    archetype: ScreenArchetypeId = "crt-tv",
+    options?: CompileScreenOptions,
+): KhrAssetBundle {
+    const root = new THREE.Group();
+    root.name = `Screen_${archetype}`;
+
+    const bodyGroup = new THREE.Group();
+    bodyGroup.name = `Screen_${archetype}_Body`;
+    root.add(bodyGroup);
+
+    const chassisMat = createCadMaterial("ScreenChassis", toHexColor(options?.bodyColor, 0x262b36), {
+        roughness: 0.58,
+        metalness: 0.22,
+    });
+    const bezelMat = createCadMaterial("ScreenBezelMat", toHexColor(options?.bezelColor, 0x151820), {
+        roughness: 0.44,
+        metalness: 0.28,
+    });
+    const metalMat = createCadMaterial("ScreenMetal", 0x64748b, { roughness: 0.34, metalness: 0.78 });
+    const accentMat = createCadMaterial("ScreenAccent", 0x38bdf8, {
+        roughness: 0.32,
+        metalness: 0.15,
+        emissive: 0x0ea5e9,
+        emissiveIntensity: 0.35,
+    });
+    const glassMat = createCadMaterial("ScreenGlassMat", 0x06090f, {
+        roughness: 0.14,
+        metalness: 0.12,
+    });
+
+    const sockets: Record<string, [number, number, number]> = {};
+    const socketPoses: Record<string, KhrSocketPose> = {};
+    const colliderSpecs: Array<{ shape: KhrImplicitShape; pos: [number, number, number] }> = [];
+    const secondaryBodies: SecondaryBodyBuild[] = [];
+
+    let defaultMassKg = 12;
+    let defaultKinematic = false;
+
+    const stampNamedScreen = (
+        ap: BuiltAperture,
+        name: string,
+        tech: ScreenDisplayTech,
+        parent: THREE.Object3D = bodyGroup,
+    ): void => {
+        const stamped = attachScreenSocketNode(parent, ap.center, ap.quaternion, ap.screenSizeM, name, tech);
+        sockets[name] = [...stamped.pose.position];
+        socketPoses[name] = stamped.pose;
+    };
+
+    const stampAuxiliarySocket = (
+        name: string,
+        pos: [number, number, number],
+        quat: [number, number, number, number] = [0, 0, 0, 1],
+        extraUserData: Record<string, unknown> = {},
+    ): void => {
+        const node = new THREE.Object3D();
+        node.name = name;
+        node.position.set(pos[0], pos[1], pos[2]);
+        node.quaternion.set(quat[0], quat[1], quat[2], quat[3]).normalize();
+        node.scale.set(1, 1, 1);
+        node.userData = { socketId: name, ...extraUserData };
+        bodyGroup.add(node);
+        sockets[name] = [pos[0], pos[1], pos[2]];
+        socketPoses[name] = {
+            name,
+            parentPartName: bodyGroup.name || null,
+            position: [pos[0], pos[1], pos[2]],
+            quaternion: [node.quaternion.x, node.quaternion.y, node.quaternion.z, node.quaternion.w],
+        };
+    };
+
+    if (archetype === "crt-tv") {
+        defaultMassKg = 34;
+        const w = 0.680;
+        const h = 0.540;
+        const frontD = 0.220;
+        const footH = 0.022;
+        const screenW = 0.480;
+        const screenH = 0.360;
+        const outerApW = 0.516;
+        const outerApH = 0.396;
+        const screenCy = footH + 0.292;
+
+        // 4 lathe rubber cabinet feet
+        const footProfile: Vec2[] = [[0, 0], [0.028, 0], [0.032, footH * 0.55], [0.026, footH], [0, footH]];
+        for (const fx of [-0.25, 0.25]) {
+            for (const fz of [-0.07, 0.09]) {
+                bodyGroup.add(lathePart(`Foot_${fx}_${fz}`, footProfile, 10, [fx, 0, fz], bezelMat));
+            }
+        }
+
+        // Front fascia: rounded-rect extrusion with inner screen aperture cutout
+        const fasciaOuter = roundedRectProfile(w, h, 0.012, 3);
+        const apOffY = screenCy - (footH + h * 0.5);
+        const fasciaHole: Vec2[] = [
+            [-outerApW * 0.5, apOffY - outerApH * 0.5],
+            [outerApW * 0.5, apOffY - outerApH * 0.5],
+            [outerApW * 0.5, apOffY + outerApH * 0.5],
+            [-outerApW * 0.5, apOffY + outerApH * 0.5],
+        ];
+        bodyGroup.add(
+            extrudeProfile(
+                "CRTFrontFascia",
+                fasciaOuter,
+                [fasciaHole],
+                makePlaneBasis3D([0, footH + h * 0.5, 0.220], [1, 0, 0], [0, 1, 0]),
+                0.065,
+                chassisMat,
+                { offsetMode: "inward" },
+            ),
+        );
+
+        // 5-rib vertical chamfered speaker wing grilles flanking the aperture
+        for (const side of [-1, 1]) {
+            for (let r = 0; r < 5; r++) {
+                const gx = side * (outerApW * 0.5 + 0.018 + r * 0.011);
+                bodyGroup.add(
+                    chamferPart(`SpeakerRib_${side}_${r}`, [0.005, 0.28, 0.010], [gx, screenCy, 0.221], bezelMat, 0.0012),
+                );
+            }
+        }
+
+        // Sloped inner bezel throat (-16 mm recess) + recessed CRT glass
+        const screenPlane = makePlaneBasis3D([0, screenCy, 0.220], [1, 0, 0], [0, 1, 0]);
+        const builtScreen = buildSlopedAperture(outerApW, outerApH, screenW, screenH, 0.016, screenPlane, bezelMat, glassMat);
+        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
+        stampNamedScreen(builtScreen, "Socket_Screen", "rgb-crt");
+
+        // Multi-tier 3-station rear yoke & cathode bell
+        bodyGroup.add(
+            loftSections(
+                "CRTMidCabinet",
+                { z: -0.020, yBot: footH + 0.015, yTop: footH + h - 0.018, halfWBot: w * 0.46, halfWTop: w * 0.46 },
+                { z: 0.155, yBot: footH + 0.004, yTop: footH + h - 0.004, halfWBot: w * 0.495, halfWTop: w * 0.495 },
+                chassisMat,
+            ),
+        );
+        bodyGroup.add(
+            loftSections(
+                "CRTRearYoke",
+                { z: -0.140, yBot: footH + 0.085, yTop: footH + h - 0.085, halfWBot: w * 0.29, halfWTop: w * 0.29 },
+                { z: -0.020, yBot: footH + 0.015, yTop: footH + h - 0.018, halfWBot: w * 0.46, halfWTop: w * 0.46 },
+                chassisMat,
+            ),
+        );
+        bodyGroup.add(
+            loftSections(
+                "CRTCathodeBell",
+                { z: -0.250, yBot: footH + 0.165, yTop: footH + h - 0.165, halfWBot: 0.095, halfWTop: 0.095 },
+                { z: -0.140, yBot: footH + 0.085, yTop: footH + h - 0.085, halfWBot: w * 0.29, halfWTop: w * 0.29 },
+                bezelMat,
+            ),
+        );
+        // Cylindrical anode neck cap (lathe rotated along -Z)
+        const neckProfile: Vec2[] = [[0, 0], [0.056, 0], [0.056, 0.032], [0.044, 0.042], [0, 0.042]];
+        bodyGroup.add(
+            lathePart("CRTAnodeNeck", neckProfile, 12, [0, footH + h * 0.5, -0.250], bezelMat, [-Math.PI * 0.5, 0, 0]),
+        );
+
+        // Lower chin A/V recess with 3 lathe-turned RCA jacks (Yellow / White / Red) + power rocker + amber LED
+        const rcaColors = [0xfacc15, 0xf8fafc, 0xef4444];
+        const rcaProfile: Vec2[] = [[0, 0], [0.007, 0], [0.007, 0.008], [0.0045, 0.011], [0, 0.011]];
+        for (let i = 0; i < 3; i++) {
+            const rcaMat = createCadMaterial(`RCA_${i}`, rcaColors[i]!, { roughness: 0.35, metalness: 0.4 });
+            bodyGroup.add(
+                lathePart(`RCAJack_${i}`, rcaProfile, 10, [-0.21 + i * 0.026, footH + 0.042, 0.218], rcaMat, [Math.PI * 0.5, 0, 0]),
+            );
+        }
+        bodyGroup.add(chamferPart("PowerRocker", [0.026, 0.018, 0.012], [0.19, footH + 0.042, 0.221], metalMat, 0.002));
+        const amberMat = createCadMaterial("AmberLed", 0xf59e0b, { roughness: 0.2, emissive: 0xf59e0b, emissiveIntensity: 0.9 });
+        bodyGroup.add(lathePart("StandbyLed", [[0, 0], [0.005, 0], [0.005, 0.004], [0.003, 0.007], [0, 0.007]], 8, [0.23, footH + 0.042, 0.220], amberMat, [Math.PI * 0.5, 0, 0]));
+
+        // 4-point swept AC power cord resting on y = 0
+        bodyGroup.add(
+            sweepPipe(
+                "ACPowerCord",
+                [
+                    [-0.08, footH + 0.14, -0.22],
+                    [-0.14, 0.04, -0.28],
+                    [-0.22, 0.005, -0.34],
+                    [-0.06, 0.005, -0.39],
+                ],
+                0.0045,
+                bezelMat,
+                { tubularSegments: 14, radialSegments: 6 },
+            ),
+        );
+
+        colliderSpecs.push(
+            { shape: { type: "box", size: [w, h, frontD] }, pos: [0, footH + h * 0.5, 0.11] },
+            { shape: { type: "box", size: [w * 0.58, h * 0.66, 0.25] }, pos: [0, footH + h * 0.5, -0.125] },
+        );
+    } else if (archetype === "flat-monitor") {
+        defaultMassKg = 5.4;
+        const panelW = 0.626;
+        const panelH = 0.362;
+        const panelD = 0.026;
+        const standBaseH = 0.012;
+        const neckH = 0.155;
+        const panelCy = standBaseH + neckH + panelH * 0.5 - 0.08;
+
+        // Chamfered die-cast trapezoid foot in XZ
+        const footPoly: Vec2[] = [
+            [-0.145, 0.085],
+            [0.145, 0.085],
+            [0.110, -0.095],
+            [-0.110, -0.095],
+        ];
+        bodyGroup.add(
+            extrudeProfile(
+                "StandBase",
+                footPoly,
+                [],
+                makePlaneBasis3D([0, 0, 0], [1, 0, 0], [0, 0, -1]),
+                standBaseH,
+                metalMat,
+                { offsetMode: "outward", cornerRadiusM: 0.010, cornerSegs: 2 },
+            ),
+        );
+
+        // 12° canted aluminum spine column with cable-routing pass-through slot
+        const spinePlane = makePlaneBasis3D([0, standBaseH, -0.068], [1, 0, 0], [0, Math.cos(0.21), Math.sin(0.21)]);
+        const spineOuter: Vec2[] = [[-0.032, 0], [0.032, 0], [0.026, neckH + 0.06], [-0.026, neckH + 0.06]];
+        const cableHole: Vec2[] = [[-0.011, 0.035], [0.011, 0.035], [0.011, 0.095], [-0.011, 0.095]];
+        bodyGroup.add(
+            extrudeProfile("StandSpine", spineOuter, [cableHole], spinePlane, 0.022, metalMat, {
+                offsetMode: "centered",
+                cornerRadiusM: 0.004,
+            }),
+        );
+
+        // 100 × 100 mm VESA rear boss + chamfered panel housing
+        bodyGroup.add(chamferPart("VesaBoss", [0.100, 0.100, 0.018], [0, panelCy, -0.020], bezelMat, 0.003));
+        bodyGroup.add(chamferPart("MonitorBack", [panelW, panelH, panelD], [0, panelCy, 0], chassisMat, 0.005));
+
+        // 8 mm micro-bezel cutout frame (3 mm panel recess)
+        const bezelOuter = roundedRectProfile(panelW, panelH, 0.006, 2);
+        const bezelHole: Vec2[] = [
+            [-0.299, -0.168],
+            [0.299, -0.168],
+            [0.299, 0.168],
+            [-0.299, 0.168],
+        ];
+        bodyGroup.add(
+            extrudeProfile(
+                "MicroBezelFrame",
+                bezelOuter,
+                [bezelHole],
+                makePlaneBasis3D([0, panelCy, panelD * 0.5], [1, 0, 0], [0, 1, 0]),
+                0.005,
+                bezelMat,
+                { offsetMode: "outward" },
+            ),
+        );
+
+        // Under-chin OSD jog nib + cyan power pip
+        bodyGroup.add(lathePart("OsdJogNib", [[0, 0], [0.004, 0], [0.0035, 0.006], [0, 0.006]], 8, [0.22, panelCy - panelH * 0.5 - 0.006, 0.002], metalMat));
+        bodyGroup.add(chamferPart("PowerPip", [0.010, 0.004, 0.004], [0.26, panelCy - panelH * 0.5 + 0.006, panelD * 0.5 + 0.005], accentMat, 0.001));
+
+        const screenPlane = makePlaneBasis3D([0, panelCy, panelD * 0.5 + 0.005], [1, 0, 0], [0, 1, 0]);
+        const builtScreen = buildSlopedAperture(0.610, 0.348, 0.598, 0.336, 0.004, screenPlane, bezelMat, glassMat);
+        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
+        stampNamedScreen(builtScreen, "Socket_Screen", "rgb-lcd");
+
+        colliderSpecs.push(
+            { shape: { type: "box", size: [panelW, panelH, panelD + 0.01] }, pos: [0, panelCy, 0] },
+            { shape: { type: "box", size: [0.29, standBaseH + neckH, 0.19] }, pos: [0, (standBaseH + neckH) * 0.5, -0.01] },
+        );
+    } else if (archetype === "arcade-cabinet") {
+        defaultMassKg = 115;
+        const cabW = 0.680;
+        const cabH = 1.840;
+        const cabD = 0.780;
+
+        // CNC cabinet side profile with kickplate recess -> angled control shelf -> recessed CRT bay -> marquee hood
+        const sideProfile: Vec2[] = [
+            [-0.39, 0.0],
+            [0.31, 0.0],
+            [0.31, 0.10],
+            [0.35, 0.12],
+            [0.35, 0.86],
+            [0.43, 0.95],
+            [0.24, 1.03],
+            [0.10, 1.50],
+            [0.38, 1.60],
+            [0.38, cabH],
+            [-0.39, cabH],
+        ];
+        const sidePlane = makePlaneBasis3D([0, 0, 0], [0, 0, 1], [0, 1, 0]);
+        bodyGroup.add(
+            extrudeProfile("ArcadeBody", sideProfile, [], sidePlane, cabW, chassisMat, { offsetMode: "centered" }),
+        );
+
+        // T-molding perimeter lip on left/right cheeks
+        for (const sx of [-cabW * 0.5 - 0.003, cabW * 0.5 + 0.003]) {
+            bodyGroup.add(
+                sweepPipe(
+                    `TMolding_${sx > 0 ? "R" : "L"}`,
+                    [
+                        [sx, 0.02, 0.31],
+                        [sx, 0.86, 0.35],
+                        [sx, 0.95, 0.43],
+                        [sx, 1.03, 0.24],
+                        [sx, 1.50, 0.10],
+                        [sx, 1.60, 0.38],
+                        [sx, cabH - 0.01, 0.38],
+                    ],
+                    0.006,
+                    accentMat,
+                    { tubularSegments: 18, radialSegments: 6 },
+                ),
+            );
+        }
+
+        // Stamped dual-slot coin door with reject buttons
+        bodyGroup.add(chamferPart("CoinDoorPlate", [0.28, 0.34, 0.016], [0, 0.52, 0.355], bezelMat, 0.004));
+        for (const cx of [-0.065, 0.065]) {
+            bodyGroup.add(chamferPart(`CoinSlot_${cx > 0 ? "R" : "L"}`, [0.055, 0.095, 0.012], [cx, 0.58, 0.366], metalMat, 0.002));
+            bodyGroup.add(chamferPart(`RejectBtn_${cx > 0 ? "R" : "L"}`, [0.024, 0.028, 0.010], [cx, 0.59, 0.374], accentMat, 0.002));
+        }
+
+        // Angled control-panel deck + 2 lathe ball-top joysticks + 2×6 concave arcade plungers
+        bodyGroup.add(chamferPart("ControlDeck", [cabW - 0.04, 0.036, 0.23], [0, 0.975, 0.32], bezelMat, 0.005, [0.14, 0, 0]));
+        const stickProfile: Vec2[] = [
+            [0, 0], [0.024, 0], [0.022, 0.006], [0.006, 0.008], [0.006, 0.052],
+            [0.012, 0.058], [0.018, 0.068], [0.018, 0.078], [0.012, 0.086], [0, 0.090],
+        ];
+        const plungerProfile: Vec2[] = [
+            [0, 0], [0.015, 0], [0.015, 0.008], [0.012, 0.013], [0.009, 0.011], [0, 0.010],
+        ];
+        for (const [pIdx, baseX] of [[-0.22], [0.06]].entries()) {
+            const jx = baseX[0]!;
+            bodyGroup.add(lathePart(`Joystick_P${pIdx + 1}`, stickProfile, 12, [jx, 0.992, 0.325], accentMat));
+            for (let row = 0; row < 2; row++) {
+                for (let col = 0; col < 3; col++) {
+                    bodyGroup.add(
+                        lathePart(
+                            `Plunger_P${pIdx + 1}_${row}_${col}`,
+                            plungerProfile,
+                            10,
+                            [jx + 0.065 + col * 0.036, 0.992 + (1 - row) * 0.004, 0.295 + row * 0.036],
+                            col === 0 ? accentMat : metalMat,
+                        ),
+                    );
+                }
+            }
+        }
+
+        // Primary 20° raked CRT screen with deep 22 mm smoked bezel shroud
+        const rakeAngle = THREE.MathUtils.degToRad(20);
+        const vy = Math.cos(rakeAngle);
+        const vz = -Math.sin(rakeAngle);
+        const screenPlane = makePlaneBasis3D([0, 1.27, 0.185], [1, 0, 0], [0, vy, vz]);
+        const builtScreen = buildSlopedAperture(0.560, 0.425, 0.460, 0.345, 0.022, screenPlane, bezelMat, glassMat);
+        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
+        stampNamedScreen(builtScreen, "Socket_Screen", "rgb-crt");
+
+        // Secondary backlit top marquee canopy (`Socket_Screen_1`)
+        const marqueePlane = makePlaneBasis3D([0, 1.715, 0.382], [1, 0, 0], [0, 1, 0]);
+        const builtMarquee = buildSlopedAperture(0.640, 0.170, 0.600, 0.130, 0.010, marqueePlane, bezelMat, glassMat);
+        builtMarquee.bezelMesh.name = "MarqueeBezel";
+        builtMarquee.glassMesh.name = "MarqueeGlass";
+        bodyGroup.add(builtMarquee.bezelMesh, builtMarquee.glassMesh);
+        stampNamedScreen(builtMarquee, "Socket_Screen_1", "rgb-lcd");
+
+        colliderSpecs.push(
+            { shape: { type: "box", size: [cabW, 1.00, cabD] }, pos: [0, 0.50, 0.01] },
+            { shape: { type: "box", size: [cabW, 0.84, 0.70] }, pos: [0, 1.42, -0.04] },
+        );
+    } else if (archetype === "jumbotron") {
+        defaultMassKg = 4200;
+        defaultKinematic = true;
+        const wallW = 9.600;
+        const wallH = 5.400;
+        const wallD = 1.10;
+        const pylonH = 5.10;
+        const screenCy = pylonH + wallH * 0.5 + 0.18;
+
+        // Twin concrete ballast footings + triangulated box-truss steel pylons
+        const concreteMat = createCadMaterial("ConcreteBallast", 0x94a3b8, { roughness: 0.88, metalness: 0.05 });
+        for (const px of [-3.4, 3.4]) {
+            bodyGroup.add(chamferPart(`BallastFooting_${px > 0 ? "R" : "L"}`, [1.50, 0.65, 1.80], [px, 0.325, -0.25], concreteMat, 0.06));
+            const corners: Array<[number, number]> = [[-0.45, -0.55], [0.45, -0.55], [0.45, 0.15], [-0.45, 0.15]];
+            for (const [cx, cz] of corners) {
+                bodyGroup.add(strutPart(`PylonChord_${px}_${cx}_${cz}`, [px + cx, 0.65, cz], [px + cx, pylonH + 0.25, cz], 0.065, 0.065, 8, metalMat));
+            }
+            // Cross-bracing bays
+            for (let b = 0; b < 4; b++) {
+                const y0 = 0.65 + b * 1.1;
+                const y1 = y0 + 1.1;
+                bodyGroup.add(strutPart(`BraceF_${px}_${b}`, [px - 0.45, y0, 0.15], [px + 0.45, y1, 0.15], 0.032, 0.032, 6, metalMat));
+                bodyGroup.add(strutPart(`BraceB_${px}_${b}`, [px + 0.45, y0, -0.55], [px - 0.45, y1, -0.55], 0.032, 0.032, 6, metalMat));
+                bodyGroup.add(strutPart(`BraceS_${px}_${b}`, [px - 0.45, y0, -0.55], [px - 0.45, y1, 0.15], 0.032, 0.032, 6, metalMat));
+            }
+        }
+
+        // Main LED cabinet housing + 0.38 m top rain-hood visor extrusion
+        bodyGroup.add(chamferPart("JumbotronCabinet", [wallW + 0.48, wallH + 0.48, wallD], [0, screenCy, -0.10], chassisMat, 0.05));
+        const visorProfile: Vec2[] = [[0, 0], [0.38, -0.06], [0.38, -0.12], [0, -0.08]];
+        bodyGroup.add(
+            extrudeProfile(
+                "RainHoodVisor",
+                visorProfile,
+                [],
+                makePlaneBasis3D([0, screenCy + wallH * 0.5 + 0.24, wallD * 0.5 - 0.10], [0, 0, 1], [0, 1, 0]),
+                wallW + 0.54,
+                bezelMat,
+                { offsetMode: "centered" },
+            ),
+        );
+
+        // Louvered line-array PA speaker wings angled 8° downward
+        for (const side of [-1, 1]) {
+            const wx = side * (wallW * 0.5 + 0.78);
+            bodyGroup.add(chamferPart(`PAWing_${side}`, [0.95, 3.60, 0.72], [wx, screenCy, -0.02], bezelMat, 0.04, [0.14, 0, 0]));
+            for (let l = 0; l < 6; l++) {
+                bodyGroup.add(chamferPart(`PALouver_${side}_${l}`, [0.78, 0.14, 0.08], [wx, screenCy - 1.3 + l * 0.52, 0.34], metalMat, 0.015, [0.22, 0, 0]));
+            }
+        }
+
+        // Rear catwalk maintenance grate + handrail
+        const catY = pylonH + 0.15;
+        bodyGroup.add(chamferPart("CatwalkGrate", [wallW + 0.4, 0.10, 0.85], [0, catY, -1.05], metalMat, 0.015));
+        bodyGroup.add(
+            sweepPipe(
+                "CatwalkHandrail",
+                [
+                    [-wallW * 0.5, catY + 0.05, -1.42],
+                    [-wallW * 0.5, catY + 1.05, -1.42],
+                    [wallW * 0.5, catY + 1.05, -1.42],
+                    [wallW * 0.5, catY + 0.05, -1.42],
+                ],
+                0.025,
+                metalMat,
+                { tubularSegments: 16, radialSegments: 6 },
+            ),
+        );
+
+        // 80 mm recessed anti-glare LED matrix cavity
+        const screenPlane = makePlaneBasis3D([0, screenCy, wallD * 0.5 - 0.10], [1, 0, 0], [0, 1, 0]);
+        const builtScreen = buildSlopedAperture(wallW + 0.32, wallH + 0.32, wallW, wallH, 0.080, screenPlane, bezelMat, glassMat);
+        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
+        stampNamedScreen(builtScreen, "Socket_Screen", "led-marquee");
+
+        colliderSpecs.push(
+            { shape: { type: "box", size: [wallW + 2.2, wallH + 0.5, wallD + 0.6] }, pos: [0, screenCy, -0.10] },
+            { shape: { type: "box", size: [1.5, pylonH, 1.8] }, pos: [-3.4, pylonH * 0.5, -0.25] },
+            { shape: { type: "box", size: [1.5, pylonH, 1.8] }, pos: [3.4, pylonH * 0.5, -0.25] },
+        );
+    } else if (archetype === "smart-phone") {
+        defaultMassKg = 0.21;
+        const w = 0.076;
+        const h = 0.156;
+        const d = 0.0095;
+        const phoneProfile = roundedRectProfile(w, h, 0.009, 3);
+        const phonePlane = makePlaneBasis3D([0, h * 0.5, 0], [1, 0, 0], [0, 1, 0]);
+        bodyGroup.add(
+            extrudeProfile("SmartPhoneBody", phoneProfile, [], phonePlane, d, chassisMat, { offsetMode: "centered" }),
+        );
+        // Machined rear camera plateau (rounded square) + 2 lathe sapphire lens rings
+        const camPlateau = roundedRectProfile(0.029, 0.029, 0.006, 2);
+        bodyGroup.add(
+            extrudeProfile(
+                "CameraPlateau",
+                camPlateau,
+                [],
+                makePlaneBasis3D([-0.017, h - 0.025, -d * 0.5], [1, 0, 0], [0, 1, 0]),
+                0.0024,
+                metalMat,
+                { offsetMode: "inward" },
+            ),
+        );
+        for (const [idx, ly] of [h - 0.018, h - 0.032].entries()) {
+            bodyGroup.add(ringPart(`SapphireLens_${idx}`, 0.0058, 0.0038, 0.0022, 14, [-0.023, ly, -d * 0.5 - 0.0032], metalMat));
+            bodyGroup.add(lathePart(`LensGlass_${idx}`, [[0, 0], [0.0038, 0], [0.0038, 0.0012], [0, 0.0014]], 10, [-0.023, ly, -d * 0.5 - 0.0028], glassMat, [-Math.PI * 0.5, 0, 0]));
+        }
+        // Chamfered USB-C bottom port surround + tactile side power & volume keys
+        bodyGroup.add(chamferPart("UsbCPortRim", [0.011, 0.0025, 0.004], [0, 0.0012, 0], bezelMat, 0.0005));
+        bodyGroup.add(chamferPart("SidePowerBtn", [0.0022, 0.016, 0.003], [w * 0.5 + 0.0008, h * 0.62, 0], metalMat, 0.0005));
+        bodyGroup.add(chamferPart("VolumeUpBtn", [0.0022, 0.013, 0.003], [-w * 0.5 - 0.0008, h * 0.70, 0], metalMat, 0.0005));
+        bodyGroup.add(chamferPart("VolumeDnBtn", [0.0022, 0.013, 0.003], [-w * 0.5 - 0.0008, h * 0.58, 0], metalMat, 0.0005));
+
+        const screenPlane = makePlaneBasis3D([0, h * 0.5, d * 0.5 + 0.0004], [1, 0, 0], [0, 1, 0]);
+        const builtScreen = buildSlopedAperture(w - 0.004, h - 0.006, 0.068, 0.142, 0.0008, screenPlane, bezelMat, glassMat);
+        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
+        stampNamedScreen(builtScreen, "Socket_Screen", "rgb-lcd");
+
+        // Handheld phone grip yawed π around +Y so screen (+Z) faces the holder
+        stampAuxiliarySocket("Socket_Hand_R", [0, h * 0.36, -d * 0.5 - 0.008], [0, 1, 0, 0]);
+
+        colliderSpecs.push({ shape: { type: "box", size: [w, h, d] }, pos: [0, h * 0.5, 0] });
+    } else if (archetype === "y2k-phone") {
+        defaultMassKg = 0.135;
+        const w = 0.048;
+        const h = 0.118;
+        const d = 0.022;
+
+        // Tapered ergonomic hourglass shell via multi-station buildLoftedSolid
+        const yStations: Array<{ y: number; rx: number; rz: number }> = [
+            { y: 0.0, rx: 0.018, rz: 0.008 },
+            { y: 0.018, rx: 0.023, rz: 0.011 },
+            { y: 0.056, rx: 0.021, rz: 0.011 }, // Ergonomic waist pinch
+            { y: 0.096, rx: 0.024, rz: 0.011 },
+            { y: h, rx: 0.019, rz: 0.0085 },
+        ];
+        const rings: Vec3[][] = yStations.map(({ y, rx, rz }) => {
+            const prof = roundedRectProfile(rx * 2, rz * 2, Math.min(rx, rz) * 0.45, 2);
+            return prof.map(([px, pz]) => [px, y, pz] as Vec3);
+        });
+        const shellMesh = new THREE.Mesh(
+            finalizeGeometry(buildLoftedSolid(rings), { flatShading: true, forceBoxUVs: true }),
+            chassisMat,
+        );
+        shellMesh.name = "Y2kHourglassShell";
+        shellMesh.castShadow = true;
+        shellMesh.receiveShadow = true;
+        bodyGroup.add(shellMesh);
+
+        // Stubby top helical antenna (lathe)
+        const antProfile: Vec2[] = [
+            [0, 0], [0.0048, 0], [0.0044, 0.008], [0.0036, 0.020], [0.0044, 0.024], [0.0032, 0.027], [0, 0.027],
+        ];
+        bodyGroup.add(lathePart("HelicalAntenna", antProfile, 10, [0.014, h - 0.003, -0.002], bezelMat));
+
+        // Curved silver earpiece bezel with 3 earpiece slots
+        bodyGroup.add(chamferPart("EarpieceBezel", [0.026, 0.010, 0.003], [0, h - 0.011, d * 0.5 - 0.001], metalMat, 0.001));
+        for (const ex of [-0.006, 0, 0.006]) {
+            bodyGroup.add(chamferPart(`EarSlot_${ex}`, [0.003, 0.003, 0.002], [ex, h - 0.011, d * 0.5 + 0.0005], bezelMat, 0.0004));
+        }
+
+        // Navi / C rocker buttons + proud 3×4 chamfered numeric keypad
+        bodyGroup.add(chamferPart("NaviRocker", [0.018, 0.007, 0.0025], [0, 0.060, d * 0.5 + 0.0006], metalMat, 0.0007));
+        bodyGroup.add(chamferPart("ClearKey", [0.009, 0.005, 0.0022], [-0.014, 0.060, d * 0.5 + 0.0005], accentMat, 0.0006));
+        for (let row = 0; row < 4; row++) {
+            for (let col = 0; col < 3; col++) {
+                bodyGroup.add(
+                    chamferPart(
+                        `Key_${row}_${col}`,
+                        [0.010, 0.0065, 0.0025],
+                        [(col - 1) * 0.013, 0.014 + row * 0.0105, d * 0.5 + 0.0006],
+                        metalMat,
+                        0.0007,
+                    ),
+                );
+            }
+        }
+
+        const screenPlane = makePlaneBasis3D([0, 0.084, d * 0.5 + 0.0005], [1, 0, 0], [0, 1, 0]);
+        const builtScreen = buildSlopedAperture(0.040, 0.032, 0.034, 0.026, 0.0018, screenPlane, bezelMat, glassMat);
+        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
+        stampNamedScreen(builtScreen, "Socket_Screen", "mono-lcd");
+
+        // Handheld phone grip yawed π around +Y so screen (+Z) faces the holder
+        stampAuxiliarySocket("Socket_Hand_R", [0, 0.042, -d * 0.5 - 0.006], [0, 1, 0, 0]);
+
+        colliderSpecs.push({ shape: { type: "box", size: [w, h + 0.024, d] }, pos: [0, (h + 0.024) * 0.5, 0] });
+    } else if (archetype === "toolgun-deck") {
+        defaultMassKg = 1.45;
+        // Handheld weapon orientation: muzzle +Z, grip -Z, top-deck screen raked 33° toward -Z/+Y
+        const receiverL = 0.24;
+        const receiverH = 0.072;
+        const receiverW = 0.064;
+        const gripH = 0.115;
+
+        // Ergonomic canted pistol grip via side-profile extrusion
+        const gripProfile: Vec2[] = [
+            [-0.082, 0.0],
+            [-0.036, 0.0],
+            [-0.022, gripH],
+            [-0.068, gripH],
+        ];
+        bodyGroup.add(
+            extrudeProfile(
+                "ToolgunGrip",
+                gripProfile,
+                [],
+                makePlaneBasis3D([0, 0, 0], [0, 0, 1], [0, 1, 0]),
+                0.036,
+                bezelMat,
+                { offsetMode: "centered", cornerRadiusM: 0.004 },
+            ),
+        );
+
+        // Milled aluminum receiver with chamfered edges + MIL-STD-1913 top rail ribs
+        bodyGroup.add(chamferPart("ToolgunReceiver", [receiverW, receiverH, receiverL], [0, gripH + receiverH * 0.45, 0.01], chassisMat, 0.006));
+        for (let r = 0; r < 6; r++) {
+            bodyGroup.add(chamferPart(`RailRib_${r}`, [0.022, 0.006, 0.010], [0, gripH + receiverH * 0.95 + 0.003, 0.015 + r * 0.018], metalMat, 0.001));
+        }
+
+        // Flared protective side ears flanking the telemetry deck + right-side lathe rotary mode encoder wheel
+        for (const side of [-1, 1]) {
+            const earPoly: Vec2[] = [[-0.088, 0.0], [-0.012, 0.0], [-0.018, 0.034], [-0.082, 0.022]];
+            bodyGroup.add(
+                extrudeProfile(
+                    `DeckSideEar_${side > 0 ? "R" : "L"}`,
+                    earPoly,
+                    [],
+                    makePlaneBasis3D([side * 0.029, gripH + receiverH * 0.88, 0], [0, 0, 1], [0, 1, 0]),
+                    0.004,
+                    metalMat,
+                    { offsetMode: "centered", cornerRadiusM: 0.002 },
+                ),
+            );
+        }
+        const encoderProfile: Vec2[] = [[0, 0], [0.011, 0], [0.011, 0.009], [0.009, 0.011], [0, 0.011]];
+        bodyGroup.add(
+            lathePart("ModeEncoderWheel", encoderProfile, 14, [0.032, gripH + receiverH * 0.96, -0.050], metalMat, [0, 0, -Math.PI * 0.5]),
+        );
+        // 2 diagnostic status pips
+        const greenLed = createCadMaterial("DiagGreen", 0x22c55e, { roughness: 0.2, emissive: 0x22c55e, emissiveIntensity: 0.8 });
+        bodyGroup.add(lathePart("DiagPip_0", [[0, 0], [0.0025, 0], [0.0025, 0.003], [0, 0.003]], 8, [-0.020, gripH + receiverH * 0.98, -0.012], greenLed));
+        bodyGroup.add(lathePart("DiagPip_1", [[0, 0], [0.0025, 0], [0.0025, 0.003], [0, 0.003]], 8, [-0.012, gripH + receiverH * 0.98, -0.012], accentMat));
+
+        // Lathe-turned emitter barrel + twin copper/cyan accelerator coil rings
+        const barrelProfile: Vec2[] = [
+            [0, 0], [0.017, 0], [0.017, 0.035], [0.013, 0.042], [0.013, 0.095], [0.016, 0.105], [0.016, 0.115], [0, 0.115],
+        ];
+        bodyGroup.add(
+            lathePart("ToolgunBarrel", barrelProfile, 12, [0, gripH + receiverH * 0.45, 0.13], metalMat, [Math.PI * 0.5, 0, 0]),
+        );
+        bodyGroup.add(ringPart("EmitterCoil_0", 0.024, 0.015, 0.012, 14, [0, gripH + receiverH * 0.45, 0.195], accentMat));
+        bodyGroup.add(ringPart("EmitterCoil_1", 0.022, 0.015, 0.010, 14, [0, gripH + receiverH * 0.45, 0.218], accentMat));
+
+        // Angled top-deck telemetry screen facing aft-upward (-Z/+Y) at 33° rake
+        const rakeRad = THREE.MathUtils.degToRad(33);
+        const normal = new THREE.Vector3(0, Math.sin(rakeRad), -Math.cos(rakeRad)).normalize();
+        const uAxis = new THREE.Vector3(-1, 0, 0);
+        const vAxis = new THREE.Vector3().crossVectors(normal, uAxis).normalize();
+        const deckOrigin: Vec3 = [0, gripH + receiverH * 0.95 + 0.012, -0.052];
+        const screenPlane = makePlaneBasis3D(
+            deckOrigin,
+            [uAxis.x, uAxis.y, uAxis.z],
+            [vAxis.x, vAxis.y, vAxis.z],
+        );
+        const builtScreen = buildSlopedAperture(0.052, 0.036, 0.044, 0.028, 0.0025, screenPlane, bezelMat, glassMat);
+        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
+        stampNamedScreen(builtScreen, "Socket_Screen", "vfd");
+
+        stampAuxiliarySocket("Socket_Hand_R", [0, gripH * 0.52, -0.055], [0, 0, 0, 1]);
+        stampAuxiliarySocket("Socket_Muzzle", [0, gripH + receiverH * 0.45, 0.245], [0, 0, 0, 1]);
+
+        colliderSpecs.push(
+            { shape: { type: "box", size: [receiverW, receiverH, receiverL + 0.11] }, pos: [0, gripH + receiverH * 0.45, 0.06] },
+            { shape: { type: "box", size: [0.038, gripH, 0.052] }, pos: [0, gripH * 0.5, -0.055] },
+        );
+    } else if (archetype === "car-headunit") {
+        defaultMassKg = 1.4;
+        // ISO 7736 1-DIN 1999 detachable-face car stereo: vehicle forward is +Z, driver fascia faces aft (-Z)
+        const w = 0.188;
+        const h = 0.058;
+        const d = 0.165;
+
+        // Galvanized sheet-metal 1-DIN sleeve + sculpted charcoal detachable faceplate
+        bodyGroup.add(chamferPart("DinSleeve", [w - 0.008, h - 0.006, d - 0.016], [0, h * 0.5, 0.008], metalMat, 0.002));
+        const faceProfile = roundedRectProfile(w, h, 0.004, 2);
+        bodyGroup.add(
+            extrudeProfile(
+                "DetachableFaceplate",
+                faceProfile,
+                [],
+                makePlaneBasis3D([0, h * 0.5, -d * 0.5 + 0.016], [1, 0, 0], [0, 1, 0]),
+                0.016,
+                chassisMat,
+                { offsetMode: "inward" },
+            ),
+        );
+
+        // Left-hand (driver's left = +X when facing -Z) knurled rotary volume/push encoder + translucent cyan light-ring
+        const knobProfile: Vec2[] = [[0, 0], [0.013, 0], [0.013, 0.005], [0.0115, 0.007], [0.0115, 0.015], [0.0095, 0.017], [0, 0.017]];
+        bodyGroup.add(
+            lathePart("VolumeEncoder", knobProfile, 16, [0.068, h * 0.5, -d * 0.5], metalMat, [-Math.PI * 0.5, 0, 0]),
+        );
+        bodyGroup.add(ringPart("VolumeLightRing", 0.0155, 0.0132, 0.003, 16, [0.068, h * 0.5, -d * 0.5 - 0.0015], accentMat));
+
+        // Recessed upper-brow CD slot lip (0.128 × 0.005 m)
+        bodyGroup.add(chamferPart("CdSlotLip", [0.128, 0.005, 0.004], [-0.014, h - 0.007, -d * 0.5 - 0.0005], bezelMat, 0.001));
+
+        // 6 angled preset chiclet keys (1..6) along bottom brow
+        for (let i = 0; i < 6; i++) {
+            bodyGroup.add(
+                chamferPart(`PresetKey_${i + 1}`, [0.016, 0.007, 0.005], [0.036 - i * 0.019, 0.008, -d * 0.5 - 0.002], bezelMat, 0.0012, [-0.15, 0, 0]),
+            );
+        }
+        // SRC / BAND / EQ rockers + red face-release latch button
+        for (const [idx, ry] of [0.042, 0.029, 0.016].entries()) {
+            bodyGroup.add(chamferPart(`ModeRocker_${idx}`, [0.012, 0.008, 0.005], [-0.080, ry, -d * 0.5 - 0.002], metalMat, 0.001));
+        }
+        const latchMat = createCadMaterial("ReleaseLatchRed", 0xdc2626, { roughness: 0.35, metalness: 0.15 });
+        bodyGroup.add(chamferPart("FaceReleaseLatch", [0.009, 0.009, 0.005], [0.084, 0.012, -d * 0.5 - 0.002], latchMat, 0.0012));
+
+        // 2.2 mm sunken smoked VFD lens window facing aft (-Z): uAxis = (-1, 0, 0), vAxis = (0, 1, 0) => normal = (0, 0, -1)
+        const screenPlane = makePlaneBasis3D([-0.010, h * 0.5 + 0.002, -d * 0.5 - 0.0005], [-1, 0, 0], [0, 1, 0]);
+        const builtScreen = buildSlopedAperture(0.122, 0.032, 0.112, 0.026, 0.0022, screenPlane, bezelMat, glassMat);
+        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
+        stampNamedScreen(builtScreen, "Socket_Screen", "vfd");
+
+        colliderSpecs.push({ shape: { type: "box", size: [w, h, d] }, pos: [0, h * 0.5, 0] });
+    } else if (archetype === "appliance-vfd") {
+        defaultMassKg = 14.5;
+        // Countertop microwave / oven control unit with right-side VFD + revolute door_fl
+        const w = 0.520;
+        const h = 0.310;
+        const d = 0.390;
+        const footH = 0.014;
+        const doorW = 0.365;
+        const panelW = w - doorW;
+
+        const footProfile: Vec2[] = [[0, 0], [0.018, 0], [0.020, footH], [0, footH]];
+        for (const fx of [-0.21, 0.21]) {
+            for (const fz of [-0.14, 0.14]) {
+                bodyGroup.add(lathePart(`Foot_${fx}_${fz}`, footProfile, 10, [fx, 0, fz], bezelMat));
+            }
+        }
+        // Sheet-metal outer wrapper with 6 mm corner radius: solid rear backplate + hollow cooking cavity shell
+        const wrapperProfile = roundedRectProfile(w, h, 0.006, 3);
+        const rearWallDepth = 0.045;
+        const cavityDepth = d - 0.030 - rearWallDepth;
+        bodyGroup.add(
+            extrudeProfile(
+                "ApplianceRearWall",
+                wrapperProfile,
+                [],
+                makePlaneBasis3D([0, footH + h * 0.5, -d * 0.5], [1, 0, 0], [0, 1, 0]),
+                rearWallDepth,
+                chassisMat,
+                { offsetMode: "outward" },
+            ),
+        );
+        const cavMinX = -w * 0.5 + 0.024;
+        const cavMaxX = -w * 0.5 + doorW - 0.020;
+        const cavMinY = -h * 0.5 + 0.032;
+        const cavMaxY = h * 0.5 - 0.032;
+        const cavityHole: Vec2[] = [
+            [cavMinX, cavMinY],
+            [cavMaxX, cavMinY],
+            [cavMaxX, cavMaxY],
+            [cavMinX, cavMaxY],
+        ];
+        bodyGroup.add(
+            extrudeProfile(
+                "ApplianceCavityShell",
+                wrapperProfile,
+                [cavityHole],
+                makePlaneBasis3D([0, footH + h * 0.5, -d * 0.5 + rearWallDepth], [1, 0, 0], [0, 1, 0]),
+                cavityDepth,
+                chassisMat,
+                { offsetMode: "outward" },
+            ),
+        );
+        // Lathe-turned glass turntable platter + roller ring inside cooking cavity
+        const cavCenterX = (cavMinX + cavMaxX) * 0.5;
+        const cavCenterZ = -d * 0.5 + rearWallDepth + cavityDepth * 0.5;
+        const cavFloorY = footH + h * 0.5 + cavMinY;
+        const platterMat = createCadMaterial("TurntableGlass", 0x94a3b8, { roughness: 0.18, metalness: 0.12 });
+        const platterProfile: Vec2[] = [[0, 0], [0.022, 0], [0.022, 0.008], [0.115, 0.010], [0.122, 0.016], [0.116, 0.017], [0, 0.012]];
+        bodyGroup.add(lathePart("TurntablePlatter", platterProfile, 16, [cavCenterX, cavFloorY + 0.001, cavCenterZ], platterMat));
+        bodyGroup.add(ringPart("TurntableRollerRing", 0.072, 0.062, 0.007, 14, [cavCenterX, cavFloorY + 0.004, cavCenterZ], bezelMat, [Math.PI * 0.5, 0, 0]));
+        // Right-side control column housing
+        bodyGroup.add(
+            chamferPart("ControlColumn", [panelW, h - 0.004, 0.030], [w * 0.5 - panelW * 0.5, footH + h * 0.5, d * 0.5 - 0.015], bezelMat, 0.004),
+        );
+
+        // Tactile 3×4 membrane keypad + mechanical door-pop release bar
+        for (let r = 0; r < 4; r++) {
+            for (let c = 0; c < 3; c++) {
+                bodyGroup.add(
+                    chamferPart(
+                        `Pad_${r}_${c}`,
+                        [0.028, 0.016, 0.0035],
+                        [w * 0.5 - panelW * 0.5 + (c - 1) * 0.036, footH + 0.088 + r * 0.026, d * 0.5 + 0.001],
+                        metalMat,
+                        0.0008,
+                    ),
+                );
+            }
+        }
+        bodyGroup.add(
+            chamferPart("DoorPopReleaseBar", [panelW - 0.036, 0.026, 0.014], [w * 0.5 - panelW * 0.5, footH + 0.032, d * 0.5 + 0.005], metalMat, 0.003),
+        );
+
+        // 2 mm recessed smoked VFD window
+        const screenPlane = makePlaneBasis3D([w * 0.5 - panelW * 0.5, footH + h - 0.056, d * 0.5 + 0.0005], [1, 0, 0], [0, 1, 0]);
+        const builtScreen = buildSlopedAperture(0.112, 0.044, 0.092, 0.028, 0.002, screenPlane, bezelMat, glassMat);
+        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
+        stampNamedScreen(builtScreen, "Socket_Screen", "vfd");
+
+        colliderSpecs.push(
+            { shape: { type: "box", size: [w, h, d - 0.03] }, pos: [0, footH + h * 0.5, -0.015] },
+            { shape: { type: "box", size: [panelW, h, 0.03] }, pos: [w * 0.5 - panelW * 0.5, footH + h * 0.5, d * 0.5 - 0.015] },
+        );
+
+        // Revolute-hinged left-swing door (`door_fl`, 0..95°) with EMI window + sweepPipe vertical pull handle
+        const doorGroup = new THREE.Group();
+        doorGroup.name = "door_fl";
+        doorGroup.position.set(-w * 0.5, footH, d * 0.5 - 0.015);
+        const doorFrameProfile: Vec2[] = [
+            [0, 0],
+            [doorW - 0.004, 0],
+            [doorW - 0.004, h],
+            [0, h],
+        ];
+        const doorWindowHole: Vec2[] = [
+            [0.036, 0.044],
+            [doorW - 0.046, 0.044],
+            [doorW - 0.046, h - 0.044],
+            [0.036, h - 0.044],
+        ];
+        doorGroup.add(
+            extrudeProfile(
+                "DoorFrame",
+                doorFrameProfile,
+                [doorWindowHole],
+                makePlaneBasis3D([0, 0, 0], [1, 0, 0], [0, 1, 0]),
+                0.026,
+                chassisMat,
+                { offsetMode: "centered", cornerRadiusM: 0.005 },
+            ),
+        );
+        doorGroup.add(chamferPart("DoorEmiWindow", [doorW - 0.082, h - 0.088, 0.006], [doorW * 0.5 - 0.005, h * 0.5, 0], glassMat, 0.001));
+        doorGroup.add(
+            sweepPipe(
+                "DoorPullHandle",
+                [
+                    [doorW - 0.022, h * 0.5 - 0.085, 0.013],
+                    [doorW - 0.022, h * 0.5 - 0.075, 0.044],
+                    [doorW - 0.022, h * 0.5 + 0.075, 0.044],
+                    [doorW - 0.022, h * 0.5 + 0.085, 0.013],
+                ],
+                0.0085,
+                metalMat,
+                { tubularSegments: 14, radialSegments: 8 },
+            ),
+        );
+        root.add(doorGroup);
+
+        // Left-hinged front door leaf extends along +X at front +Z: negative rotation around +Y swings outward into +Z
+        const maxDoorRad = Number(THREE.MathUtils.degToRad(95).toFixed(4));
+        const doorDrive = {
+            type: "angular" as const,
+            mode: "force" as const,
+            axis: 1 as const,
+            stiffness: 18,
+            damping: 3.5,
+            positionTarget: 0,
+            velocityTarget: 0,
+        };
+        const doorExportJoint: NonNullable<KhrExportNodeSpec["joint"]> = {
+            connectedNodeName: bodyGroup.name,
+            kind: "revolute",
+            axis: [0, 1, 0],
+            limits: [-maxDoorRad, 0],
+            drive: doorDrive,
+        };
+        secondaryBodies.push({
+            group: doorGroup,
+            massKg: 2.1,
+            role: "door_fl",
+            colliders: [{ shape: { type: "box", size: [doorW, h, 0.03] }, pos: [doorW * 0.5, h * 0.5, 0] }],
+            exportJoint: doorExportJoint,
+            runtimeJoint: {
+                index: 0,
+                nodeName: doorGroup.name,
+                connectedNodeName: bodyGroup.name,
+                kind: "revolute",
+                axis: [0, 1, 0],
+                limits: [-maxDoorRad, 0],
+                enableCollision: false,
+                drive: doorDrive,
+                drives: [doorDrive],
+                anchor1: [doorGroup.position.x, doorGroup.position.y, doorGroup.position.z],
+                anchor2: [0, 0, 0],
+                role: "door_fl",
+            },
+        });
+    } else if (archetype === "led-marquee") {
+        defaultMassKg = 28;
+        defaultKinematic = true;
+        const w = 1.960;
+        const h = 0.480;
+        const d = 0.180;
+
+        // Extruded anodized aluminum channel housing with angled top weather drip-brow (0.055 m visor overhang)
+        const channelSection: Vec2[] = [
+            [-d * 0.5, 0],
+            [d * 0.5, 0],
+            [d * 0.5, h - 0.035],
+            [d * 0.5 + 0.055, h - 0.025],
+            [d * 0.5 + 0.055, h],
+            [-d * 0.5, h],
+        ];
+        bodyGroup.add(
+            extrudeProfile(
+                "MarqueeChannelHousing",
+                channelSection,
+                [],
+                makePlaneBasis3D([0, 0, 0], [0, 0, 1], [0, 1, 0]),
+                w,
+                chassisMat,
+                { offsetMode: "centered", cornerRadiusM: 0.004 },
+            ),
+        );
+        // End-cap service plates + conduit gland + sweepPipe whip
+        for (const side of [-1, 1]) {
+            bodyGroup.add(chamferPart(`EndCap_${side > 0 ? "R" : "L"}`, [0.016, h + 0.008, d + 0.008], [side * (w * 0.5 + 0.008), h * 0.5, 0], bezelMat, 0.003));
+        }
+        bodyGroup.add(
+            lathePart("ConduitGland", [[0, 0], [0.014, 0], [0.014, 0.016], [0.010, 0.024], [0, 0.024]], 8, [w * 0.5 + 0.016, 0.12, -0.02], metalMat, [0, 0, -Math.PI * 0.5]),
+        );
+        bodyGroup.add(
+            sweepPipe(
+                "ConduitWhip",
+                [
+                    [w * 0.5 + 0.036, 0.12, -0.02],
+                    [w * 0.5 + 0.12, 0.09, -0.04],
+                    [w * 0.5 + 0.14, -0.04, -0.08],
+                ],
+                0.007,
+                bezelMat,
+                { tubularSegments: 10, radialSegments: 6 },
+            ),
+        );
+        // Top mounting eye-bolts (ringPart)
+        for (const mx of [-0.74, 0.74]) {
+            bodyGroup.add(ringPart(`EyeBolt_${mx}`, 0.024, 0.014, 0.010, 12, [mx, h + 0.022, -0.015], metalMat));
+        }
+
+        // 18 mm recessed pitch-black louvered LED matrix face
+        const screenPlane = makePlaneBasis3D([0, h * 0.5 - 0.010, d * 0.5 + 0.001], [1, 0, 0], [0, 1, 0]);
+        const builtScreen = buildSlopedAperture(w - 0.08, h - 0.09, 1.800, 0.320, 0.018, screenPlane, bezelMat, glassMat);
+        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
+        stampNamedScreen(builtScreen, "Socket_Screen", "led-marquee");
+
+        colliderSpecs.push({ shape: { type: "box", size: [w, h, d] }, pos: [0, h * 0.5, 0] });
+    } else if (archetype === "fuel-totem") {
+        defaultMassKg = 680;
+        defaultKinematic = true;
+        const w = 1.560;
+        const h = 4.800;
+        const d = 0.460;
+
+        // Bolted base flange plate with 8 hex anchor nuts (6-sided lathe)
+        bodyGroup.add(chamferPart("BaseFlangePlate", [w + 0.24, 0.065, d + 0.24], [0, 0.0325, 0], metalMat, 0.012));
+        const nutProfile: Vec2[] = [[0, 0], [0.028, 0], [0.028, 0.028], [0.016, 0.042], [0, 0.042]];
+        for (const nx of [-0.72, -0.26, 0.26, 0.72]) {
+            for (const nz of [-0.26, 0.26]) {
+                bodyGroup.add(lathePart(`AnchorNut_${nx}_${nz}`, nutProfile, 6, [nx, 0.065, nz], metalMat));
+            }
+        }
+
+        // Twin fluted steel I-beam columns (extrudeProfile)
+        const iBeamProfile: Vec2[] = [
+            [-0.11, -0.17], [0.11, -0.17], [0.11, -0.13], [0.032, -0.13],
+            [0.032, 0.13], [0.11, 0.13], [0.11, 0.17], [-0.11, 0.17],
+            [-0.11, 0.13], [-0.032, 0.13], [-0.032, -0.13], [-0.11, -0.13],
+        ];
+        for (const cx of [-0.62, 0.62]) {
+            bodyGroup.add(
+                extrudeProfile(
+                    `IBeamColumn_${cx > 0 ? "R" : "L"}`,
+                    iBeamProfile,
+                    [],
+                    makePlaneBasis3D([cx, 0.065, 0], [1, 0, 0], [0, 0, -1]),
+                    h - 0.80,
+                    metalMat,
+                    { offsetMode: "outward" },
+                ),
+            );
+        }
+
+        // Central price-cabinet spine + illuminated upper canopy header cabinet
+        bodyGroup.add(chamferPart("PriceCabinetCore", [w - 0.12, 2.75, d - 0.04], [0, 2.55, 0], chassisMat, 0.025));
+        bodyGroup.add(chamferPart("CanopyHeaderCabinet", [w + 0.12, 0.84, d + 0.08], [0, h - 0.42, 0.01], accentMat, 0.035));
+
+        // 3 stacked front-recessed 24 mm price bays with sheet-metal sun louvers
+        const slotYs = [3.42, 2.66, 1.90];
+        for (let i = 0; i < slotYs.length; i++) {
+            const sy = slotYs[i]!;
+            const plane = makePlaneBasis3D([0, sy, (d - 0.04) * 0.5 + 0.002], [1, 0, 0], [0, 1, 0]);
+            const ap = buildSlopedAperture(1.22, 0.42, 1.120, 0.340, 0.024, plane, bezelMat, glassMat);
+            ap.bezelMesh.name = `ScreenBezel_${i}`;
+            ap.glassMesh.name = `ScreenGlass_${i}`;
+            bodyGroup.add(ap.bezelMesh, ap.glassMesh);
+            // Sheet-metal sun louver hood over each price bay
+            bodyGroup.add(chamferPart(`SunLouver_${i}`, [1.26, 0.022, 0.095], [0, sy + 0.22, (d - 0.04) * 0.5 + 0.045], metalMat, 0.004, [0.16, 0, 0]));
+            stampNamedScreen(ap, `Socket_Screen_${i}`, "vfd");
+            if (i === 0) {
+                stampNamedScreen(ap, "Socket_Screen", "vfd");
+            }
+        }
+
+        colliderSpecs.push(
+            { shape: { type: "box", size: [w + 0.24, 0.12, d + 0.24] }, pos: [0, 0.06, 0] },
+            { shape: { type: "box", size: [w, h - 0.12, d] }, pos: [0, 0.12 + (h - 0.12) * 0.5, 0] },
+        );
+    } else {
+        // cash-register: prismatic drawer with bill/coin dividers + 32-key bank + receipt hood + gooseneck VFD turret
+        defaultMassKg = 9.2;
+        const baseW = 0.380;
+        const baseH = 0.098;
+        const baseD = 0.420;
+
+        // Heavy steel drawer housing (open +Z front for prismatic CashDrawer)
+        bodyGroup.add(chamferPart("RegisterBaseTop", [baseW, 0.018, baseD], [0, baseH - 0.009, 0], chassisMat, 0.003));
+        bodyGroup.add(chamferPart("RegisterBaseBack", [baseW, baseH, 0.020], [0, baseH * 0.5, -baseD * 0.5 + 0.010], chassisMat, 0.003));
+        bodyGroup.add(chamferPart("RegisterBaseL", [0.020, baseH, baseD], [-baseW * 0.5 + 0.010, baseH * 0.5, 0], chassisMat, 0.003));
+        bodyGroup.add(chamferPart("RegisterBaseR", [0.020, baseH, baseD], [baseW * 0.5 - 0.010, baseH * 0.5, 0], chassisMat, 0.003));
+
+        // Sloped POS console wedge via side-profile extrudeProfile
+        const wedgePoly: Vec2[] = [[-0.17, 0], [0.14, 0], [0.14, 0.045], [-0.04, 0.145], [-0.17, 0.145]];
+        bodyGroup.add(
+            extrudeProfile(
+                "PosConsoleWedge",
+                wedgePoly,
+                [],
+                makePlaneBasis3D([0, baseH, -0.02], [0, 0, 1], [0, 1, 0]),
+                0.340,
+                chassisMat,
+                { offsetMode: "centered", cornerRadiusM: 0.006 },
+            ),
+        );
+
+        // 32 stepped mechanical keycaps (4 rows × 8 columns) along sloped keybank
+        for (let r = 0; r < 4; r++) {
+            for (let c = 0; c < 8; c++) {
+                bodyGroup.add(
+                    chamferPart(
+                        `Keycap_${r}_${c}`,
+                        [0.018, 0.009, 0.016],
+                        [-0.088 + c * 0.022, baseH + 0.048 + r * 0.018, 0.085 - r * 0.032],
+                        c >= 6 ? accentMat : metalMat,
+                        0.0018,
+                        [0.42, 0, 0],
+                    ),
+                );
+            }
+        }
+
+        // Receipt printer paper hood with serrated tear bar
+        bodyGroup.add(chamferPart("ReceiptPrinterHood", [0.095, 0.062, 0.110], [-0.115, baseH + 0.145, -0.105], bezelMat, 0.006));
+        bodyGroup.add(chamferPart("ReceiptTearBar", [0.068, 0.004, 0.006], [-0.115, baseH + 0.178, -0.058], metalMat, 0.0008));
+
+        // 0.18 m tubular gooseneck stalk (sweepPipe) + hooded VFD turret
+        bodyGroup.add(
+            sweepPipe(
+                "CustomerGooseneck",
+                [
+                    [0.115, baseH + 0.125, -0.04],
+                    [0.115, baseH + 0.220, -0.01],
+                    [0.115, baseH + 0.295, 0.045],
+                ],
+                0.011,
+                metalMat,
+                { tubularSegments: 12, radialSegments: 8 },
+            ),
+        );
+        bodyGroup.add(chamferPart("CustomerVfdTurret", [0.182, 0.064, 0.044], [0.115, baseH + 0.315, 0.055], bezelMat, 0.005));
+
+        // Clerk/operator-facing screen (raked -Z/+Y)
+        const opRake = THREE.MathUtils.degToRad(36);
+        const opNormal = new THREE.Vector3(0, Math.sin(opRake), -Math.cos(opRake)).normalize();
+        const opU = new THREE.Vector3(-1, 0, 0);
+        const opV = new THREE.Vector3().crossVectors(opNormal, opU).normalize();
+        const opPlane = makePlaneBasis3D([0.015, baseH + 0.152, -0.175], [opU.x, opU.y, opU.z], [opV.x, opV.y, opV.z]);
+        const opAperture = buildSlopedAperture(0.180, 0.062, 0.160, 0.042, 0.006, opPlane, bezelMat, glassMat);
+        bodyGroup.add(opAperture.bezelMesh, opAperture.glassMesh);
+        stampNamedScreen(opAperture, "Socket_Screen", "vfd");
+
+        // Customer-facing pole VFD display (+Z toward customer; stamped as Socket_Screen_Customer + Socket_Screen_1 alias)
+        const custPlane = makePlaneBasis3D([0.115, baseH + 0.315, 0.055 + 0.022], [1, 0, 0], [0, 1, 0]);
+        const custAperture = buildSlopedAperture(0.172, 0.054, 0.160, 0.042, 0.005, custPlane, bezelMat, glassMat);
+        custAperture.bezelMesh.name = "CustomerScreenBezel";
+        custAperture.glassMesh.name = "CustomerScreenGlass";
+        bodyGroup.add(custAperture.bezelMesh, custAperture.glassMesh);
+        stampNamedScreen(custAperture, "Socket_Screen_Customer", "vfd");
+        stampNamedScreen(custAperture, "Socket_Screen_1", "vfd");
+
+        colliderSpecs.push(
+            { shape: { type: "box", size: [baseW, baseH, baseD] }, pos: [0, baseH * 0.5, 0] },
+            { shape: { type: "box", size: [0.34, 0.15, 0.30] }, pos: [0, baseH + 0.075, -0.02] },
+        );
+
+        // Prismatic CashDrawer sliding outward along +Z (0..0.22 m) with bill & coin tray dividers inside
+        const drawerGroup = new THREE.Group();
+        drawerGroup.name = "CashDrawer";
+        drawerGroup.position.set(0, 0.010, 0.010);
+        const trayW = baseW - 0.048;
+        const trayH = baseH - 0.026;
+        const trayD = baseD - 0.040;
+        drawerGroup.add(chamferPart("DrawerFloor", [trayW, 0.010, trayD], [0, 0.005, 0], metalMat, 0.0015));
+        for (let div = -1; div <= 1; div++) {
+            drawerGroup.add(chamferPart(`BillDivider_${div}`, [0.006, trayH * 0.72, trayD * 0.52], [div * 0.078, trayH * 0.38, -0.06], bezelMat, 0.001));
+        }
+        drawerGroup.add(chamferPart("CoinDividerCross", [trayW - 0.012, trayH * 0.65, 0.006], [0, trayH * 0.34, 0.055], bezelMat, 0.001));
+        drawerGroup.add(chamferPart("DrawerFront", [baseW - 0.044, baseH - 0.022, 0.018], [0, (baseH - 0.022) * 0.5, trayD * 0.5], bezelMat, 0.003));
+        drawerGroup.add(
+            lathePart("DrawerKeyhole", [[0, 0], [0.009, 0], [0.009, 0.006], [0.007, 0.008], [0, 0.008]], 10, [0, (baseH - 0.022) * 0.5, trayD * 0.5 + 0.009], accentMat, [Math.PI * 0.5, 0, 0]),
+        );
+        root.add(drawerGroup);
+
+        const drawerDrive = {
+            type: "linear" as const,
+            mode: "force" as const,
+            axis: 2 as const,
+            stiffness: 45,
+            damping: 8,
+            positionTarget: 0,
+            velocityTarget: 0,
+        };
+        const drawerExportJoint: NonNullable<KhrExportNodeSpec["joint"]> = {
+            connectedNodeName: bodyGroup.name,
+            kind: "prismatic",
+            axis: [0, 0, 1],
+            limits: [0, 0.22],
+            drive: drawerDrive,
+        };
+        secondaryBodies.push({
+            group: drawerGroup,
+            massKg: 1.8,
+            role: "drawer",
+            colliders: [{ shape: { type: "box", size: [trayW, trayH, trayD] }, pos: [0, trayH * 0.5, 0] }],
+            exportJoint: drawerExportJoint,
+            runtimeJoint: {
+                index: 0,
+                nodeName: drawerGroup.name,
+                connectedNodeName: bodyGroup.name,
+                kind: "prismatic",
+                axis: [0, 0, 1],
+                limits: [0, 0.22],
+                enableCollision: false,
+                drive: drawerDrive,
+                drives: [drawerDrive],
+                anchor1: [drawerGroup.position.x, drawerGroup.position.y, drawerGroup.position.z],
+                anchor2: [0, 0, 0],
+                role: "drawer",
+            },
+        });
+    }
+
+    const massKg = Math.max(0.05, options?.massKg ?? defaultMassKg);
+    const isKinematic = options?.isKinematic ?? defaultKinematic;
+
+    root.updateMatrixWorld(true);
+    assertSceneIdentityWorldScale(root);
+
+    const primaryBody = buildBodySpecFromGroup(bodyGroup, massKg, isKinematic, colliderSpecs, "screen", null);
+    const allBodies: KhrBodySpec[] = [primaryBody];
+
+    for (const sec of secondaryBodies) {
+        const b = buildBodySpecFromGroup(sec.group, sec.massKg, false, sec.colliders, sec.role, sec.runtimeJoint);
+        exportJointByNode.set(sec.group, sec.exportJoint);
+        allBodies.push(b);
+    }
+
+    const totalDynamicMass = allBodies.reduce((acc, b) => acc + (b.isKinematic ? 0 : b.mass), 0);
 
     return {
         scene: root,
-        bodies: [bodySpec],
+        bodies: allBodies,
         triggers: [],
         wheels: [],
         propellers: [],
         sockets,
         socketPoses,
-        totalDynamicMass: isKinematic ? 0 : massKg,
-        centerOfMass: com,
+        totalDynamicMass,
+        centerOfMass: primaryBody.centerOfMass,
     };
 }
 
 /**
- * Exports any of the 5 `[1, 1, 1]` SI screen archetypes to a validated `KHR_physics_rigid_bodies` binary `.glb`,
- * preserving `Socket_Screen` (`screenSizeM`, `screenAspect`), `Socket_Hand_R` (on `"handheld-phone"`), and box colliders.
+ * Exports any of the 12 `[1, 1, 1]` SI screen archetypes to a validated `KHR_physics_rigid_bodies` binary `.glb`,
+ * preserving all `Socket_Screen*` metadata, auxiliary sockets, compound colliders, and KHR joints.
  */
 export async function exportScreenKhrGlb(
     archetype: ScreenArchetypeId = "crt-tv",
@@ -658,11 +1630,13 @@ export async function exportScreenKhrGlb(
     ensureHeadlessFileReader();
     const bundle = compileScreenBundle(archetype, options);
     const root = bundle.scene;
-    const body = bundle.bodies[0]!;
-    const bodyObj = body.object;
 
-    const specs: KhrExportNodeSpec[] = [
-        {
+    const specs: KhrExportNodeSpec[] = [];
+
+    for (const body of bundle.bodies) {
+        const bodyObj = body.object;
+        const exportJoint = exportJointByNode.get(bodyObj);
+        specs.push({
             nodeName: body.nodeName,
             motion: {
                 isKinematic: body.isKinematic,
@@ -671,28 +1645,29 @@ export async function exportScreenKhrGlb(
                 inertiaDiagonal: [...body.inertiaDiagonal],
                 inertiaOrientation: [...body.inertiaOrientation],
             },
+            ...(exportJoint ? { joint: exportJoint } : {}),
             extras: {
-                bodyRole: "screen",
+                bodyRole: body.role ?? "screen",
                 screenArchetype: archetype,
             },
-        },
-    ];
-
-    for (let i = 0; i < body.colliders.length; i++) {
-        const c = body.colliders[i]!;
-        const colNode = new THREE.Object3D();
-        colNode.name = `${body.nodeName}_Col_${i}`;
-        colNode.position.set(c.localPosition[0], c.localPosition[1], c.localPosition[2]);
-        colNode.scale.set(1, 1, 1);
-        bodyObj.add(colNode);
-        specs.push({
-            nodeName: colNode.name,
-            collider: {
-                shape: c.shape as KhrImplicitShape,
-                friction: c.friction,
-                restitution: c.restitution,
-            },
         });
+
+        for (let i = 0; i < body.colliders.length; i++) {
+            const c = body.colliders[i]!;
+            const colNode = new THREE.Object3D();
+            colNode.name = `${body.nodeName}_Col_${i}`;
+            colNode.position.set(c.localPosition[0], c.localPosition[1], c.localPosition[2]);
+            colNode.scale.set(1, 1, 1);
+            bodyObj.add(colNode);
+            specs.push({
+                nodeName: colNode.name,
+                collider: {
+                    shape: c.shape as KhrImplicitShape,
+                    friction: c.friction,
+                    restitution: c.restitution,
+                },
+            });
+        }
     }
 
     for (const sockKey of Object.keys(bundle.socketPoses)) {
@@ -710,7 +1685,7 @@ export async function exportScreenKhrGlb(
     }
 
     return exportKhrGlb(root, specs, {
-        kolmoScreenVersion: 1,
+        kolmoScreenVersion: 2,
         screenArchetype: archetype,
     });
 }

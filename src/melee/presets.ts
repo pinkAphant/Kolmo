@@ -212,3 +212,19 @@ export function defaultOffHand(gripRadius = 0.02, yOffset = -0.1): HandGrip {
     },
   };
 }
+
+/**
+ * Resolves ergonomic 1H/2H primary and off-hand grip coordinates for a weapon preset or params,
+ * seating the chainsaw's off-hand on its front bail handle and sizing standard two-hand spacing to `gripLength`.
+ */
+export function defaultHandGripsForPreset(
+  presetOrParams: Pick<KolmoParams, 'kind' | 'gripRadius' | 'gripLength'> | MeleePreset,
+): { primaryHand: HandGrip; offHand: HandGrip } {
+  const p = 'params' in presetOrParams ? presetOrParams.params : presetOrParams;
+  const primaryHand = defaultPrimaryHand(p.gripRadius);
+  const offHand =
+    p.kind === 'chainsaw'
+      ? { ...defaultOffHand(p.gripRadius, 0.14), palm: [0, 0.14, 0.075] as [number, number, number] }
+      : defaultOffHand(p.gripRadius, -Math.min(0.11, p.gripLength * 0.42));
+  return { primaryHand, offHand };
+}

@@ -1,12 +1,9 @@
 import { createQuery, createWorld, relation, trait, type Entity, type World } from "koota";
-import { WorldProvider, useTrait, useWorld } from "koota/react";
 import type * as THREE from "three";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import type { KhrAssemblyHandle } from "@khr3/core/react";
 import type { KhrVehicleJointsHandle } from "@khr3/core/ecctrl";
-
-export { WorldProvider, useWorld };
 
 export type KolmoControlMode = "foot" | "car" | "flight";
 export type KolmoPerspectiveMode = "fps" | "tps";
@@ -275,10 +272,4 @@ export function commitActorSession(
     }
 }
 
-export function usePilotSession(actorId?: string): PilotSessionSnapshot {
-    const world = useWorld();
-    const actorEnt = actorId ? findActorById(world, actorId) : undefined;
-    const actorSnap = useTrait(actorEnt, ActorSessionTrait);
-    const worldSnap = useTrait(world, WorldSessionTrait);
-    return (actorId ? actorSnap : undefined) ?? worldSnap ?? DEFAULT_SESSION;
-}
+export { DEFAULT_SESSION as DEFAULT_PILOT_SESSION };

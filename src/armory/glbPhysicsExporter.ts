@@ -1602,7 +1602,7 @@ export async function buildAmmoLodsGlbBuffer(
   ensureHeadlessFileReader();
   const mats = createArmoryMaterials("parkerized", { useTrimTextures: false });
   const sides = ammoSpec?.radialSides ?? radialSides;
-  const payload = ammoSpec?.payload ?? "parabellum-9mm";
+  const payload = ammoSpec?.payload ?? "service-9mm";
   const calScale = ammoSpec?.caliberScale ?? 1.0;
   const lenScale = ammoSpec?.lengthScale ?? 1.0;
   const chain = buildAmmoLodChain(archetypeId, sides, ammoSpec);
@@ -1679,7 +1679,7 @@ export async function buildAmmoLodsGlbBuffer(
           ? 0.036
           : payload === "spire-556"
             ? 0.012
-            : payload === "acp-45"
+            : payload === "heavy-45"
               ? 0.021
               : 0.012;
   const massKg = Number((baseMass * calScale * calScale * lenScale).toFixed(4));
@@ -1691,7 +1691,7 @@ export async function buildAmmoLodsGlbBuffer(
           ? 0.02
           : payload === "hull-12ga"
             ? 0.01
-            : payload === "acp-45"
+            : payload === "heavy-45"
               ? 0.0062
               : 0.005) * calScale
     ).toFixed(4),

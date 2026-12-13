@@ -12,6 +12,7 @@ import {
   RoadRibbon,
   Settlement,
   Terrain,
+  Firearm,
   Toolgun,
   Vehicle,
   VehicleTrait,
@@ -311,6 +312,7 @@ export default function App() {
           quaternion={starter.carPose.quaternion}
         />
         <Actor ref={actorRef} view="tps" position={starter.actorPos} />
+        <Firearm />
         <Toolgun actorRef={actorRef} />
         <Hud />
       </Game>

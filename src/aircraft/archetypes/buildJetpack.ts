@@ -1,14 +1,14 @@
 import * as THREE from 'three';
-import type { ArchetypeGeometryResult, VehicleBuildContext } from '../cad/buildContext.ts';
-import { buildDeLavalBellNozzle } from '../cad/cadAeroParts.ts';
+import type { ArchetypeGeometryResult, VehicleBuildContext } from '../buildContext.ts';
+import { buildDeLavalBellNozzle } from '../aeroParts.ts';
 import {
   buildHullStationBulkhead,
   buildIndexedCraftHull,
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
-} from '../cad/cadHull.ts';
-import { buildChamferBox, qMm, revolveProfile, sweepTube } from '../cad/cadOps.ts';
+} from '../craftHull.ts';
+import { buildChamferBox, qMm, revolveProfile, sweepTube } from '../craftOps.ts';
 
 /**
  * Twin-Bell Vector Jetpack — 4-station interlocking dorsal carapace & avionics hood +

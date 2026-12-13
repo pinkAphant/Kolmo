@@ -8,7 +8,7 @@ import {
   countBufferGeometryTriangles,
   restoreUnclippedScene,
   type ScenePlaneClipReport,
-} from '../cad/clip.ts';
+} from '../cad/index.ts';
 import type { GlbDiagnosticReport, ImportedPart, MeleeVec3 } from './types.ts';
 
 const MAX_SIMPLIFY_VERTICES = 60_000;
@@ -26,6 +26,11 @@ export interface GlbTransform {
   scale: number;
 }
 
+export interface AlignedGlbTransformResult extends GlbTransform {
+  yRange: [number, number];
+  recommendedCutY: number;
+}
+
 export type GuillotineReport = ScenePlaneClipReport;
 
 export interface MeleeSiBoundsReport {
@@ -37,7 +42,11 @@ export interface MeleeSiBoundsReport {
   message: string;
 }
 
-export { clipGeometryBelowPlane, clipSceneBelowY };
+export {
+  clipGeometryBelowPlane,
+  clipSceneBelowY,
+  countBufferGeometryTriangles as countGeometryTriangles,
+};
 
 /**
  * Numeric SI metre Box3 gate for melee weapons (0.15 m – 2.20 m, zero visual 1m cube).
@@ -70,10 +79,6 @@ export function validateMeleeSiBounds(
   };
 }
 
-export function countGeometryTriangles(geometry: THREE.BufferGeometry): number {
-  return countBufferGeometryTriangles(geometry);
-}
-
 export function enumerateMeshes(root: THREE.Object3D): ImportedPart[] {
   const parts: ImportedPart[] = [];
   const box = new THREE.Box3();
@@ -89,7 +94,7 @@ export function enumerateMeshes(root: THREE.Object3D): ImportedPart[] {
     parts.push({
       id,
       name: object.name || `Mesh ${parts.length}`,
-      triangles: countGeometryTriangles(object.geometry),
+      triangles: countBufferGeometryTriangles(object.geometry),
       visible: object.visible,
       removed: false,
       isGrip: false,
@@ -119,7 +124,7 @@ export function cleanDegenerateTriangles(geometry: THREE.BufferGeometry): THREE.
     values: [] as number[],
   }));
   const index = geometry.index;
-  const triangleCount = countGeometryTriangles(geometry);
+  const triangleCount = countBufferGeometryTriangles(geometry);
   const a = new THREE.Vector3();
   const b = new THREE.Vector3();
   const c = new THREE.Vector3();
@@ -179,9 +184,9 @@ export function simplifyStaticScene(root: THREE.Object3D, ratio: number): Simpli
   root.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     const original = originalGeometry(object);
-    const before = countGeometryTriangles(original);
+    const before = countBufferGeometryTriangles(original);
     report.before += before;
-    report.after += countGeometryTriangles(object.geometry);
+    report.after += countBufferGeometryTriangles(object.geometry);
 
     if (object instanceof THREE.SkinnedMesh) {
       report.skipped.push(`${object.name || object.userData.khrPartId}: skinned mesh`);
@@ -202,7 +207,7 @@ export function simplifyStaticScene(root: THREE.Object3D, ratio: number): Simpli
     const simplified = modifier.modify(original, removeCount);
     const cleaned = cleanDegenerateTriangles(simplified);
     simplified.dispose();
-    const after = countGeometryTriangles(cleaned);
+    const after = countBufferGeometryTriangles(cleaned);
     if (after < 4 || after >= before) {
       cleaned.dispose();
       report.skipped.push(`${object.name || object.userData.khrPartId}: no safe reduction`);
@@ -215,7 +220,7 @@ export function simplifyStaticScene(root: THREE.Object3D, ratio: number): Simpli
 
   report.after = 0;
   root.traverse((object) => {
-    if (object instanceof THREE.Mesh) report.after += countGeometryTriangles(object.geometry);
+    if (object instanceof THREE.Mesh) report.after += countBufferGeometryTriangles(object.geometry);
   });
   return report;
 }
@@ -256,7 +261,7 @@ export function inspectImportedGlb(
   root.traverse((object) => {
     if (!(object instanceof THREE.Mesh)) return;
     meshCount++;
-    totalTriangles += countGeometryTriangles(object.geometry);
+    totalTriangles += countBufferGeometryTriangles(object.geometry);
     const mats = Array.isArray(object.material) ? object.material : [object.material];
     for (const mat of mats) {
       if (!mat) continue;
@@ -303,4 +308,62 @@ export function computeAlignedYRange(
   transform: GlbTransform,
 ): [number, number] {
   return computeAlignedSceneYRange(root, transform);
+}
+
+/**
+ * Computes an automatic uniform SI normalization scale when an imported weapon fails the SI length gate.
+ */
+export function computeAutoNormalizeScale(
+  diagnostics: Pick<GlbDiagnosticReport, 'siPassed' | 'lengthM'>,
+  targetLengthM = 0.9,
+): number {
+  if (diagnostics.siPassed || !(diagnostics.lengthM > 0)) return 1;
+  return Number((targetLengthM / diagnostics.lengthM).toFixed(3));
+}
+
+/**
+ * Computes the exact `{ offset, rotationDeg, scale, yRange, recommendedCutY }` wrapper transform
+ * that snaps an imported weapon's longest axis onto `+Y`, centers XZ at the palm origin,
+ * and seats its base at `-gripLength * 0.5`.
+ */
+export function computeAlignGlbToPlusYTransform(
+  root: THREE.Object3D,
+  diagnostics: GlbDiagnosticReport,
+  scale = computeAutoNormalizeScale(diagnostics),
+  gripLength = 0.22,
+): AlignedGlbTransformResult {
+  const rotationDeg: MeleeVec3 = [...diagnostics.recommendedRotationDeg];
+  const rotScaleMat = buildClipTransformMatrix({ offset: [0, 0, 0], rotationDeg, scale });
+  root.updateMatrixWorld(true);
+  const box = new THREE.Box3();
+  const mat = new THREE.Matrix4();
+  const pt = new THREE.Vector3();
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const geom = (obj.userData.khrOriginalGeometry as THREE.BufferGeometry | undefined) ?? obj.geometry;
+    const pos = geom.getAttribute('position');
+    if (!pos) return;
+    mat.multiplyMatrices(rotScaleMat, obj.matrixWorld);
+    for (let i = 0; i < pos.count; i++) {
+      pt.fromBufferAttribute(pos, i).applyMatrix4(mat);
+      box.expandByPoint(pt);
+    }
+  });
+  const center = new THREE.Vector3();
+  if (!box.isEmpty()) box.getCenter(center);
+  const targetMinY = -gripLength * 0.5;
+  const offset: MeleeVec3 = [
+    Number((-center.x).toFixed(4)),
+    Number((targetMinY - (box.isEmpty() ? 0 : box.min.y)).toFixed(4)),
+    Number((-center.z).toFixed(4)),
+  ];
+  const transform: GlbTransform = { offset, rotationDeg, scale };
+  const yRange = computeAlignedSceneYRange(root, transform);
+  return {
+    offset,
+    rotationDeg,
+    scale,
+    yRange,
+    recommendedCutY: Number((gripLength * 0.5).toFixed(3)),
+  };
 }

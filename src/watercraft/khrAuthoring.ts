@@ -17,7 +17,7 @@ import {
   type KhrSocketPose,
 } from "@khr3/core";
 import { validateSiScene } from "../gate.ts";
-import { snapMacroVec3, type Vec3 } from "./cad/index.ts";
+import { snapMacroVec3, type Vec3 } from "../cad/index.ts";
 import { equilibriumLocalWaterline } from "./vesselPhysics.ts";
 import { createVesselRig } from "./vessels/registry.ts";
 import type { VesselId, VesselLoadout, VesselPart, VesselRig } from "./vessels/types.ts";
@@ -74,7 +74,7 @@ function resolveCanonicalDriverSockets(rig: VesselRig): {
   return { seatPos, exitPos };
 }
 
-function makeExportStandardMaterial(source: THREE.Material, name: string): THREE.MeshStandardMaterial {
+export function makeExportStandardMaterial(source: THREE.Material, name: string): THREE.MeshStandardMaterial {
   const std = source as THREE.MeshStandardMaterial;
   const color = std.color instanceof THREE.Color ? std.color.clone() : new THREE.Color(0xd8dee0);
   const transparent = Boolean(std.transparent);

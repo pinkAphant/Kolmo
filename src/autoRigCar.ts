@@ -137,7 +137,7 @@ export interface RiggedVehicleGlbResult {
 }
 
 /**
- * Ingests ANY `.glb` binary (already-tagged KHR vehicle/assembly OR raw untagged Blender/Sketchfab/Tripo car mesh)
+ * Ingests ANY `.glb` binary (already-tagged KHR vehicle/assembly OR raw untagged external car mesh)
  * and returns both the `[1, 1, 1]` SI KHR `.glb` binary AND its validated `@khr3/core` `KhrAssetBundle`.
  */
 export async function rigPlayableVehicleGlb(

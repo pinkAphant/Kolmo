@@ -8,7 +8,7 @@ import {
   type Vec2,
   type Vec3,
   type VehicleMaterialPalette,
-} from '../cad/index.ts';
+} from '../carSurface.ts';
 import type { IndexedHull } from '../indexedHull.ts';
 import { r3, type VehicleBuildContext } from './buildContext.ts';
 import { VEHICLE_GAUGE } from '../vehicleSpecs.ts';

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applyBoxUVs, applyCadCreaseAttributes } from './ops.ts';
 
 const BAYER_4X4: readonly number[] = [
   0, 8, 2, 10,
@@ -112,7 +113,8 @@ export function getRgb555SurfaceTextures(): Rgb555SurfaceTextures {
     tex.generateMipmaps = true;
     tex.anisotropy = 8;
     tex.colorSpace = colorSpace;
-    tex.userData = { sharedCadTexture: true };
+    tex.userData = { sharedCadTexture: true, sharedCadCache: true };
+    tex.dispose = () => {};
     tex.needsUpdate = true;
     return tex;
   };
@@ -126,6 +128,10 @@ export function getRgb555SurfaceTextures(): Rgb555SurfaceTextures {
 }
 
 const patchedMaterials = new WeakSet<THREE.Material>();
+const cadShaderByMaterial = new WeakMap<
+  THREE.Material,
+  { uniforms: Record<string, { value: number }> }
+>();
 
 export interface Rgb555ShaderOptions {
   diffuseBands?: number;
@@ -133,11 +139,15 @@ export interface Rgb555ShaderOptions {
   ditherMix?: number;
   edgeInkStrength?: number;
   usePlankMap?: boolean;
+  /** Attach shared procedural RGB555 roughness & grain/plank textures when missing (default `true`). */
+  attachSurfaceTextures?: boolean;
+  /** Apply stepped multi-band diffuse quantization & subtle horizon rim bounce (default `true`). */
+  steppedDiffuse?: boolean;
 }
 
 /**
  * Extends MeshStandardMaterial / MeshPhysicalMaterial with:
- * 1) Stepped multi-band diffuse quantization + subtle horizon rim bounce
+ * 1) Optional stepped multi-band diffuse quantization + subtle horizon rim bounce
  * 2) Screen-space 1px RGB555 (5-bit 0..31 per channel) 4x4 Bayer ordered dithering
  * 3) Exact 1.0px fwidth() screen-space CAD panel-seam and crease ink borders
  */
@@ -148,15 +158,26 @@ export function attachRgb555CadShader<T extends THREE.MeshStandardMaterial | THR
   if (patchedMaterials.has(mat) || mat.transparent) return mat;
   patchedMaterials.add(mat);
 
-  const tex = getRgb555SurfaceTextures();
-  if (!mat.roughnessMap) mat.roughnessMap = tex.roughnessMap;
-  if (!mat.map) mat.map = options.usePlankMap ? tex.plankMap : tex.grainMap;
+  if (options.attachSurfaceTextures !== false) {
+    const tex = getRgb555SurfaceTextures();
+    if (!mat.roughnessMap) mat.roughnessMap = tex.roughnessMap;
+    if (!mat.map) mat.map = options.usePlankMap ? tex.plankMap : tex.grainMap;
+  }
 
+  const stepped = options.steppedDiffuse !== false;
   const bands = Math.max(3, Math.min(12, options.diffuseBands ?? 7));
-  const blend = THREE.MathUtils.clamp(options.diffuseBlend ?? 0.46, 0, 1);
+  const blend = stepped ? THREE.MathUtils.clamp(options.diffuseBlend ?? 0.46, 0, 1) : 0.0;
   const ditherMix = THREE.MathUtils.clamp(options.ditherMix ?? 0.72, 0, 1);
   const edgeStrength = THREE.MathUtils.clamp(options.edgeInkStrength ?? 0.82, 0, 1);
-  const sig = `cad-rgb555-v2:${bands}:${blend.toFixed(2)}:${ditherMix.toFixed(2)}:${edgeStrength.toFixed(2)}`;
+  const rimBounce = stepped ? 1.0 : 0.0;
+  const sig = `cad-rgb555-v3:${bands}:${stepped ? 1 : 0}`;
+
+  mat.userData.cadBaseEdgeInk = edgeStrength;
+  mat.userData.cadBaseDitherMix = ditherMix;
+  mat.userData.cadBaseDiffuseBlend = blend;
+  mat.userData.cadEdgeInk = edgeStrength;
+  mat.userData.cadDitherMix = ditherMix;
+  mat.userData.cadDiffuseBlend = blend;
 
   const prevCompile = mat.onBeforeCompile;
   const prevCacheKey = mat.customProgramCacheKey;
@@ -164,9 +185,13 @@ export function attachRgb555CadShader<T extends THREE.MeshStandardMaterial | THR
   mat.onBeforeCompile = (shader, renderer) => {
     prevCompile.call(mat, shader, renderer);
     shader.uniforms.uCadBands = { value: bands };
-    shader.uniforms.uCadBlend = { value: blend };
-    shader.uniforms.uCadDitherMix = { value: ditherMix };
-    shader.uniforms.uCadEdgeInk = { value: edgeStrength };
+    shader.uniforms.uCadBlend = { value: Number(mat.userData.cadDiffuseBlend ?? blend) };
+    shader.uniforms.uCadDitherMix = { value: Number(mat.userData.cadDitherMix ?? ditherMix) };
+    shader.uniforms.uCadEdgeInk = { value: Number(mat.userData.cadEdgeInk ?? edgeStrength) };
+    shader.uniforms.uCadRimBounce = { value: rimBounce };
+    cadShaderByMaterial.set(mat, {
+      uniforms: shader.uniforms as unknown as Record<string, { value: number }>,
+    });
 
     shader.vertexShader = shader.vertexShader
       .replace(
@@ -192,6 +217,7 @@ uniform float uCadBands;
 uniform float uCadBlend;
 uniform float uCadDitherMix;
 uniform float uCadEdgeInk;
+uniform float uCadRimBounce;
 varying vec3 vCadBary;
 varying vec3 vCadEdge;
 float cadBayer4x4( vec2 fc ) {
@@ -221,31 +247,38 @@ float cadBayer4x4( vec2 fc ) {
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
 {
-  float cadLuma = dot( reflectedLight.directDiffuse, vec3( 0.2126, 0.7152, 0.0722 ) );
-  if ( cadLuma > 1e-5 ) {
-    float cL = clamp( cadLuma, 0.0, 1.45 );
-    float stepped = floor( cL * uCadBands + 0.5 ) / uCadBands;
-    float qL = mix( cadLuma, stepped, uCadBlend );
-    reflectedLight.directDiffuse *= ( qL / cadLuma );
+  if ( uCadBlend > 0.001 ) {
+    float cadLuma = dot( reflectedLight.directDiffuse, vec3( 0.2126, 0.7152, 0.0722 ) );
+    if ( cadLuma > 1e-5 ) {
+      float cL = clamp( cadLuma, 0.0, 1.45 );
+      float stepped = floor( cL * uCadBands + 0.5 ) / uCadBands;
+      float qL = mix( cadLuma, stepped, uCadBlend );
+      reflectedLight.directDiffuse *= ( qL / cadLuma );
+    }
   }
-  #ifdef FLAT_SHADED
-    vec3 cadN = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
-  #else
-    vec3 cadN = normalize( vNormal );
-  #endif
-  vec3 cadV = normalize( vViewPosition );
-  float cadRim = pow( 1.0 - clamp( abs( dot( cadN, cadV ) ), 0.0, 1.0 ), 2.5 ) * 0.055;
-  vec3 seaBounce = mix( vec3( 0.16, 0.44, 0.52 ), vec3( 0.42, 0.80, 0.88 ), clamp( cadLuma, 0.0, 1.0 ) );
-  reflectedLight.indirectDiffuse += seaBounce * cadRim;
+  if ( uCadRimBounce > 0.001 ) {
+    float cadLuma = dot( reflectedLight.directDiffuse, vec3( 0.2126, 0.7152, 0.0722 ) );
+    #ifdef FLAT_SHADED
+      vec3 cadN = normalize( cross( dFdx( vViewPosition ), dFdy( vViewPosition ) ) );
+    #else
+      vec3 cadN = normalize( vNormal );
+    #endif
+    vec3 cadV = normalize( vViewPosition );
+    float cadRim = pow( 1.0 - clamp( abs( dot( cadN, cadV ) ), 0.0, 1.0 ), 2.5 ) * 0.055;
+    vec3 seaBounce = mix( vec3( 0.16, 0.44, 0.52 ), vec3( 0.42, 0.80, 0.88 ), clamp( cadLuma, 0.0, 1.0 ) );
+    reflectedLight.indirectDiffuse += seaBounce * cadRim * uCadRimBounce;
+  }
 }`,
       )
       .replace(
         '#include <dithering_fragment>',
         `#include <dithering_fragment>
 {
-  float bayer = cadBayer4x4( gl_FragCoord.xy );
-  vec3 q555 = floor( clamp( gl_FragColor.rgb, 0.0, 1.0 ) * 31.0 + bayer * 0.78 + 0.5 ) / 31.0;
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, clamp( q555, 0.0, 1.0 ), uCadDitherMix );
+  if ( uCadDitherMix > 0.001 ) {
+    float bayer = cadBayer4x4( gl_FragCoord.xy );
+    vec3 q555 = floor( clamp( gl_FragColor.rgb, 0.0, 1.0 ) * 31.0 + bayer * 0.78 + 0.5 ) / 31.0;
+    gl_FragColor.rgb = mix( gl_FragColor.rgb, clamp( q555, 0.0, 1.0 ), uCadDitherMix );
+  }
 
   float hasBary = step( 0.001, vCadBary.x + vCadBary.y + vCadBary.z );
   vec3 dBary = max( fwidth( vCadBary ), vec3( 1e-5 ) );
@@ -265,6 +298,84 @@ float cadBayer4x4( vec2 fc ) {
   };
   mat.needsUpdate = true;
   return mat;
+}
+
+/**
+ * Updates live RGB555 Bayer dither, diffuse stepping, and 1.0px `fwidth()` CAD crease
+ * shader uniforms across every patched material under `root` without recompiling programs.
+ */
+export function syncRgb555DitherStyle(root: THREE.Object3D, enabled: boolean): void {
+  const seen = new Set<THREE.Material>();
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      if (!m || seen.has(m)) continue;
+      seen.add(m);
+      if (!(m instanceof THREE.MeshStandardMaterial) || m.transparent) continue;
+      if (m.userData.cadBaseEdgeInk === undefined) continue;
+      const baseEdge = Number(m.userData.cadBaseEdgeInk ?? 0.34);
+      const baseDither = Number(m.userData.cadBaseDitherMix ?? 0.72);
+      const baseBlend = Number(m.userData.cadBaseDiffuseBlend ?? 0.46);
+
+      const nextEdge = enabled ? Math.max(baseEdge, 0.62) : baseEdge * 0.4;
+      const nextDither = enabled ? Math.max(baseDither, 0.85) : 0.0;
+      const nextBlend = enabled ? Math.max(baseBlend, 0.32) : 0.0;
+
+      m.userData.cadEdgeInk = nextEdge;
+      m.userData.cadDitherMix = nextDither;
+      m.userData.cadDiffuseBlend = nextBlend;
+
+      const entry = cadShaderByMaterial.get(m);
+      if (entry?.uniforms) {
+        if (entry.uniforms.uCadEdgeInk) entry.uniforms.uCadEdgeInk.value = nextEdge;
+        if (entry.uniforms.uCadDitherMix) entry.uniforms.uCadDitherMix.value = nextDither;
+        if (entry.uniforms.uCadBlend) entry.uniforms.uCadBlend.value = nextBlend;
+      }
+    }
+  });
+}
+
+/**
+ * Applies the RGB555 Bayer dither + 1.0px CAD crease shader across an imported or GLB-reloaded scene tree,
+ * populating `_cadBary` / `_cadEdge` crease attributes on any mesh lacking them.
+ */
+export function applyRgb555ShaderToScene(root: THREE.Object3D, boostDither = false): void {
+  const seenGeos = new Set<THREE.BufferGeometry>();
+  const seenMats = new Set<THREE.Material>();
+  const { grainMap, roughnessMap } = getRgb555SurfaceTextures();
+
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    const geo = obj.geometry;
+    if (geo instanceof THREE.BufferGeometry && !seenGeos.has(geo)) {
+      seenGeos.add(geo);
+      if (!geo.attributes._cadBary || !geo.attributes._cadEdge) {
+        if (!geo.attributes.uv) applyBoxUVs(geo, 0.55);
+        obj.geometry = applyCadCreaseAttributes(geo, 23);
+        seenGeos.add(obj.geometry);
+      }
+    }
+    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+    for (const m of mats) {
+      if (!m || seenMats.has(m)) continue;
+      seenMats.add(m);
+      if (m instanceof THREE.MeshStandardMaterial && !m.transparent) {
+        if (!m.map && !m.roughnessMap && m.emissiveIntensity <= 0.01 && m.metalness < 0.8 && !m.vertexColors) {
+          m.map = grainMap;
+          m.roughnessMap = roughnessMap;
+        }
+        attachRgb555CadShader(m, {
+          attachSurfaceTextures: false,
+          edgeInkStrength: boostDither ? 0.62 : 0.3,
+          ditherMix: boostDither ? 0.85 : 0.0,
+          diffuseBlend: boostDither ? 0.32 : 0.0,
+        });
+        m.needsUpdate = true;
+      }
+    }
+  });
+  syncRgb555DitherStyle(root, boostDither);
 }
 
 export interface CadMaterialConfig {

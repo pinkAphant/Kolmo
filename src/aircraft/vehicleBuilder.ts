@@ -11,12 +11,12 @@ import {
   type VehicleArchetypeId,
   type VehicleLoadout,
 } from './vehicleSpecs.ts';
-import { computeCompositeMass, disposeObjectTree, type PartMassItem } from './massInertia.ts';
-import { buildWheelPuckGroup } from './wheelMaker.ts';
+import { computeCompositeMass, disposeObjectTree, type PartMassItem } from '../cad/index.ts';
+import { buildWheelPuckGroup } from '../cad/index.ts';
 import { qMm } from './cadLoft.ts';
-import { applyRgb555ShaderToScene, createCraftMaterials } from './cad/cadMaterials.ts';
-import { beginHullAudit, endHullAudit, type IndexedCraftHull } from './cad/cadHull.ts';
-import type { VehicleBuildContext } from './cad/buildContext.ts';
+import { applyRgb555ShaderToScene, createCraftMaterials } from './craftMaterials.ts';
+import { beginHullAudit, endHullAudit, type IndexedCraftHull } from './craftHull.ts';
+import type { VehicleBuildContext } from './buildContext.ts';
 import { buildHelicopterArchetype } from './archetypes/buildHelicopter.ts';
 import { buildQuadDroneArchetype } from './archetypes/buildQuadDrone.ts';
 import { buildPropPlaneArchetype } from './archetypes/buildPropPlane.ts';

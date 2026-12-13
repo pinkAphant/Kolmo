@@ -9,5 +9,8 @@
 **/*.log
 **/*.local
 templates/**/dist/
+templates/**/package-lock.json
+templates/**/*.test.ts
+templates/**/*.test.tsx
 templates/**/.env
 templates/**/.env.*

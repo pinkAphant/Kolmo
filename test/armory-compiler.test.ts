@@ -87,8 +87,8 @@ test("all 7 weapon archetypes build cleanly via buildWeaponRig with SI Box3 boun
     mats.dispose();
   }
 
-  // Verify SMG chassis variants (mac-ingram & thompson-1928) also build valid SI geometry
-  for (const smgChassis of ["mp5-roller", "mac-ingram", "thompson-1928"] as const) {
+  // Verify SMG chassis variants (compact-smg & drum-smg) also build valid SI geometry
+  for (const smgChassis of ["roller-smg", "compact-smg", "drum-smg"] as const) {
     const rig = buildWeaponRig("smg", { ...DEFAULT_LOADOUT, smgChassis });
     const si = validateWeaponSiBounds(rig.root, 0.15, 1.6);
     assert.equal(si.passed, true, `smg (${smgChassis}) failed SI gate: ${si.message}`);

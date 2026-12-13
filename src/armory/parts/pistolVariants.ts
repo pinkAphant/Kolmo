@@ -1,9 +1,11 @@
 import * as THREE from "three";
+import { makeSocket } from "../../cad/index.ts";
 import type { ModularLoadout, PistolChassisId } from "../physicsSchema.ts";
 import type { ArmoryMaterials } from "../materials.ts";
 import {
   buildHelicalSpringZ,
   buildHollowTubeZ,
+  buildMachinedBlock,
   extrudeFrontProfile,
   extrudeSideProfile,
   mergeClean,
@@ -153,22 +155,17 @@ export function buildPistolVariantAssembly(
   } else {
     ctx.opticMountGroup.position.set(0, railY, railZ);
     const dovetailPlate = new THREE.Mesh(
-      projectPrimitive(
-        new THREE.BoxGeometry(0.015, 0.0026, 0.014).translate(
-          0,
-          barrelY + 0.0135 + 0.0013 - railY,
-          -0.048 - railZ,
-        ),
-        3,
+      buildMachinedBlock(0.015, 0.0026, 0.014, 0.0003, 3).translate(
+        0,
+        barrelY + 0.0135 + 0.0013 - railY,
+        -0.048 - railZ,
       ),
       mats.machinedRail,
     );
     dovetailPlate.name = "Pistol_RearOpticDovetailCover";
     ctx.opticMountGroup.add(dovetailPlate);
 
-    const adsEye = new THREE.Object3D();
-    adsEye.name = "Socket_AdsEye";
-    adsEye.position.set(0, barrelY + 0.0135 + 0.0023 - railY, -0.15 - railZ);
+    const adsEye = makeSocket("Socket_AdsEye", [0, barrelY + 0.0135 + 0.0023 - railY, -0.15 - railZ]);
     ctx.opticMountGroup.add(adsEye);
 
     ctx.receiverNode.add(ctx.opticMountGroup);
@@ -204,12 +201,12 @@ export function buildPistolVariantAssembly(
       [],
       isHandcannon ? 3 : 2,
     ).translate(wallCenterX, 0, 0),
-    new THREE.BoxGeometry(innerWallX * 2, -0.0045 - dustFloorBotY, dustFloorLenZ).translate(
+    buildMachinedBlock(innerWallX * 2, -0.0045 - dustFloorBotY, dustFloorLenZ, 0.0004, isHandcannon ? 3 : 2).translate(
       0,
       (-0.0045 + dustFloorBotY) * 0.5,
       0.042 + dustFloorLenZ * 0.5,
     ),
-    new THREE.BoxGeometry(innerWallX * 2, 0.0095 - dustFloorBotY, 0.005).translate(
+    buildMachinedBlock(innerWallX * 2, 0.0095 - dustFloorBotY, 0.005, 0.0004, isHandcannon ? 3 : 2).translate(
       0,
       (0.0095 + dustFloorBotY) * 0.5,
       frameFrontZ - 0.0025,
@@ -385,7 +382,7 @@ export function buildPistolVariantAssembly(
       [],
       3,
     ).translate(0, 0, -0.009),
-    new THREE.BoxGeometry(halfW - innerW, 0.006, 0.042).translate(
+    buildMachinedBlock(halfW - innerW, 0.006, 0.042, 0.0004, 3).translate(
       -(innerW + halfW) * 0.5,
       botY + 0.003,
       -0.009,
@@ -408,8 +405,8 @@ export function buildPistolVariantAssembly(
       [],
       3,
     ).translate(0, 0, -0.104),
-    new THREE.BoxGeometry(0.004, 0.0046, 0.008).translate(-0.0056, topY + 0.0023, -0.095),
-    new THREE.BoxGeometry(0.004, 0.0046, 0.008).translate(0.0056, topY + 0.0023, -0.095),
+    buildMachinedBlock(0.004, 0.0046, 0.008, 0.0004, 3).translate(-0.0056, topY + 0.0023, -0.095),
+    buildMachinedBlock(0.004, 0.0046, 0.008, 0.0004, 3).translate(0.0056, topY + 0.0023, -0.095),
   ];
 
   if (!isHandcannon) {
@@ -420,11 +417,11 @@ export function buildPistolVariantAssembly(
         0,
         [
           { kind: "circle", cx: 0, cy: 0.0, r: 0.0074, segments: 12 },
-          { kind: "circle", cx: 0, cy: -0.011, r: 0.0028, segments: 8 },
+          { kind: "circle", cx: 0, cy: -0.0102, r: 0.0024, segments: 8 },
         ],
         3,
       ).translate(0, 0, muzzleBushingCenterZ),
-      new THREE.BoxGeometry(0.003, 0.0046, 0.01).translate(
+      buildMachinedBlock(0.003, 0.0046, 0.01, 0.0003, 3).translate(
         0,
         topY + 0.0023,
         0.012 + frontSpan - 0.006,

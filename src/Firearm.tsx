@@ -86,7 +86,7 @@ interface DrivenSlideJoint {
 
 function MountedFirearm({
     enabled = true,
-    onFoot = false,
+    onFoot = true,
     bundle,
 }: Omit<FirearmProps, "src" | "bundle"> & { readonly bundle: KhrAssetBundle }): React.JSX.Element {
     const world = useWorld();
@@ -109,7 +109,8 @@ function MountedFirearm({
     const footSlotAllowsFirearm = handheldSlot ? handheldSlot.active === "firearm" : true;
     const equipped =
         enabled &&
-        (session.mode !== "foot" || (onFoot && session.perspective === "fps" && footSlotAllowsFirearm));
+        session.perspective === "fps" &&
+        (session.mode !== "foot" || (onFoot && footSlotAllowsFirearm));
     const equippedRef = useRef(equipped);
     equippedRef.current = equipped;
 

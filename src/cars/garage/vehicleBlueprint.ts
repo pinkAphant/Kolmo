@@ -250,7 +250,7 @@ export const GENE_PAINT_PALETTE: readonly GenePaintPaletteSlot[] = [
   { finish: 'matte-primer', bodyColorHex: '#7a808a', label: 'Matte Primer' },
   { finish: 'kolmo-flat', bodyColorHex: '#c63a2b', label: 'Kolmo Red' },
   { finish: 'factory-gloss', bodyColorHex: '#2563eb', label: 'Gloss Blue' },
-  { finish: 'factory-gloss', bodyColorHex: '#d8c3a5', label: 'Beige Hyper' },
+  { finish: 'factory-gloss', bodyColorHex: '#d8c3a5', label: 'Sand Hyper' },
   { finish: 'factory-gloss', bodyColorHex: '#14532d', label: 'Racing Green' },
   { finish: 'factory-gloss', bodyColorHex: '#f59e0b', label: 'Signal Amber' },
   { finish: 'kolmo-flat', bodyColorHex: '#ea580c', label: 'Baja Orange' },
@@ -454,7 +454,7 @@ export function formatKolmogorovGene(gene: number): string {
 //   bit  0     (1b): archetype    (0 = pickup, 1 = sedan)
 //   bit  1     (1b): drivetrain   (0 = rwd, 1 = awd + dualExhaust)
 //   bits 2..3  (2b): stanceClass  (0 = steelie stock, 1 = five-spoke street, 2 = turbofan aero, 3 = beadlock baja)
-//   bits 4..6  (3b): paintIdx3    (0..7: Harlequin, Primer, Kolmo Red, Gloss Blue, Beige Hyper, Racing Green, Amber, Baja Orange)
+//   bits 4..6  (3b): paintIdx3    (0..7: Harlequin, Primer, Kolmo Red, Gloss Blue, Sand Hyper, Racing Green, Amber, Baja Orange)
 //   bit  7     (1b): boostPack    (0 = N/A, 1 = 6DOF Thrusters)
 const BYTE_STANCE_PRESETS: readonly {
   lenBits: number;
@@ -647,8 +647,8 @@ export const CAR_RECIPE_PRESETS: Record<string, { label: string; recipe: CarReci
       mirrorStyle: 'aero',
     },
   },
-  'beige-bugatti': {
-    label: 'Beige Hyper',
+  'sand-hypercar': {
+    label: 'Sand Hypercar',
     recipe: {
       archetype: 'car-2door-trunk',
       finish: 'factory-gloss',
@@ -726,8 +726,8 @@ export const CAR_RECIPE_PRESETS: Record<string, { label: string; recipe: CarReci
       wheelSides: 10,
     },
   },
-  'ae86-coupe': {
-    label: '86 Touge',
+  'drift-coupe': {
+    label: 'Drift Coupe',
     recipe: {
       archetype: 'car-2door-trunk',
       finish: 'kolmo-flat',

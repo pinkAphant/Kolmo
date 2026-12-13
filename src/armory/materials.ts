@@ -1,5 +1,11 @@
 import * as THREE from "three";
+import {
+  disposeObjectTree,
+  isSharedCachedTexture,
+} from "../cad/index.ts";
 import type { AmmoPayloadId, FinishPresetId, UvInspectMode } from "./physicsSchema.ts";
+
+export { disposeObjectTree };
 
 export interface TrimSheetAtlasBundle {
   readonly width: number;
@@ -108,7 +114,8 @@ export function collectObject3DTextures(
 
 /**
  * Disposes all unique geometries, materials, and textures owned by an `Object3D` subtree.
- * Supports `skipTextures` / `skipMaterials` sets when ownership of shared maps has transferred.
+ * Uses shared `src/cad/disposeObjectTree` when no custom skip sets are needed, and respects
+ * `skipTextures` / `skipMaterials` + shared CAD texture caches when ownership has transferred.
  */
 export function disposeObject3DResources(
   root: THREE.Object3D,
@@ -137,10 +144,23 @@ export function disposeObject3DResources(
     }
   });
 
+  if (!opts?.skipTextures && !opts?.skipMaterials) {
+    let disposedTexCount = 0;
+    texs.forEach((t) => {
+      if (!isSharedCachedTexture(t)) disposedTexCount += 1;
+    });
+    disposeObjectTree(root, { disposeTextures: true });
+    return {
+      geometries: geos.size,
+      materials: mats.size,
+      textures: disposedTexCount,
+    };
+  }
+
   geos.forEach((g) => g.dispose());
   let disposedTexCount = 0;
   texs.forEach((t) => {
-    if (!opts?.skipTextures?.has(t)) {
+    if (!opts?.skipTextures?.has(t) && !isSharedCachedTexture(t)) {
       t.dispose();
       disposedTexCount += 1;
     }

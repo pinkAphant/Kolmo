@@ -441,7 +441,7 @@ function SpeedwayTimingStrip() {
 export default function App() {
   const actorRef = useRef<EcctrlHandle>(null);
   const starterCar = useKolmogorovRecipeBundle("group-b-rally");
-  const rivalCar1 = useKolmogorovRecipeBundle("ae86-coupe", { tuneByte: 0x3b });
+  const rivalCar1 = useKolmogorovRecipeBundle("drift-coupe", { tuneByte: 0x3b });
   const rivalCar2 = useKolmogorovCarBundle(3 * GENE_WORD + 0x4e81c2b9, { tuneByte: 0x74 });
   const rivalCar3 = useKolmogorovRecipeBundle("baja-trophy", { tuneByte: 0xc2 });
   const vehicleRefs = useRef<Array<EcctrlVehicleHandle | null>>([null, null, null, null]);

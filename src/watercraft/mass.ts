@@ -1,5 +1,5 @@
 import type { MassItem, MassProperties } from "./vessels/types.ts";
-import type { Vec3 } from "./cad/index.ts";
+import type { Vec3 } from "../cad/index.ts";
 
 export function compositeMassProperties(items: readonly MassItem[]): MassProperties {
     if (

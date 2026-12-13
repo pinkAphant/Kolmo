@@ -1,10 +1,8 @@
 import * as THREE from "three";
-import { ConvexGeometry } from "three/addons/geometries/ConvexGeometry.js";
 import {
-  analyzeGeometry,
   buildLoftedSolid,
-  buildQuadShellGeometry,
-  buildSharedShellOffsetMap,
+  buildLatticeQuadShellGeometry as buildQuadShellGeometry,
+  buildLatticeShellOffsetMap as buildSharedShellOffsetMap,
   makeSweptTube,
   snapMacroScalar,
   snapMacroVec3,
@@ -13,9 +11,10 @@ import {
   type ShellFace,
   type Vec2,
   type Vec3,
-} from "../cad/index.ts";
+} from "../../cad/index.ts";
 import type { VesselAssembly } from "./assembly.ts";
 import type { VesselMaterials } from "./materials.ts";
+import { convexCell } from "./primitives.ts";
 import type { DisplacementCell } from "./types.ts";
 
 export interface HullStation {
@@ -271,11 +270,7 @@ function segmentZone(segIndex: number): HullPieceZone {
 }
 
 function computeConvexDisplacement(id: string, vertices: Vec3[]): DisplacementCell {
-  const snapped = vertices.map(snapMacroVec3);
-  const convex = new ConvexGeometry(snapped.map((point) => new THREE.Vector3(...point)));
-  const volume = Math.abs(analyzeGeometry(convex).signedVolume);
-  convex.dispose();
-  return { id, vertices: snapped, volume };
+  return convexCell(id, vertices.map(snapMacroVec3));
 }
 
 export function buildHullLoft({

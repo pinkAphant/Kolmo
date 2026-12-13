@@ -1,11 +1,25 @@
 import * as THREE from 'three';
-import type { MassSummary } from './vehicleSpecs.ts';
 
 export interface PartMassItem {
   massKg: number;
   center: [number, number, number];
   articulated?: boolean;
   name?: string;
+}
+
+export interface MassSummary {
+  totalMassKg: number;
+  chassisMassKg: number;
+  centerOfMass: [number, number, number];
+  /** Explicit design-constraint adjustments applied to requested part masses. */
+  clampWarnings?: string[];
+}
+
+export interface ChassisColliderBox {
+  name: string;
+  size: [number, number, number];
+  center: [number, number, number];
+  rotation?: [number, number, number];
 }
 
 export interface MeshMassProperties {
@@ -24,37 +38,16 @@ export interface MassIntegrationOptions {
   densityKgPerM3?: number;
 }
 
-
-export function disposeObjectTree(obj: THREE.Object3D | null): void {
-  if (!obj) return;
-  const geometries = new Set<THREE.BufferGeometry>();
-  const materials = new Set<THREE.Material>();
-  const textures = new Set<THREE.Texture>();
-  const collectTex = (val: unknown): void => {
-    if (val instanceof THREE.Texture) textures.add(val);
-    else if (Array.isArray(val)) val.forEach(collectTex);
-    else if (val && typeof val === 'object' && 'value' in val) collectTex((val as { value: unknown }).value);
-  };
-  obj.traverse((child) => {
-    const renderable = child as THREE.Mesh;
-    if (renderable.geometry instanceof THREE.BufferGeometry) geometries.add(renderable.geometry);
-    const childMaterials = Array.isArray(renderable.material) ? renderable.material : [renderable.material];
-    for (const material of childMaterials) {
-      if (!(material instanceof THREE.Material)) continue;
-      materials.add(material);
-      for (const value of Object.values(material)) collectTex(value);
-      if ('uniforms' in material && material.uniforms && typeof material.uniforms === 'object') {
-        for (const u of Object.values(material.uniforms as Record<string, unknown>)) collectTex(u);
-      }
-    }
-  });
-  textures.forEach((texture) => {
-    if (texture.userData?.sharedWheelCache === true || texture.userData?.sharedCadCache === true) return;
-    texture.dispose();
-  });
-  materials.forEach((material) => material.dispose());
-  geometries.forEach((geometry) => geometry.dispose());
+export interface MeasuredMeshMassProperties {
+  center: [number, number, number];
+  closed: boolean;
+  volumeM3: number;
+  surfaceAreaM2: number;
+  /** Geometric mass weight at unit density, including open-shell thickness. */
+  massWeightM3: number;
 }
+
+const MIN_COLLIDER_EXTENT_M = 1e-4;
 
 export function computeCompositeMass(parts: readonly PartMassItem[]): MassSummary {
   if (parts.length === 0) throw new Error('computeCompositeMass: vehicle has no mass parts');
@@ -83,9 +76,9 @@ export function computeCompositeMass(parts: readonly PartMassItem[]): MassSummar
 
   const center: [number, number, number] = [0, 0, 0];
   for (const part of bodyParts) {
-    for (let axis = 0; axis < 3; axis++) center[axis] += part.massKg * part.center[axis];
+    for (let axis = 0; axis < 3; axis++) center[axis]! += part.massKg * part.center[axis]!;
   }
-  for (let axis = 0; axis < 3; axis++) center[axis] /= bodyMass;
+  for (let axis = 0; axis < 3; axis++) center[axis]! /= bodyMass;
 
   return {
     totalMassKg: totalMass,
@@ -125,7 +118,7 @@ function isClosedTriangleMesh(geometry: THREE.BufferGeometry): boolean {
 
   for (let i = 0; i < count; i += 3) {
     if (ids[i] === ids[i + 1] || ids[i] === ids[i + 2] || ids[i + 1] === ids[i + 2]) continue;
-    for (const [a, b] of [[ids[i], ids[i + 1]], [ids[i + 1], ids[i + 2]], [ids[i + 2], ids[i]]]) {
+    for (const [a, b] of [[ids[i]!, ids[i + 1]!], [ids[i + 1]!, ids[i + 2]!], [ids[i + 2]!, ids[i]!]] as const) {
       const key = a < b ? `${a}:${b}` : `${b}:${a}`;
       const use = edgeUse.get(key) ?? { count: 0, directionSum: 0 };
       use.count++;
@@ -133,7 +126,7 @@ function isClosedTriangleMesh(geometry: THREE.BufferGeometry): boolean {
       edgeUse.set(key, use);
     }
   }
-  return edgeUse.size > 0 && Array.from(edgeUse.values()).every(({ count, directionSum }) => count === 2 && directionSum === 0);
+  return edgeUse.size > 0 && Array.from(edgeUse.values()).every(({ count: c, directionSum }) => c === 2 && directionSum === 0);
 }
 
 /**
@@ -144,7 +137,7 @@ function isClosedTriangleMesh(geometry: THREE.BufferGeometry): boolean {
 export function integrateObjectMassProperties(
   obj: THREE.Object3D,
   root: THREE.Object3D,
-  options: MassIntegrationOptions = {}
+  options: MassIntegrationOptions = {},
 ): MeshMassProperties | null {
   const shellThicknessM = options.shellThicknessM ?? 0.02;
   const densityKgPerM3 = options.densityKgPerM3 ?? 1;
@@ -158,8 +151,12 @@ export function integrateObjectMassProperties(
   root.updateWorldMatrix(true, true);
   const invRoot = root.matrixWorld.clone().invert();
   const relative = new THREE.Matrix4();
-  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
-  const ab = new THREE.Vector3(), ac = new THREE.Vector3(), cross = new THREE.Vector3();
+  const a = new THREE.Vector3(),
+    b = new THREE.Vector3(),
+    c = new THREE.Vector3();
+  const ab = new THREE.Vector3(),
+    ac = new THREE.Vector3(),
+    cross = new THREE.Vector3();
 
   let integratedMass = 0;
   let volumeM3 = 0;
@@ -188,8 +185,14 @@ export function integrateObjectMassProperties(
       const ib = index ? index.getX(i + 1) : i + 1;
       const ic = index ? index.getX(i + 2) : i + 2;
       for (const vertexIndex of [ia, ib, ic]) {
-        if (!Number.isFinite(position.getX(vertexIndex)) || !Number.isFinite(position.getY(vertexIndex)) || !Number.isFinite(position.getZ(vertexIndex))) {
-          throw new Error(`integrateObjectMassProperties: mesh "${child.name || child.uuid}" has a non-finite vertex at index ${vertexIndex}`);
+        if (
+          !Number.isFinite(position.getX(vertexIndex)) ||
+          !Number.isFinite(position.getY(vertexIndex)) ||
+          !Number.isFinite(position.getZ(vertexIndex))
+        ) {
+          throw new Error(
+            `integrateObjectMassProperties: mesh "${child.name || child.uuid}" has a non-finite vertex at index ${vertexIndex}`,
+          );
         }
       }
       a.fromBufferAttribute(position, ia).applyMatrix4(relative);
@@ -199,26 +202,24 @@ export function integrateObjectMassProperties(
       cross.crossVectors(b, c);
       const tetra6 = a.dot(cross);
       signedVolume6 += tetra6;
-      volumeMoment.x += tetra6 * (a.x + b.x + c.x) / 4;
-      volumeMoment.y += tetra6 * (a.y + b.y + c.y) / 4;
-      volumeMoment.z += tetra6 * (a.z + b.z + c.z) / 4;
+      volumeMoment.x += (tetra6 * (a.x + b.x + c.x)) / 4;
+      volumeMoment.y += (tetra6 * (a.y + b.y + c.y)) / 4;
+      volumeMoment.z += (tetra6 * (a.z + b.z + c.z)) / 4;
 
       ab.subVectors(b, a);
       ac.subVectors(c, a);
       cross.crossVectors(ab, ac);
       const triangleArea = cross.length() * 0.5;
       area += triangleArea;
-      areaMoment.x += triangleArea * (a.x + b.x + c.x) / 3;
-      areaMoment.y += triangleArea * (a.y + b.y + c.y) / 3;
-      areaMoment.z += triangleArea * (a.z + b.z + c.z) / 3;
+      areaMoment.x += (triangleArea * (a.x + b.x + c.x)) / 3;
+      areaMoment.y += (triangleArea * (a.y + b.y + c.y)) / 3;
+      areaMoment.z += (triangleArea * (a.z + b.z + c.z)) / 3;
     }
 
     signedVolume = signedVolume6 / 6;
     areaM2 += area;
     const useSolid = closed && Math.abs(signedVolume) > 1e-12;
-    const meshMass = useSolid
-      ? Math.abs(signedVolume) * densityKgPerM3
-      : area * shellThicknessM * densityKgPerM3;
+    const meshMass = useSolid ? Math.abs(signedVolume) * densityKgPerM3 : area * shellThicknessM * densityKgPerM3;
     if (!Number.isFinite(meshMass) || meshMass <= 1e-12) return;
 
     if (useSolid) {
@@ -246,20 +247,11 @@ export function integrateObjectMassProperties(
   };
 }
 
-export interface MeasuredMeshMassProperties {
-  center: [number, number, number];
-  closed: boolean;
-  volumeM3: number;
-  surfaceAreaM2: number;
-  /** Geometric mass weight at unit density, including open-shell thickness. */
-  massWeightM3: number;
-}
-
 /** Single-call measurement API used by assembly checks and numerical tests. */
 export function measureMeshMassProperties(
   obj: THREE.Object3D,
   root: THREE.Object3D,
-  shellThicknessM = 0.02
+  shellThicknessM = 0.02,
 ): MeasuredMeshMassProperties | null {
   const measured = integrateObjectMassProperties(obj, root, { shellThicknessM });
   if (!measured) return null;
@@ -275,4 +267,67 @@ export function measureMeshMassProperties(
 /** Center of one assigned mass bucket in `root` local space. */
 export function volumeCentroid(obj: THREE.Object3D, root: THREE.Object3D): [number, number, number] | null {
   return integrateObjectMassProperties(obj, root)?.center ?? null;
+}
+
+export function buildCompoundCollidersFromObject(
+  chassisRoot: THREE.Object3D,
+  _maxWheelR: number,
+  skipSubtree?: (obj: THREE.Object3D) => boolean,
+): ChassisColliderBox[] {
+  chassisRoot.updateWorldMatrix(true, true);
+  const invRoot = chassisRoot.matrixWorld.clone().invert();
+  const relative = new THREE.Matrix4();
+  const vertex = new THREE.Vector3();
+  const output: ChassisColliderBox[] = [];
+  const claimedNames = new Set<string>();
+
+  const walk = (obj: THREE.Object3D): void => {
+    if (skipSubtree?.(obj)) return;
+    if (obj instanceof THREE.Mesh && obj.geometry) {
+      const position = obj.geometry.attributes.position as THREE.BufferAttribute | undefined;
+      if (position && position.count > 0) {
+        relative.multiplyMatrices(invRoot, obj.matrixWorld);
+        const bounds = new THREE.Box3();
+        for (let i = 0; i < position.count; i++) {
+          if (
+            !Number.isFinite(position.getX(i)) ||
+            !Number.isFinite(position.getY(i)) ||
+            !Number.isFinite(position.getZ(i))
+          ) {
+            throw new Error(
+              `buildCompoundCollidersFromObject: mesh "${obj.name || obj.uuid}" has a non-finite vertex at index ${i}`,
+            );
+          }
+          bounds.expandByPoint(vertex.fromBufferAttribute(position, i).applyMatrix4(relative));
+        }
+        if (!bounds.isEmpty()) {
+          const center = bounds.getCenter(new THREE.Vector3());
+          const size = bounds.getSize(new THREE.Vector3());
+          const baseName = `Chassis_Col_${obj.name || `Mesh_${output.length + 1}`}`;
+          let name = baseName;
+          let suffix = 2;
+          while (claimedNames.has(name)) name = `${baseName}_${suffix++}`;
+          claimedNames.add(name);
+          output.push({
+            name,
+            size: [
+              Math.max(MIN_COLLIDER_EXTENT_M, size.x),
+              Math.max(MIN_COLLIDER_EXTENT_M, size.y),
+              Math.max(MIN_COLLIDER_EXTENT_M, size.z),
+            ],
+            center: [center.x, center.y, center.z],
+          });
+        }
+      }
+    }
+    for (const child of obj.children) walk(child);
+  };
+  walk(chassisRoot);
+
+  if (output.length === 0) {
+    throw new Error(
+      `buildCompoundCollidersFromObject: chassis "${chassisRoot.name || chassisRoot.uuid}" has no finite mesh vertices after articulated/wheel exclusions`,
+    );
+  }
+  return output;
 }

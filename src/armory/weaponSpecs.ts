@@ -944,7 +944,7 @@ export const WEAPON_CATALOG: WeaponCatalogPreset[] = [
     name: "Compact SMG",
     caliber: "9×19mm · 30rd",
     archetypeId: "smg",
-    loadoutPatch: { smgChassis: "mp5-roller", magazine: "standard", optic: "holographic", muzzle: "suppressor" },
+    loadoutPatch: { smgChassis: "roller-smg", magazine: "standard", optic: "holographic", muzzle: "suppressor" },
   },
   {
     id: "smg-machine-pistol",
@@ -953,16 +953,16 @@ export const WEAPON_CATALOG: WeaponCatalogPreset[] = [
     name: "Machine Pistol",
     caliber: "9×19mm · 30rd",
     archetypeId: "smg",
-    loadoutPatch: { smgChassis: "mac-ingram", magazine: "extended", optic: "red-dot", muzzle: "suppressor" },
+    loadoutPatch: { smgChassis: "compact-smg", magazine: "extended", optic: "red-dot", muzzle: "suppressor" },
   },
   {
-    id: "smg-drum-mobster",
+    id: "smg-drum-classic",
     category: "smgs",
     categoryLabel: "Compact / SMG",
     name: "Drum SMG",
-    caliber: ".45 ACP · 50rd Drum",
+    caliber: ".45 Cal · 50rd Drum",
     archetypeId: "smg",
-    loadoutPatch: { smgChassis: "thompson-1928", magazine: "drum", optic: "iron", muzzle: "compensator" },
+    loadoutPatch: { smgChassis: "drum-smg", magazine: "drum", optic: "iron", muzzle: "compensator" },
   },
   {
     id: "rifle-bolt-field",
@@ -1024,8 +1024,8 @@ export function resolveActivePresetLabel(
     return loadout.revolverChassis === "snub-nose" ? "Snub Revolver" : "Long Revolver";
   }
   if (archetypeId === "smg") {
-    if (loadout.smgChassis === "mac-ingram") return "Machine Pistol";
-    if (loadout.smgChassis === "thompson-1928") return "Drum SMG";
+    if (loadout.smgChassis === "compact-smg") return "Machine Pistol";
+    if (loadout.smgChassis === "drum-smg") return "Drum SMG";
     return "Compact SMG";
   }
   if (archetypeId === "bolt-rifle") {
@@ -1039,7 +1039,7 @@ export const DEFAULT_LOADOUT: ModularLoadout = {
   finish: "parkerized",
   pistolChassis: "service-9",
   revolverChassis: "magnum-long",
-  smgChassis: "mp5-roller",
+  smgChassis: "roller-smg",
   rifleChassis: "field-walnut",
   optic: "red-dot",
   opticRailSlot: 0,
@@ -1060,7 +1060,7 @@ export const DEFAULT_LOADOUT: ModularLoadout = {
 };
 
 export const DEFAULT_AMMO_CRAFTER: AmmoCrafterSpec = {
-  payload: "parabellum-9mm",
+  payload: "service-9mm",
   radialSides: 20,
   caliberScale: 1.0,
   lengthScale: 1.0,
@@ -1364,8 +1364,8 @@ export function buildKhrPhysicsManifest(
       extras: {
         coordinateConvention:
           forwardAxis === "-Z"
-            ? "-Z_forward_+Y_up_+X_right_SI_meters_Godot_Blender_Unity"
-            : "+Z_forward_+Y_up_+X_right_SI_meters_glTF_ThreeJS",
+            ? "-Z_forward_+Y_up_+X_right_SI_meters"
+            : "+Z_forward_+Y_up_+X_right_SI_meters",
       },
     },
     extensionsUsed: ["KHR_physics_rigid_bodies", "KHR_implicit_shapes"],

@@ -185,3 +185,75 @@ export function parseEmbeddedNodeTags(raw: unknown): Record<string, NodePhysicsT
   }
   return validateImportedAuthoring(validationScene, tags).effectiveTags as Record<string, NodePhysicsTag>;
 }
+
+/**
+ * Heuristically infers a default `NodePhysicsTag` for an imported mesh node name
+ * (hinged door/gate, prismatic sash/bay window, velocity rotor/fan, or free vane/pendulum).
+ */
+export function inferDefaultNodeTag(meshName: string): NodePhysicsTag {
+  const lower = meshName.toLowerCase();
+  if (/door|gate|shutter|cabdoor/.test(lower)) {
+    return {
+      ...DEFAULT_NODE_PHYSICS_TAG,
+      bodyMode: 'dynamic',
+      mass: 24,
+      jointKind: 'revolute',
+      axis: [0, 1, 0],
+      hasLimits: true,
+      limits: [0, Number((Math.PI / 2).toFixed(4))],
+      driveMode: 'position',
+      positionTarget: 0,
+      stiffness: 160,
+      damping: 18,
+      role: 'door',
+    };
+  }
+  if (/window|sash|bay|garage/.test(lower)) {
+    return {
+      ...DEFAULT_NODE_PHYSICS_TAG,
+      bodyMode: 'dynamic',
+      mass: 10,
+      jointKind: 'prismatic',
+      axis: [0, 1, 0],
+      hasLimits: true,
+      limits: [0, 0.85],
+      driveMode: 'position',
+      positionTarget: 0,
+      stiffness: 200,
+      damping: 22,
+      role: 'window',
+    };
+  }
+  if (/rotor|blade|mill|fan|wheel/.test(lower)) {
+    return {
+      ...DEFAULT_NODE_PHYSICS_TAG,
+      bodyMode: 'dynamic',
+      mass: 14,
+      jointKind: 'revolute',
+      axis: [0, 0, 1],
+      hasLimits: false,
+      driveMode: 'velocity',
+      velocityTarget: 2.2,
+      stiffness: 0,
+      damping: 12,
+      role: 'rotor',
+    };
+  }
+  if (/vane|swing|chime|pendulum/.test(lower)) {
+    const isYaw = /vane/.test(lower);
+    return {
+      ...DEFAULT_NODE_PHYSICS_TAG,
+      bodyMode: 'dynamic',
+      mass: 4,
+      jointKind: 'revolute',
+      axis: isYaw ? [0, 1, 0] : [1, 0, 0],
+      hasLimits: !isYaw,
+      limits: [-0.85, 0.85],
+      driveMode: 'none',
+      stiffness: 0,
+      damping: 0.6,
+      role: isYaw ? 'vane' : 'pendulum',
+    };
+  }
+  return { ...DEFAULT_NODE_PHYSICS_TAG };
+}

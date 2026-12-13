@@ -1,6 +1,175 @@
 import * as THREE from 'three';
-import type { IndexedHull, HullShapeSpec } from '../indexedHull.ts';
-import { resolveHullShape } from '../indexedHull.ts';
+import {
+  attachRgb555CadShader,
+  createCadMaterial as createSharedCadMaterial,
+  getRgb555SurfaceTextures,
+  quantizeRgb555Bayer,
+} from '../../cad/index.ts';
+import {
+  HARLEQUIN_PALETTE,
+  resolvePanelColor,
+  type VehicleLoadout,
+} from './vehicleSpecs.ts';
+
+export { quantizeRgb555Bayer };
+
+export interface BayerGrimeTextureSet {
+  readonly roughnessMap: THREE.DataTexture;
+  readonly grimeMap: THREE.DataTexture;
+}
+
+/**
+ * Shared deterministic, tileable 256x256 sheet-metal roughness and micro-grime DataTextures
+ * backed directly by `src/cad/materials.ts`.
+ */
+export function getBayerGrimeTextures(): BayerGrimeTextureSet {
+  const shared = getRgb555SurfaceTextures();
+  return {
+    roughnessMap: shared.roughnessMap,
+    grimeMap: shared.grainMap,
+  };
+}
+
+/**
+ * Attaches exact `1px` `fwidth()` crease/panel-edge ink borders (`_cadBary` + `_cadEdge`) and
+ * `1px` screen-space RGB555 (`0..31`) `4x4` Bayer ordered dithering (`gl_FragCoord.xy`) via
+ * shared `src/cad/materials.ts` without mutating panel texture slots.
+ */
+export function attachCadSurfaceShader<T extends THREE.MeshStandardMaterial | THREE.MeshPhysicalMaterial>(
+  mat: T,
+): T {
+  return attachRgb555CadShader(mat, {
+    attachSurfaceTextures: false,
+    steppedDiffuse: false,
+    ditherMix: 0.65,
+    edgeInkStrength: 0.85,
+  });
+}
+
+export interface CadMaterialOptions {
+  roughness?: number;
+  metalness?: number;
+  transparent?: boolean;
+  opacity?: number;
+  emissive?: number;
+  clearcoat?: number;
+  clearcoatRoughness?: number;
+  /** Disable CAD screen-space dither/edge shader (used for glass, mirrors, and emissive lenses). */
+  noGrime?: boolean;
+}
+
+export function createCadMaterial(
+  name: string,
+  color: number,
+  flatShading = true,
+  opts?: CadMaterialOptions,
+): THREE.MeshPhysicalMaterial {
+  const transparent = opts?.transparent ?? false;
+  const useSurfaceShader = !opts?.noGrime && !transparent;
+  const mat = createSharedCadMaterial(name, color, {
+    roughness: opts?.roughness ?? 0.52,
+    metalness: opts?.metalness ?? 0.14,
+    transparent,
+    opacity: opts?.opacity ?? 1,
+    ...(opts?.emissive ? { emissive: opts.emissive, emissiveIntensity: 0.65 } : {}),
+    clearcoat: opts?.clearcoat ?? 0,
+    clearcoatRoughness: opts?.clearcoatRoughness ?? 0.24,
+    flatShading,
+    side: transparent ? THREE.DoubleSide : THREE.FrontSide,
+    noCadShader: true,
+  });
+  return useSurfaceShader ? attachCadSurfaceShader(mat) : mat;
+}
+
+export interface VehicleMaterialPalette {
+  readonly flatShading: boolean;
+  panel: (slot: keyof typeof HARLEQUIN_PALETTE) => THREE.MeshPhysicalMaterial;
+  readonly glass: THREE.MeshPhysicalMaterial;
+  readonly mirror: THREE.MeshPhysicalMaterial;
+  readonly trim: THREE.MeshPhysicalMaterial;
+  readonly headlight: THREE.MeshPhysicalMaterial;
+  readonly amber: THREE.MeshPhysicalMaterial;
+  readonly taillight: THREE.MeshPhysicalMaterial;
+  readonly chmsl: THREE.MeshPhysicalMaterial;
+}
+
+export function createVehicleMaterialPalette(
+  loadout: VehicleLoadout,
+  flatShadingOverride?: boolean,
+): VehicleMaterialPalette {
+  const flat = flatShadingOverride ?? (loadout.flatShading ?? true);
+  const glossy = loadout.finish === 'factory-gloss';
+  const coated = loadout.finish === 'cad-harlequin' || glossy;
+  const bodyRough = glossy
+    ? 0.28
+    : loadout.finish === 'matte-primer'
+      ? 0.86
+      : loadout.finish === 'kolmo-flat'
+        ? 0.76
+        : 0.48;
+  const bodyMetal = glossy ? 0.42 : loadout.finish === 'cad-harlequin' ? 0.14 : 0.12;
+  const bodyClearcoat = glossy ? 0.54 : coated ? 0.24 : 0;
+
+  const panel = (slot: keyof typeof HARLEQUIN_PALETTE) =>
+    createCadMaterial(`Mat_${slot}`, resolvePanelColor(slot, loadout.finish, loadout.bodyColorHex), flat, {
+      roughness: bodyRough,
+      metalness: bodyMetal,
+      clearcoat: bodyClearcoat,
+      clearcoatRoughness: glossy ? 0.18 : 0.3,
+    });
+
+  const glass = createCadMaterial('Mat_Glass', 0x93c5fd, false, {
+    roughness: 0.08,
+    metalness: 0.1,
+    transparent: true,
+    opacity: 0.34,
+    noGrime: true,
+  });
+  glass.depthWrite = false;
+  glass.polygonOffset = true;
+  glass.polygonOffsetFactor = 1;
+  glass.polygonOffsetUnits = 1;
+
+  const mirror = createCadMaterial('Mat_MirrorPlane', 0xe2e8f0, false, {
+    roughness: 0.04,
+    metalness: 0.96,
+    noGrime: true,
+  });
+
+  const trim = createCadMaterial('Mat_TrimDark', 0x18181b, flat, {
+    roughness: 0.72,
+    metalness: 0.1,
+  });
+
+  const headlight = createCadMaterial('Mat_Headlight', 0xfefce8, flat, {
+    emissive: 0xfef08a,
+    roughness: 0.2,
+    noGrime: true,
+  });
+
+  const amber = createCadMaterial('Mat_AmberSignal', 0xf59e0b, flat, {
+    emissive: 0xd97706,
+    roughness: 0.25,
+    noGrime: true,
+  });
+
+  const taillight = createCadMaterial('Mat_Taillight', 0xdc2626, flat, {
+    emissive: 0xef4444,
+    roughness: 0.25,
+    noGrime: true,
+  });
+
+  const chmsl = createCadMaterial('Mat_ChmslRed', 0xdc2626, flat, {
+    emissive: 0xef4444,
+    roughness: 0.25,
+    noGrime: true,
+  });
+
+  return { flatShading: flat, panel, glass, mirror, trim, headlight, amber, taillight, chmsl };
+}
+
+import type { IndexedHull, HullShapeSpec } from './indexedHull.ts';
+import { resolveHullShape } from './indexedHull.ts';
 
 const clamp = THREE.MathUtils.clamp;
 const lerp = THREE.MathUtils.lerp;
@@ -181,3 +350,5 @@ export function createHullSurface(
     outerSkinPoint,
   };
 }
+
+export * from '../../cad/ops.ts';

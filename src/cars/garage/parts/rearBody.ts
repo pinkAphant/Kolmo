@@ -6,8 +6,8 @@ import {
   quadShellPart,
   type ShellFace,
   type Vec3,
-} from '../cad/index.ts';
-import { computeUnitFaceNormal } from '../../../cad/loft.ts';
+} from '../carSurface.ts';
+import { computeUnitFaceNormal } from '../../../cad/index.ts';
 import type { IndexedHull } from '../indexedHull.ts';
 import { computePickupBedEnvelope, r3, U, type VehicleBuildContext } from './buildContext.ts';
 import { buildRearHeaderChmsl } from './cab.ts';

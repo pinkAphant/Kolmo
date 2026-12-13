@@ -12,6 +12,7 @@ const args = process.argv.slice(2);
 const dryRun = args.includes("--dry-run");
 const packOnly = args.includes("--pack-only");
 const publishCandidates = args.includes("--publish-candidates");
+const directPublish = args.includes("--publish");
 const skipMain = args.includes("--create-only");
 const packDirArg = args.includes("--pack-dir") ? args[args.indexOf("--pack-dir") + 1] : undefined;
 const rootPkg = JSON.parse(fs.readFileSync(path.join(repoRoot, "package.json"), "utf8"));
@@ -28,8 +29,26 @@ function npmArgs(commandArgs) {
   return { command: "npm", args: commandArgs, shell: isWin };
 }
 
-function runPublish(tarball) {
-  const invocation = npmArgs(["publish", tarball, "--access", "public"]);
+function isAlreadyPublished(name, version) {
+  const invocation = npmArgs(["view", `${name}@${version}`, "version"]);
+  const result = spawnSync(invocation.command, invocation.args, {
+    cwd: repoRoot,
+    shell: invocation.shell,
+    encoding: "utf8",
+  });
+  return result.status === 0 && result.stdout.trim().includes(version);
+}
+
+function runPublish(candidate, tarball) {
+  if (isAlreadyPublished(candidate.name, candidate.version)) {
+    console.log(`${candidate.name}@${candidate.version} is already published on npm; skipping duplicate publish.`);
+    return;
+  }
+  const publishFlags = ["publish", tarball, "--access", "public"];
+  if (process.env.GITHUB_ACTIONS === "true") {
+    publishFlags.push("--provenance");
+  }
+  const invocation = npmArgs(publishFlags);
   const result = spawnSync(invocation.command, invocation.args, {
     cwd: repoRoot,
     stdio: "inherit",
@@ -159,31 +178,41 @@ function verifyCandidates(destination) {
   return manifest;
 }
 
-if (!dryRun && !packOnly && !publishCandidates) {
-  console.error("Usage: --dry-run | --pack-only --pack-dir <empty-dir> | --publish-candidates --pack-dir <dir>");
+function publishAllFromDir(destination) {
+  const manifest = verifyCandidates(destination);
+  for (const candidate of manifest.packages) {
+    verifyCandidates(destination);
+    console.log(`Publishing ${candidate.name}@${candidate.version} from ${candidate.filename} (${candidate.sha256})`);
+    runPublish(candidate, path.join(destination, candidate.filename));
+  }
+}
+
+const modeCount = [dryRun, packOnly, publishCandidates, directPublish].filter(Boolean).length;
+if (modeCount !== 1) {
+  console.error(
+    "Usage: --dry-run | --publish | --pack-only --pack-dir <empty-dir> | --publish-candidates --pack-dir <dir>",
+  );
   process.exit(1);
 }
 if ((packOnly || publishCandidates) && !packDirArg) {
   console.error("--pack-dir is required for candidate packing or publication");
   process.exit(1);
 }
-if (dryRun && (packOnly || publishCandidates)) {
-  console.error("--dry-run cannot be combined with candidate packing or publication");
-  process.exit(1);
-}
 
 if (publishCandidates) {
-  const destination = path.resolve(packDirArg);
-  const manifest = verifyCandidates(destination);
-  for (const candidate of manifest.packages) {
-    verifyCandidates(destination);
-    console.log(`Publishing ${candidate.name}@${candidate.version} from ${candidate.filename} (${candidate.sha256})`);
-    runPublish(path.join(destination, candidate.filename));
-  }
+  publishAllFromDir(path.resolve(packDirArg));
 } else if (packOnly) {
   const destination = path.resolve(packDirArg);
   const manifest = packAll(destination);
   console.log(JSON.stringify(manifest.packages.map(({ files, ...candidate }) => candidate), null, 2));
+} else if (directPublish) {
+  const destination = fs.mkdtempSync(path.join(os.tmpdir(), "kolmo-release-publish-"));
+  try {
+    packAll(destination);
+    publishAllFromDir(destination);
+  } finally {
+    fs.rmSync(destination, { recursive: true, force: true });
+  }
 } else {
   const destination = fs.mkdtempSync(path.join(os.tmpdir(), "kolmo-release-dry-run-"));
   try {

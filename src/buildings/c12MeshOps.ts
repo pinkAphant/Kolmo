@@ -1,6 +1,19 @@
 import * as THREE from 'three';
 import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { triangleCorners } from '@khr3/c12';
+import {
+  applyBoxUVs,
+  applyCadCreaseAttributes,
+  ensureOutwardWinding,
+  makeChamferBox,
+  makeLathe,
+  makeRing,
+  makeTaperedStrut,
+  type Vec2,
+  type Vec3,
+} from '../cad/index.ts';
+
+export { applyBoxUVs, applyCadCreaseAttributes };
 
 /**
  * Exact 0.2 mm integer vertex snap scale (5000 units per metre).
@@ -8,14 +21,10 @@ import { triangleCorners } from '@khr3/c12';
  */
 const VERTEX_SNAP_PER_METRE = 5000;
 const CREASE_ANGLE_RAD = (28 * Math.PI) / 180;
-const CREASE_COS = Math.cos(CREASE_ANGLE_RAD);
 
 const _tmpColor = new THREE.Color();
 const _vA = new THREE.Vector3();
 const _vB = new THREE.Vector3();
-const _vC = new THREE.Vector3();
-const _nA = new THREE.Vector3();
-const _nB = new THREE.Vector3();
 const _rotMat = new THREE.Matrix4();
 const _euler = new THREE.Euler();
 
@@ -24,7 +33,7 @@ export function mm(millimetres: number): number {
   return Math.round(millimetres) * 0.001;
 }
 
-/** Quantize a coordinate to the 0.2 mm shared CAD vertex lattice. */
+/** Quantize a coordinate to the 0.2 mm shared C12 CAD vertex lattice. */
 export function snapCoord(meters: number): number {
   const q = Math.round(meters * VERTEX_SNAP_PER_METRE) / VERTEX_SNAP_PER_METRE;
   return Object.is(q, -0) ? 0 : q;
@@ -55,142 +64,6 @@ export function snapGeometryPositions(geometry: THREE.BufferGeometry): void {
   pos.needsUpdate = true;
 }
 
-/**
- * Dominant-normal world-metre box UVs so procedural RGB555 grain textures
- * tile uniformly across extrusions, boxes, and triangular prisms.
- */
-export function applyBoxUVs(geometry: THREE.BufferGeometry, metersPerTile = 1.0): void {
-  const pos = geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
-  if (!pos) return;
-  if (!geometry.getAttribute('normal')) geometry.computeVertexNormals();
-  const norm = geometry.getAttribute('normal') as THREE.BufferAttribute;
-  const invScale = 1 / Math.max(0.05, metersPerTile);
-  const uvs = new Float32Array(pos.count * 2);
-
-  for (let i = 0; i < pos.count; i++) {
-    const x = pos.getX(i);
-    const y = pos.getY(i);
-    const z = pos.getZ(i);
-    const ax = Math.abs(norm.getX(i));
-    const ay = Math.abs(norm.getY(i));
-    const az = Math.abs(norm.getZ(i));
-
-    if (ay >= ax && ay >= az) {
-      uvs[i * 2] = x * invScale;
-      uvs[i * 2 + 1] = z * invScale;
-    } else if (ax >= az) {
-      uvs[i * 2] = z * invScale;
-      uvs[i * 2 + 1] = y * invScale;
-    } else {
-      uvs[i * 2] = x * invScale;
-      uvs[i * 2 + 1] = y * invScale;
-    }
-  }
-  geometry.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
-}
-
-/**
- * Computes `_cadBary` per-triangle barycentric coordinates on a non-indexed geometry,
- * suppressing internal coplanar quad/triangulation diagonals via 0.2 mm spatial edge hashing.
- */
-export function applyCadCreaseAttributes(
-  geometry: THREE.BufferGeometry,
-  creaseCos = CREASE_COS,
-): void {
-  const pos = geometry.getAttribute('position') as THREE.BufferAttribute | undefined;
-  if (!pos || pos.count < 3) return;
-  const triCount = Math.floor(pos.count / 3);
-  const faceNormals = new Float32Array(triCount * 3);
-
-  const vKey = (vi: number): string => {
-    const qx = Math.round(pos.getX(vi) * VERTEX_SNAP_PER_METRE);
-    const qy = Math.round(pos.getY(vi) * VERTEX_SNAP_PER_METRE);
-    const qz = Math.round(pos.getZ(vi) * VERTEX_SNAP_PER_METRE);
-    return `${qx},${qy},${qz}`;
-  };
-
-  const edgeKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
-
-  interface HalfEdgeRef {
-    tri: number;
-    oppLocal: 0 | 1 | 2;
-  }
-  const edgeMap = new Map<string, HalfEdgeRef[]>();
-
-  for (let t = 0; t < triCount; t++) {
-    const i0 = t * 3;
-    const i1 = i0 + 1;
-    const i2 = i0 + 2;
-    _vA.fromBufferAttribute(pos, i0);
-    _vB.fromBufferAttribute(pos, i1);
-    _vC.fromBufferAttribute(pos, i2);
-    _vB.sub(_vA);
-    _vC.sub(_vA);
-    _nA.crossVectors(_vB, _vC);
-    const len = _nA.length();
-    if (len > 1e-10) _nA.multiplyScalar(1 / len);
-    else _nA.set(0, 1, 0);
-
-    faceNormals[t * 3] = _nA.x;
-    faceNormals[t * 3 + 1] = _nA.y;
-    faceNormals[t * 3 + 2] = _nA.z;
-
-    const k0 = vKey(i0);
-    const k1 = vKey(i1);
-    const k2 = vKey(i2);
-
-    const e0 = edgeKey(k1, k2);
-    const e1 = edgeKey(k2, k0);
-    const e2 = edgeKey(k0, k1);
-
-    const pushEdge = (ek: string, oppLocal: 0 | 1 | 2) => {
-      let list = edgeMap.get(ek);
-      if (!list) {
-        list = [];
-        edgeMap.set(ek, list);
-      }
-      list.push({ tri: t, oppLocal });
-    };
-    pushEdge(e0, 0);
-    pushEdge(e1, 1);
-    pushEdge(e2, 2);
-  }
-
-  const bary = new Float32Array(pos.count * 3);
-  for (let t = 0; t < triCount; t++) {
-    const b0 = t * 9;
-    bary[b0] = 1;
-    bary[b0 + 1] = 0;
-    bary[b0 + 2] = 0;
-    bary[b0 + 3] = 0;
-    bary[b0 + 4] = 1;
-    bary[b0 + 5] = 0;
-    bary[b0 + 6] = 0;
-    bary[b0 + 7] = 0;
-    bary[b0 + 8] = 1;
-  }
-
-  for (const refs of edgeMap.values()) {
-    if (refs.length !== 2) continue;
-    const [a, b] = refs;
-    if (!a || !b) continue;
-    _nA.set(faceNormals[a.tri * 3]!, faceNormals[a.tri * 3 + 1]!, faceNormals[a.tri * 3 + 2]!);
-    _nB.set(faceNormals[b.tri * 3]!, faceNormals[b.tri * 3 + 1]!, faceNormals[b.tri * 3 + 2]!);
-    if (_nA.dot(_nB) >= creaseCos) {
-      for (let local = 0; local < 3; local++) {
-        if (local !== a.oppLocal) {
-          bary[(a.tri * 3 + local) * 3 + a.oppLocal] = 1.0;
-        }
-        if (local !== b.oppLocal) {
-          bary[(b.tri * 3 + local) * 3 + b.oppLocal] = 1.0;
-        }
-      }
-    }
-  }
-
-  geometry.setAttribute('_cadBary', new THREE.BufferAttribute(bary, 3));
-}
-
 export interface CadPartOptions {
   readonly uvTileM?: number;
   readonly creaseAngleRad?: number;
@@ -199,8 +72,9 @@ export interface CadPartOptions {
 }
 
 /**
- * Converts a solid primitive into a non-indexed, 0.2 mm vertex-snapped, creased-normal,
- * RGB555 vertex-colored CAD part ready for `mergeCadParts`.
+ * Converts a solid primitive into a non-indexed, outward-wound, 0.2 mm vertex-snapped,
+ * creased-normal, RGB555 vertex-colored CAD part ready for `mergeCadParts`, using Kolmo's
+ * shared `src/cad/` UV, winding, and crease-ink attribute pipeline.
  */
 export function finalizeCadPart(
   raw: THREE.BufferGeometry,
@@ -211,10 +85,11 @@ export function finalizeCadPart(
   const creased = toCreasedNormals(raw, creaseRad);
   if (creased !== raw) raw.dispose();
 
-  const geo = creased.index ? creased.toNonIndexed() : creased;
+  let geo = creased.index ? creased.toNonIndexed() : creased;
   if (geo !== creased) creased.dispose();
 
   snapGeometryPositions(geo);
+  ensureOutwardWinding(geo);
   applyBoxUVs(geo, options?.uvTileM ?? 1.0);
 
   const pos = geo.getAttribute('position') as THREE.BufferAttribute;
@@ -236,7 +111,7 @@ export function finalizeCadPart(
     colors[i * 3 + 2] = b;
   }
   geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-  applyCadCreaseAttributes(geo, Math.cos(creaseRad));
+  geo = applyCadCreaseAttributes(geo, THREE.MathUtils.radToDeg(creaseRad));
   return geo;
 }
 
@@ -253,6 +128,7 @@ export function mergeCadParts(parts: readonly THREE.BufferGeometry[]): THREE.Buf
   const outUv = new Float32Array(totalVerts * 2);
   const outCol = new Float32Array(totalVerts * 3);
   const outBary = new Float32Array(totalVerts * 3);
+  const outEdge = new Float32Array(totalVerts * 3);
 
   let offset = 0;
   for (const p of parts) {
@@ -265,6 +141,7 @@ export function mergeCadParts(parts: readonly THREE.BufferGeometry[]): THREE.Buf
     const uv = p.getAttribute('uv') as THREE.BufferAttribute | undefined;
     const col = p.getAttribute('color') as THREE.BufferAttribute | undefined;
     const bary = p.getAttribute('_cadBary') as THREE.BufferAttribute | undefined;
+    const edge = p.getAttribute('_cadEdge') as THREE.BufferAttribute | undefined;
 
     outPos.set(pos.array as Float32Array, offset * 3);
     if (norm) outNorm.set(norm.array as Float32Array, offset * 3);
@@ -273,6 +150,8 @@ export function mergeCadParts(parts: readonly THREE.BufferGeometry[]): THREE.Buf
     else outCol.fill(1, offset * 3, (offset + pos.count) * 3);
     if (bary) outBary.set(bary.array as Float32Array, offset * 3);
     else outBary.fill(1, offset * 3, (offset + pos.count) * 3);
+    if (edge) outEdge.set(edge.array as Float32Array, offset * 3);
+    else outEdge.fill(1, offset * 3, (offset + pos.count) * 3);
 
     offset += pos.count;
     p.dispose();
@@ -284,6 +163,7 @@ export function mergeCadParts(parts: readonly THREE.BufferGeometry[]): THREE.Buf
   merged.setAttribute('uv', new THREE.BufferAttribute(outUv, 2));
   merged.setAttribute('color', new THREE.BufferAttribute(outCol, 3));
   merged.setAttribute('_cadBary', new THREE.BufferAttribute(outBary, 3));
+  merged.setAttribute('_cadEdge', new THREE.BufferAttribute(outEdge, 3));
   merged.computeBoundingBox();
   merged.computeBoundingSphere();
   return merged;
@@ -291,29 +171,40 @@ export function mergeCadParts(parts: readonly THREE.BufferGeometry[]): THREE.Buf
 
 /**
  * Returns a clean glTF 2.0 export clone with standard attributes (`POSITION`, `NORMAL`, `TEXCOORD_0`, `COLOR_0`),
- * stripping internal shader-only `_cadBary` attributes before binary `.glb` packing.
+ * stripping internal shader-only `_cadBary` and `_cadEdge` attributes before binary `.glb` packing.
  */
 export function cloneForCleanGltfExport(source: THREE.BufferGeometry): THREE.BufferGeometry {
   const clone = source.clone();
-  if (clone.getAttribute('_cadBary')) {
-    clone.deleteAttribute('_cadBary');
-  }
+  clone.deleteAttribute('_cadBary');
+  clone.deleteAttribute('_cadEdge');
   return clone;
 }
 
-/** Re-attaches `_cadBary` onto loaded KHR bundle meshes so Walk mode renders full CAD crease ink. */
+/** Re-attaches shared `_cadBary` / `_cadEdge` crease attributes onto loaded KHR bundle meshes. */
 export function ensureSceneCadAttributes(root: THREE.Object3D): void {
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
-    if (!obj.geometry.getAttribute('_cadBary')) {
-      if (obj.geometry.index) {
-        const nonIdx = obj.geometry.toNonIndexed();
-        obj.geometry.dispose();
-        obj.geometry = nonIdx;
-      }
-      applyCadCreaseAttributes(obj.geometry);
+    if (!obj.geometry.getAttribute('_cadBary') || !obj.geometry.getAttribute('_cadEdge')) {
+      obj.geometry = applyCadCreaseAttributes(obj.geometry, 28);
     }
   });
+}
+
+function applyOptionalRotationAndTranslation(
+  geometry: THREE.BufferGeometry,
+  cx: number,
+  cy: number,
+  cz: number,
+  rot?: { rx?: number; ry?: number; rz?: number },
+): void {
+  if (rot && (rot.rx || rot.ry || rot.rz)) {
+    _euler.set(rot.rx ?? 0, rot.ry ?? 0, rot.rz ?? 0, 'YXZ');
+    _rotMat.makeRotationFromEuler(_euler);
+    geometry.applyMatrix4(_rotMat);
+  }
+  if (cx !== 0 || cy !== 0 || cz !== 0) {
+    geometry.translate(cx, cy, cz);
+  }
 }
 
 export function cadBox(
@@ -328,12 +219,85 @@ export function cadBox(
   options?: CadPartOptions,
 ): THREE.BufferGeometry {
   const g = new THREE.BoxGeometry(w, h, d);
-  if (rot && (rot.rx || rot.ry || rot.rz)) {
-    _euler.set(rot.rx ?? 0, rot.ry ?? 0, rot.rz ?? 0, 'YXZ');
-    _rotMat.makeRotationFromEuler(_euler);
-    g.applyMatrix4(_rotMat);
-  }
-  g.translate(cx, cy, cz);
+  applyOptionalRotationAndTranslation(g, cx, cy, cz, rot);
+  return finalizeCadPart(g, colorHex, options);
+}
+
+/** Vertex-colored beveled CAD block built directly on Kolmo's shared `makeChamferBox`. */
+export function cadChamferBox(
+  w: number,
+  h: number,
+  d: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  colorHex: string | number,
+  bevelM?: number,
+  rot?: { rx?: number; ry?: number; rz?: number },
+  options?: CadPartOptions,
+): THREE.BufferGeometry {
+  const minDim = Math.min(w, h, d);
+  const g =
+    minDim >= 0.004
+      ? makeChamferBox([w, h, d], bevelM, { flatShading: true, snapToLattice: false })
+      : new THREE.BoxGeometry(w, h, d);
+  g.deleteAttribute('_cadBary');
+  g.deleteAttribute('_cadEdge');
+  applyOptionalRotationAndTranslation(g, cx, cy, cz, rot);
+  return finalizeCadPart(g, colorHex, options);
+}
+
+/** Vertex-colored revolved CAD solid built directly on Kolmo's shared `makeLathe`. */
+export function cadLathe(
+  profile: readonly Vec2[],
+  sides: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  colorHex: string | number,
+  rot?: { rx?: number; ry?: number; rz?: number },
+  options?: CadPartOptions,
+): THREE.BufferGeometry {
+  const g = makeLathe(profile, sides, { flatShading: true, snapToLattice: false });
+  g.deleteAttribute('_cadBary');
+  g.deleteAttribute('_cadEdge');
+  applyOptionalRotationAndTranslation(g, cx, cy, cz, rot);
+  return finalizeCadPart(g, colorHex, options);
+}
+
+/** Vertex-colored tapered structural strut built directly on Kolmo's shared `makeTaperedStrut`. */
+export function cadStrut(
+  start: Vec3,
+  end: Vec3,
+  startRadius: number,
+  endRadius: number,
+  sides: number,
+  colorHex: string | number,
+  options?: CadPartOptions,
+): THREE.BufferGeometry {
+  const g = makeTaperedStrut(start, end, startRadius, endRadius, sides, { flatShading: true, snapToLattice: false });
+  g.deleteAttribute('_cadBary');
+  g.deleteAttribute('_cadEdge');
+  return finalizeCadPart(g, colorHex, options);
+}
+
+/** Vertex-colored ring built directly on Kolmo's shared `makeRing`. */
+export function cadRing(
+  outerRadius: number,
+  innerRadius: number,
+  depth: number,
+  sides: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  colorHex: string | number,
+  rot?: { rx?: number; ry?: number; rz?: number },
+  options?: CadPartOptions,
+): THREE.BufferGeometry {
+  const g = makeRing(outerRadius, innerRadius, depth, sides, { flatShading: true, snapToLattice: false });
+  g.deleteAttribute('_cadBary');
+  g.deleteAttribute('_cadEdge');
+  applyOptionalRotationAndTranslation(g, cx, cy, cz, rot);
   return finalizeCadPart(g, colorHex, options);
 }
 
@@ -350,12 +314,7 @@ export function cadCylinder(
   options?: CadPartOptions,
 ): THREE.BufferGeometry {
   const g = new THREE.CylinderGeometry(rTop, rBottom, height, radialSegments);
-  if (rot && (rot.rx || rot.ry || rot.rz)) {
-    _euler.set(rot.rx ?? 0, rot.ry ?? 0, rot.rz ?? 0, 'YXZ');
-    _rotMat.makeRotationFromEuler(_euler);
-    g.applyMatrix4(_rotMat);
-  }
-  g.translate(cx, cy, cz);
+  applyOptionalRotationAndTranslation(g, cx, cy, cz, rot);
   return finalizeCadPart(g, colorHex, options);
 }
 

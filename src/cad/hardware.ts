@@ -18,7 +18,8 @@ export function makeChamferBox(
   const [w, h, d] = size;
   if (!(w > 0 && h > 0 && d > 0)) throw new Error('ChamferBox dimensions must be positive');
   const minDim = Math.min(w, h, d);
-  const b = THREE.MathUtils.clamp(bevelM ?? options?.bevelM ?? minDim * 0.11, 0.0015, minDim * 0.34);
+  const minB = Math.min(0.0015, minDim * 0.12);
+  const b = THREE.MathUtils.clamp(bevelM ?? options?.bevelM ?? minDim * 0.11, minB, minDim * 0.34);
   const hw = w * 0.5;
   const hh = h * 0.5;
   const hd = d * 0.5;
@@ -99,7 +100,7 @@ export function makeTaperedStrut(
     triangles.push([start, lower[next]!, lower[index]!]);
     triangles.push([end, upper[index]!, upper[next]!]);
   }
-  return finalizeCadGeometry(geometryFromTriangles(triangles), options);
+  return finalizeCadGeometry(geometryFromTriangles(triangles, options?.snapToLattice !== false), options);
 }
 
 function signedVolume6(triangles: readonly [Vec3, Vec3, Vec3][]): number {
@@ -148,7 +149,7 @@ export function makeLathe(
       triangles[i] = [a, c, b];
     }
   }
-  return finalizeCadGeometry(geometryFromTriangles(triangles), options);
+  return finalizeCadGeometry(geometryFromTriangles(triangles, options?.snapToLattice !== false), options);
 }
 
 export function makeRing(
@@ -291,7 +292,7 @@ export function makeSweptTube(
     }
   }
 
-  return finalizeCadGeometry(geometryFromTriangles(triangles), opts?.cad);
+  return finalizeCadGeometry(geometryFromTriangles(triangles, opts?.cad?.snapToLattice !== false), opts?.cad);
 }
 
 export interface NacaFoilOptions {

@@ -389,7 +389,7 @@ export function compileKolmogorovCarBundle(
 }
 
 /**
- * Compiles a named `CAR_RECIPE_PRESETS` slug (e.g. `"ae86-coupe"`, `"group-b-rally"`, `"baja-trophy"`, `"beige-bugatti"`)
+ * Compiles a named `CAR_RECIPE_PRESETS` slug (e.g. `"drift-coupe"`, `"group-b-rally"`, `"baja-trophy"`, `"sand-hypercar"`)
  * or declarative `CarRecipe` object synchronously into a lofted sheet-metal CAD `KhrAssetBundle`.
  */
 export function compileKolmogorovRecipeBundle(

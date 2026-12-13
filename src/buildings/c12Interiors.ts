@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import { poseToFloat, worldSockets, wrapYaw } from '@khr3/c12';
+import { makeHelmWheelGeometry } from '../cad/index.ts';
 import type { C12SkinThemeId, HousePiece, InteriorStyleId } from './houseSchema.ts';
 import { clampWallOpening } from './c12Geometries.ts';
 import { sameEdgePose } from './houseRecipes.ts';
-import { cadBox, cadCylinder, cadTriFrustum, mergeCadParts, mm } from './cad/cadOps.ts';
-import { C12_SKIN_THEMES, type C12SkinPalette } from './cad/rgb555Materials.ts';
+import { cadBox, cadChamferBox, cadCylinder, cadTriFrustum, finalizeCadPart, mergeCadParts, mm } from './c12MeshOps.ts';
+import { C12_SKIN_THEMES, type C12SkinPalette } from './c12Themes.ts';
 
 export type { InteriorStyleId };
 
@@ -276,12 +277,19 @@ export function buildInteriorModuleStaticGeo(
     parts.push(cadBox(0.14, 0.09, 0.18, 0.56, 0.875, -0.78, pal.hardwareMetal));
     parts.push(cadCylinder(0.014, 0.014, 0.16, 6, 0.56, 0.98, -0.76, pal.doorPanel, { rx: 0.35 }));
     parts.push(cadCylinder(0.055, 0.07, 0.24, 6, -0.24, 0.88, -0.64, pal.hardwareMetal, { rx: 0.95 }));
-    parts.push(cadCylinder(0.23, 0.23, 0.034, 12, -0.24, 0.96, -0.52, pal.doorFrame, { rx: 0.95 }));
+    const helmWheelRaw = makeHelmWheelGeometry(0.22, 5, true, {
+      flatShading: true,
+      rotate: [-0.62, 0, 0],
+      translate: [-0.24, 0.96, -0.52],
+    });
+    helmWheelRaw.deleteAttribute('_cadBary');
+    helmWheelRaw.deleteAttribute('_cadEdge');
+    parts.push(finalizeCadPart(helmWheelRaw, pal.doorFrame));
     parts.push(cadCylinder(0.05, 0.05, 0.04, 6, -0.24, 0.985, -0.49, pal.hardwareMetal, { rx: 0.95 }));
     parts.push(cadCylinder(0.22, 0.26, 0.048, 8, -0.2, 0.026, -0.06, pal.roofSeam));
     parts.push(cadCylinder(0.05, 0.05, 0.405, 6, -0.2, 0.2525, -0.06, pal.hardwareMetal));
-    parts.push(cadBox(0.52, 0.09, 0.5, -0.2, 0.5, -0.06, pal.doorPanel));
-    parts.push(cadBox(0.5, 0.44, 0.09, -0.2, 0.77, 0.16, pal.doorPanel, { rx: -0.12 }));
+    parts.push(cadChamferBox(0.52, 0.09, 0.5, -0.2, 0.5, -0.06, pal.doorPanel, 0.02));
+    parts.push(cadChamferBox(0.5, 0.44, 0.09, -0.2, 0.77, 0.16, pal.doorPanel, 0.02, { rx: -0.12 }));
     return mergeCadParts(parts);
   }
 

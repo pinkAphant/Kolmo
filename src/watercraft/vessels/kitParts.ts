@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   buildLoftedSolid,
-  extrudeProfile,
+  extrudeProfileGeometry as extrudeProfile,
   finalizeCadGeometry,
   makeChamferBox,
   makeLathe,
@@ -12,7 +12,7 @@ import {
   makeTaperedStrut,
   snapMacroVec3,
   type Vec3,
-} from "../cad/index.ts";
+} from "../../cad/index.ts";
 import type { VesselAssembly } from "./assembly.ts";
 import type { VesselMaterials } from "./materials.ts";
 

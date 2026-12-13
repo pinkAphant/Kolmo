@@ -27,15 +27,18 @@ export function faceNormal(face: readonly Vec3[]): Vec3 | null {
   return length < 1e-10 ? null : [x / length, y / length, z / length];
 }
 
-export function geometryFromTriangles(triangles: readonly (readonly [Vec3, Vec3, Vec3])[]): THREE.BufferGeometry {
+export function geometryFromTriangles(
+  triangles: readonly (readonly [Vec3, Vec3, Vec3])[],
+  snapToLattice = true,
+): THREE.BufferGeometry {
   const positions: number[] = [];
   const normals: number[] = [];
   const ab = new THREE.Vector3();
   const ac = new THREE.Vector3();
   for (const triangle of triangles) {
-    const a = snapVertexVec3(triangle[0]);
-    const b = snapVertexVec3(triangle[1]);
-    const c = snapVertexVec3(triangle[2]);
+    const a = snapToLattice ? snapVertexVec3(triangle[0]) : triangle[0];
+    const b = snapToLattice ? snapVertexVec3(triangle[1]) : triangle[1];
+    const c = snapToLattice ? snapVertexVec3(triangle[2]) : triangle[2];
     ab.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
     ac.set(c[0] - a[0], c[1] - a[1], c[2] - a[2]);
     const normal = ab.cross(ac);

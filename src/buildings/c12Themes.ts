@@ -1,5 +1,9 @@
 import * as THREE from 'three';
-import type { C12SkinThemeId } from '../houseSchema.ts';
+import {
+  attachRgb555CadShader as attachSharedRgb555CadShader,
+  getRgb555SurfaceTextures,
+} from '../cad/index.ts';
+import type { C12SkinThemeId } from './houseSchema.ts';
 
 export type { C12SkinThemeId };
 
@@ -189,84 +193,16 @@ export const C12_SKIN_THEMES: Readonly<Record<C12SkinThemeId, C12SkinPalette>> =
 
 export const C12_SKIN_THEME_LIST: readonly C12SkinPalette[] = Object.values(C12_SKIN_THEMES);
 
-// 8x8 Bayer ordered dither matrix (0..63)
-const BAYER_8X8 = [
-  0, 48, 12, 60, 3, 51, 15, 63,
-  32, 16, 44, 28, 35, 19, 47, 31,
-  8, 56, 4, 52, 11, 59, 7, 55,
-  40, 24, 36, 20, 43, 27, 39, 23,
-  2, 50, 14, 62, 1, 49, 13, 61,
-  34, 18, 46, 30, 33, 17, 45, 29,
-  10, 58, 6, 54, 9, 57, 5, 53,
-  42, 26, 38, 22, 41, 25, 37, 21,
-];
-
-let sharedAlbedoGrain: THREE.DataTexture | null = null;
-let sharedRoughnessGrain: THREE.DataTexture | null = null;
-
 /**
- * Builds cached zero-404 procedural 64x64 RGB555 Bayer micro-grain textures
- * with crisp `NearestFilter` texel snap for 15-bit hardware-stipple material depth.
+ * Returns Kolmo's shared procedural 15-bit RGB555 Bayer micro-grain & roughness textures
+ * from `src/cad/` without duplicating texture synthesis.
  */
 export function getSharedRgb555Textures(): {
   albedoMap: THREE.DataTexture;
   roughnessMap: THREE.DataTexture;
 } {
-  if (sharedAlbedoGrain && sharedRoughnessGrain) {
-    return { albedoMap: sharedAlbedoGrain, roughnessMap: sharedRoughnessGrain };
-  }
-
-  const size = 64;
-  const albedoBytes = new Uint8Array(size * size * 4);
-  const roughBytes = new Uint8Array(size * size * 4);
-
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const bayer = (BAYER_8X8[(y & 7) * 8 + (x & 7)]! + 0.5) / 64 - 0.5;
-      const streak = Math.sin(x * 0.392699) * 0.012 + Math.cos(y * 0.785398) * 0.01;
-      const lum = Math.min(1, Math.max(0.91, 0.972 + streak + bayer * 0.032));
-      const q5 = Math.round(lum * 31);
-      const byteVal = Math.round((q5 / 31) * 255);
-
-      const idx = (y * size + x) * 4;
-      albedoBytes[idx] = byteVal;
-      albedoBytes[idx + 1] = byteVal;
-      albedoBytes[idx + 2] = byteVal;
-      albedoBytes[idx + 3] = 255;
-
-      const rVal = Math.min(255, Math.max(168, Math.round((0.9 + bayer * 0.09 - streak) * 255)));
-      roughBytes[idx] = rVal;
-      roughBytes[idx + 1] = rVal;
-      roughBytes[idx + 2] = rVal;
-      roughBytes[idx + 3] = 255;
-    }
-  }
-
-  const albedo = new THREE.DataTexture(albedoBytes, size, size, THREE.RGBAFormat);
-  albedo.colorSpace = THREE.SRGBColorSpace;
-  albedo.wrapS = THREE.RepeatWrapping;
-  albedo.wrapT = THREE.RepeatWrapping;
-  albedo.magFilter = THREE.NearestFilter;
-  albedo.minFilter = THREE.LinearMipmapLinearFilter;
-  albedo.generateMipmaps = true;
-  albedo.anisotropy = 8;
-  albedo.userData._cadProceduralGrain = true;
-  albedo.needsUpdate = true;
-
-  const rough = new THREE.DataTexture(roughBytes, size, size, THREE.RGBAFormat);
-  rough.colorSpace = THREE.NoColorSpace;
-  rough.wrapS = THREE.RepeatWrapping;
-  rough.wrapT = THREE.RepeatWrapping;
-  rough.magFilter = THREE.LinearFilter;
-  rough.minFilter = THREE.LinearMipmapLinearFilter;
-  rough.generateMipmaps = true;
-  rough.anisotropy = 8;
-  rough.userData._cadProceduralGrain = true;
-  rough.needsUpdate = true;
-
-  sharedAlbedoGrain = albedo;
-  sharedRoughnessGrain = rough;
-  return { albedoMap: albedo, roughnessMap: rough };
+  const { grainMap, roughnessMap } = getRgb555SurfaceTextures();
+  return { albedoMap: grainMap, roughnessMap };
 }
 
 export interface Rgb555ShaderOptions {
@@ -275,94 +211,17 @@ export interface Rgb555ShaderOptions {
 }
 
 /**
- * Enhances a `MeshStandardMaterial` via `onBeforeCompile` with:
- * 1. Screen-space 4x4 ordered Bayer dithering into 15-bit RGB555 (0..31 per channel).
- * 2. Crisp, continuous 1px screen-space CAD crease ink from `_cadBary` (`fwidth`), distance-attenuated.
- * 3. `shadowSide = THREE.FrontSide` to prevent `DoubleSide` self-shadow acne on closed 3D CAD solids.
+ * Enhances a `MeshStandardMaterial` via Kolmo's shared `src/cad/` RGB555 Bayer + 1px crease-ink shader.
  */
 export function attachRgb555CadShader(
   material: THREE.MeshStandardMaterial,
   opts?: Rgb555ShaderOptions,
 ): THREE.MeshStandardMaterial {
-  const inkStrength = opts?.inkStrength ?? 0.3;
-  const ditherStrength = opts?.ditherStrength ?? 0.48;
-
   material.shadowSide = THREE.FrontSide;
-  material.customProgramCacheKey = () =>
-    `rgb555-cad-v2:${inkStrength.toFixed(2)}:${ditherStrength.toFixed(2)}`;
-
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uCadInkStrength = { value: inkStrength };
-    shader.uniforms.uRgb555Dither = { value: ditherStrength };
-
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-attribute vec3 _cadBary;
-varying vec3 vCadBary;
-varying float vCadViewDist;`,
-      )
-      .replace(
-        '#include <project_vertex>',
-        `#include <project_vertex>
-vCadBary = _cadBary;
-vCadViewDist = length(mvPosition.xyz);`,
-      );
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-uniform float uCadInkStrength;
-uniform float uRgb555Dither;
-varying vec3 vCadBary;
-varying float vCadViewDist;
-
-float cadBayer4x4(ivec2 p) {
-  int idx = (p.y & 3) * 4 + (p.x & 3);
-  if (idx == 0) return 0.0 / 16.0;
-  if (idx == 1) return 8.0 / 16.0;
-  if (idx == 2) return 2.0 / 16.0;
-  if (idx == 3) return 10.0 / 16.0;
-  if (idx == 4) return 12.0 / 16.0;
-  if (idx == 5) return 4.0 / 16.0;
-  if (idx == 6) return 14.0 / 16.0;
-  if (idx == 7) return 6.0 / 16.0;
-  if (idx == 8) return 3.0 / 16.0;
-  if (idx == 9) return 11.0 / 16.0;
-  if (idx == 10) return 1.0 / 16.0;
-  if (idx == 11) return 9.0 / 16.0;
-  if (idx == 12) return 15.0 / 16.0;
-  if (idx == 13) return 7.0 / 16.0;
-  if (idx == 14) return 13.0 / 16.0;
-  return 5.0 / 16.0;
-}`,
-      )
-      .replace(
-        '#include <dithering_fragment>',
-        `#include <dithering_fragment>
-{
-  if (uCadInkStrength > 0.001 && (vCadBary.x + vCadBary.y + vCadBary.z) > 0.5) {
-    vec3 fw = max(fwidth(vCadBary), vec3(1e-4));
-    vec3 edgeFactor = smoothstep(vec3(0.0), fw * 1.15, vCadBary);
-    float edgeMask = 1.0 - min(edgeFactor.x, min(edgeFactor.y, edgeFactor.z));
-    float distFade = 1.0 - smoothstep(16.0, 52.0, vCadViewDist);
-    gl_FragColor.rgb = mix(gl_FragColor.rgb, gl_FragColor.rgb * 0.28, edgeMask * uCadInkStrength * distFade);
-  }
-
-  if (uRgb555Dither > 0.001) {
-    float bayer = (cadBayer4x4(ivec2(mod(gl_FragCoord.xy, 4.0))) - 0.5) * uRgb555Dither;
-    vec3 srgbApprox = pow(max(gl_FragColor.rgb, vec3(0.0)), vec3(1.0 / 2.2));
-    vec3 q555 = clamp(floor(srgbApprox * 31.0 + 0.5 + bayer) / 31.0, 0.0, 1.0);
-    gl_FragColor.rgb = pow(q555, vec3(2.2));
-  }
-}`,
-      );
-  };
-
-  material.needsUpdate = true;
-  return material;
+  return attachSharedRgb555CadShader(material, {
+    edgeInkStrength: opts?.inkStrength ?? 0.3,
+    ditherMix: opts?.ditherStrength ?? 0.48,
+  });
 }
 
 /** Creates a vertex-colored RGB555 CAD material with Bayer micro-grain, `flatShading: true`, and 1px crease ink. */

@@ -3,18 +3,30 @@ import test from 'node:test';
 import * as THREE from 'three';
 import {
   analyzeGeometry,
+  applyRgb555ShaderToScene,
+  attachRgb555CadShader,
   buildCamberedSailGeometry,
+  buildCompoundCollidersFromObject,
   buildLoftedSolid,
+  buildWheelPuckGroup,
   clipGeometryBelowPlane,
   clipSceneBelowY,
+  computeCompositeMass,
   computePolyhedralMassProperties,
   computeSignedGeometryVolume,
+  countObjectTriangles,
   createCadMaterial,
+  DEFAULT_WHEEL_PUCK,
+  disposeObjectTree,
   ellipseProfile,
   ensureOutwardWinding,
+  evaluateNaca4,
   extrudeProfile,
   extrudeProfileGeometry,
   finalizeCadGeometry,
+  getRgb555SurfaceTextures,
+  integrateObjectMassProperties,
+  isSharedCachedTexture,
   makeChamferBox,
   makeHelmWheelGeometry,
   makeLathe,
@@ -23,11 +35,15 @@ import {
   makeRing,
   makeSweptTube,
   makeTaperedStrut,
+  measureMeshMassProperties,
   naca00Profile,
   prepareRootForGltfExport,
   resolveCadOptions,
   restoreUnclippedScene,
   roundedRectProfile,
+  syncRgb555DitherStyle,
+  volumeCentroid,
+  WHEEL_LIBRARY_PRESETS,
   type Vec2,
   type Vec3,
 } from '../src/cad/index.ts';
@@ -254,4 +270,111 @@ test('clipGeometryBelowPlane and clipSceneBelowY perform exact attribute-preserv
 
   clipped.dispose();
   box.dispose();
+});
+
+test('shared CAD extensions: sub-mm snapToLattice=false, micro chamfer box, open-ended loft, NACA4, massInertia, wheelMaker, disposeObjectTree, and RGB555 scene shader', () => {
+  // 1. Sub-mm mechanical precision with snapToLattice: false + micro makeChamferBox (< 4.4 mm)
+  const micro = makeChamferBox([0.002, 0.003, 0.01], undefined, { snapToLattice: false });
+  const microDiag = analyzeGeometry(micro);
+  assert.equal(microDiag.finite, true);
+  assert.ok(microDiag.signedVolume > 0, `micro chamfer box must not invert, got ${microDiag.signedVolume}`);
+  assert.equal(microDiag.boundaryEdgeKeys.length, 0);
+  assert.equal(microDiag.inconsistentOrientationEdgeCount, 0);
+  micro.computeBoundingBox();
+  const microSize = micro.boundingBox!.getSize(new THREE.Vector3());
+  assert.ok(Math.abs(microSize.x - 0.002) < 1e-5, `expected unsnapped 0.002m X width, got ${microSize.x}`);
+  micro.dispose();
+
+  // 2. buildLoftedSolid capStart/capEnd omission (multi-bay contiguous wing/tail sections)
+  const bayRings: Vec3[][] = [
+    [[-0.2, -0.1, 0], [0.2, -0.1, 0], [0.2, 0.1, 0], [-0.2, 0.1, 0]],
+    [[-0.15, -0.08, 0.4], [0.15, -0.08, 0.4], [0.15, 0.08, 0.4], [-0.15, 0.08, 0.4]],
+  ];
+  const closedBay = buildLoftedSolid(bayRings);
+  const openBay = buildLoftedSolid(bayRings, { capStart: false, capEnd: false });
+  assert.equal(analyzeGeometry(closedBay).triangleCount, 16); // 8 side + 4 start + 4 end
+  assert.equal(analyzeGeometry(openBay).triangleCount, 8); // side strips only
+  assert.equal(analyzeGeometry(openBay).inconsistentOrientationEdgeCount, 0);
+  closedBay.dispose();
+  openBay.dispose();
+
+  // 3. evaluateNaca4 symmetric & cambered
+  const sym = evaluateNaca4(0, 0, 0.12, 0.3);
+  assert.equal(sym.yc, 0);
+  assert.equal(sym.dyc, 0);
+  assert.ok(sym.yt > 0.055 && sym.yt < 0.065);
+  const cam = evaluateNaca4(0.02, 0.4, 0.12, 0.25);
+  assert.ok(cam.yc > 0.015 && cam.dyc > 0 && cam.yt > 0.05);
+
+  // 4. Shared massInertia, compound colliders, wheelMaker, countObjectTriangles, disposeObjectTree
+  const root = new THREE.Group();
+  const bodyMesh = new THREE.Mesh(makeChamferBox([0.5, 0.25, 0.8]), createCadMaterial('Body', 0x64748b));
+  bodyMesh.name = 'Hull';
+  bodyMesh.position.set(0, 0.4, 0.1);
+  const hiddenMesh = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, 0.1), new THREE.MeshStandardMaterial());
+  hiddenMesh.visible = false;
+  root.add(bodyMesh, hiddenMesh);
+
+  const visibleTris = countObjectTriangles(root);
+  assert.equal(visibleTris, analyzeGeometry(bodyMesh.geometry).triangleCount);
+
+  const measured = measureMeshMassProperties(bodyMesh, root);
+  assert.ok(measured && measured.closed && measured.volumeM3 > 0.08);
+  const integrated = integrateObjectMassProperties(bodyMesh, root, { densityKgPerM3: 1000 });
+  assert.ok(integrated && integrated.massKg > 80);
+  const centroid = volumeCentroid(bodyMesh, root);
+  assert.ok(centroid && Math.abs(centroid[1] - 0.4) < 1e-3 && Math.abs(centroid[2] - 0.1) < 1e-3);
+
+  const summary = computeCompositeMass([
+    { name: 'Hull', massKg: 120, center: [0, 0.4, 0] },
+    { name: 'Door', massKg: 10, center: [0.5, 0.4, 0], articulated: true },
+  ]);
+  assert.equal(summary.totalMassKg, 130);
+  assert.equal(summary.chassisMassKg, 120);
+  assert.ok(Math.abs(summary.centerOfMass[0]) < 1e-6);
+
+  const colliders = buildCompoundCollidersFromObject(root, 0.35, (obj) => !obj.visible);
+  assert.equal(colliders.length, 1);
+  assert.equal(colliders[0]!.name, 'Chassis_Col_Hull');
+
+  // Wheel puck presets & headless build
+  assert.equal(WHEEL_LIBRARY_PRESETS.length, 6);
+  assert.equal(WHEEL_LIBRARY_PRESETS.find((p) => p.id === 'lunar-mesh')?.label, 'Woven Wire Mesh');
+  const closedWheel = buildWheelPuckGroup(DEFAULT_WHEEL_PUCK, 1, 'Wheel_FL');
+  const openWheel = buildWheelPuckGroup({ ...DEFAULT_WHEEL_PUCK, cullInnerBackface: true }, -1, 'Wheel_FR');
+  assert.equal(countObjectTriangles(closedWheel), 48);
+  assert.equal(countObjectTriangles(openWheel), 36);
+
+  // Shared RGB555 surface textures + attachRgb555CadShader options + scene helper
+  const sharedTex = getRgb555SurfaceTextures();
+  assert.equal(isSharedCachedTexture(sharedTex.grainMap), true);
+  assert.equal(isSharedCachedTexture(sharedTex.roughnessMap), true);
+
+  const plainMat = new THREE.MeshStandardMaterial({ color: 0x3b82f6 });
+  attachRgb555CadShader(plainMat, { attachSurfaceTextures: false, steppedDiffuse: false, ditherMix: 0.65 });
+  assert.equal(plainMat.map, null, 'attachSurfaceTextures: false must not assign shared grain map');
+  assert.equal(plainMat.userData.cadBaseDiffuseBlend, 0);
+
+  const importRoot = new THREE.Group();
+  const importMesh = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.2, 0.2), new THREE.MeshStandardMaterial({ color: 0xd97706 }));
+  importRoot.add(importMesh);
+  applyRgb555ShaderToScene(importRoot, true);
+  assert.ok(importMesh.geometry.getAttribute('_cadBary'));
+  assert.ok(importMesh.geometry.getAttribute('_cadEdge'));
+  syncRgb555DitherStyle(importRoot, false);
+  assert.equal((importMesh.material as THREE.MeshStandardMaterial).userData.cadDitherMix, 0);
+
+  // disposeObjectTree must not throw and must protect shared textures
+  let disposedOwnedTex = false;
+  const ownedTex = new THREE.DataTexture(new Uint8Array(16), 2, 2, THREE.RGBAFormat);
+  ownedTex.dispose = () => {
+    disposedOwnedTex = true;
+  };
+  (hiddenMesh.material as THREE.MeshStandardMaterial).map = ownedTex;
+  disposeObjectTree(root);
+  disposeObjectTree(closedWheel);
+  disposeObjectTree(openWheel);
+  disposeObjectTree(importRoot);
+  plainMat.dispose();
+  assert.equal(disposedOwnedTex, true, 'disposeObjectTree must dispose owned non-shared textures');
 });

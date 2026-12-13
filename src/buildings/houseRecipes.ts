@@ -8,9 +8,11 @@ import {
   mApply,
   poseEq,
   poseFromJSON,
+  poseToFloat,
   poseToJSON,
   rotY,
   snapPose,
+  socketFor,
   toFloat,
   vAdd,
   vEq,
@@ -885,4 +887,102 @@ export function createSplineRoad(lengthM = 720, curveAmpM = 18, halfWidth = 4.5)
       };
     },
   };
+}
+
+export interface ExposedSocketInfo {
+  readonly index: number;
+  readonly pieceId: string;
+  readonly kind: Socket['kind'];
+  readonly position: [number, number, number];
+  readonly socketYaw: number;
+  readonly snapCenter: [number, number, number];
+  readonly snapYaw: number;
+  readonly yawStep: number;
+  readonly socket: Socket;
+}
+
+export type RecipeValidationResult =
+  | { readonly valid: true; readonly recipe: HouseRecipeJSON; readonly pieceCount: number }
+  | { readonly valid: false; readonly errors: readonly string[] };
+
+/** Computes the 0-based C12 storey index for any placed architectural piece. */
+export function getPieceStoreyIndex(piece: HousePiece): number {
+  const {
+    position: [, py],
+  } = poseToFloat(piece.pose);
+  if (piece.kind === 'Roof' || piece.kind === 'RoofTriangle') {
+    return Math.max(0, Math.round((py - 3) / 3));
+  }
+  return Math.max(0, Math.round(py / 3));
+}
+
+/**
+ * Lists deduplicated open C12 sockets compatible with `kind` at the given `snapSpin` step (`0..11`),
+ * respecting exact Z[1/2, sqrt(3)] slab occupancy and ground-pad elevation constraints.
+ */
+export function listCompatibleSockets(
+  pieces: readonly HousePiece[],
+  kind: PieceKind,
+  snapSpin = 0,
+): ExposedSocketInfo[] {
+  const needed = socketFor(kind);
+  const spin = ((snapSpin % 12) + 12) % 12;
+  const out: ExposedSocketInfo[] = [];
+  const seenKeys = new Set<string>();
+  const slabIndices = buildSlabElevationIndices(pieces);
+
+  for (const p of pieces) {
+    if (
+      (kind === 'FoundationSquare' || kind === 'FoundationTriangle' || kind === 'Street') &&
+      p.kind !== 'FoundationSquare' &&
+      p.kind !== 'FoundationTriangle' &&
+      p.kind !== 'Street'
+    ) {
+      continue;
+    }
+    for (const sock of paperWorldSockets(p.kind, p.pose)) {
+      if (sock.kind !== needed) continue;
+      const pose = snapPaperPose(kind, sock, spin);
+      if (!canSnapOpenSocket(pieces, kind, pose, slabIndices)) continue;
+      const { position, yaw: socketYaw } = poseToFloat({ pos: sock.mid, yaw: sock.yaw });
+      const snapped = poseToFloat(pose);
+      const posKey = `${snapped.position[0].toFixed(3)}:${snapped.position[1].toFixed(3)}:${snapped.position[2].toFixed(3)}`;
+      const dedupe =
+        sock.kind === 'top' || sock.kind === 'cell'
+          ? posKey
+          : kind === 'Wall' || kind === 'Doorway' || kind === 'DoorLeaf'
+            ? `${posKey}:${pose.yaw % 6}`
+            : `${posKey}:${pose.yaw}`;
+      if (seenKeys.has(dedupe)) continue;
+      seenKeys.add(dedupe);
+
+      out.push({
+        index: out.length,
+        pieceId: p.id,
+        kind: sock.kind,
+        position,
+        socketYaw,
+        snapCenter: snapped.position,
+        snapYaw: snapped.yaw,
+        yawStep: sock.yaw,
+        socket: sock,
+      });
+    }
+  }
+  return out;
+}
+
+/** Validates and canonicalizes a C12 recipe object or JSON string without side effects. */
+export function validateHouseRecipe(recipe: HouseRecipeJSON | string): RecipeValidationResult {
+  try {
+    const raw = typeof recipe === 'string' ? JSON.parse(recipe) : recipe;
+    const parsed = deserializeHouseRecipe(raw);
+    return {
+      valid: true,
+      recipe: serializeHouseRecipe(parsed.name, parsed.pieces, parsed.props),
+      pieceCount: parsed.pieces.length,
+    };
+  } catch (error) {
+    return { valid: false, errors: [error instanceof Error ? error.message : String(error)] };
+  }
 }

@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { ConvexGeometry } from "three/addons/geometries/ConvexGeometry.js";
-import { analyzeGeometry, type Vec3 } from "../cad/index.ts";
+import { analyzeGeometry, type Vec3 } from "../../cad/index.ts";
 import type { DisplacementCell } from "./types.ts";
 
 export function convexGeometry(vertices: readonly Vec3[]): THREE.BufferGeometry {

@@ -18,7 +18,7 @@ import {
   PACEJKA_LAT_SLIP_CURVE,
   PACEJKA_LNG_SLIP_CURVE,
   STEER_ANGLE_CURVE,
-} from './driveCurves.ts';
+} from '../curves.ts';
 
 function isFlatMaterial(mat: THREE.Material | undefined): boolean {
   return Boolean(mat && 'flatShading' in mat && (mat as THREE.MeshStandardMaterial).flatShading === true);

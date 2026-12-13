@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { Vec3 } from "../cad/index.ts";
+import type { Vec3 } from "../../cad/index.ts";
 
 export type VesselKitTag = string;
 
@@ -9,11 +9,11 @@ export type VesselId =
   | "kayak"
   | "fishing"
   | "speed"
-  | "jetski"
+  | "pwc"
   | "sailboat"
   | "classic"
   | "tug"
-  | "boogie"
+  | "bodyboard"
   | "surfboard"
   | "tube";
 export type VesselFamily = "yacht" | "paddle" | "motorboat" | "personal" | "sailing" | "classic" | "workboat";

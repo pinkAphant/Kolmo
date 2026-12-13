@@ -1,8 +1,10 @@
 import * as THREE from "three";
+import { makeSocket } from "../../cad/index.ts";
 import type { ModularLoadout, RifleChassisId } from "../physicsSchema.ts";
 import type { ArmoryMaterials } from "../materials.ts";
 import {
   buildHollowTubeZ,
+  buildMachinedBlock,
   buildStrutBetween,
   buildTurnedKnobAt,
   extrudeSideProfile,
@@ -42,9 +44,9 @@ export function buildBoltRifleAssembly(
     const tangentLeaf = new THREE.Mesh(
       mergeClean(
         [
-          new THREE.BoxGeometry(0.015, 0.0046, 0.04).translate(0, 0.0023, 0),
-          new THREE.BoxGeometry(0.0038, 0.006, 0.008).translate(-0.0054, 0.0076, -0.011),
-          new THREE.BoxGeometry(0.0038, 0.006, 0.008).translate(0.0054, 0.0076, -0.011),
+          buildMachinedBlock(0.015, 0.0046, 0.04, 0.0004, 3).translate(0, 0.0023, 0),
+          buildMachinedBlock(0.0038, 0.006, 0.008, 0.0004, 3).translate(-0.0054, 0.0076, -0.011),
+          buildMachinedBlock(0.0038, 0.006, 0.008, 0.0004, 3).translate(0.0054, 0.0076, -0.011),
         ],
         3,
       ),
@@ -53,9 +55,7 @@ export function buildBoltRifleAssembly(
     tangentLeaf.name = "BoltRifle_TangentRearIronSight";
     ctx.opticMountGroup.add(tangentLeaf);
 
-    const adsEye = new THREE.Object3D();
-    adsEye.name = "Socket_AdsEye";
-    adsEye.position.set(0, 0.0077, -0.385);
+    const adsEye = makeSocket("Socket_AdsEye", [0, 0.0077, -0.385]);
     ctx.opticMountGroup.add(adsEye);
 
     ctx.receiverNode.add(ctx.opticMountGroup);
@@ -79,7 +79,7 @@ export function buildBoltRifleAssembly(
     [],
     3,
   ).translate(0.0138, 0, 0);
-  const lowerReceiverTang = new THREE.BoxGeometry(0.0244, 0.0165, 0.252).translate(
+  const lowerReceiverTang = buildMachinedBlock(0.0244, 0.0165, 0.252, 0.0005, 3).translate(
     0,
     0.00375,
     0.046,
@@ -87,22 +87,22 @@ export function buildBoltRifleAssembly(
 
   const magWellH = 0.017;
   const magWellCenterY = -0.0045 - magWellH * 0.5;
-  const magWellL = new THREE.BoxGeometry(0.0044, magWellH, 0.074).translate(
+  const magWellL = buildMachinedBlock(0.0044, magWellH, 0.074, 0.0004, 3).translate(
     -0.0144,
     magWellCenterY,
     0.084,
   );
-  const magWellR = new THREE.BoxGeometry(0.0044, magWellH, 0.074).translate(
+  const magWellR = buildMachinedBlock(0.0044, magWellH, 0.074, 0.0004, 3).translate(
     0.0144,
     magWellCenterY,
     0.084,
   );
-  const magWellF = new THREE.BoxGeometry(0.0244, magWellH, 0.0055).translate(
+  const magWellF = buildMachinedBlock(0.0244, magWellH, 0.0055, 0.0004, 3).translate(
     0,
     magWellCenterY,
     0.11825,
   );
-  const magWellB = new THREE.BoxGeometry(0.0244, magWellH, 0.0055).translate(
+  const magWellB = buildMachinedBlock(0.0244, magWellH, 0.0055, 0.0004, 3).translate(
     0,
     magWellCenterY,
     0.04975,
@@ -122,7 +122,7 @@ export function buildBoltRifleAssembly(
     const saddleTopY = ctx.railPos[1] + RAIL_BASE_SKIRT_Y;
     const saddleBotY = 0.0345;
     recGeos.push(
-      new THREE.BoxGeometry(0.0156, saddleTopY - saddleBotY, 0.174).translate(
+      buildMachinedBlock(0.0156, saddleTopY - saddleBotY, 0.174, 0.0005, 3).translate(
         0,
         (saddleTopY + saddleBotY) * 0.5,
         0.035,
@@ -206,12 +206,12 @@ export function buildBoltRifleAssembly(
   const rearStockZ = isPrecision ? -0.31 : -0.306;
   const buttPadDepth = 0.014;
   const hardwareGeos: THREE.BufferGeometry[] = [
-    new THREE.BoxGeometry(0.032, 0.082, buttPadDepth).translate(
+    buildMachinedBlock(0.032, 0.082, buttPadDepth, 0.0008, 3).translate(
       0,
       -0.024,
       rearStockZ - buttPadDepth * 0.5,
     ),
-    new THREE.BoxGeometry(0.035, 0.027, 0.015).translate(0, 0.0165, 0.415),
+    buildMachinedBlock(0.035, 0.027, 0.015, 0.0006, 3).translate(0, 0.0165, 0.415),
     new THREE.CylinderGeometry(0.0032, 0.0032, 0.007, 8).translate(0, -0.0043, 0.415),
   ];
   const stockHardware = new THREE.Mesh(mergeClean(hardwareGeos, 3), mats.darkGunmetal);
@@ -239,7 +239,7 @@ export function buildBoltRifleAssembly(
     [],
     3,
   );
-  const frontPost = new THREE.BoxGeometry(0.0022, 0.006, 0.0045).translate(0, 0.0415, 0.658);
+  const frontPost = buildMachinedBlock(0.0022, 0.006, 0.0045, 0.0003, 3).translate(0, 0.0415, 0.658);
   const frontHood = buildHollowTubeZ(0.0082, 0.0065, 0.647, 0.667, 12, 0, 3).translate(0, 0.044, 0);
 
   const bMesh = new THREE.Mesh(

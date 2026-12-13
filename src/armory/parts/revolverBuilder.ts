@@ -3,6 +3,7 @@ import type { ModularLoadout, RevolverChassisId } from "../physicsSchema.ts";
 import type { ArmoryMaterials } from "../materials.ts";
 import {
   buildHollowTubeZ,
+  buildMachinedBlock,
   extrudeFrontProfile,
   extrudeSideProfile,
   mergeClean,
@@ -233,8 +234,8 @@ export function buildRevolverAssembly(
     const notch = new THREE.Mesh(
       mergeClean(
         [
-          new THREE.BoxGeometry(0.0038, 0.0034, 0.016).translate(-0.0044, 0.0017, -0.056),
-          new THREE.BoxGeometry(0.0038, 0.0034, 0.016).translate(0.0044, 0.0017, -0.056),
+          buildMachinedBlock(0.0038, 0.0034, 0.016, 0.0004, 3).translate(-0.0044, 0.0017, -0.056),
+          buildMachinedBlock(0.0038, 0.0034, 0.016, 0.0004, 3).translate(0.0044, 0.0017, -0.056),
         ],
         3,
       ),
@@ -271,7 +272,7 @@ export function buildRevolverAssembly(
     [winRearZ, winTopY],
   ];
   const frameMain = extrudeSideProfile(frameOuterZY, frameWidth, 0, [cylWindowHoleZY], 3);
-  const thumbLatch = new THREE.BoxGeometry(0.0042, 0.009, 0.016).translate(
+  const thumbLatch = buildMachinedBlock(0.0042, 0.009, 0.016, 0.0004, 3).translate(
     frameWidth * 0.5 + 0.0021,
     cylCenterY + 0.005,
     -0.036,
@@ -509,7 +510,7 @@ export function buildRotaryLauncherAssembly(
   const outerRadius = 0.061;
   const spineTopY = ctx.railPos[1] + RAIL_BASE_SKIRT_Y;
 
-  const lowerPack = new THREE.BoxGeometry(0.02, 0.0225, 0.084).translate(0, 0.00675, -0.038);
+  const lowerPack = buildMachinedBlock(0.02, 0.0225, 0.084, 0.0005, 3).translate(0, 0.00675, -0.038);
   const rearBulkhead = new THREE.CylinderGeometry(0.061, 0.061, 0.014, 16)
     .rotateX(Math.PI / 2)
     .translate(0, cylCenterY, 0.011);
@@ -521,14 +522,14 @@ export function buildRotaryLauncherAssembly(
     0.016,
     0,
   );
-  const stockBridge = new THREE.BoxGeometry(0.044, 0.018, 0.016).translate(0, 0.044, -0.088);
+  const stockBridge = buildMachinedBlock(0.044, 0.018, 0.016, 0.0006, 3).translate(0, 0.044, -0.088);
   const topSpineH = spineTopY - 0.1095;
-  const topSpine = new THREE.BoxGeometry(0.024, topSpineH, 0.232).translate(
+  const topSpine = buildMachinedBlock(0.024, topSpineH, 0.232, 0.0005, 3).translate(
     0,
     (spineTopY + 0.1095) * 0.5,
     0.12,
   );
-  const lowerUnderRailBridge = new THREE.BoxGeometry(0.024, 0.0068, 0.115).translate(
+  const lowerUnderRailBridge = buildMachinedBlock(0.024, 0.0068, 0.115, 0.0005, 3).translate(
     0,
     0.0574,
     0.2425,
@@ -597,7 +598,7 @@ export function buildRotaryLauncherAssembly(
         new THREE.CylinderGeometry(0.0055, 0.0055, 0.18, 10)
           .rotateX(Math.PI / 2)
           .translate(0.015, 0.044, -0.186),
-        new THREE.BoxGeometry(0.044, 0.105, 0.016).translate(0, 0.018, -0.284),
+        buildMachinedBlock(0.044, 0.105, 0.016, 0.001, 2).translate(0, 0.018, -0.284),
       ],
       2,
     ),
@@ -660,7 +661,7 @@ export function buildRotaryLauncherAssembly(
   hammerNode.position.set(0, 0.032, -0.012);
   hammerNode.add(
     new THREE.Mesh(
-      projectPrimitive(new THREE.BoxGeometry(0.012, 0.026, 0.012).translate(0, 0.013, 0), 3),
+      buildMachinedBlock(0.012, 0.026, 0.012, 0.0006, 3).translate(0, 0.013, 0),
       mats.internalMechanism,
     ),
   );

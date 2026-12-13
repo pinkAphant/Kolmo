@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { sampleChainPointAtDistance } from './chainPath.ts';
+import type { MeleeVec3, PreviewAction } from './types.ts';
+
+export type MeleeAudioStyle = 'blade' | 'blunt' | 'polearm' | 'chainsaw' | 'shield' | 'knucks' | 'flail';
 
 export interface BladeSegmentLocal {
   baseLocal: THREE.Vector3;
@@ -42,6 +46,37 @@ export interface MeleeSwingWindow {
   endSec: number;
 }
 
+export interface MeleePreviewPose {
+  position: MeleeVec3;
+  rotation: MeleeVec3;
+  smoothTime: number;
+  phase: 'windup' | 'strike' | 'recovery' | 'parry' | 'idle';
+}
+
+export interface FpsSwingPose {
+  position: MeleeVec3;
+  rotation: MeleeVec3;
+}
+
+export interface MeleeConeTarget {
+  id: string;
+  position: MeleeVec3;
+}
+
+export interface MeleeConeHit {
+  id: string;
+  distanceM: number;
+  dot: number;
+  impulse: MeleeVec3;
+  damage: number;
+}
+
+export interface RadialBlastHit {
+  id: string;
+  distanceM: number;
+  impulse: MeleeVec3;
+}
+
 export function getWeaponSwingDuration(kind: string, handedness: '1H' | '2H' = '1H'): number {
   if (kind === 'dagger') return 0.72;
   if (kind === 'heavy_sword' || kind === 'spear' || kind === 'chainsaw' || handedness === '2H') return 1.2;
@@ -68,6 +103,169 @@ export function isWithinMeleeSwingWindow(
 ): boolean {
   const { startSec, endSec } = getMeleeSwingWindow(animDuration, swingStart, swingEnd);
   return elapsedSec >= startSec && elapsedSec < endSec;
+}
+
+/**
+ * Evaluates target local pivot translation, XYZ Euler rotation, and damping smoothTime for
+ * idle, parry, and 3-phase swing (windup -> active forward slash -> recovery) preview actions.
+ */
+export function evaluateMeleePreviewPose(
+  action: PreviewAction,
+  elapsedSec = 0,
+  animDuration = 1.0,
+): MeleePreviewPose {
+  if (action === 'swing') {
+    const dur = Math.max(0.05, animDuration);
+    const swingWin = getMeleeSwingWindow(dur);
+    if (elapsedSec < swingWin.startSec) {
+      return {
+        position: [-0.04, 0.05, -0.05],
+        rotation: [-0.45, 0.18, 0.22],
+        smoothTime: 0.055 * dur,
+        phase: 'windup',
+      };
+    }
+    if (elapsedSec < swingWin.endSec) {
+      return {
+        position: [0, 0.02, 0.04],
+        rotation: [1.18, -0.1, -0.12],
+        smoothTime: 0.038 * dur,
+        phase: 'strike',
+      };
+    }
+    return {
+      position: [0, 0, 0],
+      rotation: [0, 0, 0],
+      smoothTime: 0.09,
+      phase: 'recovery',
+    };
+  }
+  if (action === 'parry') {
+    return {
+      position: [-0.08, 0.05, 0.14],
+      rotation: [0.32, 0.46, -0.76],
+      smoothTime: 0.085,
+      phase: 'parry',
+    };
+  }
+  return {
+    position: [0, 0, 0],
+    rotation: [0, 0, 0],
+    smoothTime: 0.11,
+    phase: 'idle',
+  };
+}
+
+/**
+ * Evaluates first-person viewmodel swing offset/rotation at normalized progress `t in [0, 1]`
+ * for unarmed punch (`knucks`), heavy overhead smash, or alternating diagonal combo slash.
+ */
+export function evaluateFpsMeleeSwingPose(
+  style: MeleeAudioStyle,
+  progress01: number,
+  heavy: boolean,
+  comboSide: 1 | -1 = 1,
+): FpsSwingPose {
+  const t = THREE.MathUtils.clamp(progress01, 0, 1);
+  if (style === 'knucks') {
+    const punch = Math.sin(t * Math.PI);
+    return {
+      position: [0, heavy ? punch * 0.24 : 0, -punch * (heavy ? 0.58 : 0.42)],
+      rotation: [heavy ? 0.45 * punch : -0.25 * punch, 0, 0],
+    };
+  }
+  if (heavy) {
+    if (t < 0.32) {
+      const w = t / 0.32;
+      return {
+        position: [0, w * 0.28, 0],
+        rotation: [w * 0.95, 0, 0],
+      };
+    }
+    const f = (t - 0.32) / 0.68;
+    const easeOut = 1 - Math.pow(1 - f, 3);
+    return {
+      position: [0, 0.28 - easeOut * 0.52, -Math.sin(f * Math.PI) * 0.32],
+      rotation: [0.95 - easeOut * 2.15, 0, 0],
+    };
+  }
+  const arc = Math.sin(t * Math.PI);
+  const sweep = (t * 2 - 1) * comboSide;
+  return {
+    position: [-sweep * 0.32, -arc * 0.14, -arc * 0.28],
+    rotation: [-arc * 1.15, sweep * 0.95, sweep * 0.55],
+  };
+}
+
+/**
+ * Resolves melee strike cone contacts and linear impulses against world-space targets.
+ */
+export function evaluateMeleeStrikeCone(
+  origin: MeleeVec3,
+  forward: MeleeVec3,
+  targets: readonly MeleeConeTarget[],
+  reachM: number,
+  impulse: number,
+  heavy: boolean,
+  minConeDot = 0.35,
+): MeleeConeHit[] {
+  const fLen = Math.hypot(forward[0], forward[1], forward[2]) || 1;
+  const fx = forward[0] / fLen;
+  const fy = forward[1] / fLen;
+  const fz = forward[2] / fLen;
+  const mult = heavy ? 1.85 : 1.0;
+  const pushMag = impulse * mult;
+  const maxDist = reachM + 0.45;
+  const hits: MeleeConeHit[] = [];
+
+  for (const target of targets) {
+    const dx = target.position[0] - origin[0];
+    const dy = target.position[1] - origin[1];
+    const dz = target.position[2] - origin[2];
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist > maxDist || dist < 1e-4) continue;
+    const dot = (dx * fx + dy * fy + dz * fz) / dist;
+    if (dot < minConeDot && dist > 1.2) continue;
+    const dirX = dx / dist;
+    const dirZ = dz / dist;
+    hits.push({
+      id: target.id,
+      distanceM: dist,
+      dot,
+      impulse: [
+        (fx * 0.65 + dirX * 0.35) * pushMag,
+        (heavy ? 0.55 : 0.32) * pushMag,
+        (fz * 0.65 + dirZ * 0.35) * pushMag,
+      ],
+      damage: heavy ? 2 : 1,
+    });
+  }
+  return hits;
+}
+
+/** Evaluates linear radial falloff blast-wave impulses from an explosive detonation center. */
+export function evaluateRadialBlastWave(
+  center: MeleeVec3,
+  targets: readonly MeleeConeTarget[],
+  radiusM = 5.5,
+  peakImpulse = 42,
+): RadialBlastHit[] {
+  const out: RadialBlastHit[] = [];
+  const safeRadius = Math.max(1e-3, radiusM);
+  for (const target of targets) {
+    const dx = target.position[0] - center[0];
+    const dy = target.position[1] - center[1] + 0.5;
+    const dz = target.position[2] - center[2];
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist > safeRadius || dist < 1e-4) continue;
+    const falloff = (1 - dist / safeRadius) * peakImpulse;
+    out.push({
+      id: target.id,
+      distanceM: dist,
+      impulse: [(dx / dist) * falloff, Math.max(0.45, dy / dist) * falloff, (dz / dist) * falloff],
+    });
+  }
+  return out;
 }
 
 export interface ChainsawContactInput {
@@ -399,41 +597,9 @@ function sampleCapsuleChainPoint(
   outPos: THREE.Vector3,
   outTan: THREE.Vector3,
 ): void {
-  const half = straight * 0.5;
-  const arc = Math.PI * radius;
-  const perimeter = straight * 2 + arc * 2;
-  let rem = ((distance % perimeter) + perimeter) % perimeter;
-  let y = 0;
-  let z = 0;
-  let dy = 0;
-  let dz = 0;
-
-  if (rem < straight) {
-    y = -half + rem;
-    z = radius;
-    dy = 1;
-  } else if ((rem -= straight) < arc) {
-    const angle = rem / radius;
-    y = half + Math.sin(angle) * radius;
-    z = Math.cos(angle) * radius;
-    dy = Math.cos(angle);
-    dz = -Math.sin(angle);
-  } else if ((rem -= arc) < straight) {
-    y = half - rem;
-    z = -radius;
-    dy = -1;
-  } else {
-    rem -= straight;
-    const angle = rem / radius;
-    y = -half - Math.sin(angle) * radius;
-    z = -Math.cos(angle) * radius;
-    dy = -Math.cos(angle);
-    dz = Math.sin(angle);
-  }
-
-  outPos.set(0, centerY + y, z);
-  const len = Math.hypot(dy, dz) || 1;
-  outTan.set(0, dy / len, dz / len);
+  const sample = sampleChainPointAtDistance(distance, straight, radius);
+  outPos.set(sample.position[0], centerY + sample.position[1], sample.position[2]);
+  outTan.set(sample.tangent[0], sample.tangent[1], sample.tangent[2]);
 }
 
 export function stepChainsawContact(input: ChainsawContactInput): ChainsawContactResult {

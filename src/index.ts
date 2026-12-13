@@ -153,13 +153,28 @@ export {
     compileScreenBundle,
     exportScreenKhrGlb,
     readScreenSocketSizeM,
+    readScreenSocketTech,
+    stampScreenApertureAtHit,
     stampScreenApertureSocket,
     type CompileScreenOptions,
+    type ScreenApertureAssetKind,
     type ScreenArchetypeId,
+    type ScreenDisplayTech,
     type ScreenSocketMetadata,
+    type StampScreenApertureAtHitOptions,
+    type StampScreenApertureAtHitResult,
     type StampScreenApertureOptions,
 } from "./screens/index.ts";
-export { DiegeticScreen, type DiegeticScreenProps } from "./DiegeticScreen.tsx";
+export {
+    DiegeticScreen,
+    LedMarquee,
+    MonoLcdScreen,
+    VfdReadout,
+    type DiegeticScreenProps,
+    type LedMarqueeProps,
+    type MonoLcdScreenProps,
+    type VfdReadoutProps,
+} from "./DiegeticScreen.tsx";
 export {
     ASTEROID_SUIKA_TIERS,
     DEFAULT_SUIKA_TIERS,

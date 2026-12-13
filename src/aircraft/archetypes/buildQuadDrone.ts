@@ -1,18 +1,18 @@
 import * as THREE from 'three';
-import type { ArchetypeGeometryResult, VehicleBuildContext } from '../cad/buildContext.ts';
+import type { ArchetypeGeometryResult, VehicleBuildContext } from '../buildContext.ts';
 import {
   buildArticulatedRotorAssembly,
   buildDeLavalBellNozzle,
   buildTubularSkidGear,
-} from '../cad/cadAeroParts.ts';
+} from '../aeroParts.ts';
 import {
   buildHullStationBulkhead,
   buildIndexedCraftHull,
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
-} from '../cad/cadHull.ts';
-import { buildChamferBox, qMm, revolveProfile, sweepTube } from '../cad/cadOps.ts';
+} from '../craftHull.ts';
+import { buildChamferBox, qMm, revolveProfile, sweepTube } from '../craftOps.ts';
 
 /**
  * Heavy Cargo Quadrotor — 6-station faceted avionics & battery monocoque hull,

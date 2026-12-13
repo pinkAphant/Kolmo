@@ -10,7 +10,7 @@ import {
   type ShellFace,
   type Vec2,
   type Vec3,
-} from '../cad/index.ts';
+} from '../carSurface.ts';
 import { computePickupBedEnvelope, qDown, r3, U, type StationGrid, type VehicleBuildContext } from './buildContext.ts';
 
 /** One wheel well: arch crown plus the inner wall down to the sill. Left is mirrored for the right. */

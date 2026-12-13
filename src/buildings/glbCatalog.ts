@@ -132,7 +132,7 @@ export const BUILTIN_GLB_CATALOG_TUPLES: readonly RawCatalogTuple[] = Object.fre
 
   // Diner
   ['diner_pie_display_case.glb', 1.22, 0.96, 0.54, 0, 0, 0, 'diner', 'wall', 1, 1, ''],
-  ['diner_formica_table.glb', 1.12, 0.75, 0.76, 0, 0, 0, 'diner', 'surface', 0, 0, ''],
+  ['diner_laminate_table.glb', 1.12, 0.75, 0.76, 0, 0, 0, 'diner', 'surface', 0, 0, ''],
   ['diner_chrome_vinyl_chair.glb', 0.48, 0.82, 0.52, 0, 0, 0, 'diner', 'seat', 0, 0, ''],
   ['diner_checker_floor_mat.glb', 1.7, 0.018, 1.1, 0, 0, 0, 'diner', 'floor', 0, 0, ''],
   ['diner_jukebox_neon.glb', 0.78, 1.48, 0.56, 0, 0, 0, 'diner', 'floor', 0, 0, ''],
@@ -224,7 +224,7 @@ export const BUILTIN_GLB_CATALOG_TUPLES: readonly RawCatalogTuple[] = Object.fre
 ]);
 
 function humanizeSlug(slug: string): string {
-  const stripped = slug.replace(/^(c12|ev|wf|sd|ss|kit|kcab|inst|ind|sf|rx|tp|qi)_/i, (m) => {
+  const stripped = slug.replace(/^(c12|ev|wf|sd|ss|kit|kcab|inst|ind|sf|rx|tp)_/i, (m) => {
     const pref = m.slice(0, -1).toLowerCase();
     const map: Record<string, string> = {
       c12: 'C12 ',
@@ -393,4 +393,330 @@ export function queryGlbCatalog(
   }
 
   return { totalMatches, results: matched };
+}
+
+type Mat4Tuple = [
+  number, number, number, number,
+  number, number, number, number,
+  number, number, number, number,
+  number, number, number, number,
+];
+
+const IDENTITY_MAT4: Mat4Tuple = [
+  1, 0, 0, 0,
+  0, 1, 0, 0,
+  0, 0, 1, 0,
+  0, 0, 0, 1,
+];
+
+function mulMat4(a: Mat4Tuple, b: Mat4Tuple): Mat4Tuple {
+  const out = new Array<number>(16).fill(0) as unknown as Mat4Tuple;
+  for (let col = 0; col < 4; col++) {
+    for (let row = 0; row < 4; row++) {
+      out[col * 4 + row] =
+        a[0 * 4 + row]! * b[col * 4 + 0]! +
+        a[1 * 4 + row]! * b[col * 4 + 1]! +
+        a[2 * 4 + row]! * b[col * 4 + 2]! +
+        a[3 * 4 + row]! * b[col * 4 + 3]!;
+    }
+  }
+  return out;
+}
+
+function trsToMat4(
+  t: readonly number[] = [0, 0, 0],
+  q: readonly number[] = [0, 0, 0, 1],
+  s: readonly number[] = [1, 1, 1],
+): Mat4Tuple {
+  const x = q[0] ?? 0;
+  const y = q[1] ?? 0;
+  const z = q[2] ?? 0;
+  const w = q[3] ?? 1;
+  const x2 = x + x;
+  const y2 = y + y;
+  const z2 = z + z;
+  const xx = x * x2;
+  const xy = x * y2;
+  const xz = x * z2;
+  const yy = y * y2;
+  const yz = y * z2;
+  const zz = z * z2;
+  const wx = w * x2;
+  const wy = w * y2;
+  const wz = w * z2;
+  const sx = s[0] ?? 1;
+  const sy = s[1] ?? 1;
+  const sz = s[2] ?? 1;
+
+  return [
+    (1 - (yy + zz)) * sx, (xy + wz) * sx, (xz - wy) * sx, 0,
+    (xy - wz) * sy, (1 - (xx + zz)) * sy, (yz + wx) * sy, 0,
+    (xz + wy) * sz, (yz - wx) * sz, (1 - (xx + yy)) * sz, 0,
+    t[0] ?? 0, t[1] ?? 0, t[2] ?? 0, 1,
+  ];
+}
+
+interface RawGltfNode {
+  name?: string;
+  mesh?: number;
+  children?: number[];
+  matrix?: number[];
+  translation?: number[];
+  rotation?: number[];
+  scale?: number[];
+  extras?: Record<string, unknown>;
+  extensions?: {
+    KHR_physics_rigid_bodies?: {
+      motion?: { isKinematic?: boolean; mass?: number };
+      collider?: unknown;
+      joint?: unknown;
+    };
+  };
+}
+
+interface RawGltfJson {
+  scenes?: Array<{ nodes?: number[] }>;
+  scene?: number;
+  nodes?: RawGltfNode[];
+  meshes?: Array<{ primitives?: Array<{ attributes?: { POSITION?: number } }> }>;
+  accessors?: Array<{ min?: number[]; max?: number[] }>;
+}
+
+function computeGltfJsonBounds(json: RawGltfJson): {
+  minX: number;
+  minY: number;
+  minZ: number;
+  maxX: number;
+  maxY: number;
+  maxZ: number;
+} {
+  let minX = Infinity;
+  let minY = Infinity;
+  let minZ = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  let maxZ = -Infinity;
+
+  const nodes = json.nodes ?? [];
+  const meshes = json.meshes ?? [];
+  const accessors = json.accessors ?? [];
+
+  const visit = (nodeIdx: number, parentMat: Mat4Tuple): void => {
+    const node = nodes[nodeIdx];
+    if (!node) return;
+    const localMat: Mat4Tuple =
+      Array.isArray(node.matrix) && node.matrix.length === 16
+        ? (node.matrix as unknown as Mat4Tuple)
+        : trsToMat4(node.translation, node.rotation, node.scale);
+    const worldMat = mulMat4(parentMat, localMat);
+
+    if (typeof node.mesh === 'number') {
+      const mesh = meshes[node.mesh];
+      for (const prim of mesh?.primitives ?? []) {
+        const posIdx = prim.attributes?.POSITION;
+        if (typeof posIdx !== 'number') continue;
+        const acc = accessors[posIdx];
+        if (!acc?.min || !acc?.max || acc.min.length < 3 || acc.max.length < 3) continue;
+        const xs = [acc.min[0]!, acc.max[0]!];
+        const ys = [acc.min[1]!, acc.max[1]!];
+        const zs = [acc.min[2]!, acc.max[2]!];
+        for (const lx of xs) {
+          for (const ly of ys) {
+            for (const lz of zs) {
+              const wx = worldMat[0] * lx + worldMat[4] * ly + worldMat[8] * lz + worldMat[12];
+              const wy = worldMat[1] * lx + worldMat[5] * ly + worldMat[9] * lz + worldMat[13];
+              const wz = worldMat[2] * lx + worldMat[6] * ly + worldMat[10] * lz + worldMat[14];
+              if (wx < minX) minX = wx;
+              if (wy < minY) minY = wy;
+              if (wz < minZ) minZ = wz;
+              if (wx > maxX) maxX = wx;
+              if (wy > maxY) maxY = wy;
+              if (wz > maxZ) maxZ = wz;
+            }
+          }
+        }
+      }
+    }
+
+    for (const childIdx of node.children ?? []) {
+      visit(childIdx, worldMat);
+    }
+  };
+
+  const sceneIdx = json.scene ?? 0;
+  const rootNodes = json.scenes?.[sceneIdx]?.nodes ?? nodes.map((_, i) => i);
+  for (const idx of rootNodes) {
+    visit(idx, IDENTITY_MAT4);
+  }
+
+  if (!Number.isFinite(minX)) {
+    return { minX: -0.25, minY: 0, minZ: -0.25, maxX: 0.25, maxY: 0.5, maxZ: 0.25 };
+  }
+  return { minX, minY, minZ, maxX, maxY, maxZ };
+}
+
+/** Classifies a GLB slug + SI dimensions + `buildingRole` extras into a catalog category. */
+export function classifyGlbCategory(
+  slug: string,
+  w: number,
+  h: number,
+  d: number,
+  buildingRoles: ReadonlySet<string> = new Set(),
+): GlbCategoryId {
+  const lower = slug.toLowerCase();
+  const prefix = slug.split('_')[0];
+
+  if (
+    prefix === 'c12' ||
+    prefix === 'R' ||
+    prefix === 'S' ||
+    prefix === 'L' ||
+    buildingRoles.has('road') ||
+    buildingRoles.has('sidewalk') ||
+    buildingRoles.has('wall') ||
+    buildingRoles.has('roof') ||
+    buildingRoles.has('foundation') ||
+    /^(wall|roof|floor_square|floor_triangle|floor_hatch|foundation|facade|dormer|porch|stair|stairs|door_|window_|awning|bridge|rambler|quay|egress)/.test(lower)
+  ) {
+    return 'c12';
+  }
+
+  if (/^(airlock|ss|cryo|cockpit|fusion|sat|robotics|station|sf|hazmat|geiger|laser)/.test(lower)) return 'airlock';
+  if (/^(alchemy|apothecary|arcane|wizard|druid|magic|rune|spell|fae|crystal|crypt|dungeon|rpg|guild|potion)/.test(lower)) return 'alchemy';
+  if (/^(arcade|game|pinball|slot|smash|retro|crt|disco|party)/.test(lower)) return 'arcade';
+  if (/^(bar|backbar|barstool|tavern|wine|bottle|decanter|shaker|shot|hookah|bong|bubbler|ashtray|cigar|cig|vape|lighter)/.test(lower)) return 'bar';
+  if (/^(diner|food|candy|slushy|nacho|ice_cream)/.test(lower)) return 'diner';
+  if (/^(bodega|shop|merchant|vending|lottery|barcode|bank)/.test(lower)) return 'bodega';
+  if (/^(kcab|kit|kitchen|fridge|stove|oven|range|sink|microwave|dishwasher|bakers|coffee|toaster|blender)/.test(lower)) return 'kitchen';
+  if (/^(dining)/.test(lower)) return 'dining';
+  if (/^(bed|nightstand|wardrobe|armoire|dresser|pillow|duvet|blanket|sheet|sleeping|alarm|linen)/.test(lower)) return 'bedroom';
+  if (/^(bath|bathroom|bathtub|bathmat|shower|toilet|vanity|towel|soap|toothbrush|hairdryer|salon|manicure|nail|shaving|tp|laundry|medicine|pharma|rx|pill|clinic)/.test(lower)) return 'bath';
+  if (/^(desk|office|oscilloscope|tech|cable|charger|powerbank|phone|sticky|paperweight|bookshelf|hutch)/.test(lower)) return 'office';
+  if (/^(inst|audio|dj|vinyl|headphone|headphones|earbuds|wireless|tape)/.test(lower)) return 'music';
+  if (/^(garage|ind|welding|smithy|vice|salvage|scrap|junkyard|recycler|generator|engine|battery|wheel|veh|offroad|moto|kart|trailer|longdrive|roadtrip|pit|utility|container|box|cabletie)/.test(lower)) return 'workshop';
+  if (/^(sd|wf|ev|camp|fence|plant|planter|tree|dock|marine|ship|pirate|skate|roadside|urban|wasteland|mailbox|trash|litter|barrier|gate|bench|totem|statue|mon|wild|wind)/.test(lower)) return 'outdoor';
+
+  if (Math.max(w, d) >= 2.85 && h >= 2.5) return 'c12';
+  return 'living';
+}
+
+/** Classifies a GLB slug + category + SI dimensions into a spatial auto-furnish placement slot. */
+export function classifyGlbSlot(
+  slug: string,
+  cat: GlbCategoryId,
+  w: number,
+  h: number,
+  d: number,
+): GlbPlacementSlot {
+  const lower = slug.toLowerCase();
+  if (cat === 'c12') return 'c12';
+
+  if (
+    /^(kcab_upper|blind_|curtain_|awning_|neon|wall_lamp|sconce|mirror_wall)/.test(lower) ||
+    /(hanging|wall_mount|wall_rack|wall_shelf|wall_clock|poster|plaque|banner|curtain|window_blind)/.test(lower)
+  ) {
+    return 'mount';
+  }
+
+  if (
+    /^(armchair|sofa|loveseat|sectional|recliner|ottoman|beanbag|barstool|bench|chair)_/.test(lower) ||
+    /(_chair|_stool|_sofa|_couch|_bench|_seat|_ottoman|_armchair|_rocking)/.test(lower)
+  ) {
+    return 'seat';
+  }
+
+  if (
+    /^(desk|table|dining_table|nightstand)_/.test(lower) ||
+    /(coffee_table|side_table|end_table|dining_table|bistro_square|cocktail_table|worktable|desk|kotatsu|island|bar_counter|teller_counter|ticket_counter)/.test(lower)
+  ) {
+    return 'surface';
+  }
+
+  const footprintMax = Math.max(w, d);
+  const volume = w * h * d;
+  if (
+    (h <= 0.56 && footprintMax <= 0.72 && volume <= 0.16 && !/(rug|mat|bathmat|cushion|pillow|step|scale_floor)/.test(lower)) ||
+    /^(alarm_clock|ashtray|kit_|table_lamp|lamp_|mug_|candy_|lighter_|vape_|incense_|bong_|bubbler_|hookah_|pill_|rx_|pharma_|soap_|toothbrush_|tape_|charger_|powerbank_|phone_|earbuds_|headphone|fidget_|paperweight|bobblehead|match|cigar|cig|mint|gum|wallet|watch|glasses|sunglasses|eyewear|eyeshadow|compact|nail|tweezers|shaker|shot|bottle|decanter)/.test(lower)
+  ) {
+    return 'top';
+  }
+
+  if (
+    /^(bed|wardrobe|armoire|dresser|bookshelf|kcab_base|kcab_tall|fridge|stove|oven|range|sink|dishwasher|vanity|shower|bathtub|toilet|fireplace|vending|backbar|bakers_rack|sideboard|hutch|bodega|airlock|arcade_lightgun|arcade_pinball|arcade_claw|arcade_coin|arcade_capsule|arcade_token|arcade_retro_photo|arcade_viewer)_/.test(lower) ||
+    /(cabinet|bookshelf|bookcase|shelving|rack|locker|wardrobe|armoire|dresser|credenza|sideboard|fridge|refrigerator|freezer|stove|oven|washer|dryer|sink|vanity|bed_bunk|bed_single|bed_queen|bed_king|bed_double|booth|fireplace|hearth|jukebox|vending|kiosk|arcade_cab|vault|safe)/.test(lower)
+  ) {
+    return 'wall';
+  }
+
+  if (h <= 0.08 || /(rug|carpet|bathmat|floor_lamp|torchiere|plant|planter|tree|statue|totem|air_hockey|alley_roller|pool_table)/.test(lower)) {
+    return 'floor';
+  }
+
+  if (h >= 1.15 && d <= w * 1.15) return 'wall';
+  if (h >= 0.68 && h <= 1.08 && w >= 0.75 && d >= 0.45) return 'surface';
+  return 'floor';
+}
+
+/** Infers whether a 3m architectural GLB maps cleanly onto a C12 `PieceKind` skin override. */
+export function inferC12SkinKind(slug: string, w: number, h: number, d: number): PieceKind | null {
+  const lower = slug.toLowerCase();
+  if (/^wall_.*_3x3/.test(lower) || /^c12_.*wall.*_3x3/.test(lower)) {
+    if (/(doorframe|door_|entry|window|win_)/.test(lower)) return 'Doorway';
+    return 'Wall';
+  }
+  if (lower === 'floor_square_3x3' || /^c12_.*slab_3x3/.test(lower)) return 'Floor';
+  if (lower === 'floor_triangle_3m') return 'FloorTriangle';
+  if (/^roof_(flat|gable)_3x3/.test(lower) || /^c12_.*roof.*_3x3/.test(lower)) return 'Roof';
+  if (lower === 'roof_triangle_3m') return 'RoofTriangle';
+  if (/^c12_stair_.*3x3/.test(lower)) return 'Stairs';
+  if (w >= 2.8 && w <= 3.2 && d >= 2.8 && d <= 3.2 && h <= 0.45 && /(road|cobble|street|sidewalk|corner_3x3)/.test(lower)) {
+    return 'Street';
+  }
+  return null;
+}
+
+/**
+ * Parses a binary glTF 2.0 `.glb` buffer's JSON chunk (node TRS bounds + `KHR_physics_rigid_bodies`
+ * joint/dynamic counts) into a compact `RawCatalogTuple` headlessly with zero WebGL or filesystem I/O.
+ */
+export function indexGlbBufferToCatalogTuple(
+  fileName: string,
+  buffer: ArrayBuffer | Uint8Array,
+): RawCatalogTuple | null {
+  const bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
+  if (bytes.byteLength < 20) return null;
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  if (view.getUint32(0, true) !== 0x46546c67) return null;
+  const jsonLen = view.getUint32(12, true);
+  if (20 + jsonLen > bytes.byteLength) return null;
+
+  const jsonText = new TextDecoder().decode(bytes.subarray(20, 20 + jsonLen));
+  const json = JSON.parse(jsonText) as RawGltfJson;
+  const bounds = computeGltfJsonBounds(json);
+
+  const w = Number(Math.max(0.02, bounds.maxX - bounds.minX).toFixed(3));
+  const h = Number(Math.max(0.01, bounds.maxY - bounds.minY).toFixed(3));
+  const d = Number(Math.max(0.02, bounds.maxZ - bounds.minZ).toFixed(3));
+  const minY = Number(bounds.minY.toFixed(4));
+  const cx = Number(((bounds.minX + bounds.maxX) * 0.5).toFixed(3));
+  const cz = Number(((bounds.minZ + bounds.maxZ) * 0.5).toFixed(3));
+
+  const roles = new Set<string>();
+  let joints = 0;
+  let dynBodies = 0;
+  for (const n of json.nodes ?? []) {
+    const r = n.extras?.buildingRole;
+    if (typeof r === 'string') roles.add(r);
+    const rb = n.extensions?.KHR_physics_rigid_bodies;
+    if (rb?.joint) joints++;
+    if (rb?.motion && !rb.motion.isKinematic) dynBodies++;
+  }
+
+  const cleanFile = fileName.trim().replace(/^\/?(?:public\/)?(?:glb\/)?/, '');
+  const slug = cleanFile.replace(/\.glb$/i, '');
+  const cat = classifyGlbCategory(slug, w, h, d, roles);
+  const slot = classifyGlbSlot(slug, cat, w, h, d);
+  const skinKind = inferC12SkinKind(slug, w, h, d) ?? '';
+
+  return [cleanFile, w, h, d, minY, cx, cz, cat, slot, joints, dynBodies, skinKind];
 }

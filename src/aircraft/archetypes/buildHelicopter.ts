@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ArchetypeGeometryResult, VehicleBuildContext } from '../cad/buildContext.ts';
+import type { ArchetypeGeometryResult, VehicleBuildContext } from '../buildContext.ts';
 import {
   buildAeroPodAssembly,
   buildAirfoilTailSurface,
@@ -7,15 +7,15 @@ import {
   buildDetailedCockpit,
   buildSkidCasterBracket,
   buildTubularSkidGear,
-} from '../cad/cadAeroParts.ts';
+} from '../aeroParts.ts';
 import {
   buildHullStationBulkhead,
   buildIndexedCraftHull,
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
-} from '../cad/cadHull.ts';
-import { buildChamferBox, qMm, revolveProfile, sweepTube } from '../cad/cadOps.ts';
+} from '../craftHull.ts';
+import { buildChamferBox, qMm, revolveProfile, sweepTube } from '../craftOps.ts';
 
 /**
  * Light Scout Rotorcraft — 8-station integer-snapped click-clack teardrop pod,
@@ -252,13 +252,13 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
   chassisGroup.add(buildHullStationBulkhead(hull, 'nose_radome_cap', 9, true, 0.014, mats.radomeTip));
   registerPart(noseChin, 52, [0, qMm(baseY + 0.36), qMm(1.3 * fS)]);
 
-  // Under-nose electro-optical FLIR sensor turret
-  const flirGroup = new THREE.Group();
-  flirGroup.name = 'nose_sensor_turret';
-  flirGroup.position.set(0, qMm(baseY + 0.16), qMm(1.34 * fS));
-  flirGroup.add(
+  // Under-nose electro-optical IR sensor turret
+  const irTurretGroup = new THREE.Group();
+  irTurretGroup.name = 'nose_sensor_turret';
+  irTurretGroup.position.set(0, qMm(baseY + 0.16), qMm(1.34 * fS));
+  irTurretGroup.add(
     revolveProfile(
-      'flir_gimbal_ball',
+      'ir_gimbal_ball',
       [
         [0, 0.11],
         [0.09, 0.085],
@@ -270,8 +270,8 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
       mats.radomeTip
     )
   );
-  flirGroup.add(buildChamferBox('flir_lens_window', [0.09, 0.065, 0.04], 0.008, mats.mfd, { pos: [0, -0.01, 0.1] }));
-  chassisGroup.add(flirGroup);
+  irTurretGroup.add(buildChamferBox('ir_lens_window', [0.09, 0.065, 0.04], 0.008, mats.mfd, { pos: [0, -0.01, 0.1] }));
+  chassisGroup.add(irTurretGroup);
 
   // 4. Flush multi-pane canopy greenhouse (`s6..s8` upper & side glass clicking into `s6`, `s7`, `s8`, `s9`!)
   const canopyGlass = extractHullPanel(

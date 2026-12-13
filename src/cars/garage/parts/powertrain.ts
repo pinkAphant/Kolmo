@@ -5,13 +5,13 @@ import {
   finalizeGeometry,
   revolvePart,
   type Vec3,
-} from '../cad/index.ts';
+} from '../carSurface.ts';
 import {
   buildCrownWheelMeta,
   type EcctrlPropellerMeta,
   type EcctrlWheelMeta,
 } from '../vehicleSpecs.ts';
-import { buildWheelPuckGroup } from '../wheelMaker.ts';
+import { buildWheelPuckGroup } from '../../../cad/index.ts';
 import { r3, type VehicleBuildContext } from './buildContext.ts';
 
 /** Builds underhood radiator + engine (breakaway fixed joints) and underbody exhaust pipe(s). */

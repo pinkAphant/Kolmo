@@ -1,5 +1,15 @@
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import {
+  createShapeFromContours2D,
+  ellipseProfile,
+  ensureOutwardWinding,
+  makeChamferBox,
+  makeLathe,
+  makeTaperedStrut,
+  type HoleSpec2D,
+  type Vec2,
+} from "../../cad/index.ts";
 import type { CustomCadPartSpec } from "../physicsSchema.ts";
 import type { ArmoryMaterials } from "../materials.ts";
 
@@ -13,7 +23,6 @@ const _e2 = new THREE.Vector3();
 const _fn = new THREE.Vector3();
 const _tan = new THREE.Vector3();
 const _dir = new THREE.Vector3();
-const _mid = new THREE.Vector3();
 const _quat = new THREE.Quaternion();
 const _upY = new THREE.Vector3(0, 1, 0);
 
@@ -24,7 +33,7 @@ function pingPong01(val: number): number {
 
 /**
  * Sanitizes triangles, emits exact per-triangle flat CAD face normals (zero smoothing),
- * analytical orthogonal tangents, and metric trim-sheet UVs.
+ * analytical orthogonal tangents, and metric 4-band trim-sheet UVs.
  */
 export function sanitizeAndBoxProjectGeometry(
   rawGeo: THREE.BufferGeometry,
@@ -147,6 +156,24 @@ export function projectPrimitive(
   return clean;
 }
 
+/**
+ * Builds a watertight chamfered CAD block via shared `src/cad/makeChamferBox` (no lattice snap)
+ * and projects it onto the requested armory trim-sheet UV band.
+ */
+export function buildMachinedBlock(
+  widthX: number,
+  heightY: number,
+  depthZ: number,
+  bevelM?: number,
+  uvBand: UvTrimBand = 3,
+  uvScalePerMeter = 9.0,
+): THREE.BufferGeometry {
+  const minDim = Math.min(widthX, heightY, depthZ);
+  const b = bevelM ?? Math.min(0.0006, minDim * 0.14);
+  const raw = makeChamferBox([widthX, heightY, depthZ], b, { snapToLattice: false });
+  return projectPrimitive(raw, uvBand, uvScalePerMeter);
+}
+
 export function mergeClean(
   geometries: THREE.BufferGeometry[],
   defaultBand: UvTrimBand = 3,
@@ -177,23 +204,8 @@ export function extrudeSideProfile(
   holesZY: [number, number][][] = [],
   uvBand: UvTrimBand = 3,
 ): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  pointsZY.forEach(([z, y], idx) => {
-    if (idx === 0) shape.moveTo(z, y);
-    else shape.lineTo(z, y);
-  });
-  shape.closePath();
-
-  for (const holePts of holesZY) {
-    if (holePts.length < 3) continue;
-    const hole = new THREE.Path();
-    holePts.forEach(([z, y], idx) => {
-      if (idx === 0) hole.moveTo(z, y);
-      else hole.lineTo(z, y);
-    });
-    hole.closePath();
-    shape.holes.push(hole);
-  }
+  const validHoles = holesZY.filter((h) => h.length >= 3);
+  const shape = createShapeFromContours2D(pointsZY, validHoles);
 
   const useBevel = bevel > 0.0004;
   const b = useBevel ? Math.min(bevel, widthX * 0.24) : 0;
@@ -209,10 +221,8 @@ export function extrudeSideProfile(
   });
   geo.translate(0, 0, -depth * 0.5);
   geo.rotateY(-Math.PI / 2);
-  const clean = sanitizeAndBoxProjectGeometry(geo, 9.0, uvBand, false);
-  clean.userData.trimProjected = true;
-  geo.dispose();
-  return clean;
+  ensureOutwardWinding(geo);
+  return projectPrimitive(geo, uvBand, 9.0);
 }
 
 export interface CircularHole2D {
@@ -237,34 +247,20 @@ export function extrudeFrontProfile(
   holesXY: Hole2D[] = [],
   uvBand: UvTrimBand = 3,
 ): THREE.BufferGeometry {
-  const shape = new THREE.Shape();
-  pointsXY.forEach(([x, y], idx) => {
-    if (idx === 0) shape.moveTo(x, y);
-    else shape.lineTo(x, y);
-  });
-  shape.closePath();
-
-  for (const h of holesXY) {
-    const path = new THREE.Path();
-    if (h.kind === "circle") {
-      const segs = Math.min(14, Math.max(6, h.segments ?? 12));
-      for (let i = 0; i < segs; i++) {
-        const a = -(i / segs) * Math.PI * 2;
-        const px = h.cx + Math.cos(a) * h.r;
-        const py = h.cy + Math.sin(a) * h.r;
-        if (i === 0) path.moveTo(px, py);
-        else path.lineTo(px, py);
-      }
-      path.closePath();
-    } else {
-      h.points.forEach(([x, y], idx) => {
-        if (idx === 0) path.moveTo(x, y);
-        else path.lineTo(x, y);
-      });
-      path.closePath();
-    }
-    shape.holes.push(path);
-  }
+  const mappedHoles: HoleSpec2D[] = holesXY.map((h) =>
+    h.kind === "circle"
+      ? {
+          kind: "polygon",
+          points: ellipseProfile(
+            h.r,
+            h.r,
+            [h.cx, h.cy],
+            Math.min(14, Math.max(6, h.segments ?? 12)),
+          ),
+        }
+      : { kind: "polygon", points: h.points },
+  );
+  const shape = createShapeFromContours2D(pointsXY, mappedHoles);
 
   const useBevel = bevel > 0.0004;
   const b = useBevel ? Math.min(bevel, lengthZ * 0.2) : 0;
@@ -279,12 +275,43 @@ export function extrudeFrontProfile(
     bevelSegments: 1,
   });
   geo.translate(0, 0, -depth * 0.5);
-  const clean = sanitizeAndBoxProjectGeometry(geo, 9.0, uvBand, false);
-  clean.userData.trimProjected = true;
-  geo.dispose();
-  return clean;
+  ensureOutwardWinding(geo);
+  return projectPrimitive(geo, uvBand, 9.0);
 }
 
+function closeLatheProfileForSolid(pointsRY: readonly [number, number][]): Vec2[] {
+  if (pointsRY.length < 2) return pointsRY.map(([r, y]) => [Math.max(0, r), y]);
+  const first = pointsRY[0]!;
+  const last = pointsRY[pointsRY.length - 1]!;
+  const isSimpleDescending = pointsRY.every((p, i) => i === 0 || p[1] <= pointsRY[i - 1]![1] + 1e-6);
+  const ordered: [number, number][] =
+    isSimpleDescending && first[1] > last[1]
+      ? [...pointsRY].reverse().map(([r, y]) => [r <= 0.00015 ? 0 : r, y])
+      : pointsRY.map(([r, y]) => [r <= 0.00015 ? 0 : r, y]);
+
+  const head = ordered[0]!;
+  const tail = ordered[ordered.length - 1]!;
+  const distEnds = Math.hypot(head[0] - tail[0], head[1] - tail[1]);
+  if (distEnds <= 1e-5 || (head[0] <= 1e-5 && tail[0] <= 1e-5)) {
+    return ordered;
+  }
+
+  const out: [number, number][] = [...ordered];
+  if (head[0] > 1e-5 && tail[0] <= 1e-5) {
+    out.unshift([0, head[1]]);
+  } else if (head[0] <= 1e-5 && tail[0] > 1e-5) {
+    out.push([0, tail[1]]);
+  } else {
+    // Open annular sleeve/shroud: close cleanly back along inner bore to first point
+    out.push([head[0], head[1]]);
+  }
+  return out;
+}
+
+/**
+ * Revolved axisymmetric CAD solid built via shared `src/cad/makeLathe` (exact outward winding,
+ * watertight closed loop, zero lattice distortion) with trim-sheet projection.
+ */
 export function buildSafeLathe(
   pointsRY: [number, number][],
   radialSegments = 12,
@@ -292,25 +319,18 @@ export function buildSafeLathe(
   uvBand: UvTrimBand = 3,
   uvScalePerMeter = 9.0,
 ): THREE.BufferGeometry {
-  const firstY = pointsRY[0]![1];
-  const lastY = pointsRY[pointsRY.length - 1]![1];
-  let ordered = pointsRY;
-  const isSimpleOuter = pointsRY.every((p, i) => i === 0 || p[1] <= pointsRY[i - 1]![1] + 1e-6);
-  if (isSimpleOuter && firstY > lastY) {
-    ordered = [...pointsRY].reverse();
-  }
-
-  const vecs = ordered.map(([r, y]) => new THREE.Vector2(Math.max(0.00005, r), y));
-  const geo = new THREE.LatheGeometry(vecs, radialSegments);
-  if (alignZ) {
-    geo.rotateX(Math.PI / 2);
-  }
-  const clean = sanitizeAndBoxProjectGeometry(geo, uvScalePerMeter, uvBand, false);
-  clean.userData.trimProjected = true;
-  geo.dispose();
-  return clean;
+  const closedProfile = closeLatheProfileForSolid(pointsRY);
+  const segs = Math.max(4, Math.round(radialSegments));
+  const raw = makeLathe(closedProfile, segs, {
+    snapToLattice: false,
+    rotate: alignZ ? [Math.PI / 2, 0, 0] : undefined,
+  });
+  return projectPrimitive(raw, uvBand, uvScalePerMeter);
 }
 
+/**
+ * Watertight hollow bore tube along `+Z` with optional front crown bevel, built via `src/cad/makeLathe`.
+ */
 export function buildHollowTubeZ(
   outerRadius: number,
   innerRadius: number,
@@ -326,7 +346,7 @@ export function buildHollowTubeZ(
     frontCrownBevel > 0.0003
       ? Math.min(frontCrownBevel, (outerRadius - ir) * 0.45, Math.abs(zEnd - zStart) * 0.15)
       : 0;
-  const pts: [number, number][] =
+  const pts: Vec2[] =
     cb > 0
       ? [
           [ir, zStart],
@@ -343,15 +363,16 @@ export function buildHollowTubeZ(
           [ir, zEnd],
           [ir, zStart],
         ];
-  const vecs = pts.map(([r, z]) => new THREE.Vector2(r, z));
-  const geo = new THREE.LatheGeometry(vecs, segs);
-  geo.rotateX(Math.PI / 2);
-  const clean = sanitizeAndBoxProjectGeometry(geo, 8.0, uvBand, false);
-  clean.userData.trimProjected = true;
-  geo.dispose();
-  return clean;
+  const raw = makeLathe(pts, segs, {
+    snapToLattice: false,
+    rotate: [Math.PI / 2, 0, 0],
+  });
+  return projectPrimitive(raw, uvBand, 8.0);
 }
 
+/**
+ * Point-to-point tapered CAD strut delegating directly to `src/cad/makeTaperedStrut`.
+ */
 export function buildStrutBetween(
   p0: [number, number, number],
   p1: [number, number, number],
@@ -360,23 +381,13 @@ export function buildStrutBetween(
   radialSegments = 12,
   uvBand: UvTrimBand = 3,
 ): THREE.BufferGeometry {
-  _vA.set(p0[0], p0[1], p0[2]);
-  _vB.set(p1[0], p1[1], p1[2]);
-  _dir.subVectors(_vB, _vA);
-  const len = Math.max(0.0008, _dir.length());
-  _dir.divideScalar(len);
-  _mid.addVectors(_vA, _vB).multiplyScalar(0.5);
-  _quat.setFromUnitVectors(_upY, _dir);
-
-  const geo = new THREE.CylinderGeometry(r1, r0, len, radialSegments, 1, false);
-  geo.applyQuaternion(_quat);
-  geo.translate(_mid.x, _mid.y, _mid.z);
-  const clean = sanitizeAndBoxProjectGeometry(geo, 9.0, uvBand, false);
-  clean.userData.trimProjected = true;
-  geo.dispose();
-  return clean;
+  const raw = makeTaperedStrut(p0, p1, r0, r1, radialSegments, { snapToLattice: false });
+  return projectPrimitive(raw, uvBand, 9.0);
 }
 
+/**
+ * Lathe-turned teardrop/spherical bolt knob sleeved onto a handle stem via `src/cad/makeLathe`.
+ */
 export function buildTurnedKnobAt(
   rootPos: [number, number, number],
   tipPos: [number, number, number],
@@ -390,24 +401,21 @@ export function buildTurnedKnobAt(
   _dir.subVectors(_vB, _vA).normalize();
   _quat.setFromUnitVectors(_upY, _dir);
 
-  const pts = [
-    new THREE.Vector2(0.0001, -radius * 1.35),
-    new THREE.Vector2(neckRadius * 1.12, -radius * 1.35),
-    new THREE.Vector2(neckRadius * 1.18, -radius * 0.82),
-    new THREE.Vector2(radius * 0.76, -radius * 0.52),
-    new THREE.Vector2(radius * 0.98, -radius * 0.14),
-    new THREE.Vector2(radius, radius * 0.22),
-    new THREE.Vector2(radius * 0.84, radius * 0.62),
-    new THREE.Vector2(radius * 0.48, radius * 0.88),
-    new THREE.Vector2(0.0001, radius * 0.96),
+  const pts: Vec2[] = [
+    [0, -radius * 1.35],
+    [neckRadius * 1.12, -radius * 1.35],
+    [neckRadius * 1.18, -radius * 0.82],
+    [radius * 0.76, -radius * 0.52],
+    [radius * 0.98, -radius * 0.14],
+    [radius, radius * 0.22],
+    [radius * 0.84, radius * 0.62],
+    [radius * 0.48, radius * 0.88],
+    [0, radius * 0.96],
   ];
-  const geo = new THREE.LatheGeometry(pts, radialSegments);
-  geo.applyQuaternion(_quat);
-  geo.translate(_vB.x, _vB.y, _vB.z);
-  const clean = sanitizeAndBoxProjectGeometry(geo, 9.0, uvBand, false);
-  clean.userData.trimProjected = true;
-  geo.dispose();
-  return clean;
+  const raw = makeLathe(pts, radialSegments, { snapToLattice: false });
+  raw.applyQuaternion(_quat);
+  raw.translate(_vB.x, _vB.y, _vB.z);
+  return projectPrimitive(raw, uvBand, 9.0);
 }
 
 export function buildHelicalSpringZ(
@@ -416,18 +424,19 @@ export function buildHelicalSpringZ(
   lengthZ: number,
   turns = 12,
 ): THREE.BufferGeometry {
-  const geo = new THREE.CylinderGeometry(coilRadius, coilRadius, lengthZ, 8, 1, false);
-  geo.rotateX(Math.PI / 2);
-  geo.translate(0, 0, lengthZ * 0.5);
-  const clean = sanitizeAndBoxProjectGeometry(
-    geo,
-    Math.max(8, (turns / Math.max(0.02, lengthZ)) * 0.35),
-    0,
-    false,
+  const raw = makeTaperedStrut(
+    [0, 0, 0],
+    [0, 0, lengthZ],
+    coilRadius,
+    coilRadius,
+    8,
+    { snapToLattice: false },
   );
-  clean.userData.trimProjected = true;
-  geo.dispose();
-  return clean;
+  return projectPrimitive(
+    raw,
+    0,
+    Math.max(8, (turns / Math.max(0.02, lengthZ)) * 0.35),
+  );
 }
 
 export function buildCustomCadPartGroup(

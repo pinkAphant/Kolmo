@@ -112,7 +112,7 @@ export function buildLatticeQuadShellGeometry(
     emit(outer[from]!, inner[from]!, inner[to]!);
     emit(outer[from]!, inner[to]!, outer[to]!);
   }
-  return finalizeCadGeometry(geometryFromTriangles(triangles), options);
+  return finalizeCadGeometry(geometryFromTriangles(triangles, options?.snapToLattice !== false), options);
 }
 
 function triangleSignedVolume6(a: Vec3, b: Vec3, c: Vec3): number {
@@ -125,14 +125,22 @@ function triangleSignedVolume6(a: Vec3, b: Vec3, c: Vec3): number {
   return a[0] * (by * cz - bz * cy) + a[1] * (bz * cx - bx * cz) + a[2] * (bx * cy - by * cx);
 }
 
+export interface LoftedSolidOptions extends SharedCadOptions {
+  /** Emit start cap on `rings[0]` (default `true`; set `false` for contiguous multi-bay loft joints). */
+  capStart?: boolean;
+  /** Emit end cap on `rings[rings.length - 1]` (default `true`; set `false` for contiguous multi-bay loft joints). */
+  capEnd?: boolean;
+}
+
 /**
  * Lofts a sequence of closed 3D rings (all sharing the same vertex count `>= 3`)
- * into a closed manifold solid with start and end caps, oriented consistently outward
- * via the Divergence Theorem total signed volume (safe for rockered, arched, and non-convex shapes).
+ * into a manifold solid with optional start/end caps, oriented consistently outward
+ * via the Divergence Theorem total signed volume (computed with virtual end caps so
+ * open-ended multi-bay sections still wind outward cleanly).
  */
 export function buildLoftedSolid(
   rings: readonly (readonly Vec3[])[],
-  options?: SharedCadOptions,
+  options?: LoftedSolidOptions,
 ): THREE.BufferGeometry {
   if (rings.length < 2) throw new Error('Lofted solid requires at least two cross-section rings');
   const ringLen = rings[0]!.length;
@@ -140,8 +148,11 @@ export function buildLoftedSolid(
     throw new Error('All lofted solid rings must share the same vertex count >= 3');
   }
 
+  const capStart = options?.capStart !== false;
+  const capEnd = options?.capEnd !== false;
+
   const triangles: [Vec3, Vec3, Vec3][] = [];
-  const pushValid = (a: Vec3, b: Vec3, c: Vec3): void => {
+  const pushValid = (target: [Vec3, Vec3, Vec3][], a: Vec3, b: Vec3, c: Vec3): void => {
     const abx = b[0] - a[0];
     const aby = b[1] - a[1];
     const abz = b[2] - a[2];
@@ -152,7 +163,7 @@ export function buildLoftedSolid(
     const ny = abz * acx - abx * acz;
     const nz = abx * acy - aby * acx;
     if (nx * nx + ny * ny + nz * nz > 1e-20) {
-      triangles.push([a, b, c]);
+      target.push([a, b, c]);
     }
   };
 
@@ -162,13 +173,14 @@ export function buildLoftedSolid(
     const r1 = rings[s + 1]!;
     for (let i = 0; i < ringLen; i += 1) {
       const j = (i + 1) % ringLen;
-      pushValid(r0[i]!, r0[j]!, r1[j]!);
-      pushValid(r0[i]!, r1[j]!, r1[i]!);
+      pushValid(triangles, r0[i]!, r0[j]!, r1[j]!);
+      pushValid(triangles, r0[i]!, r1[j]!, r1[i]!);
     }
   }
 
-  // Emit start & end caps with matching opposite boundary edge direction
-  const capRing = (ring: readonly Vec3[], reverse: boolean): void => {
+  // Build start & end cap fans (used for orientation test even when omitted from emitted geometry)
+  const buildCapFan = (ring: readonly Vec3[], reverse: boolean): [Vec3, Vec3, Vec3][] => {
+    const fan: [Vec3, Vec3, Vec3][] = [];
     let rx = 0;
     let ry = 0;
     let rz = 0;
@@ -180,19 +192,22 @@ export function buildLoftedSolid(
     const center: Vec3 = [rx / ring.length, ry / ring.length, rz / ring.length];
     for (let i = 0; i < ring.length; i += 1) {
       const j = (i + 1) % ring.length;
-      if (reverse) pushValid(center, ring[j]!, ring[i]!);
-      else pushValid(center, ring[i]!, ring[j]!);
+      if (reverse) pushValid(fan, center, ring[j]!, ring[i]!);
+      else pushValid(fan, center, ring[i]!, ring[j]!);
     }
+    return fan;
   };
-  capRing(rings[0]!, true);
-  capRing(rings[rings.length - 1]!, false);
+  const startCapTris = buildCapFan(rings[0]!, true);
+  const endCapTris = buildCapFan(rings[rings.length - 1]!, false);
 
-  // Orient the entire closed manifold outward uniformly using global signed volume
   let signedVol6 = 0;
-  for (let i = 0; i < triangles.length; i += 1) {
-    const tri = triangles[i]!;
-    signedVol6 += triangleSignedVolume6(tri[0], tri[1], tri[2]);
-  }
+  for (const tri of triangles) signedVol6 += triangleSignedVolume6(tri[0], tri[1], tri[2]);
+  for (const tri of startCapTris) signedVol6 += triangleSignedVolume6(tri[0], tri[1], tri[2]);
+  for (const tri of endCapTris) signedVol6 += triangleSignedVolume6(tri[0], tri[1], tri[2]);
+
+  if (capStart) triangles.push(...startCapTris);
+  if (capEnd) triangles.push(...endCapTris);
+
   if (signedVol6 < 0) {
     for (let i = 0; i < triangles.length; i += 1) {
       const tri = triangles[i]!;
@@ -200,7 +215,7 @@ export function buildLoftedSolid(
     }
   }
 
-  return finalizeCadGeometry(geometryFromTriangles(triangles), options);
+  return finalizeCadGeometry(geometryFromTriangles(triangles, options?.snapToLattice !== false), options);
 }
 
 export interface CamberedSailOptions {

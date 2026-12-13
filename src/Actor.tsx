@@ -27,8 +27,20 @@ import {
     retargetHumanoidClips,
     type HumanoidBoneName,
 } from "./humanoidClips.ts";
+import { compilePersonBundle } from "./people/index.ts";
 import { KolmoAssetBoundary, assignHandle, useClonedKhrBundle, usePlay } from "./playContext.ts";
 import { preserveNearestTextures } from "./textures.ts";
+
+let _defaultActorBundle: KhrAssetBundle | null = null;
+function getDefaultActorPersonBundle(): KhrAssetBundle {
+    if (!_defaultActorBundle) {
+        _defaultActorBundle = compilePersonBundle(undefined, [
+            { preset: "tank", slot: "top", colorHex: "#38bdf8" },
+            { preset: "cargo-pants", slot: "bottom", colorHex: "#334155" },
+        ]);
+    }
+    return _defaultActorBundle;
+}
 
 export {
     discoverHumanoidBones,
@@ -62,8 +74,8 @@ export interface ActorProps {
     readonly src?: string;
     /** Alias for `src` kept for caller convenience. */
     readonly modelUrl?: string;
-    /** Optional pre-loaded `[1, 1, 1]` SI `KhrAssetBundle` character model. */
-    readonly bundle?: KhrAssetBundle;
+    /** Optional pre-loaded `[1, 1, 1]` SI `KhrAssetBundle` character model (`null` explicitly disables the default procedural pilot). */
+    readonly bundle?: KhrAssetBundle | null;
     /** Optional pre-loaded animation library `KhrAssetBundle` (e.g. `AnimationLibrary.glb` 53-bone / 46-clip rig) retargeted onto `bundle`. */
     readonly animationBundle?: KhrAssetBundle | null;
     /** Optional explicit keyframed `THREE.AnimationClip[]` overriding embedded/procedural clips. */
@@ -463,8 +475,10 @@ export const Actor = React.forwardRef<EcctrlHandle, ActorProps>(function Actor(
     ref,
 ) {
     const play = usePlay();
-    const effectiveBundle = play.actorOverrideBundle ?? bundle ?? null;
-    const resolvedSrc = effectiveBundle ? undefined : (src ?? modelUrl);
+    const resolvedSrc = play.actorOverrideBundle || bundle ? undefined : (src ?? modelUrl);
+    const effectiveBundle =
+        play.actorOverrideBundle ??
+        (bundle !== undefined ? bundle : !resolvedSrc && !children ? getDefaultActorPersonBundle() : null);
 
     if (effectiveBundle) {
         return (

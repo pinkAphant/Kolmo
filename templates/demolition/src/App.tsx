@@ -11,6 +11,7 @@ import {
   PilotLink,
   Radar,
   Terrain,
+  Firearm,
   Toolgun,
   Vehicle,
   VehicleTrait,
@@ -587,6 +588,7 @@ export default function App() {
           />
         ))}
         <Actor key={`actor-${boutId}`} ref={actorRef} view="tps" position={actorStart} />
+        <Firearm />
         <Toolgun actorRef={actorRef} />
         <Hud />
       </Game>

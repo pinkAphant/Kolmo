@@ -4,7 +4,7 @@ import {
   PACEJKA_LAT_SLIP_CURVE,
   PACEJKA_LNG_SLIP_CURVE,
   STEER_ANGLE_CURVE,
-} from './driveCurves.ts';
+} from '../curves.ts';
 import {
   CAR_RECIPE_PRESETS,
   applyCarRecipe,
@@ -336,7 +336,7 @@ export { PACEJKA_LAT_SLIP_CURVE, PACEJKA_LNG_SLIP_CURVE };
  * Resolves a `VehicleLoadout` + canonical `0xXXXXXXXX` gene string from any URL token:
  * - 4-byte hex gene (`0x6566E61A` or `6566E61A`)
  * - 1-byte hex/glyph (`0x49`, `@I`, `1b:0x49`, or single glyph)
- * - Named recipe slug (`beige-bugatti`, `baja-raptor`, `street-sedan`, `stock-pickup`, etc.)
+ * - Named recipe slug (`sand-hypercar`, `desert-trophy`, `street-sedan`, `stock-pickup`, etc.)
  * plus an optional `tune` query code (`0x00 .. 0xFF` or glyph).
  */
 export function resolveLoadoutFromUrlToken(

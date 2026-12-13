@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { extrudeProfile, finalizeCadGeometry, makeChamferBox, type Vec2, type Vec3 } from "../cad/index.ts";
+import { extrudeProfileGeometry as extrudeProfile, finalizeCadGeometry, makeChamferBox, type Vec2, type Vec3 } from "../../cad/index.ts";
 import type { VesselAssembly } from "./assembly.ts";
 import type { WalkSurface } from "./types.ts";
 

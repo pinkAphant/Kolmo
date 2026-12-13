@@ -106,11 +106,23 @@ class ManifoldBodyBuilder {
     }
 }
 
+export interface AnatomicalBodyGeometryOptions {
+    readonly stylized?: boolean;
+    readonly shirtColor?: string;
+    readonly pantsColor?: string;
+    readonly shoeColor?: string;
+}
+
 /**
  * Builds the watertight, faceted (`flatShading: true, vertexColors: true`) closed-loop humanoid mesh
  * (~700–1,200 triangles) in `[1, 1, 1]` SI metres (`minY = 0`, `maxY = heightM`).
  */
-export function buildAnatomicalBodyGeometry(recipe: PersonRecipe, m: PersonAnthropometrics): THREE.BufferGeometry {
+export function buildAnatomicalBodyGeometry(
+    recipe: PersonRecipe,
+    m: PersonAnthropometrics,
+    options?: AnatomicalBodyGeometryOptions,
+): THREE.BufferGeometry {
+    const stylized = options?.stylized ?? true;
     const h = m.heightM;
     const builder = new ManifoldBodyBuilder();
     const skin = new THREE.Color(recipe.skinColor);
@@ -118,8 +130,10 @@ export function buildAnatomicalBodyGeometry(recipe: PersonRecipe, m: PersonAnthr
     const eyeWhite = new THREE.Color(0xf7f3e8);
     const eyes = new THREE.Color(0x172038);
     const mouth = new THREE.Color(0x7f3f4d);
-    const baseUnder = skin.clone().multiplyScalar(0.86);
-    const shoes = new THREE.Color(0x27324a);
+    const baseUnder = options?.pantsColor ? new THREE.Color(options.pantsColor) : skin.clone().multiplyScalar(0.86);
+    const torsoColor = options?.shirtColor ? new THREE.Color(options.shirtColor) : skin;
+    const shoes = options?.shoeColor ? new THREE.Color(options.shoeColor) : new THREE.Color(0x27324a);
+    const crownColor = stylized ? hair : skin;
 
     const shoulderY = m.chestY + (m.neckY - m.chestY) * 0.87;
     const muscle = m.muscle;
@@ -146,19 +160,19 @@ export function buildAnatomicalBodyGeometry(recipe: PersonRecipe, m: PersonAnthr
         y: m.spineY - 0.004 * h,
         rx: m.hipHalfWidth * 1.48 * m.waistDepth,
         rz: 0.065 * h * m.waistDepth,
-        color: skin,
+        color: options?.pantsColor ? baseUnder : skin,
     });
     const waistUpper = builder.addTorsoRing({
         y: m.spineY,
         rx: m.hipHalfWidth * 1.5 * m.waistDepth,
         rz: 0.066 * h * m.waistDepth,
-        color: skin,
+        color: torsoColor,
     });
     const midChest = builder.addTorsoRing({
         y: m.chestY,
         rx: m.shoulderHalfWidth * 0.8,
         rz: 0.082 * h * m.chestDepth,
-        color: skin,
+        color: torsoColor,
     });
 
     const socketX = m.shoulderHalfWidth * 0.88;
@@ -166,7 +180,7 @@ export function buildAnatomicalBodyGeometry(recipe: PersonRecipe, m: PersonAnthr
         y: underarmY,
         rx: m.shoulderHalfWidth * 0.92,
         rz: 0.072 * h * m.chestDepth,
-        color: skin,
+        color: torsoColor,
         yOffsets: { 1: armR * 0.25, 3: armR * 0.25, 5: armR * 0.25, 7: armR * 0.25 },
         xOverrides: { 1: socketX * 0.94, 2: socketX, 3: socketX * 0.94, 5: -socketX * 0.94, 6: -socketX, 7: -socketX * 0.94 },
     });
@@ -174,7 +188,7 @@ export function buildAnatomicalBodyGeometry(recipe: PersonRecipe, m: PersonAnthr
         y: clavicleY,
         rx: m.shoulderHalfWidth * 0.86,
         rz: 0.062 * h * m.chestDepth,
-        color: skin,
+        color: torsoColor,
         yOffsets: { 0: 0.008 * h, 1: -armR * 0.25, 3: -armR * 0.25, 4: 0.012 * h, 5: -armR * 0.25, 7: -armR * 0.25 },
         xOverrides: { 1: socketX * 0.94, 2: socketX, 3: socketX * 0.94, 5: -socketX * 0.94, 6: -socketX, 7: -socketX * 0.94 },
     });
@@ -190,14 +204,15 @@ export function buildAnatomicalBodyGeometry(recipe: PersonRecipe, m: PersonAnthr
     builder.addQuad(underChest[3]!, underChest[4]!, clavChest[4]!, clavChest[3]!);
     builder.addQuad(underChest[4]!, underChest[5]!, clavChest[5]!, clavChest[4]!);
 
-    const collarBase = builder.addTorsoRing({ y: m.neckY - 0.014 * h, rx: 0.048 * h, rz: 0.048 * h, color: skin });
+    const collarBase = builder.addTorsoRing({ y: m.neckY - 0.014 * h, rx: 0.048 * h, rz: 0.048 * h, color: torsoColor });
     const neckSkinBase = builder.addTorsoRing({ y: m.neckY - 0.01 * h, rx: 0.04 * h, rz: 0.042 * h, z: 0.002 * h, color: skin });
     const neckTop = builder.addTorsoRing({ y: m.neckY + 0.016 * h, rx: 0.036 * h, rz: 0.039 * h, z: 0.005 * h, color: skin });
     const jawRing = builder.addTorsoRing({ y: 0.865 * h, rx: 0.05 * h, rz: 0.056 * h, z: 0.006 * h, color: skin });
     const cheekRing = builder.addTorsoRing({ y: 0.902 * h, rx: 0.066 * h, rz: 0.07 * h, z: 0.003 * h, color: skin });
-    const browRing = builder.addTorsoRing({ y: 0.944 * h, rx: 0.068 * h, rz: 0.071 * h, color: hair });
-    const upperHeadRing = builder.addTorsoRing({ y: 0.98 * h, rx: 0.056 * h, rz: 0.058 * h, color: hair });
-    const crownRing = builder.addTorsoRing({ y: h, rx: 0.038 * h, rz: 0.04 * h, color: hair });
+    const browRing = builder.addTorsoRing({ y: 0.944 * h, rx: 0.068 * h, rz: 0.071 * h, color: crownColor });
+    const upperHeadRing = builder.addTorsoRing({ y: 0.98 * h, rx: 0.056 * h, rz: 0.058 * h, color: crownColor });
+    const crownRadiusM = 0.038 * h;
+    const crownRing = builder.addTorsoRing({ y: h, rx: crownRadiusM, rz: 0.04 * h, color: crownColor });
 
     builder.bridgeClosedRings(clavChest, collarBase);
     builder.bridgeClosedRings(collarBase, neckSkinBase);
@@ -207,7 +222,7 @@ export function buildAnatomicalBodyGeometry(recipe: PersonRecipe, m: PersonAnthr
     builder.bridgeClosedRings(cheekRing, browRing);
     builder.bridgeClosedRings(browRing, upperHeadRing);
     builder.bridgeClosedRings(upperHeadRing, crownRing);
-    builder.capRing(crownRing, 0, h, 0, hair, false);
+    builder.capRing(crownRing, 0, h, 0, crownColor, false);
 
     const addArmRing = (x: number, y: number, ry: number, rz: number, color: THREE.Color, z = 0, isLeft = true): number[] => {
         const ring: number[] = [];
@@ -230,8 +245,8 @@ export function buildAnatomicalBodyGeometry(recipe: PersonRecipe, m: PersonAnthr
         const wristX = elbowX + sign * m.lowerArmLen;
         const handEndX = wristX + sign * m.handLen;
 
-        const deltoid = addArmRing(shoulderX + sign * 0.018 * h, shoulderY, 0.044 * h * muscle, 0.042 * h * muscle, skin, 0, isLeft);
-        const midUpper = addArmRing(shoulderX + sign * m.upperArmLen * 0.48, shoulderY, 0.039 * h * muscle, 0.037 * h * muscle, skin, 0, isLeft);
+        const deltoid = addArmRing(shoulderX + sign * 0.018 * h, shoulderY, 0.044 * h * muscle, 0.042 * h * muscle, torsoColor, 0, isLeft);
+        const midUpper = addArmRing(shoulderX + sign * m.upperArmLen * 0.48, shoulderY, 0.039 * h * muscle, 0.037 * h * muscle, torsoColor, 0, isLeft);
         const bicepSkin = addArmRing(shoulderX + sign * m.upperArmLen * 0.5, shoulderY, 0.036 * h * muscle, 0.035 * h * muscle, skin, 0, isLeft);
         const elbow = addArmRing(elbowX, shoulderY, 0.032 * h * muscle, 0.031 * h * muscle, skin, 0, isLeft);
         const forearm = addArmRing((elbowX + wristX) * 0.5, shoulderY, 0.029 * h * muscle, 0.028 * h * muscle, skin, 0, isLeft);
@@ -308,6 +323,7 @@ export function buildAnatomicalBodyGeometry(recipe: PersonRecipe, m: PersonAnthr
         return ring;
     };
 
+    const thighColor = options?.pantsColor ? baseUnder : skin;
     for (const isLeft of [true, false]) {
         const sign = isLeft ? 1 : -1;
         const hipX = sign * m.hipHalfWidth;
@@ -317,9 +333,9 @@ export function buildAnatomicalBodyGeometry(recipe: PersonRecipe, m: PersonAnthr
             ? [groinRing[0]!, groinRing[1]!, groinRing[2]!, groinRing[3]!, groinRing[4]!, groinMid]
             : [groinRing[0]!, groinMid, groinRing[4]!, groinRing[5]!, groinRing[6]!, groinRing[7]!];
 
-        const upperThigh = addLegRing(hipX, m.pelvisY - m.thighLen * 0.25, 0, 0.06 * h * muscle, 0.058 * h * muscle, skin, angles);
-        const midThigh = addLegRing(hipX, m.pelvisY - m.thighLen * 0.56, 0, 0.054 * h * muscle, 0.052 * h * muscle, skin, angles);
-        const kneeUpper = addLegRing(hipX, kneeY + 0.005 * h, 0.003 * h, 0.044 * h * muscle, 0.043 * h * muscle, skin, angles);
+        const upperThigh = addLegRing(hipX, m.pelvisY - m.thighLen * 0.25, 0, 0.06 * h * muscle, 0.058 * h * muscle, thighColor, angles);
+        const midThigh = addLegRing(hipX, m.pelvisY - m.thighLen * 0.56, 0, 0.054 * h * muscle, 0.052 * h * muscle, thighColor, angles);
+        const kneeUpper = addLegRing(hipX, kneeY + 0.005 * h, 0.003 * h, 0.044 * h * muscle, 0.043 * h * muscle, thighColor, angles);
         const kneeSkin = addLegRing(hipX, kneeY, 0.003 * h, 0.041 * h * muscle, 0.04 * h * muscle, skin, angles);
         const calfMid = addLegRing(hipX, (kneeY + m.footHeight) * 0.5, -0.003 * h, 0.038 * h * muscle, 0.037 * h * muscle, skin, angles);
         const ankle = addLegRing(hipX, m.footHeight * 1.15, 0, 0.029 * h, 0.03 * h, skin, angles);
@@ -339,16 +355,29 @@ export function buildAnatomicalBodyGeometry(recipe: PersonRecipe, m: PersonAnthr
         builder.capRing(sole, hipX, 0, m.footLen * 0.3, shoes, true);
     }
 
-    for (const sign of [-1, 1]) {
-        const eyeX = sign * 0.025 * h;
-        builder.addBox(new THREE.Vector3(eyeX, 0.916 * h, 0.071 * h), new THREE.Vector3(0.018 * h, 0.014 * h, 0.007 * h), eyeWhite);
-        builder.addBox(new THREE.Vector3(eyeX, 0.916 * h, 0.075 * h), new THREE.Vector3(0.008 * h, 0.01 * h, 0.004 * h), eyes);
-        builder.addBox(new THREE.Vector3(eyeX, 0.934 * h, 0.07 * h), new THREE.Vector3(0.018 * h, 0.0035 * h, 0.004 * h), hair);
+    if (stylized) {
+        for (const sign of [-1, 1]) {
+            const eyeX = sign * 0.025 * h;
+            builder.addBox(new THREE.Vector3(eyeX, 0.916 * h, 0.071 * h), new THREE.Vector3(0.018 * h, 0.014 * h, 0.007 * h), eyeWhite);
+            builder.addBox(new THREE.Vector3(eyeX, 0.916 * h, 0.075 * h), new THREE.Vector3(0.008 * h, 0.01 * h, 0.004 * h), eyes);
+            builder.addBox(new THREE.Vector3(eyeX, 0.934 * h, 0.07 * h), new THREE.Vector3(0.018 * h, 0.0035 * h, 0.004 * h), hair);
+        }
+        builder.addBox(new THREE.Vector3(0, 0.898 * h, 0.073 * h), new THREE.Vector3(0.01 * h, 0.014 * h, 0.01 * h), skin);
+        builder.addBox(new THREE.Vector3(0, 0.876 * h, 0.063 * h), new THREE.Vector3(0.024 * h, 0.004 * h, 0.005 * h), mouth);
     }
-    builder.addBox(new THREE.Vector3(0, 0.898 * h, 0.073 * h), new THREE.Vector3(0.01 * h, 0.014 * h, 0.01 * h), skin);
-    builder.addBox(new THREE.Vector3(0, 0.876 * h, 0.063 * h), new THREE.Vector3(0.024 * h, 0.004 * h, 0.005 * h), mouth);
 
-    return builder.geometry();
+    const geometry = builder.geometry();
+    if (stylized) {
+        geometry.userData.features = {
+            chinY: m.neckY,
+            neckY: m.neckY,
+            crownRadiusM,
+            eyes: 2,
+            nose: true,
+            mouth: true,
+        };
+    }
+    return geometry;
 }
 
 interface BoneSegment {

@@ -64,6 +64,7 @@ import {
     usePlay,
 } from "./playContext.ts";
 import { DiegeticScreen } from "./DiegeticScreen.tsx";
+import { makeChamferBox } from "./cad/index.ts";
 import { attachScreenSocketNode } from "./screens/compiler.ts";
 
 export type ToolgunMode = "spawn" | "c12" | "suika" | "shatter" | "decal" | "inspect";
@@ -75,6 +76,7 @@ export interface KolmoArmedAsset {
     readonly bundle?: KhrAssetBundle;
     readonly kind: "vehicle" | "prop";
     readonly fixed?: boolean;
+    readonly buoyant?: boolean;
 }
 
 export interface ToolgunSnapPose {
@@ -768,7 +770,7 @@ export function compileKolmogorovToolgunBundle(): KhrAssetBundle {
     guardMesh.position.set(0, -0.006, 0.036);
     receiver.add(guardMesh);
 
-    // Prismatic top recoil slide (`-Z` impulse kick on fire) with machined Picatinny top ribs
+    // Prismatic top recoil slide (`-Z` impulse kick on fire) with machined MIL-STD-1913 accessory rail top ribs
     const slide = new THREE.Group();
     slide.name = "Slide";
     scene.add(slide);
@@ -793,19 +795,20 @@ export function compileKolmogorovToolgunBundle(): KhrAssetBundle {
     slide.add(slideMesh);
 
     for (let zRib = -0.035; zRib <= 0.075; zRib += 0.012) {
-        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.021, 0.004, 0.0055), alloyMat);
+        const rib = new THREE.Mesh(makeChamferBox([0.021, 0.004, 0.0055], 0.0005, { snapToLattice: false }), alloyMat);
         rib.position.set(0, 0.068, zRib);
         slide.add(rib);
     }
 
-    // Angled top telemetry deck (`Socket_Screen`, `0.044 m × 0.028 m`) mounted at rear of Receiver
-    const deckTiltRad = -0.58; // tilted upward & backward toward the operator's eye (`+Z` local normal faces `-Z / +Y`)
+    // Angled top telemetry deck (`Socket_Screen`, `0.044 m × 0.028 m`) mounted at rear of Receiver.
+    // With Three.js default 'XYZ' Euler order (M = Rx(x) * Ry(pi)), x = +0.58 maps local +Z [0,0,1] -> [0, +0.548, -0.836] (upward & back toward operator eye).
+    const deckTiltRad = 0.58;
     const deckGroup = new THREE.Group();
     deckGroup.name = "TelemetryDeck";
     deckGroup.position.set(0, 0.081, -0.056);
     deckGroup.rotation.set(deckTiltRad, Math.PI, 0);
     deckGroup.scale.set(1, 1, 1);
-    const deckHousing = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.032, 0.007), frameMat);
+    const deckHousing = new THREE.Mesh(makeChamferBox([0.048, 0.032, 0.007], 0.001, { snapToLattice: false }), frameMat);
     deckHousing.position.set(0, 0, -0.0036);
     deckGroup.add(deckHousing);
     const deckGlassMat = new THREE.MeshStandardMaterial({
@@ -1486,6 +1489,7 @@ export function Toolgun({
                         label={item.asset.name}
                         src={item.asset.src}
                         bundle={item.asset.bundle}
+                        buoyant={item.asset.buoyant}
                         position={item.position}
                         quaternion={item.quaternion}
                     />
@@ -1496,6 +1500,7 @@ export function Toolgun({
                         src={item.asset.src}
                         bundle={item.asset.bundle}
                         fixed={item.asset.fixed}
+                        buoyant={item.asset.buoyant}
                         position={item.position}
                         quaternion={item.quaternion}
                     />

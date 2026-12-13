@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { createCadMaterial, type CadMaterialConfig } from "../cad/index.ts";
+import { createCadMaterial, type CadMaterialConfig } from "../../cad/index.ts";
 import type { PartRole, VesselFinishMode, VesselRig, VesselSpec } from "./types.ts";
 
 export type VesselMaterialSlot =

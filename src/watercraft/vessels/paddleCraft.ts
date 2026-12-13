@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { ellipseProfile, extrudeProfile, type Vec2, type Vec3 } from "../cad/index.ts";
+import { ellipseProfile, extrudeProfileGeometry as extrudeProfile, type Vec2, type Vec3 } from "../../cad/index.ts";
 import { VesselAssembly } from "./assembly.ts";
 import { addModularHull, buildHullLoft, stationOutline, type HullStation } from "./hullLoft.ts";
 import { addKitHydroRudder } from "./kitParts.ts";

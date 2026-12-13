@@ -58,7 +58,8 @@ for (const [canonical, aliases] of HUMANOID_BONE_ALIASES) {
 
 function normalizeBoneName(rawName: string): string {
     let s = rawName.trim().toLowerCase();
-    s = s.replace(/^mixamorig:?/, "");
+    s = s.replace(/^[^:]+:/, "");
+    s = s.replace(/^[a-z0-9_]+rig(?=hips|spine|chest|neck|head|left|right|arm|leg|foot|hand|toe|shoulder)/, "");
     s = s.replace(/^armature_/, "");
     s = s.replace(/^def[-_]/, "");
     s = s.replace(/^j_bip_c_/, "");
@@ -72,7 +73,7 @@ function normalizeBoneName(rawName: string): string {
 }
 
 /**
- * Discovers standard VRM / Mixamo / Blender humanoid bones on `root`.
+ * Discovers standard VRM / humanoid skeleton bones on `root`.
  * Returns `null` unless at least `hips`, `leftUpperLeg`, and `rightUpperLeg` are present.
  */
 export function discoverHumanoidBones(
@@ -456,7 +457,7 @@ function captureRestBonePoses(root: THREE.Object3D): Map<string, RestBonePose> {
 }
 
 /**
- * Retargets keyframed `AnimationLibrary.glb` (or Mixamo/VRM) `THREE.AnimationClip[]` from `sourceRoot`
+ * Retargets keyframed `AnimationLibrary.glb` (or standard VRM/humanoid) `THREE.AnimationClip[]` from `sourceRoot`
  * onto `targetRoot` via exact rest-pose world quaternion delta mapping:
  *   ΔQ_s(t) = Q_s(t) · Q_{s,rest}^{-1}
  *   q_t(t)  = Q_{p,t,rest}^{-1} · ΔQ_s(t) · Q_{t,rest}

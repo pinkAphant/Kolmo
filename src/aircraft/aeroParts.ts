@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { qMm, type Vec3 } from '../cadLoft.ts';
-import type { CraftMaterialPalette } from './cadMaterials.ts';
-import { buildChamferBox, evaluateNaca4, loftClosedSectionRings, revolveProfile, sweepTube } from './cadOps.ts';
+import { qMm, type Vec3 } from './cadLoft.ts';
+import type { CraftMaterialPalette } from './craftMaterials.ts';
+import { buildChamferBox, evaluateNaca4, loftClosedSectionRings, revolveProfile, sweepTube } from './craftOps.ts';
 
 export interface AirfoilStationSpec {
   x: number;

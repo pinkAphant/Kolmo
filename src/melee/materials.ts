@@ -1,7 +1,8 @@
 import * as THREE from 'three';
+import { createCadMaterial } from '../cad/index.ts';
 
 /**
- * Generates a crisp, HD-snapped procedural metal grit DataTexture (pure Three.js, zero DOM/canvas).
+ * Generates a crisp procedural metal grit DataTexture (pure Three.js, zero DOM/canvas).
  */
 export function createCrispMetalTexture(size = 256): THREE.DataTexture {
   const data = new Uint8Array(size * size * 4);
@@ -121,9 +122,8 @@ export function createCrispLeatherTexture(size = 128): THREE.DataTexture {
   return tex;
 }
 
-export function createMetalMaterial(color = '#aeb8c4'): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
-    color,
+export function createMetalMaterial(color = '#aeb8c4'): THREE.MeshPhysicalMaterial {
+  return createCadMaterial('MeleeMetal', color, {
     metalness: 0.62,
     roughness: 0.34,
     flatShading: true,
@@ -131,11 +131,19 @@ export function createMetalMaterial(color = '#aeb8c4'): THREE.MeshStandardMateri
   });
 }
 
-export function createGripMaterial(color = '#473225'): THREE.MeshStandardMaterial {
-  return new THREE.MeshStandardMaterial({
-    color,
+export function createGripMaterial(color = '#473225'): THREE.MeshPhysicalMaterial {
+  return createCadMaterial('MeleeGrip', color, {
     metalness: 0.04,
     roughness: 0.88,
+    flatShading: true,
+    side: THREE.FrontSide,
+  });
+}
+
+export function createAccentMaterial(color = '#8291a2'): THREE.MeshPhysicalMaterial {
+  return createCadMaterial('MeleeAccent', color, {
+    metalness: 0.55,
+    roughness: 0.42,
     flatShading: true,
     side: THREE.FrontSide,
   });

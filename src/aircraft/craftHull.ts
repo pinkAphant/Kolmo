@@ -8,7 +8,7 @@ import {
   type SharedShellOffsets,
   type ShellFace,
   type Vec3,
-} from '../cadLoft.ts';
+} from './cadLoft.ts';
 
 export interface HullStationSpec {
   z: number;

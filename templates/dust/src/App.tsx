@@ -15,6 +15,7 @@ import {
   RoadRibbon,
   Settlement,
   Terrain,
+  Firearm,
   Toolgun,
   Vehicle,
   VehicleTrait,
@@ -328,6 +329,7 @@ export default function App() {
           />
         ))}
         <IslandSalvageDirector carPose={world.carPose} />
+        <Firearm />
         <Toolgun actorRef={actorRef} />
         <Hud />
       </Game>

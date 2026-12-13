@@ -42,10 +42,14 @@ import type {
   PlacedGlbProp,
   QuarterTurnSteps,
 } from './houseSchema.ts';
-import { disposeObjectTree } from './dispose.ts';
+import { disposeObjectTree } from '../cad/index.ts';
 import { getGlbCatalogItem } from './glbCatalog.ts';
-import { cadBox, cloneForCleanGltfExport } from './cad/cadOps.ts';
-import { C12_SKIN_THEMES } from './cad/rgb555Materials.ts';
+import { cloneForCleanGltfExport } from './c12MeshOps.ts';
+import { C12_SKIN_THEMES } from './c12Themes.ts';
+import {
+  buildCatalogPropCarcassGeometry,
+  buildCatalogPropLeafGeometry,
+} from './catalogPropCad.ts';
 import {
   C12_PHYSICS_SPEC,
   ROOF_RIDGE_M,
@@ -248,11 +252,9 @@ export function synthesizeCatalogPropBundle(
     flatShading: true,
   });
 
-  const carcassD = jointCount > 0 ? Math.max(0.05, d - 0.05) : d;
-  const carcassZ = jointCount > 0 ? cz - 0.025 : cz;
-  const rawBaseGeo = cadBox(w, h, carcassD, cx, minY + h * 0.5, carcassZ, pal.doorFrame);
-  const baseGeo = cloneForCleanGltfExport(rawBaseGeo);
-  rawBaseGeo.dispose();
+  const carcassD = jointCount > 0 ? Math.max(0.05, d - 0.044) : d;
+  const carcassZ = jointCount > 0 ? cz - 0.022 : cz;
+  const baseGeo = buildCatalogPropCarcassGeometry(meta, file, w, h, d, minY, cx, cz, jointCount, pal);
   const baseMesh = new THREE.Mesh(baseGeo, mat);
   baseMesh.name = 'Prop_Carcass';
   staticGroup.add(baseMesh);
@@ -289,9 +291,7 @@ export function synthesizeCatalogPropBundle(
       leafGroup.position.set(hingeX, hingeY, hingeZ);
       scene.add(leafGroup);
 
-      const rawLeafGeo = cadBox(leafW * 0.96, leafH, leafT, leafW * 0.48, leafH * 0.5, 0, pal.doorPanel);
-      const leafGeo = cloneForCleanGltfExport(rawLeafGeo);
-      rawLeafGeo.dispose();
+      const leafGeo = buildCatalogPropLeafGeometry(leafW, leafH, leafT, pal);
       const leafMesh = new THREE.Mesh(leafGeo, mat.clone());
       leafMesh.name = `Prop_Leaf_${j}_Mesh`;
       leafGroup.add(leafMesh);
@@ -661,7 +661,7 @@ function buildC12HouseSceneGraph(
       specs.push({ nodeName, collider: { shape: { type: 'box', size }, ...C12_PHYSICS_SPEC.surface } });
     };
 
-    const colT = C12_PHYSICS_SPEC.paperColliderThicknessM;
+    const colliderThick = C12_PHYSICS_SPEC.paperColliderThicknessM;
     const fndD = C12_PHYSICS_SPEC.foundationDepthM;
     const flrD = C12_PHYSICS_SPEC.floorDepthM;
     const st = C12_PHYSICS_SPEC.stairs;
@@ -740,7 +740,7 @@ function buildC12HouseSceneGraph(
           specs.push({
             nodeName: colNode.name,
             collider: {
-              shape: { type: 'box', size: [leafW, effLeafH, colT] },
+              shape: { type: 'box', size: [leafW, effLeafH, colliderThick] },
               ...C12_PHYSICS_SPEC.surface,
             },
           });
@@ -851,7 +851,7 @@ function buildC12HouseSceneGraph(
           const pitch = Math.atan2(ROOF_RIDGE_M, SIDE_METRES);
           addBoxCollider(
             staticBody,
-            [SIDE_METRES, colT, slopeLen],
+            [SIDE_METRES, colliderThick, slopeLen],
             [px, py + ROOF_RIDGE_M * 0.5, pz],
             yaw,
             pitch,
@@ -865,14 +865,14 @@ function buildC12HouseSceneGraph(
           const dz = halfRun * 0.5;
           addBoxCollider(
             staticBody,
-            [SIDE_METRES, colT, slopeLen],
+            [SIDE_METRES, colliderThick, slopeLen],
             [px + dz * s, py + ROOF_RIDGE_M * 0.5, pz + dz * c],
             yaw,
             pitch,
           );
           addBoxCollider(
             staticBody,
-            [SIDE_METRES, colT, slopeLen],
+            [SIDE_METRES, colliderThick, slopeLen],
             [px - dz * s, py + ROOF_RIDGE_M * 0.5, pz - dz * c],
             yaw,
             -pitch,
@@ -897,7 +897,7 @@ function buildC12HouseSceneGraph(
       } else if (p.kind === 'Wall') {
         addBoxCollider(
           staticBody,
-          [SIDE_METRES, STOREY_METRES, colT],
+          [SIDE_METRES, STOREY_METRES, colliderThick],
           [px, py + STOREY_METRES * 0.5, pz],
           yaw,
         );
@@ -910,24 +910,24 @@ function buildC12HouseSceneGraph(
         const dx = widthM * 0.5 + sideW * 0.5;
         addBoxCollider(
           staticBody,
-          [sideW, STOREY_METRES, colT],
+          [sideW, STOREY_METRES, colliderThick],
           [px - dx * c, py + STOREY_METRES * 0.5, pz + dx * s],
           yaw,
         );
         addBoxCollider(
           staticBody,
-          [sideW, STOREY_METRES, colT],
+          [sideW, STOREY_METRES, colliderThick],
           [px + dx * c, py + STOREY_METRES * 0.5, pz - dx * s],
           yaw,
         );
         addBoxCollider(
           staticBody,
-          [widthM, lintelH, colT],
+          [widthM, lintelH, colliderThick],
           [px, py + sillM + heightM + lintelH * 0.5, pz],
           yaw,
         );
         if (sillM > 0.02) {
-          addBoxCollider(staticBody, [widthM, sillM, colT], [px, py + sillM * 0.5, pz], yaw);
+          addBoxCollider(staticBody, [widthM, sillM, colliderThick], [px, py + sillM * 0.5, pz], yaw);
         }
       } else if (p.kind === 'Stairs') {
         const c = Math.cos(yaw);

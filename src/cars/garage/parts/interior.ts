@@ -6,7 +6,7 @@ import {
   finalizeGeometry,
   loftSections,
   makePlaneBasis3D,
-} from '../cad/index.ts';
+} from '../carSurface.ts';
 import { VEHICLE_GAUGE } from '../vehicleSpecs.ts';
 import type { VehicleBuildContext } from './buildContext.ts';
 

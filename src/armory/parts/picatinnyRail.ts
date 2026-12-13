@@ -1,10 +1,12 @@
 import * as THREE from "three";
+import { makeSocket } from "../../cad/index.ts";
 import type {
   OpticAttachmentId,
   UnderbarrelAttachmentId,
 } from "../physicsSchema.ts";
 import type { ArmoryMaterials } from "../materials.ts";
 import {
+  buildMachinedBlock,
   buildSafeLathe,
   extrudeFrontProfile,
   extrudeSideProfile,
@@ -120,10 +122,12 @@ export function buildPicatinnyDovetailClamp(
   const keyHeight = throatY - keyBottomY;
   const jawGeos: THREE.BufferGeometry[] = [
     extrudeFrontProfile(mainJawProfile, clampLengthZ, 0, [], 3),
-    new THREE.BoxGeometry(
+    buildMachinedBlock(
       (RAIL_HALF_BASE - 0.0006) * 2,
       keyHeight,
       Math.min(clampLengthZ - 0.004, 0.004),
+      0.0004,
+      3,
     ).translate(0, (keyBottomY + throatY) * 0.5, 0),
   ];
 
@@ -171,10 +175,7 @@ export function buildPicatinnyDovetailClamp(
 }
 
 function attachAnchor(parent: THREE.Group, name: string, x: number, y: number, z: number): void {
-  const anchor = new THREE.Object3D();
-  anchor.name = name;
-  anchor.position.set(x, y, z);
-  parent.add(anchor);
+  parent.add(makeSocket(name, [x, y, z]));
 }
 
 export function buildPicatinnyOptic(
@@ -383,7 +384,7 @@ export function buildPicatinnyOptic(
     g.add(ringsMesh);
 
     const tubePts: [number, number][] = [
-      [0.0162, -0.108],
+      [0.014, -0.108],
       [0.0205, -0.106],
       [0.0205, -0.072],
       [0.0155, -0.062],
@@ -393,6 +394,9 @@ export function buildPicatinnyOptic(
       [0.0235, 0.128],
       [0.0202, 0.128],
       [0.0202, 0.112],
+      [0.0124, 0.046],
+      [0.0124, -0.056],
+      [0.014, -0.108],
     ];
     const scopeTube = new THREE.Mesh(buildSafeLathe(tubePts, 14, true, 3), mats.darkGunmetal);
     scopeTube.position.set(0, 0.0355, 0);
@@ -428,7 +432,7 @@ export function buildPicatinnyOptic(
       new THREE.CylinderGeometry(0.0182, 0.0182, 0.012, 14)
         .rotateX(Math.PI / 2)
         .translate(0, 0.0355, -0.055),
-      new THREE.BoxGeometry(0.004, 0.01, 0.006).translate(0, 0.0587, -0.055),
+      buildMachinedBlock(0.004, 0.01, 0.006, 0.0004, 3).translate(0, 0.0587, -0.055),
     ];
     const turrets = new THREE.Mesh(mergeClean(turretGeos, 3), mats.machinedRail);
     turrets.name = "ZoomScope_TurretsAndThrowLever";
@@ -461,7 +465,7 @@ export function buildPicatinnyOptic(
   const clampLen = getOpticClampLengthM("thermal-ir");
   g.add(buildPicatinnyDovetailClamp(clampLen, mats, "ThermalIR"));
 
-  const flirHousingProfile: [number, number][] = [
+  const thermalHousingProfile: [number, number][] = [
     [-0.0155, CLAMP_DECK_Y],
     [0.0155, CLAMP_DECK_Y],
     [0.021, 0.022],
@@ -471,21 +475,23 @@ export function buildPicatinnyOptic(
     [-0.021, 0.046],
     [-0.021, 0.022],
   ];
-  const flirBox = extrudeFrontProfile(flirHousingProfile, 0.068, 0, [], 3);
-  const keypad = new THREE.BoxGeometry(0.018, 0.0042, 0.034).translate(0, 0.0546, -0.005);
+  const thermalBox = extrudeFrontProfile(thermalHousingProfile, 0.068, 0, [], 3);
+  const keypad = buildMachinedBlock(0.018, 0.0042, 0.034, 0.0005, 3).translate(0, 0.0546, -0.005);
   const batCap = new THREE.CylinderGeometry(0.0095, 0.0095, 0.009, 8)
     .rotateZ(Math.PI / 2)
     .translate(0.0255, 0.032, 0.012);
-  const flirMain = new THREE.Mesh(mergeClean([flirBox, keypad, batCap], 3), mats.slideSteel);
-  flirMain.name = "ThermalIR_FlirHousing";
-  flirMain.castShadow = true;
-  g.add(flirMain);
+  const thermalMain = new THREE.Mesh(mergeClean([thermalBox, keypad, batCap], 3), mats.slideSteel);
+  thermalMain.name = "ThermalIR_SensorHousing";
+  thermalMain.castShadow = true;
+  g.add(thermalMain);
 
   const objPts: [number, number][] = [
     [0.0165, 0.034],
     [0.022, 0.052],
     [0.022, 0.082],
     [0.0185, 0.082],
+    [0.0165, 0.052],
+    [0.0165, 0.034],
   ];
   const objShroud = new THREE.Mesh(buildSafeLathe(objPts, 12, true, 3), mats.darkGunmetal);
   objShroud.position.set(0, 0.034, 0);
@@ -498,6 +504,7 @@ export function buildPicatinnyOptic(
     [0.0175, -0.072],
     [0.0165, -0.034],
     [0.0135, -0.034],
+    [0.014, -0.074],
   ];
   const eyeCup = new THREE.Mesh(buildSafeLathe(eyePts, 12, true, 2), mats.polymerGrip);
   eyeCup.position.set(0, 0.034, 0);
@@ -594,7 +601,7 @@ export function buildUnderbarrelAttachment(
 
     attachAnchor(g, "Socket_LaserEmitter", 0, -0.024, 0.0342);
   } else if (kind === "angled-grip") {
-    const afg = new THREE.Mesh(
+    const angledGrip = new THREE.Mesh(
       extrudeSideProfile(
         [
           [-0.028, -CLAMP_DECK_Y],
@@ -610,9 +617,9 @@ export function buildUnderbarrelAttachment(
       ),
       mats.polymerGrip,
     );
-    afg.name = "AFG_AngledForegrip";
-    afg.castShadow = true;
-    g.add(afg);
+    angledGrip.name = "AngledForegrip_Body";
+    angledGrip.castShadow = true;
+    g.add(angledGrip);
   } else {
     const pts: [number, number][] = [
       [0.0001, -0.075],

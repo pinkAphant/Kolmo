@@ -8,7 +8,7 @@ import {
   type WaterSurface,
   type WaterSurfaceSample,
 } from "../water.ts";
-import type { Vec3 } from "./cad/index.ts";
+import type { Vec3 } from "../cad/index.ts";
 import type { DisplacementCell, ThrusterSpec, VesselRig } from "./vessels/types.ts";
 
 export const WATER_DT = 1 / 60;

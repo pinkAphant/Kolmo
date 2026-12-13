@@ -21,6 +21,7 @@ export default defineConfig({
         cars: "src/cars/index.ts",
         decals: "src/decals.ts",
         ecs: "src/ecs/index.ts",
+        "ecs-headless": "src/ecs/headless.ts",
         firearms: "src/armory/index.ts",
         gate: "src/gate.ts",
         mcp: "src/mcp/index.ts",

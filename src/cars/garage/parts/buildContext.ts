@@ -7,7 +7,7 @@ import {
   type HullSurfaceQuery,
   type Vec3,
   type VehicleMaterialPalette,
-} from '../cad/index.ts';
+} from '../carSurface.ts';
 import {
   HULL_GLASS_IDS,
   buildPanelSolid,
@@ -16,7 +16,7 @@ import {
   type HullPanelId,
   type IndexedHull,
 } from '../indexedHull.ts';
-import type { PartMassItem } from '../massInertia.ts';
+import type { PartMassItem } from '../../../cad/index.ts';
 import type { TruckSpec } from '../truckSpec.ts';
 import {
   VEHICLE_GAUGE,

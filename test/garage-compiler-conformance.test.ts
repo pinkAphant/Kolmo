@@ -75,7 +75,7 @@ for (const testCase of COMPILER_CONFORMANCE_CASES) {
                 'gene pack/unpack should be canonical',
             );
             assert.ok(rig.joints.some((joint) => joint.role.startsWith('door_')), 'preset should retain articulated doors');
-            if (testCase.id === 'beige-bugatti') assert.equal(rig.thrusters.length, 2);
+            if (testCase.id === 'sand-hypercar') assert.equal(rig.thrusters.length, 2);
             if (testCase.id === 'minivan') {
                 assert.ok(rig.joints.some((joint) => joint.role === 'door_slide_l' && joint.kind === 'prismatic'));
                 assert.ok(rig.joints.some((joint) => joint.role === 'door_slide_r' && joint.kind === 'prismatic'));
