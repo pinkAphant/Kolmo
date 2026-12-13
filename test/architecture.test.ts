@@ -152,6 +152,7 @@ test("architecture gate 5: zero .DS_Store, template lockfiles/tests, and clean n
         maxBuffer: 16 * 1024 * 1024,
     });
     assert.equal(pack.status, 0, pack.stderr);
-    const parsed = JSON.parse(pack.stdout)[0];
+    const raw = JSON.parse(pack.stdout);
+    const parsed = Array.isArray(raw) ? raw[0] : raw;
     assert.ok(parsed.entryCount < 400, `expected lean tarball (<400 entries), got ${parsed.entryCount}`);
 });

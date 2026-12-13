@@ -18,7 +18,8 @@ function packDryRun() {
     maxBuffer: 16 * 1024 * 1024,
   });
   assert.equal(result.status, 0, result.stderr);
-  return JSON.parse(result.stdout)[0];
+  const raw = JSON.parse(result.stdout);
+  return Array.isArray(raw) ? raw[0] : raw;
 }
 
 test("root package stays within entry and byte budgets and retains every template", () => {
