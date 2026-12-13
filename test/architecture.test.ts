@@ -153,6 +153,10 @@ test("architecture gate 5: zero .DS_Store, template lockfiles/tests, and clean n
     });
     assert.equal(pack.status, 0, pack.stderr);
     const raw = JSON.parse(pack.stdout);
-    const parsed = Array.isArray(raw) ? raw[0] : raw;
+    const parsed = Array.isArray(raw)
+        ? raw[0]
+        : typeof raw?.entryCount === "number"
+          ? raw
+          : (Object.values(raw)[0] as { entryCount: number });
     assert.ok(parsed.entryCount < 400, `expected lean tarball (<400 entries), got ${parsed.entryCount}`);
 });

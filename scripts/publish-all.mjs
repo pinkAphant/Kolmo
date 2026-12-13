@@ -67,7 +67,9 @@ function packNpmPackage(cwd, destination) {
   });
   if (result.status !== 0) throw new Error(`npm pack failed in ${cwd}: ${result.stderr || result.stdout}`);
   const parsed = JSON.parse(result.stdout);
-  return Array.isArray(parsed) ? parsed[0] : parsed;
+  if (Array.isArray(parsed)) return parsed[0];
+  if (parsed && typeof parsed === "object" && typeof parsed.entryCount === "number") return parsed;
+  return parsed && typeof parsed === "object" ? Object.values(parsed)[0] : parsed;
 }
 
 function digestFile(filename, algorithm, encoding) {

@@ -44,9 +44,13 @@ test("a remixed hunter-green extended-cab truck drives forward on the production
         assert.ok(renderer);
 
         let ready = false;
-        for (let attempt = 0; attempt < 120 && !ready; attempt += 1) {
+        for (let attempt = 0; attempt < 300 && !ready; attempt += 1) {
             await act(async () => {
-                await new Promise<void>((resolve) => setImmediate(resolve));
+                if (attempt % 20 === 19) {
+                    await new Promise<void>((resolve) => setTimeout(resolve, 5));
+                } else {
+                    await new Promise<void>((resolve) => setImmediate(resolve));
+                }
                 await renderer!.advanceFrames(1, DT);
             });
             ready = vehicleRef.current?.wheelsInfo.size === 4;

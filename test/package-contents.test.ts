@@ -19,7 +19,9 @@ function packDryRun() {
   });
   assert.equal(result.status, 0, result.stderr);
   const raw = JSON.parse(result.stdout);
-  return Array.isArray(raw) ? raw[0] : raw;
+  if (Array.isArray(raw)) return raw[0];
+  if (raw && typeof raw === "object" && typeof raw.entryCount === "number") return raw;
+  return Object.values(raw)[0];
 }
 
 test("root package stays within entry and byte budgets and retains every template", () => {
