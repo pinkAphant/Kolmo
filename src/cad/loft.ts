@@ -1,5 +1,8 @@
 import * as THREE from 'three';
 import type { Vec3, ShellFace } from './types.ts';
+import { ensureOutwardWinding } from './diagnostics.ts';
+
+export { ensureOutwardWinding };
 
 
 /**
@@ -612,30 +615,6 @@ export function buildLoftedCenterSolid(
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
-}
-
-export function ensureOutwardWinding(geo: THREE.BufferGeometry): void {
-  const pos = geo.attributes.position;
-  if (!pos || pos.count < 3) return;
-  let cx = 0, cy = 0, cz = 0;
-  for (let i = 0; i < pos.count; i++) {
-    cx += pos.getX(i); cy += pos.getY(i); cz += pos.getZ(i);
-  }
-  cx /= pos.count; cy /= pos.count; cz /= pos.count;
-  let vol6 = 0;
-  for (let i = 0; i + 2 < pos.count; i += 3) {
-    const ax = pos.getX(i) - cx, ay = pos.getY(i) - cy, az = pos.getZ(i) - cz;
-    const bx = pos.getX(i + 1) - cx, by = pos.getY(i + 1) - cy, bz = pos.getZ(i + 1) - cz;
-    const dx = pos.getX(i + 2) - cx, dy = pos.getY(i + 2) - cy, dz = pos.getZ(i + 2) - cz;
-    vol6 += ax * (by * dz - bz * dy) + ay * (bz * dx - bx * dz) + az * (bx * dy - by * dx);
-  }
-  if (vol6 < 0) {
-    for (let i = 0; i + 2 < pos.count; i += 3) {
-      const bx = pos.getX(i + 1), by = pos.getY(i + 1), bz = pos.getZ(i + 1);
-      pos.setXYZ(i + 1, pos.getX(i + 2), pos.getY(i + 2), pos.getZ(i + 2));
-      pos.setXYZ(i + 2, bx, by, bz);
-    }
-  }
 }
 
 function distSq(a: readonly [number, number, number], b: readonly [number, number, number]): number {

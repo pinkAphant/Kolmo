@@ -40,6 +40,8 @@ export interface KolmoMcpRuntimeStoreState {
     readonly curveTune: McpCurveTuneState;
     readonly evolution: McpEvolutionState;
     readonly replay: KolmoSceneReplay;
+    readonly replayRecording: boolean;
+    readonly setReplayRecording: (recording: boolean) => void;
     readonly spawnVaultAsset: (args: Record<string, unknown>, world: World) => McpSpawnedVaultAsset;
     spawnGeneCar: (args: Record<string, unknown>, world: World) => McpSpawnedGeneCar;
     tuneCurveLut: (args: Record<string, unknown>) => McpCurveTuneState;
@@ -87,6 +89,8 @@ export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set, get) => 
         championFitness: 0,
     },
     replay: new KolmoSceneReplay(),
+    replayRecording: false,
+    setReplayRecording: (recording) => set({ replayRecording: Boolean(recording) }),
 
     spawnVaultAsset: (args, world) => {
         const rawKey = String(args.key ?? args.assetKey ?? args.url ?? "").trim();
@@ -425,6 +429,24 @@ export function createKolmoWebMcpTools(world: World = kolmoWorld): KolmoMcpToolD
             execute: (args) => useKolmoMcpStore.getState().placeC12Module(args),
         },
         {
+            name: "set_replay_recording",
+            description: "Start or stop 30 Hz Koota ECS scene replay capture (idle by default so gameplay runs with zero capture overhead).",
+            inputSchema: {
+                type: "object",
+                properties: {
+                    recording: { type: "boolean" },
+                    clear: { type: "boolean" },
+                },
+                required: ["recording"],
+            },
+            execute: (args) => {
+                const st = useKolmoMcpStore.getState();
+                if (args.clear) st.replay.clear();
+                st.setReplayRecording(Boolean(args.recording));
+                return { recording: useKolmoMcpStore.getState().replayRecording, durationSec: st.replay.durationSec };
+            },
+        },
+        {
             name: "export_replay_glb",
             description: "Serialize the recorded Koota ECS world replay tracks to a glTF 2.0 .glb binary.",
             inputSchema: { type: "object", properties: {} },
@@ -514,10 +536,20 @@ export function installKolmoWebMcp(
     const cleanBase = bridgeBasePath.replace(/\/+$/, "");
     let stopped = false;
 
+    const pushSceneSnapshot = (): void => {
+        if (!devBridgeActive || stopped) return;
+        fetch(`${cleanBase}/state`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(snapshotKolmoSceneState(world)),
+        }).catch(() => undefined);
+    };
+
     const handleBridgeCommand = async (cmd: { id?: string; tool?: string; args?: Record<string, unknown> }): Promise<void> => {
         if (!cmd?.id || !cmd?.tool) return;
         try {
             const result = await executeByName(cmd.tool, cmd.args ?? {});
+            pushSceneSnapshot();
             await fetch(`${cleanBase}/result`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -533,9 +565,9 @@ export function installKolmoWebMcp(
     };
 
     let es: EventSource | null = null;
-    let syncTimer: ReturnType<typeof setInterval> | null = null;
 
     if (devBridgeActive) {
+        pushSceneSnapshot();
         if (typeof EventSource !== "undefined") {
             try {
                 es = new EventSource(`${cleanBase}/events`);
@@ -548,6 +580,8 @@ export function installKolmoWebMcp(
                         };
                         if (msg.type === "command" && msg.command) {
                             void handleBridgeCommand(msg.command);
+                        } else if (msg.type === "hello" || msg.type === "sync") {
+                            pushSceneSnapshot();
                         }
                     } catch {
                         // Ignore malformed SSE keepalives.
@@ -557,20 +591,10 @@ export function installKolmoWebMcp(
                 es = null;
             }
         }
-
-        syncTimer = setInterval(() => {
-            if (stopped) return;
-            fetch(`${cleanBase}/state`, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(snapshotKolmoSceneState(world)),
-            }).catch(() => undefined);
-        }, 1000);
     }
 
     return () => {
         stopped = true;
-        if (syncTimer !== null) clearInterval(syncTimer);
         es?.close();
         for (const tool of tools) {
             try {

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { BODY_SI, bodyRestCenterY } from "@khr3/body";
 import {
     assertSceneIdentityWorldScale,
     computeLumpedMassProps,
@@ -15,7 +16,8 @@ import {
     type KhrFlightConfig,
     type KhrSocketPose,
 } from "@khr3/core";
-import { solveWheelLoads } from "@khr3/core/vehicle";
+import { solveWheelLoads } from "@khr3/core/ecctrl";
+import { computeBundleLowestTireY } from "../world.ts";
 import {
     formatKolmogorovGene,
 } from "./gene.ts";
@@ -290,17 +292,25 @@ function finalizeGarageCarBundle(
     const idQuat: [number, number, number, number] = [0, 0, 0, 1];
 
     const seatPos: [number, number, number] =
-        bundle.sockets.driverSeat ??
         bundle.sockets.Hips_Driver ??
         bundle.sockets.IK_Hips_Driver ??
-        [0.36, bundle.centerOfMass[1] + 0.15, 0.1];
+        bundle.sockets.DriverSeat ??
+        bundle.sockets.driverSeat ??
+        [bundle.centerOfMass[0], bundle.centerOfMass[1], bundle.centerOfMass[2]];
 
-    const doorFl = bundle.bodies.find((b) => b.nodeName === "door_fl");
-    const exitX = doorFl ? doorFl.localPosition[0] + 0.95 : seatPos[0] + 1.15;
-    const exitY = Math.max(0.55, seatPos[1] - 0.08);
-    const exitZ = seatPos[2];
-    const exitPos: [number, number, number] =
-        bundle.sockets.driverExit ?? [exitX, exitY, exitZ];
+    let exitPos: [number, number, number] | undefined =
+        bundle.sockets.DriverExit ?? bundle.sockets.driverExit;
+    if (!exitPos) {
+        const hullBox = new THREE.Box3().setFromObject(bundle.scene);
+        const side = seatPos[0] >= 0 ? 1 : -1;
+        const hullEdgeX = hullBox.isEmpty() ? seatPos[0] : side > 0 ? hullBox.max.x : hullBox.min.x;
+        const tireGroundY = computeBundleLowestTireY(bundle);
+        exitPos = [
+            hullEdgeX + side * (BODY_SI.capsuleRadius * 2),
+            tireGroundY + bodyRestCenterY(BODY_SI),
+            seatPos[2],
+        ];
+    }
 
     const hlLeftPos: [number, number, number] | undefined =
         bundle.sockets.Socket_Headlight_L ?? bundle.sockets.Headlight_FL;
@@ -754,14 +764,15 @@ export function compileKolmogorovSpacecraftBundle(seed = 0x59ace01): KhrAssetBun
     chassisObj.name = "chassis";
     scene.add(chassisObj);
 
-    const hullMat = new THREE.MeshStandardMaterial({ color: 0xdbe4ee, roughness: 0.3, metalness: 0.48 });
-    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.44, metalness: 0.58 });
+    const hullMat = new THREE.MeshStandardMaterial({ color: 0xdbe4ee, roughness: 0.3, metalness: 0.48, flatShading: true });
+    const trimMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.44, metalness: 0.58, flatShading: true });
     const accentMat = new THREE.MeshStandardMaterial({
         color: accentHex,
         emissive: accentHex,
         emissiveIntensity: 0.35,
         roughness: 0.3,
         metalness: 0.48,
+        flatShading: true,
     });
     const canopyMat = new THREE.MeshPhysicalMaterial({
         color: 0x0ea5e9,

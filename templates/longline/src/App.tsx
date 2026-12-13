@@ -221,6 +221,7 @@ export default function App() {
   }, [starterLowestTireY]);
 
   const [sectorZ, setSectorZ] = useState(starter.startSectorZ);
+  const [stripHidden, setStripHidden] = useState(false);
   const sectorZRef = useRef(sectorZ);
 
   useEffect(() => {
@@ -316,25 +317,45 @@ export default function App() {
       <div
         style={{
           position: "fixed",
-          top: 12,
-          right: 12,
-          zIndex: 10,
+          top: "max(12px, env(safe-area-inset-top))",
+          left: "50%",
+          transform: "translateX(-50%)",
+          maxWidth: "calc(100vw - 140px)",
+          zIndex: 110,
           display: "flex",
           alignItems: "center",
-          gap: 8,
-          padding: "7px 11px",
-          borderRadius: 3,
+          gap: 6,
+          padding: "4px 8px",
+          borderRadius: 4,
           border: "1px solid oklch(27% 0.010 265)",
-          background: "oklch(16.5% 0.008 265)",
+          background: "oklch(16.5% 0.008 265 / 0.9)",
           color: "oklch(94% 0.008 85)",
-          font: '600 12px/1.35 "IBM Plex Mono", ui-monospace, monospace',
+          font: '600 11px/1.3 "IBM Plex Mono", ui-monospace, monospace',
           fontVariantNumeric: "tabular-nums",
-          pointerEvents: "none",
+          whiteSpace: "nowrap",
         }}
       >
-        <span ref={hudRef} style={{ color: "oklch(80% 0.165 78)", minWidth: 360 }}>
-          HIGHWAY +Z · 000.0 km · PEAK 0 km/h · STOPS 0 · [R] ROAD RECOVER
-        </span>
+        {stripHidden ? null : (
+          <span ref={hudRef} style={{ color: "oklch(80% 0.165 78)", overflow: "hidden", textOverflow: "ellipsis" }}>
+            HIGHWAY +Z · 000.0 km · PEAK 0 km/h
+          </span>
+        )}
+        <button
+          type="button"
+          onClick={() => setStripHidden((h) => !h)}
+          style={{
+            minHeight: 22,
+            padding: "1px 6px",
+            borderRadius: 2,
+            border: "1px solid oklch(27% 0.010 265)",
+            background: "transparent",
+            color: "#94a3b8",
+            font: '700 10px/1.2 "IBM Plex Mono", ui-monospace, monospace',
+            cursor: "pointer",
+          }}
+        >
+          {stripHidden ? "HIGHWAY ▾" : "✕"}
+        </button>
       </div>
       <Radar spec={radarSpec} />
     </>

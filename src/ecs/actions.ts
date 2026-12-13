@@ -1,16 +1,16 @@
 import * as THREE from "three";
+import { getStore, unpackEntity, type Entity, type World } from "koota";
 import type RAPIER from "@dimforge/rapier3d-compat";
-import { createActions, getStore, unpackEntity, type Entity, type World } from "koota";
-import type { MovementInput } from "@pinkaphant/ecctrl";
-import type { VehicleInput } from "@pinkaphant/ecctrl/vehicle";
 import {
+    KhrValidationError,
     closedTargetForLimits,
     isJointOpen,
     isLiveRapierBody,
     openTargetForLimits,
+    type JointRuntime,
     type KhrAssetBundle,
 } from "@khr3/core";
-import type { KhrVehicleJointsHandle } from "@khr3/core/vehicle";
+import type { KhrVehicleJointsHandle } from "@khr3/core/ecctrl";
 import {
     ActorSessionTrait,
     ActorTrait,
@@ -23,147 +23,165 @@ import {
     VelocityTrait,
     WorldSessionTrait,
     commitActorSession,
-    commitWorldSession,
-    ensureWorldSession,
     findActorById,
-    kolmoWorld,
     type KolmoControlMode,
     type KolmoPerspectiveMode,
+    type PilotLiveTelemetry,
     type VehicleTraitData,
 } from "./traits.ts";
 
-export function createEmptyVehicleCmd(brake = false): VehicleInput {
-    return {
-        forward: false,
-        backward: false,
-        steerLeft: false,
-        steerRight: false,
-        brake,
-        throttle: undefined,
-        throttleUp: false,
-        throttleDown: false,
-        yawLeft: false,
-        yawRight: false,
-        pitchForward: false,
-        pitchBackward: false,
-        rollLeft: false,
-        rollRight: false,
-        boost: false,
-        joystickL: { x: 0, y: 0 },
-        joystickR: { x: 0, y: 0 },
-    };
-}
+const SEAT_SOCKET_KEYS = ["Socket_DriverSeat", "driverSeat", "Hips_Driver", "IK_Hips_Driver"] as const;
+const EXIT_SOCKET_KEYS = ["Socket_DriverExit", "driverExit"] as const;
 
-export function createEmptyFootCmd(): MovementInput {
-    return {
-        forward: false,
-        backward: false,
-        leftward: false,
-        rightward: false,
-        run: false,
-        jump: false,
-        joystick: { x: 0, y: 0 },
-    };
-}
-
-const _invRootMat = new THREE.Matrix4();
-const _socketTmpVec = new THREE.Vector3();
+const _zeroVec = { x: 0, y: 0, z: 0 };
+const _exitLocal = new THREE.Vector3();
+const _exitWorld = new THREE.Vector3();
+const _vehQuat = new THREE.Quaternion();
+const _flipFwd = new THREE.Vector3();
+const _flipQuat = new THREE.Quaternion();
 const _resetEuler = new THREE.Euler();
+const _upAxis = new THREE.Vector3(0, 1, 0);
+
+export interface VehicleResetPose {
+    readonly position: readonly [number, number, number];
+    readonly rotation?: readonly [number, number, number];
+    readonly quaternion?: readonly [number, number, number, number];
+}
+
+function readTypedSocket(
+    bundle: KhrAssetBundle,
+    keys: readonly string[],
+): readonly [number, number, number] | null {
+    for (let i = 0; i < keys.length; i++) {
+        const key = keys[i]!;
+        const pose = bundle.socketPoses?.[key];
+        if (pose) return pose.position;
+        const pos = bundle.sockets?.[key];
+        if (pos) return pos;
+    }
+    return null;
+}
+
+export interface ResolvedVehicleSockets {
+    readonly seatOffset: [number, number, number];
+    readonly exitOffset: [number, number, number];
+    readonly isFlight: boolean;
+}
 
 /**
- * Extracts authored `seat` / `exit` sockets and flight capability from a `@khr3/core` `KhrAssetBundle`.
+ * Strict KHR socket resolver: reads typed `Socket_DriverSeat` / `driverSeat` and
+ * `Socket_DriverExit` / `driverExit` directly from `bundle.socketPoses` / `bundle.sockets`,
+ * returning CoM-relative offsets. Throws `KhrValidationError` if either socket is absent.
  */
-export function resolveVehicleSockets(bundle: KhrAssetBundle): {
-    seatOffset: [number, number, number];
-    exitOffset: [number, number, number];
-    isFlight: boolean;
-} {
-    bundle.scene.updateMatrixWorld(true);
-    _invRootMat.copy(bundle.scene.matrixWorld).invert();
-    let seatOffset: [number, number, number] | null = null;
-    let exitOffset: [number, number, number] | null = null;
-
-    if (bundle.sockets) {
-        const sockSeat =
-            bundle.sockets.driverSeat ??
-            bundle.sockets.driver_seat ??
-            bundle.sockets.pilot_seat ??
-            bundle.sockets.IK_Hips_Driver ??
-            bundle.sockets.driver_butt ??
-            bundle.sockets.butt ??
-            bundle.sockets.seat;
-        if (sockSeat) {
-            seatOffset = [sockSeat[0], sockSeat[1], sockSeat[2]];
-        }
-        const sockExit = bundle.sockets.driverExit ?? bundle.sockets.exit_left ?? bundle.sockets.exit;
-        if (sockExit) {
-            exitOffset = [sockExit[0], sockExit[1], sockExit[2]];
-        }
+export function resolveVehicleSockets(bundle: KhrAssetBundle): ResolvedVehicleSockets {
+    const seat = readTypedSocket(bundle, SEAT_SOCKET_KEYS);
+    if (!seat) {
+        throw new KhrValidationError(
+            "Vehicle bundle is missing required driver seat socket (expected Socket_DriverSeat or driverSeat in bundle.socketPoses / bundle.sockets).",
+        );
     }
-
-    bundle.scene.traverse((node) => {
-        const low = node.name.toLowerCase();
-        if (
-            !seatOffset &&
-            (low === "seat" ||
-                low === "socket_seat" ||
-                low === "socket_driverseat" ||
-                low === "driver_seat" ||
-                low === "ik_hips_driver" ||
-                low === "seat_cushion")
-        ) {
-            node.getWorldPosition(_socketTmpVec).applyMatrix4(_invRootMat);
-            seatOffset = [_socketTmpVec.x, _socketTmpVec.y, _socketTmpVec.z];
-        } else if (!exitOffset && (low === "exit" || low === "socket_exit" || low === "driver_exit")) {
-            node.getWorldPosition(_socketTmpVec).applyMatrix4(_invRootMat);
-            exitOffset = [_socketTmpVec.x, _socketTmpVec.y, _socketTmpVec.z];
-        } else if (!exitOffset && low === "door_fl") {
-            node.getWorldPosition(_socketTmpVec).applyMatrix4(_invRootMat);
-            const side = _socketTmpVec.x >= 0 ? 1 : -1;
-            exitOffset = [_socketTmpVec.x + side * 0.95, Math.max(0.55, _socketTmpVec.y + 0.25), _socketTmpVec.z];
-        }
-    });
-
+    const exit = readTypedSocket(bundle, EXIT_SOCKET_KEYS);
+    if (!exit) {
+        throw new KhrValidationError(
+            "Vehicle bundle is missing required driver exit socket (expected Socket_DriverExit or driverExit in bundle.socketPoses / bundle.sockets).",
+        );
+    }
+    const com = bundle.centerOfMass ?? [0, 0, 0];
     const isFlight =
         bundle.wheels.length === 0 &&
-        Boolean(
-            bundle.flightTune?.controlMode === "FLIGHT" ||
-                bundle.flightTune?.controlMode === "6DOF" ||
-                bundle.droneTune ||
-                bundle.propellers.length > 0,
-        );
-    const com = bundle.centerOfMass ?? [0, 0, 0];
-    const rawSeat = seatOffset ?? [0, 0.55, 0];
-    const rawExit = exitOffset ?? [-1.55, 0.65, 0];
+        Boolean(bundle.flightTune || bundle.droneTune || bundle.propellers.length > 0);
     return {
-        seatOffset: [rawSeat[0] - com[0], rawSeat[1] - com[1], rawSeat[2] - com[2]],
-        exitOffset: [rawExit[0] - com[0], rawExit[1] - com[1], rawExit[2] - com[2]],
+        seatOffset: [seat[0] - com[0], seat[1] - com[1], seat[2] - com[2]],
+        exitOffset: [exit[0] - com[0], exit[1] - com[1], exit[2] - com[2]],
         isFlight,
     };
 }
 
-export interface PilotLiveTelemetry {
-    mode: KolmoControlMode;
-    vehicleLabel: string;
-    speedKmh: number;
-    rpm: number;
-    gear: number;
-    throttle: number;
-    slip: number;
-    position: [number, number, number];
-    quaternion: [number, number, number, number];
-    linearVelocity: [number, number, number];
+export function resolveDriverDoorTargets(
+    jointsHandle: KhrVehicleJointsHandle | null | undefined,
+    explicitName?: string | null,
+): JointRuntime[] {
+    if (!jointsHandle || !jointsHandle.hasJoints) return [];
+    if (explicitName) {
+        const rt = jointsHandle.getJointRuntime(explicitName);
+        if (rt && !rt.detached && rt.kind === "revolute") return [rt];
+    }
+    const names = jointsHandle.jointNames;
+    for (let i = 0; i < names.length; i++) {
+        const rt = jointsHandle.getJointRuntime(names[i]!);
+        if (!rt || rt.detached || rt.kind !== "revolute") continue;
+        if (rt.role === "door_fl" || rt.nodeName === "door_fl") return [rt];
+    }
+    for (let i = 0; i < names.length; i++) {
+        const rt = jointsHandle.getJointRuntime(names[i]!);
+        if (!rt || rt.detached || rt.kind !== "revolute") continue;
+        if (rt.role?.startsWith("door")) return [rt];
+    }
+    return [];
 }
 
-/**
- * Zero-allocation (when `out` is supplied) imperative reader for Koota SoA `TransformTrait`, `VelocityTrait`, and `VehicleTelemetryTrait`.
- */
-export function readPilotTelemetry(
-    world: World = kolmoWorld,
-    out?: PilotLiveTelemetry,
-    actor?: Entity | string | null,
-): PilotLiveTelemetry {
-    const target: PilotLiveTelemetry = out ?? {
+function setVehicleDoorAutoCloseSec(
+    world: World | null | undefined,
+    vehicleEntity: Entity | null | undefined,
+    seconds: number,
+): void {
+    if (!world || !vehicleEntity || !vehicleEntity.isAlive() || !vehicleEntity.has(VehicleTelemetryTrait)) return;
+    const { entityId } = unpackEntity(vehicleEntity);
+    const store = getStore(world, VehicleTelemetryTrait);
+    store.doorAutoCloseSec[entityId] = seconds;
+}
+
+export function pulseDriverDoorOpen(
+    vData: VehicleTraitData,
+    world?: World | null,
+    vehicleEntity?: Entity | null,
+    autoCloseSec = 0.65,
+): boolean {
+    const targets = resolveDriverDoorTargets(vData.jointsHandle, vData.activeDoorJointName);
+    if (targets.length === 0) return false;
+    for (let i = 0; i < targets.length; i++) {
+        const rt = targets[i]!;
+        if (!rt.limits) continue;
+        const target = openTargetForLimits(rt.limits);
+        rt.applyTarget(target);
+        vData.activeDoorJointName = rt.nodeName;
+    }
+    setVehicleDoorAutoCloseSec(world, vehicleEntity, Math.max(0, autoCloseSec));
+    return true;
+}
+
+export function latchDriverDoorClosed(
+    vData: VehicleTraitData,
+    world?: World | null,
+    vehicleEntity?: Entity | null,
+): boolean {
+    const targets = resolveDriverDoorTargets(vData.jointsHandle, vData.activeDoorJointName);
+    if (targets.length === 0) {
+        setVehicleDoorAutoCloseSec(world, vehicleEntity, 0);
+        return false;
+    }
+    for (let i = 0; i < targets.length; i++) {
+        const rt = targets[i]!;
+        if (!rt.limits) continue;
+        const target = closedTargetForLimits(rt.limits);
+        rt.applyTarget(target);
+    }
+    setVehicleDoorAutoCloseSec(world, vehicleEntity, 0);
+    return true;
+}
+
+export function pilotOf(world: World, vehicleEntity: Entity | null | undefined): Entity | undefined {
+    if (!vehicleEntity || !vehicleEntity.isAlive()) return undefined;
+    const actors = world.query(ActorTrait);
+    for (let i = 0; i < actors.length; i++) {
+        const actor = actors[i]!;
+        if (actor.targetFor(PilotLink) === vehicleEntity) return actor;
+    }
+    return undefined;
+}
+
+function createTelemetryFallback(): PilotLiveTelemetry {
+    return {
         mode: "foot",
         vehicleLabel: "",
         speedKmh: 0,
@@ -175,473 +193,349 @@ export function readPilotTelemetry(
         quaternion: [0, 0, 0, 1],
         linearVelocity: [0, 0, 0],
     };
+}
 
+export function readPilotTelemetry(
+    world: World,
+    out?: PilotLiveTelemetry,
+    actor?: Entity | string | null,
+): PilotLiveTelemetry {
+    const dst = out ?? createTelemetryFallback();
     const actorEnt =
         typeof actor === "string"
             ? findActorById(world, actor)
             : actor ?? world.queryFirst(ActorTrait);
-    const pilotedEnt = actorEnt && actorEnt.isAlive() ? actorEnt.targetFor(PilotLink) : undefined;
-    if (pilotedEnt && pilotedEnt.isAlive() && pilotedEnt.has(VehicleTrait)) {
-        const v = pilotedEnt.get(VehicleTrait);
-        target.mode = v?.isFlight ? "flight" : "car";
-        target.vehicleLabel = v ? v.label || v.id : "";
-        const { entityId: id } = unpackEntity(pilotedEnt);
-        if (pilotedEnt.has(TransformTrait)) {
-            const xf = getStore(world, TransformTrait);
-            target.position[0] = xf.x[id] ?? 0;
-            target.position[1] = xf.y[id] ?? 0;
-            target.position[2] = xf.z[id] ?? 0;
-            target.quaternion[0] = xf.qx[id] ?? 0;
-            target.quaternion[1] = xf.qy[id] ?? 0;
-            target.quaternion[2] = xf.qz[id] ?? 0;
-            target.quaternion[3] = xf.qw[id] ?? 1;
-        }
-        if (pilotedEnt.has(VelocityTrait)) {
-            const vel = getStore(world, VelocityTrait);
-            target.speedKmh = vel.speedKmh[id] ?? 0;
-            target.linearVelocity[0] = vel.vx[id] ?? 0;
-            target.linearVelocity[1] = vel.vy[id] ?? 0;
-            target.linearVelocity[2] = vel.vz[id] ?? 0;
-        } else {
-            target.speedKmh = 0;
-            target.linearVelocity[0] = 0;
-            target.linearVelocity[1] = 0;
-            target.linearVelocity[2] = 0;
-        }
-        if (pilotedEnt.has(VehicleTelemetryTrait)) {
-            const tel = getStore(world, VehicleTelemetryTrait);
-            target.rpm = tel.rpm[id] ?? 0;
-            target.gear = (tel.gear[id] ?? 0) + 1;
-            target.throttle = tel.throttle[id] ?? 0;
-            target.slip = tel.slip[id] ?? 0;
-        } else {
-            target.rpm = 0;
-            target.gear = 1;
-            target.throttle = 0;
-            target.slip = 0;
-        }
-        return target;
+
+    if (!actorEnt || !actorEnt.isAlive()) {
+        dst.mode = "foot";
+        dst.vehicleLabel = "";
+        dst.speedKmh = 0;
+        dst.rpm = 0;
+        dst.gear = 1;
+        dst.throttle = 0;
+        dst.slip = 0;
+        return dst;
     }
 
-    target.mode = "foot";
-    target.vehicleLabel = "";
-    target.rpm = 0;
-    target.gear = 1;
-    target.throttle = 0;
-    target.slip = 0;
-    if (actorEnt && actorEnt.isAlive()) {
-        const { entityId: id } = unpackEntity(actorEnt);
-        if (actorEnt.has(TransformTrait)) {
-            const xf = getStore(world, TransformTrait);
-            target.position[0] = xf.x[id] ?? 0;
-            target.position[1] = xf.y[id] ?? 0;
-            target.position[2] = xf.z[id] ?? 0;
-            target.quaternion[0] = xf.qx[id] ?? 0;
-            target.quaternion[1] = xf.qy[id] ?? 0;
-            target.quaternion[2] = xf.qz[id] ?? 0;
-            target.quaternion[3] = xf.qw[id] ?? 1;
-        }
-        if (actorEnt.has(VelocityTrait)) {
-            const vel = getStore(world, VelocityTrait);
-            target.speedKmh = vel.speedKmh[id] ?? 0;
-            target.linearVelocity[0] = vel.vx[id] ?? 0;
-            target.linearVelocity[1] = vel.vy[id] ?? 0;
-            target.linearVelocity[2] = vel.vz[id] ?? 0;
+    const vehEnt = actorEnt.targetFor(PilotLink);
+    const xfStore = getStore(world, TransformTrait);
+    const velStore = getStore(world, VelocityTrait);
+
+    if (vehEnt && vehEnt.isAlive()) {
+        const vData = vehEnt.get(VehicleTrait);
+        const { entityId: vid } = unpackEntity(vehEnt);
+        dst.mode = vData?.isFlight ? "flight" : "car";
+        dst.vehicleLabel = vData?.label ?? "";
+        dst.speedKmh = velStore.speedKmh[vid] ?? 0;
+        dst.position[0] = xfStore.x[vid] ?? 0;
+        dst.position[1] = xfStore.y[vid] ?? 0;
+        dst.position[2] = xfStore.z[vid] ?? 0;
+        dst.quaternion[0] = xfStore.qx[vid] ?? 0;
+        dst.quaternion[1] = xfStore.qy[vid] ?? 0;
+        dst.quaternion[2] = xfStore.qz[vid] ?? 0;
+        dst.quaternion[3] = xfStore.qw[vid] ?? 1;
+        dst.linearVelocity[0] = velStore.vx[vid] ?? 0;
+        dst.linearVelocity[1] = velStore.vy[vid] ?? 0;
+        dst.linearVelocity[2] = velStore.vz[vid] ?? 0;
+        if (vehEnt.has(VehicleTelemetryTrait)) {
+            const telStore = getStore(world, VehicleTelemetryTrait);
+            dst.rpm = telStore.rpm[vid] ?? 0;
+            dst.gear = Math.max(1, Math.round((telStore.gear[vid] ?? 0) + 1));
+            dst.throttle = telStore.throttle[vid] ?? 0;
+            dst.slip = telStore.slip[vid] ?? 0;
         } else {
-            target.speedKmh = 0;
-            target.linearVelocity[0] = 0;
-            target.linearVelocity[1] = 0;
-            target.linearVelocity[2] = 0;
+            dst.rpm = 0;
+            dst.gear = 1;
+            dst.throttle = 0;
+            dst.slip = 0;
         }
-    } else {
-        target.speedKmh = 0;
-        target.position[0] = 0;
-        target.position[1] = 0;
-        target.position[2] = 0;
-        target.quaternion[0] = 0;
-        target.quaternion[1] = 0;
-        target.quaternion[2] = 0;
-        target.quaternion[3] = 1;
-        target.linearVelocity[0] = 0;
-        target.linearVelocity[1] = 0;
-        target.linearVelocity[2] = 0;
+        return dst;
     }
-    return target;
+
+    const { entityId: aid } = unpackEntity(actorEnt);
+    dst.mode = "foot";
+    dst.vehicleLabel = "";
+    dst.speedKmh = velStore.speedKmh[aid] ?? 0;
+    dst.rpm = 0;
+    dst.gear = 1;
+    dst.throttle = 0;
+    dst.slip = 0;
+    dst.position[0] = xfStore.x[aid] ?? 0;
+    dst.position[1] = xfStore.y[aid] ?? 0;
+    dst.position[2] = xfStore.z[aid] ?? 0;
+    dst.quaternion[0] = xfStore.qx[aid] ?? 0;
+    dst.quaternion[1] = xfStore.qy[aid] ?? 0;
+    dst.quaternion[2] = xfStore.qz[aid] ?? 0;
+    dst.quaternion[3] = xfStore.qw[aid] ?? 1;
+    dst.linearVelocity[0] = velStore.vx[aid] ?? 0;
+    dst.linearVelocity[1] = velStore.vy[aid] ?? 0;
+    dst.linearVelocity[2] = velStore.vz[aid] ?? 0;
+    return dst;
 }
 
-/** Returns the actor entity whose `PilotLink` targets `vehicleEntity`, if any. */
-export function pilotOf(world: World, vehicleEntity: Entity): Entity | undefined {
-    for (const a of world.query(ActorTrait)) {
-        if (a.targetFor(PilotLink) === vehicleEntity) return a;
-    }
-    return undefined;
-}
+export function kolmoActions(world: World) {
+    const resolveActor = (actorEnt?: Entity | null): Entity | undefined => {
+        if (actorEnt && actorEnt.isAlive()) return actorEnt;
+        return world.queryFirst(ActorTrait);
+    };
 
-const _exitWorld = new THREE.Vector3();
-const _vehQuat = new THREE.Quaternion();
-const _upAxis = new THREE.Vector3();
-const _backAxis = new THREE.Vector3();
-const _rightAxis = new THREE.Vector3();
-const _rotMat = new THREE.Matrix4();
-const _zeroVec = { x: 0, y: 0, z: 0 };
-
-const DRIVER_DOOR_CANDIDATES = ["door_fl", "door_driver", "door_l"] as const;
-
-export function resolveDriverDoorTargets(
-    jointsHandle: KhrVehicleJointsHandle | null | undefined,
-    explicitName?: string,
-): { readonly nodeName: string; readonly openTarget: number; readonly closedTarget: number } | null {
-    if (!jointsHandle || !jointsHandle.hasJoints) return null;
-
-    let matchedName: string | null = null;
-    if (explicitName) {
-        const rt = jointsHandle.getJointRuntime(explicitName);
-        if (rt && !rt.detached) matchedName = rt.nodeName;
-    }
-    if (!matchedName) {
-        for (const cand of DRIVER_DOOR_CANDIDATES) {
-            const rt = jointsHandle.getJointRuntime(cand);
-            if (rt && !rt.detached) {
-                matchedName = rt.nodeName;
-                break;
+    const setVehicleHeadlights = (vehicleEnt: Entity | null | undefined, on: boolean): boolean => {
+        if (!vehicleEnt || !vehicleEnt.isAlive()) return false;
+        const vData = vehicleEnt.get(VehicleTrait);
+        if (!vData) return false;
+        vData.headlightsOn = on;
+        const lights = vData.lights;
+        if (lights) {
+            for (let i = 0; i < lights.length; i++) {
+                lights[i]!.visible = on;
             }
         }
-    }
-    if (!matchedName) {
-        for (const jn of jointsHandle.jointNames) {
-            const rt = jointsHandle.getJointRuntime(jn);
-            if (!rt || rt.detached) continue;
-            if (rt.role === "door" || /^door/i.test(jn)) {
-                matchedName = rt.nodeName;
-                break;
-            }
-        }
-    }
-    if (!matchedName) return null;
+        return true;
+    };
 
-    const rt = jointsHandle.getJointRuntime(matchedName);
-    if (!rt || rt.detached) return null;
-    const lim = rt.limits;
-    const closedTarget = lim ? closedTargetForLimits(lim) : 0;
-    const openTarget = lim ? openTargetForLimits(lim) : 1.05;
-    return { nodeName: matchedName, openTarget, closedTarget };
-}
+    const toggleVehicleHeadlights = (vehicleEnt?: Entity | null): boolean => {
+        const target =
+            vehicleEnt && vehicleEnt.isAlive()
+                ? vehicleEnt
+                : resolveActor()?.targetFor(PilotLink);
+        if (!target || !target.isAlive()) return false;
+        const vData = target.get(VehicleTrait);
+        if (!vData) return false;
+        return setVehicleHeadlights(target, !(vData.headlightsOn ?? true));
+    };
 
-export function pulseDriverDoorOpen(vData: VehicleTraitData, autoCloseSec = 0.65): boolean {
-    const resolved = resolveDriverDoorTargets(vData.jointsHandle, vData.activeDoorJointName);
-    if (!resolved || !vData.jointsHandle) return false;
-    vData.jointsHandle.setJointTarget(resolved.nodeName, resolved.openTarget);
-    const rt = vData.jointsHandle.getJointRuntime(resolved.nodeName);
-    if (rt?.childBody && rt.childBody.isSleeping()) rt.childBody.wakeUp();
-    vData.activeDoorJointName = resolved.nodeName;
-    vData.doorAutoCloseSec = autoCloseSec;
-    return true;
-}
-
-export function latchDriverDoorClosed(vData: VehicleTraitData): boolean {
-    const resolved = resolveDriverDoorTargets(vData.jointsHandle, vData.activeDoorJointName);
-    if (!resolved || !vData.jointsHandle) return false;
-    vData.jointsHandle.setJointTarget(resolved.nodeName, resolved.closedTarget);
-    const rt = vData.jointsHandle.getJointRuntime(resolved.nodeName);
-    if (rt?.childBody && rt.childBody.isSleeping()) rt.childBody.wakeUp();
-    vData.doorAutoCloseSec = 0;
-    return true;
-}
-
-export const kolmoActions = createActions((world: World) => ({
-    boardVehicle: (
-        rapierWorld: Pick<RAPIER.World, "getRigidBody"> | null | undefined,
-        actorEntity: Entity,
-        vehicleEntity: Entity,
+    const boardVehicle = (
+        rapierWorld: RAPIER.World | null | undefined,
+        actorEnt?: Entity | null,
+        vehicleEnt?: Entity | null,
     ): boolean => {
-        if (!actorEntity.isAlive() || !vehicleEntity.isAlive()) return false;
-        if (!actorEntity.has(ActorTrait) || !vehicleEntity.has(VehicleTrait)) return false;
-        const vData = vehicleEntity.get(VehicleTrait);
-        if (!vData?.handle) return false;
+        const actor = resolveActor(actorEnt);
+        if (!actor || !vehicleEnt || !vehicleEnt.isAlive()) return false;
+        const vData = vehicleEnt.get(VehicleTrait);
+        if (!vData) return false;
 
-        if (vehicleEntity.has(PilotedTag) && pilotOf(world, vehicleEntity) !== actorEntity) return false;
-        const prev = actorEntity.targetFor(PilotLink);
-        if (prev && prev !== vehicleEntity && prev.isAlive()) {
-            const prevHandle = prev.get(VehicleTrait)?.handle;
-            prevHandle?.resetMovement?.();
-            prevHandle?.setMovement(createEmptyVehicleCmd(true));
-            actorEntity.remove(PilotLink(prev));
-            if (prev.has(PilotedTag)) prev.remove(PilotedTag);
+        const existingPilot = pilotOf(world, vehicleEnt);
+        if (existingPilot && existingPilot !== actor) return false;
+
+        const prevVeh = actor.targetFor(PilotLink);
+        if (prevVeh === vehicleEnt) return true;
+
+        if (prevVeh && prevVeh.isAlive()) {
+            const prevData = prevVeh.get(VehicleTrait);
+            prevData?.handle?.resetMovement?.();
+            prevData?.handle?.setMovement({ brake: true });
+            actor.remove(PilotLink(prevVeh));
+            if (prevVeh.has(PilotedTag)) prevVeh.remove(PilotedTag);
         }
 
-        const aData = actorEntity.get(ActorTrait);
-        if (aData?.handle) {
-            aData.handle.resetMovement?.();
-            aData.handle.setMovement(createEmptyFootCmd());
-            const actorBody =
-                rapierWorld && isLiveRapierBody(rapierWorld, aData.handle.body) ? aData.handle.body : null;
-            if (actorBody && actorBody.isEnabled()) {
-                actorBody.setLinvel(_zeroVec, true);
-                actorBody.setAngvel(_zeroVec, true);
-                actorBody.setEnabled(false);
-            }
+        const actorHandle = actor.get(ActorTrait)?.handle;
+        actorHandle?.resetMovement?.();
+        if (actorHandle?.body && rapierWorld && isLiveRapierBody(rapierWorld, actorHandle.body)) {
+            actorHandle.body.setLinvel(_zeroVec, false);
+            actorHandle.body.setAngvel(_zeroVec, false);
+            actorHandle.body.setEnabled(false);
         }
 
-        actorEntity.add(PilotLink(vehicleEntity));
-        if (!vehicleEntity.has(PilotedTag)) vehicleEntity.add(PilotedTag);
+        actor.add(PilotLink(vehicleEnt));
+        if (!vehicleEnt.has(PilotedTag)) vehicleEnt.add(PilotedTag);
 
-        const chassisBody =
-            rapierWorld && vData.handle.body && isLiveRapierBody(rapierWorld, vData.handle.body)
-                ? vData.handle.body
-                : null;
-        if (chassisBody && chassisBody.isSleeping()) chassisBody.wakeUp();
-        pulseDriverDoorOpen(vData);
+        vData.handle?.resetMovement?.();
+        if (vData.handle?.body && rapierWorld && isLiveRapierBody(rapierWorld, vData.handle.body)) {
+            vData.handle.body.wakeUp();
+        }
+        pulseDriverDoorOpen(vData, world, vehicleEnt);
 
-        commitActorSession(world, actorEntity, {
-            mode: vData.isFlight ? "flight" : "car",
-            nearVehicleId: "",
-            nearVehicleLabel: "",
+        const nextMode: KolmoControlMode = vData.isFlight ? "flight" : "car";
+        commitActorSession(world, actor, {
+            mode: nextMode,
             pilotedVehicleId: vData.id,
-            pilotedVehicleLabel: vData.label || vData.id,
+            pilotedVehicleLabel: vData.label,
+            nearVehicleId: null,
+            nearVehicleLabel: null,
         });
         return true;
-    },
+    };
 
-    exitVehicle: (
-        rapierWorld: Pick<RAPIER.World, "getRigidBody"> | null | undefined,
-        actorEntity: Entity,
+    const exitVehicle = (
+        rapierWorld: RAPIER.World | null | undefined,
+        actorEnt?: Entity | null,
     ): boolean => {
-        if (!actorEntity.isAlive() || !actorEntity.has(ActorTrait)) return false;
-        const targetVeh = actorEntity.targetFor(PilotLink);
-        if (!targetVeh || !targetVeh.isAlive() || !targetVeh.has(VehicleTrait)) return false;
+        const actor = resolveActor(actorEnt);
+        if (!actor) return false;
+        const vehEnt = actor.targetFor(PilotLink);
+        if (!vehEnt || !vehEnt.isAlive()) return false;
+        const vData = vehEnt.get(VehicleTrait);
 
-        const vData = targetVeh.get(VehicleTrait);
-        const aData = actorEntity.get(ActorTrait);
-
-        if (vData?.handle) {
-            pulseDriverDoorOpen(vData);
-            vData.handle.resetMovement?.();
-            vData.handle.setMovement(createEmptyVehicleCmd(true));
-            if (aData?.handle && rapierWorld) {
-                aData.handle.resetMovement?.();
-                const actorBody = isLiveRapierBody(rapierWorld, aData.handle.body) ? aData.handle.body : null;
-                const chassisBody = isLiveRapierBody(rapierWorld, vData.handle.body) ? vData.handle.body : null;
-                if (actorBody) {
-                    if (chassisBody) {
-                        const vt = chassisBody.translation();
-                        const vr = chassisBody.rotation();
-                        const vl = chassisBody.linvel();
-                        _vehQuat.set(vr.x, vr.y, vr.z, vr.w).normalize();
-                        _exitWorld
-                            .set(vData.exitOffset[0], vData.exitOffset[1], vData.exitOffset[2])
-                            .applyQuaternion(_vehQuat)
-                            .add(vt);
-                        if (vData.handle.upAxis.lengthSq() > 0.5) _upAxis.copy(vData.handle.upAxis).normalize();
-                        else _upAxis.set(0, 1, 0);
-                        const relHeight =
-                            (_exitWorld.x - vt.x) * _upAxis.x +
-                            (_exitWorld.y - vt.y) * _upAxis.y +
-                            (_exitWorld.z - vt.z) * _upAxis.z;
-                        if (relHeight < 0.65) _exitWorld.addScaledVector(_upAxis, 0.65 - relHeight);
-                        if (!actorBody.isEnabled()) actorBody.setEnabled(true);
-                        actorBody.setTranslation({ x: _exitWorld.x, y: _exitWorld.y, z: _exitWorld.z }, true);
-                        _backAxis.set(0, 0, 1).applyQuaternion(_vehQuat);
-                        const exitYaw = Math.atan2(_backAxis.x, _backAxis.z);
-                        const halfYaw = exitYaw * 0.5;
-                        const qy = Math.sin(halfYaw);
-                        const qw = Math.cos(halfYaw);
-                        actorBody.setRotation({ x: 0, y: qy, z: 0, w: qw }, true);
-                        const vUp = vl.x * _upAxis.x + vl.y * _upAxis.y + vl.z * _upAxis.z;
-                        const k = 0.35 - 0.5;
-                        actorBody.setLinvel(
-                            {
-                                x: vl.x * 0.5 + _upAxis.x * vUp * k,
-                                y: vl.y * 0.5 + _upAxis.y * vUp * k,
-                                z: vl.z * 0.5 + _upAxis.z * vUp * k,
-                            },
-                            true,
-                        );
-                        actorBody.setAngvel(_zeroVec, true);
-                        actorBody.wakeUp();
-                    } else if (!actorBody.isEnabled()) {
-                        actorBody.setEnabled(true);
-                        actorBody.wakeUp();
-                    }
-                }
-            }
-        }
-
-        actorEntity.remove(PilotLink(targetVeh));
-        if (targetVeh.has(PilotedTag)) targetVeh.remove(PilotedTag);
-
-        commitActorSession(world, actorEntity, {
-            mode: "foot",
-            pilotedVehicleId: "",
-            pilotedVehicleLabel: "",
-        });
-        return true;
-    },
-
-    flipVehicleUpright: (
-        rapierWorld: Pick<RAPIER.World, "getRigidBody"> | null | undefined,
-        vehicleEntity: Entity,
-        liftM = 1.15,
-    ): boolean => {
-        if (!rapierWorld || !vehicleEntity.isAlive() || !vehicleEntity.has(VehicleTrait)) return false;
-        const vData = vehicleEntity.get(VehicleTrait);
-        const rawBody = vData?.handle?.body ?? null;
-        if (!rawBody || !isLiveRapierBody(rapierWorld, rawBody)) return false;
-
-        const t = rawBody.translation();
-        const r = rawBody.rotation();
-        _vehQuat.set(r.x, r.y, r.z, r.w).normalize();
-
-        if (vData?.handle && vData.handle.upAxis.lengthSq() > 0.5) _upAxis.copy(vData.handle.upAxis).normalize();
-        else _upAxis.set(0, 1, 0);
-
-        _backAxis.set(0, 0, 1).applyQuaternion(_vehQuat);
-        _backAxis.addScaledVector(_upAxis, -_backAxis.dot(_upAxis));
-        if (_backAxis.lengthSq() < 1e-6) {
-            _rightAxis.set(1, 0, 0).applyQuaternion(_vehQuat);
-            _rightAxis.addScaledVector(_upAxis, -_rightAxis.dot(_upAxis));
-            if (_rightAxis.lengthSq() < 1e-6) _rightAxis.set(1, 0, 0);
-            else _rightAxis.normalize();
-            _backAxis.crossVectors(_rightAxis, _upAxis).normalize();
-        } else {
-            _backAxis.normalize();
-            _rightAxis.crossVectors(_upAxis, _backAxis).normalize();
-        }
-        _rotMat.makeBasis(_rightAxis, _upAxis, _backAxis);
-        _vehQuat.setFromRotationMatrix(_rotMat);
-
-        const nextPos = {
-            x: t.x + _upAxis.x * liftM,
-            y: t.y + _upAxis.y * liftM,
-            z: t.z + _upAxis.z * liftM,
-        };
-        const nextRot = { x: _vehQuat.x, y: _vehQuat.y, z: _vehQuat.z, w: _vehQuat.w };
-        rawBody.setTranslation(nextPos, true);
-        rawBody.setRotation(nextRot, true);
-        rawBody.setLinvel(_zeroVec, true);
-        rawBody.setAngvel(_zeroVec, true);
-        rawBody.wakeUp();
-        vData?.jointsHandle?.syncBodiesToParent();
-        return true;
-    },
-
-    /**
-     * Imperatively teleports and zeroes velocities on a vehicle rigid body (and syncs jointed doors/hoods)
-     * so time-trial quick-restarts never require React remounting (`key={runId}`).
-     */
-    resetVehicle: (
-        rapierWorld: Pick<RAPIER.World, "getRigidBody"> | null | undefined,
-        vehicleEntity: Entity,
-        pose: {
-            readonly position: readonly [number, number, number];
-            readonly quaternion?: readonly [number, number, number, number];
-            readonly rotation?: readonly [number, number, number];
-        },
-    ): boolean => {
-        if (!rapierWorld || !vehicleEntity.isAlive() || !vehicleEntity.has(VehicleTrait)) return false;
-        const vData = vehicleEntity.get(VehicleTrait);
-        const rawBody = vData?.handle?.body ?? null;
-        if (!rawBody || !isLiveRapierBody(rapierWorld, rawBody)) return false;
-
-        if (pose.quaternion) {
-            _vehQuat.set(pose.quaternion[0], pose.quaternion[1], pose.quaternion[2], pose.quaternion[3]).normalize();
-        } else if (pose.rotation) {
-            _resetEuler.set(pose.rotation[0], pose.rotation[1], pose.rotation[2]);
-            _vehQuat.setFromEuler(_resetEuler);
-        } else {
-            _vehQuat.set(0, 0, 0, 1);
-        }
-
-        const nextPos = { x: pose.position[0], y: pose.position[1], z: pose.position[2] };
-        const nextRot = { x: _vehQuat.x, y: _vehQuat.y, z: _vehQuat.z, w: _vehQuat.w };
-        rawBody.setTranslation(nextPos, true);
-        rawBody.setRotation(nextRot, true);
-        rawBody.setLinvel(_zeroVec, true);
-        rawBody.setAngvel(_zeroVec, true);
-        rawBody.wakeUp();
         vData?.handle?.resetMovement?.();
-        vData?.jointsHandle?.syncBodiesToParent();
+        vData?.handle?.setMovement({ brake: true });
+
+        actor.remove(PilotLink(vehEnt));
+        if (vehEnt.has(PilotedTag)) vehEnt.remove(PilotedTag);
+
+        const actorHandle = actor.get(ActorTrait)?.handle;
+        if (vData && actorHandle?.body && rapierWorld && isLiveRapierBody(rapierWorld, actorHandle.body)) {
+            const vBody = vData.handle?.body;
+            if (vBody && isLiveRapierBody(rapierWorld, vBody)) {
+                const vt = vBody.translation();
+                const vr = vBody.rotation();
+                _vehQuat.set(vr.x, vr.y, vr.z, vr.w);
+                _exitLocal.set(vData.exitOffset[0], vData.exitOffset[1], vData.exitOffset[2]);
+                _exitWorld.copy(_exitLocal).applyQuaternion(_vehQuat).add(new THREE.Vector3(vt.x, vt.y, vt.z));
+            } else {
+                const { entityId: vid } = unpackEntity(vehEnt);
+                const xf = getStore(world, TransformTrait);
+                _vehQuat.set(xf.qx[vid] ?? 0, xf.qy[vid] ?? 0, xf.qz[vid] ?? 0, xf.qw[vid] ?? 1);
+                _exitLocal.set(vData.exitOffset[0], vData.exitOffset[1], vData.exitOffset[2]);
+                _exitWorld
+                    .copy(_exitLocal)
+                    .applyQuaternion(_vehQuat)
+                    .add(new THREE.Vector3(xf.x[vid] ?? 0, xf.y[vid] ?? 0, xf.z[vid] ?? 0));
+            }
+            actorHandle.body.setEnabled(true);
+            actorHandle.body.setTranslation({ x: _exitWorld.x, y: _exitWorld.y, z: _exitWorld.z }, true);
+            actorHandle.body.setLinvel(_zeroVec, false);
+            actorHandle.body.setAngvel(_zeroVec, false);
+            actorHandle.body.wakeUp();
+            actorHandle.resetMovement?.();
+        }
+
+        if (vData) {
+            pulseDriverDoorOpen(vData, world, vehEnt);
+        }
+
+        commitActorSession(world, actor, {
+            mode: "foot",
+            pilotedVehicleId: null,
+            pilotedVehicleLabel: null,
+        });
         return true;
-    },
+    };
 
-    setPerspective: (perspective: KolmoPerspectiveMode, actorEntity?: Entity | null): void => {
-        if (actorEntity && actorEntity.isAlive()) {
-            commitActorSession(world, actorEntity, { perspective });
-            return;
-        }
-        commitWorldSession(world, { perspective });
-    },
+    const flipVehicleUpright = (
+        rapierWorld: RAPIER.World | null | undefined,
+        vehicleEnt?: Entity | null,
+    ): boolean => {
+        const target =
+            vehicleEnt && vehicleEnt.isAlive()
+                ? vehicleEnt
+                : resolveActor()?.targetFor(PilotLink);
+        if (!target || !target.isAlive()) return false;
+        const body = target.get(VehicleTrait)?.handle?.body;
+        if (!body || !rapierWorld || !isLiveRapierBody(rapierWorld, body)) return false;
+        const t = body.translation();
+        const r = body.rotation();
+        _vehQuat.set(r.x, r.y, r.z, r.w);
+        _flipFwd.set(0, 0, 1).applyQuaternion(_vehQuat);
+        _flipFwd.y = 0;
+        if (_flipFwd.lengthSq() < 1e-6) _flipFwd.set(0, 0, 1);
+        else _flipFwd.normalize();
+        const yaw = Math.atan2(_flipFwd.x, _flipFwd.z);
+        _flipQuat.setFromAxisAngle(_upAxis, yaw);
+        body.setTranslation({ x: t.x, y: t.y + 0.8, z: t.z }, true);
+        body.setRotation({ x: _flipQuat.x, y: _flipQuat.y, z: _flipQuat.z, w: _flipQuat.w }, true);
+        body.setLinvel(_zeroVec, false);
+        body.setAngvel(_zeroVec, false);
+        body.wakeUp();
+        return true;
+    };
 
-    togglePerspective: (actorEntity?: Entity | null): KolmoPerspectiveMode => {
-        if (actorEntity && actorEntity.isAlive()) {
-            const cur = actorEntity.get(ActorSessionTrait)?.perspective ?? world.get(WorldSessionTrait)?.perspective ?? "fps";
-            const next: KolmoPerspectiveMode = cur === "fps" ? "tps" : "fps";
-            commitActorSession(world, actorEntity, { perspective: next });
-            return next;
+    const resetVehicle = (
+        rapierWorld: RAPIER.World | null | undefined,
+        vehicleEnt: Entity | null | undefined,
+        poseOrPos: VehicleResetPose | readonly [number, number, number] = [0, 1.5, 0],
+        quatArg?: readonly [number, number, number, number],
+    ): boolean => {
+        if (!vehicleEnt || !vehicleEnt.isAlive()) return false;
+        const vData = vehicleEnt.get(VehicleTrait);
+        vData?.handle?.resetMovement?.();
+        const body = vData?.handle?.body;
+        if (!body || !rapierWorld || !isLiveRapierBody(rapierWorld, body)) return false;
+
+        let pos: readonly [number, number, number];
+        let qx = 0;
+        let qy = 0;
+        let qz = 0;
+        let qw = 1;
+
+        if ("position" in poseOrPos) {
+            pos = poseOrPos.position;
+            if (poseOrPos.quaternion) {
+                [qx, qy, qz, qw] = poseOrPos.quaternion;
+            } else if (poseOrPos.rotation) {
+                _resetEuler.set(poseOrPos.rotation[0], poseOrPos.rotation[1], poseOrPos.rotation[2], "XYZ");
+                _flipQuat.setFromEuler(_resetEuler);
+                qx = _flipQuat.x;
+                qy = _flipQuat.y;
+                qz = _flipQuat.z;
+                qw = _flipQuat.w;
+            }
+        } else {
+            pos = poseOrPos;
+            if (quatArg) {
+                [qx, qy, qz, qw] = quatArg;
+            }
         }
-        ensureWorldSession(world);
-        const cur = world.get(WorldSessionTrait)?.perspective ?? "fps";
+
+        body.setTranslation({ x: pos[0], y: pos[1], z: pos[2] }, true);
+        body.setRotation({ x: qx, y: qy, z: qz, w: qw }, true);
+        body.setLinvel(_zeroVec, false);
+        body.setAngvel(_zeroVec, false);
+        body.wakeUp();
+        return true;
+    };
+
+    const setPerspective = (perspective: KolmoPerspectiveMode, actorEnt?: Entity | null): void => {
+        const actor = resolveActor(actorEnt);
+        commitActorSession(world, actor, { perspective });
+    };
+
+    const togglePerspective = (actorEnt?: Entity | null): KolmoPerspectiveMode => {
+        const actor = resolveActor(actorEnt);
+        const cur =
+            (actor?.isAlive() ? actor.get(ActorSessionTrait)?.perspective : undefined) ??
+            world.get(WorldSessionTrait)?.perspective ??
+            "fps";
         const next: KolmoPerspectiveMode = cur === "fps" ? "tps" : "fps";
-        commitWorldSession(world, { perspective: next });
+        commitActorSession(world, actor, { perspective: next });
         return next;
-    },
+    };
 
-    setVehicleHeadlights: (vehicleEntity: Entity, on: boolean): boolean => {
-        if (!vehicleEntity.isAlive() || !vehicleEntity.has(VehicleTrait)) return false;
-        const cur = vehicleEntity.get(VehicleTrait);
-        if (!cur) return false;
-        if (cur.lights) {
-            for (let i = 0; i < cur.lights.length; i++) {
-                cur.lights[i]!.visible = on;
-            }
-        }
-        vehicleEntity.set(VehicleTrait, { ...cur, headlightsOn: on });
-        return on;
-    },
-
-    toggleVehicleHeadlights: (vehicleEntity: Entity): boolean => {
-        if (!vehicleEntity.isAlive() || !vehicleEntity.has(VehicleTrait)) return false;
-        const cur = vehicleEntity.get(VehicleTrait);
-        const next = !(cur?.headlightsOn ?? true);
-        if (cur?.lights) {
-            for (let i = 0; i < cur.lights.length; i++) {
-                cur.lights[i]!.visible = next;
-            }
-        }
-        if (cur) vehicleEntity.set(VehicleTrait, { ...cur, headlightsOn: next });
-        return next;
-    },
-
-    toggleAssemblyJoints: (assemblyEntity: Entity): boolean => {
-        if (!assemblyEntity.isAlive() || !assemblyEntity.has(AssemblyTrait)) return false;
-        const asm = assemblyEntity.get(AssemblyTrait);
-        const handle = asm?.handle;
+    const toggleAssemblyJoints = (asmEnt: Entity | null | undefined): boolean => {
+        if (!asmEnt || !asmEnt.isAlive()) return false;
+        const handle = asmEnt.get(AssemblyTrait)?.handle;
         if (!handle || handle.jointNames.length === 0) return false;
-        let actuated = false;
+        let toggled = false;
         for (let i = 0; i < handle.jointNames.length; i++) {
             const name = handle.jointNames[i]!;
             const rt = handle.getJointRuntime(name);
-            if (!rt || rt.detached) continue;
-            const limits = rt.limits;
-            if (!limits) continue;
-            const currentlyOpen = isJointOpen(rt);
-            const target = currentlyOpen ? closedTargetForLimits(limits) : openTargetForLimits(limits);
-            handle.setJointTarget(name, target);
-            actuated = true;
+            if (!rt || rt.detached || !rt.limits) continue;
+            const open = isJointOpen(rt);
+            const nextTarget = open ? closedTargetForLimits(rt.limits) : openTargetForLimits(rt.limits);
+            handle.setJointTarget(name, nextTarget);
+            toggled = true;
         }
-        return actuated;
-    },
+        return toggled;
+    };
 
-    setVehicleDoorOpen: (vehicleEntity: Entity, open: boolean, doorName?: string): boolean => {
-        if (!vehicleEntity.isAlive() || !vehicleEntity.has(VehicleTrait)) return false;
-        const vData = vehicleEntity.get(VehicleTrait);
+    const setVehicleDoorOpen = (vehicleEnt: Entity | null | undefined, open: boolean): boolean => {
+        if (!vehicleEnt || !vehicleEnt.isAlive()) return false;
+        const vData = vehicleEnt.get(VehicleTrait);
         if (!vData) return false;
-        const resolved = resolveDriverDoorTargets(vData.jointsHandle, doorName ?? vData.activeDoorJointName);
-        if (!resolved || !vData.jointsHandle) return false;
-        vData.activeDoorJointName = resolved.nodeName;
-        vData.doorAutoCloseSec = 0;
-        vData.jointsHandle.setJointTarget(resolved.nodeName, open ? resolved.openTarget : resolved.closedTarget);
-        const rt = vData.jointsHandle.getJointRuntime(resolved.nodeName);
-        if (rt?.childBody && rt.childBody.isSleeping()) rt.childBody.wakeUp();
-        return true;
-    },
-}));
+        return open
+            ? pulseDriverDoorOpen(vData, world, vehicleEnt, 0)
+            : latchDriverDoorClosed(vData, world, vehicleEnt);
+    };
+
+    return {
+        boardVehicle,
+        exitVehicle,
+        flipVehicleUpright,
+        resetVehicle,
+        setPerspective,
+        togglePerspective,
+        setVehicleHeadlights,
+        toggleVehicleHeadlights,
+        toggleAssemblyJoints,
+        setVehicleDoorOpen,
+    };
+}

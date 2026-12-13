@@ -3,7 +3,7 @@ import {
   DYADIC_MESH_QUANTUM_M,
   DYADIC_MESH_STEPS_PER_M,
   snapToDyadicMeshGrid,
-} from "@khr3/core";
+} from "../vehicleDamage.ts";
 import type { Vec2, Vec3 } from "./types.ts";
 
 /**

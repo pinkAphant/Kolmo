@@ -1,17 +1,10 @@
-import { useEffect } from "react";
-import * as THREE from "three";
-import {
-    createQuery,
-    createWorld,
-    relation,
-    trait,
-    type World,
-} from "koota";
+import { createQuery, createWorld, relation, trait, type Entity, type World } from "koota";
 import { WorldProvider, useTrait, useWorld } from "koota/react";
+import type * as THREE from "three";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import type { KhrAssemblyHandle } from "@khr3/core/react";
-import type { KhrVehicleJointsHandle } from "@khr3/core/vehicle";
+import type { KhrVehicleJointsHandle } from "@khr3/core/ecctrl";
 
 export { WorldProvider, useWorld };
 
@@ -19,20 +12,42 @@ export type KolmoControlMode = "foot" | "car" | "flight";
 export type KolmoPerspectiveMode = "fps" | "tps";
 
 export interface KolmoDriverKeys {
-    forward?: boolean;
-    backward?: boolean;
-    leftward?: boolean;
-    rightward?: boolean;
-    jump?: boolean;
-    run?: boolean;
-    brake?: boolean;
-    interact?: boolean;
-    flip?: boolean;
-    toggleView?: boolean;
-    toggleLights?: boolean;
-    yawLeft?: boolean;
-    yawRight?: boolean;
-    descend?: boolean;
+    forward: boolean;
+    backward: boolean;
+    leftward: boolean;
+    rightward: boolean;
+    jump: boolean;
+    run: boolean;
+    brake: boolean;
+    interact: boolean;
+    flip: boolean;
+    toggleView: boolean;
+    toggleLights: boolean;
+    yawLeft: boolean;
+    yawRight: boolean;
+    descend: boolean;
+}
+
+export interface PilotSessionSnapshot {
+    readonly mode: KolmoControlMode;
+    readonly perspective: KolmoPerspectiveMode;
+    readonly nearVehicleId: string | null;
+    readonly nearVehicleLabel: string | null;
+    readonly pilotedVehicleId: string | null;
+    readonly pilotedVehicleLabel: string | null;
+}
+
+export interface PilotLiveTelemetry {
+    mode: KolmoControlMode;
+    vehicleLabel: string;
+    speedKmh: number;
+    rpm: number;
+    gear: number;
+    throttle: number;
+    slip: number;
+    position: [number, number, number];
+    quaternion: [number, number, number, number];
+    linearVelocity: [number, number, number];
 }
 
 export interface ActorTraitData {
@@ -45,16 +60,15 @@ export interface VehicleTraitData {
     label: string;
     handle: EcctrlVehicleHandle | null;
     jointsHandle: KhrVehicleJointsHandle | null;
-    seatOffset: [number, number, number];
-    exitOffset: [number, number, number];
+    seatOffset: readonly [number, number, number];
+    exitOffset: readonly [number, number, number];
     isFlight: boolean;
     enterRadius: number;
-    lights?: THREE.Light[];
+    lights?: readonly THREE.SpotLight[];
     headlightsOn?: boolean;
     defaultPiloted?: boolean;
     autoBoarded?: boolean;
-    doorAutoCloseSec?: number;
-    activeDoorJointName?: string;
+    activeDoorJointName?: string | null;
 }
 
 export interface AssemblyTraitData {
@@ -64,53 +78,40 @@ export interface AssemblyTraitData {
     fixed: boolean;
 }
 
-export interface PilotSessionSnapshot {
-    readonly mode: KolmoControlMode;
-    readonly perspective: KolmoPerspectiveMode;
-    readonly nearVehicleId: string;
-    readonly nearVehicleLabel: string;
-    readonly pilotedVehicleId: string;
-    readonly pilotedVehicleLabel: string;
+export interface PersistentPartTraitData {
+    partId: string;
+    donorVehicleId: string;
+    socketName: string;
+    damageRevision: number;
 }
 
-export const ActorTrait = trait((): ActorTraitData => ({
-    id: "pilot",
-    handle: null,
-}));
+// --- Flat SoA Traits (hot per-frame numeric stores) ---
 
-export const VehicleTrait = trait((): VehicleTraitData => ({
-    id: "",
-    label: "",
-    handle: null,
-    jointsHandle: null,
-    seatOffset: [0, 0.55, 0],
-    exitOffset: [-1.55, 0.55, 0],
-    isFlight: false,
-    enterRadius: 3.8,
-    lights: [],
-    headlightsOn: true,
-    defaultPiloted: false,
-    autoBoarded: false,
+export const TransformTrait = trait({
+    x: 0,
+    y: 0,
+    z: 0,
+    qx: 0,
+    qy: 0,
+    qz: 0,
+    qw: 1,
+});
+
+export const VelocityTrait = trait({
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    speedKmh: 0,
+});
+
+export const VehicleTelemetryTrait = trait({
+    rpm: 0,
+    gear: 0,
+    throttle: 0,
+    slip: 0,
     doorAutoCloseSec: 0,
-    activeDoorJointName: "",
-}));
+});
 
-export const AssemblyTrait = trait((): AssemblyTraitData => ({
-    id: "",
-    rootBodyName: "",
-    handle: null,
-    fixed: false,
-}));
-
-/** Generic Koota Ref trait populated via React 19 ref callbacks. */
-export const Ref = trait(() => null as unknown);
-
-export const TransformTrait = trait({ x: 0, y: 0, z: 0, qx: 0, qy: 0, qz: 0, qw: 1 });
-export const ENTITY_ID_MASK = (1 << 20) - 1;
-
-export const VelocityTrait = trait({ vx: 0, vy: 0, vz: 0, speedKmh: 0 });
-export const VehicleTelemetryTrait = trait({ rpm: 0, gear: 1, throttle: 0, slip: 0 });
-/** Flat 20-byte (`5 x uint32`) Koota SoA vehicle damage words matching `@khr3/core` `VehicleDamageWords`. */
 export const VehicleDamageTrait = trait({
     w0: 0,
     w1: 0,
@@ -118,159 +119,166 @@ export const VehicleDamageTrait = trait({
     w3: 0,
     w4: (15 << 12) | (15 << 8),
 });
-/** Zero-byte archetype tag added on impact/repair/packet so quiet frames skip 100% of cars in O(1). */
-export const DamageDirty = trait();
-export interface PersistentPartTraitData {
-    partId: string;
-    donorVehicleId: string;
-    socketName: string;
-    damageRevision: number;
-}
-export const PersistentPartTrait = trait((): PersistentPartTraitData => ({
-    partId: "",
-    donorVehicleId: "",
-    socketName: "",
-    damageRevision: 0,
-}));
-export const PilotedTag = trait();
-export const PilotLink = relation({ exclusive: true });
-/** Per-actor session state so 1..18 players in one authoritative Koota world drive & render independent HUDs. */
+
+// --- Discrete Session Traits (React-subscribed) ---
+
+const DEFAULT_SESSION: PilotSessionSnapshot = {
+    mode: "foot",
+    perspective: "fps",
+    nearVehicleId: null,
+    nearVehicleLabel: null,
+    pilotedVehicleId: null,
+    pilotedVehicleLabel: null,
+};
+
 export const ActorSessionTrait = trait({
     mode: "foot" as KolmoControlMode,
     perspective: "fps" as KolmoPerspectiveMode,
-    nearVehicleId: "",
-    nearVehicleLabel: "",
-    pilotedVehicleId: "",
-    pilotedVehicleLabel: "",
+    nearVehicleId: null as string | null,
+    nearVehicleLabel: null as string | null,
+    pilotedVehicleId: null as string | null,
+    pilotedVehicleLabel: null as string | null,
 });
+
 export const WorldSessionTrait = trait({
     mode: "foot" as KolmoControlMode,
     perspective: "fps" as KolmoPerspectiveMode,
-    nearVehicleId: "",
-    nearVehicleLabel: "",
-    pilotedVehicleId: "",
-    pilotedVehicleLabel: "",
+    nearVehicleId: null as string | null,
+    nearVehicleLabel: null as string | null,
+    pilotedVehicleId: null as string | null,
+    pilotedVehicleLabel: null as string | null,
 });
 
+// --- Zero-Byte Archetype Tags & Exclusive Relations ---
+
+export const DamageDirty = trait();
+export const PilotedTag = trait();
+export const PilotLink = relation({ exclusive: true });
+
+// --- AoS Handle / Metadata Slots (immutable structure, never hot-mutated per frame) ---
+
+export const Ref = trait(() => null as unknown);
+
+export const ActorTrait = trait(
+    (): ActorTraitData => ({
+        id: "actor",
+        handle: null,
+    }),
+);
+
+export const VehicleTrait = trait(
+    (): VehicleTraitData => ({
+        id: "vehicle",
+        label: "Vehicle",
+        handle: null,
+        jointsHandle: null,
+        seatOffset: [0, 0, 0],
+        exitOffset: [0, 0, 0],
+        isFlight: false,
+        enterRadius: 3.8,
+        lights: [],
+        headlightsOn: true,
+        defaultPiloted: false,
+        autoBoarded: false,
+        activeDoorJointName: null,
+    }),
+);
+
+export const AssemblyTrait = trait(
+    (): AssemblyTraitData => ({
+        id: "assembly",
+        rootBodyName: "body",
+        handle: null,
+        fixed: false,
+    }),
+);
+
+export const PersistentPartTrait = trait(
+    (): PersistentPartTraitData => ({
+        partId: "",
+        donorVehicleId: "",
+        socketName: "",
+        damageRevision: 0,
+    }),
+);
+
+// --- Reusable Queries ---
+
 export const actorSimQuery = createQuery(ActorTrait, TransformTrait, VelocityTrait);
-export const vehicleSimQuery = createQuery(VehicleTrait, TransformTrait, VelocityTrait, VehicleTelemetryTrait);
+export const vehicleSimQuery = createQuery(VehicleTrait, TransformTrait, VelocityTrait);
 export const dirtyVehicleDamageQuery = createQuery(VehicleTrait, VehicleDamageTrait, DamageDirty);
 export const assemblySimQuery = createQuery(AssemblyTrait, TransformTrait, VelocityTrait);
 export const pilotedVehicleQuery = createQuery(VehicleTrait, PilotedTag);
 
+// --- Default Singleton World ---
+
 export const kolmoWorld: World = createWorld(WorldSessionTrait);
 
-export function ensureWorldSession(w: World): void {
-    if (!w.has(WorldSessionTrait)) {
-        w.add(WorldSessionTrait);
+export function ensureWorldSession(world: World): PilotSessionSnapshot {
+    if (!world.has(WorldSessionTrait)) {
+        world.add(WorldSessionTrait);
     }
+    return world.get(WorldSessionTrait) ?? DEFAULT_SESSION;
 }
 
-const DEFAULT_SESSION_SNAPSHOT: PilotSessionSnapshot = Object.freeze({
-    mode: "foot",
-    perspective: "fps",
-    nearVehicleId: "",
-    nearVehicleLabel: "",
-    pilotedVehicleId: "",
-    pilotedVehicleLabel: "",
-});
-
-export function commitWorldSession(
-    w: World,
-    patch: Partial<{
-        mode: KolmoControlMode;
-        perspective: KolmoPerspectiveMode;
-        nearVehicleId: string;
-        nearVehicleLabel: string;
-        pilotedVehicleId: string;
-        pilotedVehicleLabel: string;
-    }>,
-): void {
-    ensureWorldSession(w);
-    const cur = w.get(WorldSessionTrait) ?? DEFAULT_SESSION_SNAPSHOT;
-    const nextMode = patch.mode ?? cur.mode;
-    const nextPersp = patch.perspective ?? cur.perspective;
-    const nextNearId = patch.nearVehicleId ?? cur.nearVehicleId;
-    const nextNearLabel = patch.nearVehicleLabel ?? cur.nearVehicleLabel;
-    const nextPilotedId = patch.pilotedVehicleId ?? cur.pilotedVehicleId;
-    const nextPilotedLabel = patch.pilotedVehicleLabel ?? cur.pilotedVehicleLabel;
+export function commitWorldSession(world: World, patch: Partial<PilotSessionSnapshot>): void {
+    const prev = ensureWorldSession(world);
     if (
-        cur.mode === nextMode &&
-        cur.perspective === nextPersp &&
-        cur.nearVehicleId === nextNearId &&
-        cur.nearVehicleLabel === nextNearLabel &&
-        cur.pilotedVehicleId === nextPilotedId &&
-        cur.pilotedVehicleLabel === nextPilotedLabel
+        (patch.mode === undefined || patch.mode === prev.mode) &&
+        (patch.perspective === undefined || patch.perspective === prev.perspective) &&
+        (patch.nearVehicleId === undefined || patch.nearVehicleId === prev.nearVehicleId) &&
+        (patch.nearVehicleLabel === undefined || patch.nearVehicleLabel === prev.nearVehicleLabel) &&
+        (patch.pilotedVehicleId === undefined || patch.pilotedVehicleId === prev.pilotedVehicleId) &&
+        (patch.pilotedVehicleLabel === undefined || patch.pilotedVehicleLabel === prev.pilotedVehicleLabel)
     ) {
         return;
     }
-    w.set(WorldSessionTrait, {
-        mode: nextMode,
-        perspective: nextPersp,
-        nearVehicleId: nextNearId,
-        nearVehicleLabel: nextNearLabel,
-        pilotedVehicleId: nextPilotedId,
-        pilotedVehicleLabel: nextPilotedLabel,
-    });
+    world.set(WorldSessionTrait, { ...prev, ...patch });
 }
 
-export function findActorById(w: World, actorId: string): import("koota").Entity | undefined {
-    for (const ent of w.query(ActorTrait)) {
+export function findActorById(world: World, actorId: string): Entity | undefined {
+    const actors = world.query(ActorTrait);
+    for (let i = 0; i < actors.length; i++) {
+        const ent = actors[i]!;
         if (ent.get(ActorTrait)?.id === actorId) return ent;
     }
     return undefined;
 }
 
 export function commitActorSession(
-    w: World,
-    actorEnt: import("koota").Entity,
-    patch: Partial<{
-        mode: KolmoControlMode;
-        perspective: KolmoPerspectiveMode;
-        nearVehicleId: string;
-        nearVehicleLabel: string;
-        pilotedVehicleId: string;
-        pilotedVehicleLabel: string;
-    }>,
+    world: World,
+    actorEnt: Entity | null | undefined,
+    patch: Partial<PilotSessionSnapshot>,
 ): void {
-    if (!actorEnt.isAlive()) return;
+    if (!actorEnt || !actorEnt.isAlive()) {
+        commitWorldSession(world, patch);
+        return;
+    }
     if (!actorEnt.has(ActorSessionTrait)) {
         actorEnt.add(ActorSessionTrait);
     }
-    const cur = actorEnt.get(ActorSessionTrait) ?? DEFAULT_SESSION_SNAPSHOT;
-    const next = {
-        mode: patch.mode ?? cur.mode,
-        perspective: patch.perspective ?? cur.perspective,
-        nearVehicleId: patch.nearVehicleId ?? cur.nearVehicleId,
-        nearVehicleLabel: patch.nearVehicleLabel ?? cur.nearVehicleLabel,
-        pilotedVehicleId: patch.pilotedVehicleId ?? cur.pilotedVehicleId,
-        pilotedVehicleLabel: patch.pilotedVehicleLabel ?? cur.pilotedVehicleLabel,
-    };
+    const prev = actorEnt.get(ActorSessionTrait) ?? DEFAULT_SESSION;
     if (
-        cur.mode !== next.mode ||
-        cur.perspective !== next.perspective ||
-        cur.nearVehicleId !== next.nearVehicleId ||
-        cur.nearVehicleLabel !== next.nearVehicleLabel ||
-        cur.pilotedVehicleId !== next.pilotedVehicleId ||
-        cur.pilotedVehicleLabel !== next.pilotedVehicleLabel
+        (patch.mode === undefined || patch.mode === prev.mode) &&
+        (patch.perspective === undefined || patch.perspective === prev.perspective) &&
+        (patch.nearVehicleId === undefined || patch.nearVehicleId === prev.nearVehicleId) &&
+        (patch.nearVehicleLabel === undefined || patch.nearVehicleLabel === prev.nearVehicleLabel) &&
+        (patch.pilotedVehicleId === undefined || patch.pilotedVehicleId === prev.pilotedVehicleId) &&
+        (patch.pilotedVehicleLabel === undefined || patch.pilotedVehicleLabel === prev.pilotedVehicleLabel)
     ) {
-        actorEnt.set(ActorSessionTrait, next);
+        return;
     }
-    const actorId = actorEnt.get(ActorTrait)?.id ?? "";
-    const firstActor = w.queryFirst(ActorTrait);
-    if (actorId === "pilot" || firstActor === actorEnt) {
-        commitWorldSession(w, patch);
+    actorEnt.set(ActorSessionTrait, { ...prev, ...patch });
+    const primary = world.queryFirst(ActorTrait);
+    if (!primary || primary === actorEnt) {
+        commitWorldSession(world, patch);
     }
 }
 
-/**
- * Subscribes to discrete `ActorSessionTrait` (when `actorId` matches an actor) or `WorldSessionTrait` transitions.
- */
 export function usePilotSession(actorId?: string): PilotSessionSnapshot {
     const world = useWorld();
-    useEffect(() => ensureWorldSession(world), [world]);
     const actorEnt = actorId ? findActorById(world, actorId) : undefined;
     const actorSnap = useTrait(actorEnt, ActorSessionTrait);
     const worldSnap = useTrait(world, WorldSessionTrait);
-    return (actorId && actorSnap ? actorSnap : worldSnap) ?? DEFAULT_SESSION_SNAPSHOT;
+    return (actorId ? actorSnap : undefined) ?? worldSnap ?? DEFAULT_SESSION;
 }

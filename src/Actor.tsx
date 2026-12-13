@@ -121,20 +121,15 @@ function measureActorBundle(bundle: KhrAssetBundle): MeasuredActorModel {
     const box = new THREE.Box3().setFromObject(bundle.scene);
     const minY = !box.isEmpty() && Number.isFinite(box.min.y) ? box.min.y : 0;
     const maxY = !box.isEmpty() && Number.isFinite(box.max.y) ? box.max.y : 1.75;
-    let headRoot: THREE.Object3D | null = null;
-    let hipsNode: THREE.Object3D | null = null;
     bundle.scene.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
             obj.castShadow = true;
             obj.receiveShadow = true;
         }
-        if (!headRoot && /(?:^|[-_:])(?:head|socket_head)$/i.test(obj.name)) {
-            headRoot = obj;
-        }
-        if (!hipsNode && /(?:^|[-_:])(?:hips|pelvis)$/i.test(obj.name)) {
-            hipsNode = obj;
-        }
     });
+    const bones = discoverHumanoidBones(bundle.scene);
+    const headRoot: THREE.Object3D | null = bundle.scene.getObjectByName("Socket_Head") ?? bones?.head ?? null;
+    const hipsNode: THREE.Object3D | null = bones?.hips ?? null;
     const heightM = Math.max(0.5, maxY - minY);
     let hipsRestY = heightM * 0.53;
     if (hipsNode) {
@@ -323,9 +318,34 @@ function MountedActor({
         footEyeOffsetY: activeEyeOffsetY,
     });
 
+    useEffect(() => {
+        const callbacks = play.afterCameraRef?.current;
+        if (!callbacks) return;
+        const syncSeatedMount = (): void => {
+            if (sessionModeRef.current !== "foot" && seatedMountRef.current) {
+                const ent = actorEnt.current;
+                if (ent && ent.isAlive() && ent.has(TransformTrait)) {
+                    const { entityId } = unpackEntity(ent);
+                    const xf = getStore(world, TransformTrait);
+                    seatedMountRef.current.position.set(xf.x[entityId] ?? 0, xf.y[entityId] ?? 0, xf.z[entityId] ?? 0);
+                    seatedMountRef.current.quaternion.set(
+                        xf.qx[entityId] ?? 0,
+                        xf.qy[entityId] ?? 0,
+                        xf.qz[entityId] ?? 0,
+                        xf.qw[entityId] ?? 1,
+                    );
+                }
+            }
+        };
+        callbacks.add(syncSeatedMount);
+        return () => {
+            callbacks.delete(syncSeatedMount);
+        };
+    }, [play.afterCameraRef, actorEnt, world]);
+
     useFrame((_, rawDt) => {
         const dt = Math.min(Math.max(rawDt, 0), 0.1);
-        if (sessionModeRef.current !== "foot" && seatedMountRef.current) {
+        if ((!play.postStepCameraRig || !play.afterCameraRef?.current) && sessionModeRef.current !== "foot" && seatedMountRef.current) {
             const ent = actorEnt.current;
             if (ent && ent.isAlive() && ent.has(TransformTrait)) {
                 const { entityId } = unpackEntity(ent);

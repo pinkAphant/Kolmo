@@ -1,10 +1,11 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
-import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Canvas, extend, useFrame, useThree } from "@react-three/fiber";
 import { Bvh } from "@react-three/drei";
-import { useRapier } from "@react-three/rapier";
-import { disposeKhrBundle, type KhrAssetBundle } from "@khr3/core";
-import { PhysicsWorld } from "@khr3/core/react";
+import CameraControlsImpl from "camera-controls";
+import { Physics, useRapier } from "@react-three/rapier";
+import { disposeKhrBundle, resolvePhysicsStep, type JointRuntime, type KhrAssetBundle } from "@khr3/core";
+import { JointRegistryContext, assignRef } from "@khr3/core/react";
 import { BODY_SI, BODY_SOCKET_IDS, bodyEyeOffsetY, type BodySocketId } from "@khr3/body";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
@@ -14,6 +15,7 @@ import {
     WorldProvider,
     kolmoWorld,
     syncPostStepRigPose,
+    syncPostStepWorldKinematics,
     usePilotSession,
     useWorld,
     type KolmoDriverKeys,
@@ -27,7 +29,7 @@ import { KolmoWebMcpRegistrar, takePreloadedVaultBundle, useKolmoMcpStore, type 
 import { C12SinglePiece } from "./Settlement.tsx";
 import type { ToolgunStudioProps } from "./ToolgunStudio.tsx";
 import { TouchControls } from "./TouchControls.tsx";
-import { Vehicle } from "./Vehicle.tsx";
+import { Vehicle, flushDirtyVehicleDamage } from "./Vehicle.tsx";
 import { Prop } from "./Prop.tsx";
 import {
     PlayContext,
@@ -93,12 +95,230 @@ function RapierWorldBridge(): null {
     return null;
 }
 
-const LazyEcctrlCameraControls = React.lazy(async () => {
-    const mod = await import("@pinkaphant/ecctrl/camera");
-    return { default: mod.EcctrlCameraControls };
-});
-
 const LazyToolgunStudio = React.lazy(async () => import("./ToolgunStudio.tsx"));
+
+const CAMERA_CONTROLS_THREE_SUBSET = {
+    Box3: THREE.Box3,
+    MathUtils: { clamp: THREE.MathUtils.clamp },
+    Matrix4: THREE.Matrix4,
+    Quaternion: THREE.Quaternion,
+    Raycaster: THREE.Raycaster,
+    Sphere: THREE.Sphere,
+    Spherical: THREE.Spherical,
+    Vector2: THREE.Vector2,
+    Vector3: THREE.Vector3,
+    Vector4: THREE.Vector4,
+};
+
+let _kolmoCamControlsInstalled = false;
+
+/**
+ * Direct `CameraControlsImpl` subclass matching `@pinkaphant/ecctrl/camera`'s dynamic `setUp(newUp)`
+ * up-axis rotation WITHOUT `@react-three/drei`'s broken CJS `CameraControlsImpl` import under Node ESM
+ * and WITHOUT drei's premature `priority = -1` pre-physics `useFrame` auto-tick!
+ */
+class KolmoPostStepCameraControlsImpl extends CameraControlsImpl {
+    private readonly _oldUp = new THREE.Vector3(0, 1, 0);
+    private readonly _newUp = new THREE.Vector3(0, 1, 0);
+    private readonly _pivotXAxis = new THREE.Vector3();
+    private readonly _pivotYAxis = new THREE.Vector3();
+    private readonly _pivotZAxis = new THREE.Vector3();
+    private readonly _rotZ = new THREE.Quaternion();
+    private readonly _rotX = new THREE.Quaternion();
+
+    setUp(newUp: THREE.Vector3): void {
+        this._newUp.copy(newUp).normalize();
+        if (this._newUp.angleTo(this._oldUp) > 0) {
+            this._pivotYAxis.copy(this._oldUp);
+            this._pivotXAxis.crossVectors(this._newUp, this._oldUp);
+            if (this._pivotXAxis.lengthSq() < 1e-10) {
+                if (Math.abs(this._oldUp.x) < 0.9) this._pivotXAxis.set(1, 0, 0);
+                else this._pivotXAxis.set(0, 0, 1);
+                this._pivotXAxis.cross(this._oldUp);
+            }
+            this._pivotXAxis.normalize();
+            this._pivotZAxis.crossVectors(this._pivotXAxis, this._pivotYAxis).normalize();
+            const upRightPivotAngle = Math.PI / 2 - this._newUp.angleTo(this._pivotXAxis);
+            const frontRightPivotAngle = Math.PI / 2 - this._newUp.angleTo(this._pivotZAxis);
+            this._rotZ.setFromAxisAngle(this._pivotZAxis, upRightPivotAngle);
+            this._rotX.setFromAxisAngle(this._pivotXAxis, frontRightPivotAngle);
+            const selfAny = this as unknown as {
+                _yAxisUpSpaceInverse: THREE.Quaternion;
+                _yAxisUpSpace: THREE.Quaternion;
+            };
+            selfAny._yAxisUpSpaceInverse.premultiply(this._rotZ).premultiply(this._rotX);
+            selfAny._yAxisUpSpace.copy(selfAny._yAxisUpSpaceInverse).invert();
+            this._oldUp.copy(this._newUp);
+        }
+    }
+
+    stepPostPhysics(delta: number): boolean {
+        return super.update(delta);
+    }
+}
+
+interface KolmoCameraControlsProps {
+    readonly makeDefault?: boolean;
+    readonly colliderMeshes?: THREE.Object3D[];
+    readonly minDistance?: number;
+    readonly maxDistance?: number;
+    readonly minPolarAngle?: number;
+    readonly maxPolarAngle?: number;
+    readonly smoothTime?: number;
+    readonly draggingSmoothTime?: number;
+}
+
+const KolmoPostStepCameraControls = forwardRef<EcctrlCameraControlsHandle, KolmoCameraControlsProps>(
+    function KolmoPostStepCameraControls({ makeDefault = false, ...restProps }, forwardedRef) {
+        if (!_kolmoCamControlsInstalled) {
+            KolmoPostStepCameraControlsImpl.install({ THREE: CAMERA_CONTROLS_THREE_SUBSET as unknown as typeof THREE });
+            extend({ KolmoPostStepCameraControlsImpl });
+            _kolmoCamControlsInstalled = true;
+        }
+        const defaultCamera = useThree((s) => s.camera) as THREE.PerspectiveCamera | THREE.OrthographicCamera;
+        const gl = useThree((s) => s.gl);
+        const events = useThree((s) => s.events);
+        const set = useThree((s) => s.set);
+        const get = useThree((s) => s.get);
+        const domElement = (events.connected as HTMLElement | null) || gl.domElement;
+
+        const controls = useMemo(() => new KolmoPostStepCameraControlsImpl(defaultCamera), [defaultCamera]);
+
+        useEffect(() => {
+            if (domElement && typeof domElement.addEventListener === "function") {
+                controls.connect(domElement);
+                return () => controls.disconnect();
+            }
+            return undefined;
+        }, [controls, domElement]);
+
+        useEffect(() => {
+            if (!makeDefault) return undefined;
+            const old = get().controls;
+            set({ controls: controls as unknown as THREE.EventDispatcher });
+            return () => set({ controls: old });
+        }, [makeDefault, controls, get, set]);
+
+        const handlePrimitiveRef = useCallback(
+            (inst: KolmoPostStepCameraControlsImpl | null) =>
+                assignRef(forwardedRef, inst as unknown as EcctrlCameraControlsHandle | null),
+            [forwardedRef],
+        );
+
+        return <primitive ref={handlePrimitiveRef} object={controls} {...restProps} />;
+    },
+);
+
+const readTimeVal = (v: number | React.RefObject<number> | undefined, fallback: number): number =>
+    v === undefined ? fallback : typeof v === "number" ? v : (v.current ?? fallback);
+
+/**
+ * Publishes `rapierWorld.timestep` at `priority = -3` before `usePilotDriver` (`-2`) and
+ * stock `Ecctrl` / `EcctrlVehicle` / `ShapeCastWheel` / `useBuoyancy` (`0`).
+ */
+function KolmoTimestepPresync({
+    paused = false,
+    timeScale,
+    maxDelta = 1 / 30,
+}: {
+    readonly paused?: boolean;
+    readonly timeScale?: number | React.RefObject<number>;
+    readonly maxDelta?: number | React.RefObject<number>;
+}): null {
+    const { world } = useRapier();
+    useFrame((_, delta) => {
+        world.timestep = resolvePhysicsStep(
+            paused,
+            delta,
+            readTimeVal(timeScale, 1),
+            readTimeVal(maxDelta, 1 / 30),
+        );
+    }, -3);
+    return null;
+}
+
+/**
+ * Deterministic `priority = 0` tail scheduler:
+ * - Re-appends itself to the tail of R3F's `priority === 0` subscriber slice whenever a dynamically
+ *   spawned `<Vehicle>` / `<Actor>` / `<Prop>` mounts at `priority = 0`, guaranteeing `rapier.step(dt)`
+ *   always executes AFTER every priority-0 controller queues wheel/propeller/buoyancy impulses,
+ *   while keeping `state.internal.priority === 0` so R3F's native `gl.render(scene, camera)` and
+ *   `@react-three/uikit` `<Fullscreen>` never break!
+ */
+function KolmoDeterministicTailStepper({
+    paused = false,
+    timeScale,
+    maxDelta = 1 / 30,
+    onPostStep,
+}: {
+    readonly paused?: boolean;
+    readonly timeScale?: number | React.RefObject<number>;
+    readonly maxDelta?: number | React.RefObject<number>;
+    readonly onPostStep: (state: import("@react-three/fiber").RootState, stepDelta: number, rawDelta: number) => void;
+}): null {
+    const { step } = useRapier();
+    const postStepRef = useRef(onPostStep);
+    postStepRef.current = onPostStep;
+    const pausedRef = useRef(paused);
+    pausedRef.current = paused;
+    const timeScaleRef = useRef(timeScale);
+    timeScaleRef.current = timeScale;
+    const maxDeltaRef = useRef(maxDelta);
+    maxDeltaRef.current = maxDelta;
+    const stepFnRef = useRef(step);
+    stepFnRef.current = step;
+
+    const selfSubRef = useRef<(state: import("@react-three/fiber").RootState, delta: number) => void>(() => {});
+    const guardCallback = useCallback((state: import("@react-three/fiber").RootState, rawDelta: number) => {
+        const subs = (
+            state as unknown as {
+                internal?: {
+                    subscribers?: Array<{
+                        ref: { current: (s: import("@react-three/fiber").RootState, d: number) => void };
+                        priority: number;
+                    }>;
+                };
+            }
+        ).internal?.subscribers;
+        if (subs && subs.length > 1) {
+            let selfIdx = -1;
+            let lastZeroIdx = -1;
+            for (let i = 0; i < subs.length; i++) {
+                const sub = subs[i]!;
+                if (sub.priority === 0) {
+                    lastZeroIdx = i;
+                    if (sub.ref.current === selfSubRef.current) {
+                        selfIdx = i;
+                    }
+                }
+            }
+            // If a dynamically spawned child registered a priority-0 useFrame after us, move ourselves
+            // to the tail of the priority-0 slice so R3F's loop visits those children first on THIS frame!
+            if (selfIdx >= 0 && lastZeroIdx > selfIdx) {
+                const [entry] = subs.splice(selfIdx, 1);
+                subs.splice(lastZeroIdx, 0, entry!);
+                // The shifted-down subscriber at `selfIdx` would otherwise be skipped by R3F's `i++`; run it now:
+                subs[selfIdx]?.ref.current(state, rawDelta);
+                return;
+            }
+        }
+
+        const dt = resolvePhysicsStep(
+            pausedRef.current,
+            rawDelta,
+            readTimeVal(timeScaleRef.current, 1),
+            readTimeVal(maxDeltaRef.current, 1 / 30),
+        );
+        if (dt > 0) {
+            stepFnRef.current(dt);
+        }
+        postStepRef.current(state, dt, rawDelta);
+    }, []);
+    selfSubRef.current = guardCallback;
+
+    useFrame(guardCallback, 0);
+    return null;
+}
 
 const VIEWMODEL_SOCKET_OFFSETS: Record<BodySocketId, [number, number, number]> = {
     Socket_Hand_R: [0.22, -0.18, -0.44],
@@ -132,10 +352,20 @@ interface PerspectiveRigProps {
     readonly socketGroups: Record<BodySocketId, THREE.Group>;
     readonly recoilRef: React.RefObject<{ z: number; pitch: number; velZ: number; velPitch: number }>;
     readonly afterCameraRef: React.MutableRefObject<Set<(camera: THREE.Camera) => void>>;
+    readonly cameraRig: boolean;
     readonly paused?: boolean;
+    readonly timeScale?: number | React.RefObject<number>;
 }
 
-function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef, afterCameraRef, paused = false }: PerspectiveRigProps): React.JSX.Element {
+function PerspectiveAndViewModelRig({
+    camRef,
+    socketGroups,
+    recoilRef,
+    afterCameraRef,
+    cameraRig,
+    paused = false,
+    timeScale,
+}: PerspectiveRigProps): React.JSX.Element {
     const play = usePlay();
     const world = useWorld();
     const session = usePilotSession();
@@ -191,76 +421,90 @@ function PerspectiveAndViewModelRig({ camRef, socketGroups, recoilRef, afterCame
         };
     }, [gl, camRef]);
 
-    useFrame((state, rawDt) => {
-        const stepDelta = Math.min(Math.max(rawDt, 0), 0.1);
-        syncPostStepRigPose({
-            world,
-            rapierWorld: play.rapierWorldRef.current,
-            actorHandle: play.actorRef.current,
-            cam: camRef.current,
-            camera: state.camera,
-            delta: stepDelta,
-            paused,
-            footEyeOffsetY: play.footEyeOffsetYRef.current,
-            smoothedCamUp: smoothedCamUp.current,
-            cockpitState: cockpitStateRef.current,
-        });
+    const runPostStepPipeline = useCallback(
+        (state: import("@react-three/fiber").RootState, _physicsDt: number, rawDt: number) => {
+            const stepDelta = Math.min(Math.max(rawDt, 0), 0.1);
+            syncPostStepWorldKinematics(world, play.rapierWorldRef.current, play.actorRef.current);
+            flushDirtyVehicleDamage(world);
+            if (cameraRig) {
+                syncPostStepRigPose({
+                    world,
+                    rapierWorld: play.rapierWorldRef.current,
+                    actorHandle: play.actorRef.current,
+                    cam: camRef.current,
+                    camera: state.camera,
+                    delta: stepDelta,
+                    paused,
+                    footEyeOffsetY: play.footEyeOffsetYRef.current,
+                    smoothedCamUp: smoothedCamUp.current,
+                    cockpitState: cockpitStateRef.current,
+                });
 
-        const dt = Math.min(Math.max(rawDt, 0), 0.05);
-        const rec = recoilRef.current;
-        if (rec && dt > 0) {
-            const k = 260;
-            const c = 26;
-            rec.velZ = (rec.velZ - dt * k * rec.z) / (1 + dt * c);
-            rec.z += dt * rec.velZ;
-            rec.velPitch = (rec.velPitch - dt * k * rec.pitch) / (1 + dt * c);
-            rec.pitch += dt * rec.velPitch;
-            if (Math.abs(rec.z) < 1e-5 && Math.abs(rec.velZ) < 1e-4) {
-                rec.z = 0;
-                rec.velZ = 0;
+                const dt = Math.min(Math.max(rawDt, 0), 0.05);
+                const rec = recoilRef.current;
+                if (rec && dt > 0) {
+                    const k = 260;
+                    const c = 26;
+                    rec.velZ = (rec.velZ - dt * k * rec.z) / (1 + dt * c);
+                    rec.z += dt * rec.velZ;
+                    rec.velPitch = (rec.velPitch - dt * k * rec.pitch) / (1 + dt * c);
+                    rec.pitch += dt * rec.velPitch;
+                    if (Math.abs(rec.z) < 1e-5 && Math.abs(rec.velZ) < 1e-4) {
+                        rec.z = 0;
+                        rec.velZ = 0;
+                    }
+                    if (Math.abs(rec.pitch) < 1e-5 && Math.abs(rec.velPitch) < 1e-4) {
+                        rec.pitch = 0;
+                        rec.velPitch = 0;
+                    }
+                    const hr = socketGroups.Socket_Hand_R;
+                    const base = VIEWMODEL_SOCKET_OFFSETS.Socket_Hand_R;
+                    hr.position.set(base[0], base[1], base[2] + rec.z);
+                    hr.rotation.set(-rec.pitch, Math.PI, 0);
+                }
+                const vm = vmGroupRef.current;
+                if (vm) {
+                    vm.position.copy(state.camera.position);
+                    vm.quaternion.copy(state.camera.quaternion);
+                }
             }
-            if (Math.abs(rec.pitch) < 1e-5 && Math.abs(rec.velPitch) < 1e-4) {
-                rec.pitch = 0;
-                rec.velPitch = 0;
-            }
-            const hr = socketGroups.Socket_Hand_R;
-            const base = VIEWMODEL_SOCKET_OFFSETS.Socket_Hand_R;
-            hr.position.set(base[0], base[1], base[2] + rec.z);
-            hr.rotation.set(-rec.pitch, Math.PI, 0);
-        }
-        const vm = vmGroupRef.current;
-        if (vm) {
-            vm.position.copy(state.camera.position);
-            vm.quaternion.copy(state.camera.quaternion);
-        }
-        for (const update of afterCameraRef.current) update(state.camera);
-    });
+            for (const update of afterCameraRef.current) update(state.camera);
+        },
+        [world, play, cameraRig, camRef, paused, recoilRef, socketGroups, afterCameraRef],
+    );
 
     return (
         <>
-            <React.Suspense fallback={null}>
-                <LazyEcctrlCameraControls
-                    ref={attachCamRef}
-                    makeDefault
-                    colliderMeshes={play.cameraColliderMeshes}
-                    minDistance={isFps ? BODY_SI.firstPersonDistance : 1.4}
-                    maxDistance={isFps ? BODY_SI.firstPersonDistance : 18}
-                    minPolarAngle={isFps ? 0.08 : 0.12}
-                    maxPolarAngle={isFps ? Math.PI - 0.08 : Math.PI * 0.485}
-                    smoothTime={isFps ? 0 : 0.08}
-                    draggingSmoothTime={isFps ? 0 : 0.125}
-                />
-            </React.Suspense>
-            <group
-                ref={vmGroupRef}
-                name="KhrBody_ViewModel"
-                visible={isFps && session.mode === "foot"}
-                userData={ECCTRL_EXCLUDE_RAY_USERDATA}
-            >
-                {BODY_SOCKET_IDS.map((id) => (
-                    <primitive key={id} object={socketGroups[id]} dispose={null} />
-                ))}
-            </group>
+            <KolmoDeterministicTailStepper
+                paused={paused}
+                timeScale={timeScale}
+                onPostStep={runPostStepPipeline}
+            />
+            {cameraRig ? (
+                <>
+                    <KolmoPostStepCameraControls
+                        ref={attachCamRef}
+                        makeDefault
+                        colliderMeshes={play.cameraColliderMeshes}
+                        minDistance={isFps ? BODY_SI.firstPersonDistance : 1.4}
+                        maxDistance={isFps ? BODY_SI.firstPersonDistance : 18}
+                        minPolarAngle={isFps ? 0.08 : 0.12}
+                        maxPolarAngle={isFps ? Math.PI - 0.08 : Math.PI * 0.485}
+                        smoothTime={isFps ? 0 : 0.08}
+                        draggingSmoothTime={isFps ? 0 : 0.125}
+                    />
+                    <group
+                        ref={vmGroupRef}
+                        name="KhrBody_ViewModel"
+                        visible={isFps}
+                        userData={ECCTRL_EXCLUDE_RAY_USERDATA}
+                    >
+                        {BODY_SOCKET_IDS.map((id) => (
+                            <primitive key={id} object={socketGroups[id]} dispose={null} />
+                        ))}
+                    </group>
+                </>
+            ) : null}
         </>
     );
 }
@@ -379,14 +623,13 @@ function McpSpawnedVaultEntity({ item }: { readonly item: McpSpawnedVaultAsset }
     );
 }
 
-export function McpSceneLayer(): React.JSX.Element {
+export function McpSceneLayer({ forceRecord = false }: { readonly forceRecord?: boolean } = {}): React.JSX.Element {
     const world = useWorld();
     const vaultAssets = useKolmoMcpStore((s) => s.spawnedVaultAssets);
     const geneCars = useKolmoMcpStore((s) => s.spawnedGeneCars);
     const c12Modules = useKolmoMcpStore((s) => s.placedC12Modules);
     const tuneVersion = useKolmoMcpStore((s) => s.curveTune.version);
     const activeTuneByte = useKolmoMcpStore((s) => s.curveTune.tuneByte);
-    const replay = useKolmoMcpStore((s) => s.replay);
     const elapsedRef = useRef(0);
     const sampleAccumRef = useRef(0);
 
@@ -418,12 +661,14 @@ export function McpSceneLayer(): React.JSX.Element {
     }, [compiledGenes]);
 
     useFrame((_, rawDelta) => {
+        const st = useKolmoMcpStore.getState();
+        if (!st.replayRecording && !forceRecord) return;
         const dt = Math.min(Math.max(rawDelta, 0), 0.1);
         elapsedRef.current += dt;
         sampleAccumRef.current += dt;
         if (sampleAccumRef.current >= 1 / 30) {
             sampleAccumRef.current %= 1 / 30;
-            replay.captureWorld(world, elapsedRef.current);
+            st.replay.captureWorld(world, elapsedRef.current);
         }
     });
 
@@ -587,6 +832,7 @@ export function Game({
         [getFilteredKeys, cameraRig, cameraColliderMeshes, registerCameraCollider, actorOverrideBundle, socketGroups],
     );
 
+    const jointRegistry = useMemo(() => new Set<JointRuntime>(), []);
     useEffect(() => bindKeys(), []);
 
     return (
@@ -616,28 +862,27 @@ export function Game({
                 />
                 <React.Suspense fallback={null}>
                     <PlayContext.Provider value={play}>
-                        <PhysicsWorld
-                            gravity={gravity}
-                            {...(paused !== undefined ? { paused } : {})}
-                            {...(timeScale !== undefined ? { timeScale } : {})}
-                        >
-                            <Bvh firstHitOnly>
-                                <RapierWorldBridge />
-                                {webMcp ? <KolmoWebMcpRegistrar /> : null}
-                                {children}
-                                <McpSceneLayer />
-                                {dropSpawn ? <ZeroUiDropSpawner world={world} /> : null}
-                            </Bvh>
-                        </PhysicsWorld>
-                        {cameraRig ? (
-                            <PerspectiveAndViewModelRig
-                                camRef={camRef}
-                                socketGroups={socketGroups}
-                                recoilRef={recoilRef}
-                                afterCameraRef={afterCameraRef}
-                                paused={paused}
-                            />
-                        ) : null}
+                        <JointRegistryContext.Provider value={jointRegistry}>
+                            <Physics paused timeStep="vary" gravity={gravity}>
+                                <KolmoTimestepPresync paused={paused} timeScale={timeScale} />
+                                <Bvh firstHitOnly>
+                                    <RapierWorldBridge />
+                                    {webMcp ? <KolmoWebMcpRegistrar /> : null}
+                                    {children}
+                                    <McpSceneLayer />
+                                    {dropSpawn ? <ZeroUiDropSpawner world={world} /> : null}
+                                </Bvh>
+                                <PerspectiveAndViewModelRig
+                                    camRef={camRef}
+                                    socketGroups={socketGroups}
+                                    recoilRef={recoilRef}
+                                    afterCameraRef={afterCameraRef}
+                                    cameraRig={cameraRig}
+                                    paused={paused}
+                                    timeScale={timeScale}
+                                />
+                            </Physics>
+                        </JointRegistryContext.Provider>
                     </PlayContext.Provider>
                 </React.Suspense>
             </Canvas>

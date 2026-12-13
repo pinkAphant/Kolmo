@@ -107,7 +107,7 @@ export function C12HingedDoorLeaf({
             >
                 <CuboidCollider args={[leafW * 0.5, leafH * 0.5, 0.024]} position={[0, 0.004 + leafH * 0.5, 0]} mass={12} />
                 <mesh geometry={geometry} castShadow receiveShadow>
-                    <meshStandardMaterial color="#8c4a27" roughness={0.48} metalness={0.24} />
+                    <meshStandardMaterial color="#8c4a27" roughness={0.48} metalness={0.24} flatShading />
                 </mesh>
             </RigidBody>
         </group>
@@ -258,6 +258,7 @@ export function C12SinglePiece({
                     map={tex}
                     roughness={style.roughness}
                     metalness={style.metalness}
+                    flatShading
                 />
             </mesh>
             {glassGeo ? (
@@ -395,6 +396,7 @@ function C12BatchMesh({
                     map={mapTex}
                     roughness={style.roughness}
                     metalness={style.metalness}
+                    flatShading
                 />
             </instancedMesh>
             {glassGeometry ? (

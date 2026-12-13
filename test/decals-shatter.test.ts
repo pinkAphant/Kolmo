@@ -5,7 +5,7 @@ import {
     createPristineVehicleDamage,
     deformMeshPositionsDyadic,
     ratchetVehicleImpact,
-} from "@khr3/core";
+} from "../src/index.ts";
 import {
     DECAL_MAX_GRAZE_COS,
     DEFAULT_DECAL_MAX_SLOTS,

@@ -113,6 +113,7 @@ const PILL_CAP_STYLE: React.CSSProperties = {
 export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React.JSX.Element | null {
     const session = usePilotSession();
     const [touchDetected, setTouchDetected] = useState<boolean>(() => (mode === "auto" ? detectTouchCapable() : mode));
+    const [controlsHidden, setControlsHidden] = useState<boolean>(false);
 
     useEffect(() => {
         if (mode !== "auto") {
@@ -128,12 +129,96 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
     const visible = mode === true || (mode === "auto" && touchDetected);
     if (!visible) return null;
 
+    if (controlsHidden) {
+        return (
+            <button
+                type="button"
+                onClick={() => {
+                    setControlsHidden(false);
+                    window.dispatchEvent(new CustomEvent("kolmo:toggle-hud"));
+                }}
+                style={{
+                    position: "fixed",
+                    top: "max(12px, env(safe-area-inset-top))",
+                    right: "max(12px, env(safe-area-inset-right))",
+                    height: 32,
+                    padding: "0 10px",
+                    zIndex: 135,
+                    background: "rgba(10, 14, 20, 0.72)",
+                    border: "1px solid rgba(148, 163, 184, 0.4)",
+                    borderRadius: 4,
+                    color: "#e2e8f0",
+                    fontFamily: FONT_STACK,
+                    fontSize: 10,
+                    fontWeight: 700,
+                    letterSpacing: "0.05em",
+                    cursor: "pointer",
+                }}
+            >
+                UI ▾
+            </button>
+        );
+    }
+
     const inVehicle = session.mode !== "foot";
     const isFlight = session.mode === "flight";
     const nearVehicle = !inVehicle && Boolean(session.nearVehicleLabel);
 
     return (
         <>
+            <button
+                type="button"
+                aria-label="Hide UI"
+                onClick={() => {
+                    setControlsHidden(true);
+                    window.dispatchEvent(new CustomEvent("kolmo:toggle-hud"));
+                }}
+                style={{
+                    position: "fixed",
+                    top: "calc(max(12px, env(safe-area-inset-top)) + 42px)",
+                    right: "max(12px, env(safe-area-inset-right))",
+                    width: 52,
+                    height: 30,
+                    zIndex: 135,
+                    background: "rgba(10, 14, 20, 0.7)",
+                    border: "1px solid rgba(148, 163, 184, 0.36)",
+                    borderRadius: 4,
+                    color: "#94a3b8",
+                    fontFamily: FONT_STACK,
+                    fontSize: 9,
+                    fontWeight: 700,
+                    letterSpacing: "0.05em",
+                    cursor: "pointer",
+                }}
+            >
+                HIDE
+            </button>
+            {!inVehicle ? (
+                <button
+                    type="button"
+                    aria-label="Open Studio"
+                    onClick={() => window.dispatchEvent(new CustomEvent("kolmo:toggle-studio"))}
+                    style={{
+                        position: "fixed",
+                        top: "max(12px, env(safe-area-inset-top))",
+                        right: "calc(max(12px, env(safe-area-inset-right)) + 60px)",
+                        height: 36,
+                        padding: "0 10px",
+                        zIndex: 135,
+                        background: "rgba(14, 116, 144, 0.28)",
+                        border: "1px solid rgba(56, 189, 248, 0.72)",
+                        borderRadius: 4,
+                        color: "#e0f2fe",
+                        fontFamily: FONT_STACK,
+                        fontSize: 10,
+                        fontWeight: 700,
+                        letterSpacing: "0.05em",
+                        cursor: "pointer",
+                    }}
+                >
+                    MAKE ✦
+                </button>
+            ) : null}
             <Joystick
                 id="left"
                 joystickMaxRadius={50}

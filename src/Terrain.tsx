@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
-import { HeightfieldCollider, RigidBody } from "@react-three/rapier";
+import { RigidBody, useRapier, type RapierRigidBody } from "@react-three/rapier";
 import { usePlay } from "./playContext.ts";
 import { createKolmoRoadTexture, createKolmoTerrainTexture } from "./textures.ts";
 import { buildRoadRibbonGeometry, type KolmoRoadLike } from "./world.ts";
@@ -104,6 +104,8 @@ export interface TerrainProps {
     readonly size: readonly [number, number];
     readonly position?: [number, number, number];
     readonly color?: string;
+    readonly friction?: number;
+    readonly restitution?: number;
 }
 
 export function Terrain({
@@ -112,20 +114,52 @@ export function Terrain({
     size,
     position = [0, 0, 0],
     color = "#3f4d38",
+    friction = 0.88,
+    restitution = 0.04,
 }: TerrainProps): React.JSX.Element {
     const play = usePlay();
+    const { rapier, world: rapierWorld } = useRapier();
+    const rbRef = useRef<RapierRigidBody | null>(null);
     const nrows = typeof segments === "number" ? segments : segments[0];
     const ncols = typeof segments === "number" ? segments : segments[1];
+    const sizeX = size[0];
+    const sizeZ = size[1];
     const geometry = useMemo(
-        () => createHeightfieldGeometry(heights, size[0], size[1], nrows, ncols),
-        [heights, size[0], size[1], nrows, ncols],
+        () => createHeightfieldGeometry(heights, sizeX, sizeZ, nrows, ncols),
+        [heights, sizeX, sizeZ, nrows, ncols],
     );
     const detailTex = useMemo(() => {
         const tex = createKolmoTerrainTexture();
-        tex.repeat.set(Math.max(1, Math.round(size[0] / 12)), Math.max(1, Math.round(size[1] / 12)));
+        tex.repeat.set(Math.max(1, Math.round(sizeX / 12)), Math.max(1, Math.round(sizeZ / 12)));
         return tex;
-    }, [size[0], size[1]]);
+    }, [sizeX, sizeZ]);
     const mountsRef = useRef(0);
+
+    useEffect(() => {
+        const rb = rbRef.current;
+        if (!rb || rapierWorld.getRigidBody(rb.handle) !== rb) return;
+        const expected = (nrows + 1) * (ncols + 1);
+        if (heights.length !== expected) {
+            throw new RangeError(
+                `Terrain: expected ${expected} height samples for ${nrows}x${ncols} cells, got ${heights.length}`,
+            );
+        }
+        const desc = rapier.ColliderDesc.heightfield(
+            nrows,
+            ncols,
+            heights,
+            { x: sizeX, y: 1, z: sizeZ },
+            rapier.HeightFieldFlags.FIX_INTERNAL_EDGES,
+        );
+        desc.setFriction(friction);
+        desc.setRestitution(restitution);
+        const col = rapierWorld.createCollider(desc, rb);
+        return () => {
+            if (rapierWorld.getCollider(col.handle) === col) {
+                rapierWorld.removeCollider(col, false);
+            }
+        };
+    }, [rapier, rapierWorld, heights, nrows, ncols, sizeX, sizeZ, friction, restitution]);
 
     useEffect(() => {
         mountsRef.current += 1;
@@ -146,10 +180,9 @@ export function Terrain({
     );
 
     return (
-        <RigidBody type="fixed" colliders={false} position={position}>
-            <HeightfieldCollider args={[nrows, ncols, heights as unknown as number[], { x: size[0], y: 1, z: size[1] }]} />
+        <RigidBody ref={rbRef} type="fixed" colliders={false} position={position}>
             <mesh ref={attachTerrainMesh} geometry={geometry} receiveShadow>
-                <meshStandardMaterial color={color} map={detailTex} roughness={0.92} />
+                <meshStandardMaterial color={color} map={detailTex} roughness={0.92} flatShading />
             </mesh>
         </RigidBody>
     );
@@ -193,6 +226,7 @@ export function RoadRibbon({ road, markings = true, yOffset = 0.012 }: RoadRibbo
                 map={texture}
                 roughness={0.85}
                 metalness={0.04}
+                flatShading
                 polygonOffset
                 polygonOffsetFactor={-2}
                 polygonOffsetUnits={-2}

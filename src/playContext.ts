@@ -16,6 +16,11 @@ import {
     type CarRecipe,
     type CompileKolmogorovCarOptions,
 } from "./cars/compiler.ts";
+import {
+    compilePersonBundle,
+    type PersonRecipe,
+    type WardrobeLayerSpec,
+} from "./people/index.ts";
 import type { WaterSurface } from "./water.ts";
 import { useBuoyancy, type PhysicsClock } from "./water-react.ts";
 
@@ -31,6 +36,8 @@ export const SKY_PALETTE: Record<KolmoSky, { background: string; ambient: number
 
 export const SkyTrait = trait({ sky: "day" as KolmoSky });
 export const ToolgunTrait = trait({ armedName: "" });
+export type HandheldSlotId = "toolgun" | "firearm" | "none";
+export const HandheldSlotTrait = trait({ active: "toolgun" as HandheldSlotId });
 
 export interface ActiveWaterState {
     readonly surface: WaterSurface;
@@ -173,6 +180,40 @@ export function useKolmogorovRecipeBundle(
  */
 export function useKolmogorovSpacecraftBundle(seed = 0x59ace01): KhrAssetBundle {
     const bundle = useMemo(() => compileKolmogorovSpacecraftBundle(seed), [seed]);
+    const mountsRef = useRef(0);
+    useEffect(() => {
+        mountsRef.current += 1;
+        return () => {
+            mountsRef.current -= 1;
+            queueMicrotask(() => {
+                if (mountsRef.current === 0) disposeKhrBundle(bundle, { disposeTemplate: true });
+            });
+        };
+    }, [bundle]);
+    return bundle;
+}
+
+/**
+ * StrictMode-safe hook that compiles and disposes a procedural `[1, 1, 1]` SI playable character + wardrobe bundle.
+ */
+export function useKolmogorovPersonBundle(
+    recipe?: Partial<PersonRecipe>,
+    wardrobe?: readonly WardrobeLayerSpec[],
+): KhrAssetBundle {
+    const recipeKey = recipe ? JSON.stringify(recipe) : "";
+    const wardrobeKey = wardrobe
+        ? wardrobe
+              .map(
+                  (w, idx) =>
+                      `${idx}:${w.slot ?? ""}:${w.preset ?? ""}:${w.colorHex ?? ""}:${w.bundle?.scene.uuid ?? ""}:${w.scene?.uuid ?? ""}`,
+              )
+              .join("|")
+        : "";
+    const bundle = useMemo(
+        () => compilePersonBundle(recipe, wardrobe ?? []),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [recipeKey, wardrobeKey],
+    );
     const mountsRef = useRef(0);
     useEffect(() => {
         mountsRef.current += 1;

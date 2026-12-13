@@ -258,7 +258,7 @@ export function SuikaBody({
     );
 }
 
-interface ActiveSuikaShot {
+export interface ActiveSuikaShot {
     readonly id: string;
     readonly tier: number;
     readonly position: [number, number, number];
@@ -266,7 +266,7 @@ interface ActiveSuikaShot {
     readonly seed: number;
 }
 
-class SuikaCannonStore {
+export class SuikaCannonStore {
     private shots: readonly ActiveSuikaShot[] = [];
     private readonly listeners = new Set<() => void>();
     private seq = 0;
@@ -278,14 +278,14 @@ class SuikaCannonStore {
 
     readonly getSnapshot = (): readonly ActiveSuikaShot[] => this.shots;
 
-    spawn(tier: number, position: [number, number, number], linearVelocity: [number, number, number], maxBodies: number): void {
+    spawn(tier: number, position: [number, number, number], linearVelocity: [number, number, number], maxBodies = 36): void {
         const id = `suika_${String(++this.seq).padStart(5, "0")}`;
         const next = [...this.shots, { id, tier, position, linearVelocity, seed: this.seq * 977 + 17 }];
         this.shots = next.length > maxBodies ? next.slice(next.length - maxBodies) : next;
         this.emit();
     }
 
-    applyMerges(merges: readonly SuikaMergeEvent[], maxBodies: number): void {
+    applyMerges(merges: readonly SuikaMergeEvent[], maxBodies = 36): void {
         if (merges.length === 0) return;
         const removed = new Set<string>();
         for (let i = 0; i < merges.length; i++) {
@@ -305,6 +305,12 @@ class SuikaCannonStore {
             });
         }
         this.shots = kept.length > maxBodies ? kept.slice(kept.length - maxBodies) : kept;
+        this.emit();
+    }
+
+    clear(): void {
+        if (this.shots.length === 0) return;
+        this.shots = [];
         this.emit();
     }
 

@@ -1,13 +1,16 @@
-import React, { useCallback, useEffect, useRef } from "react";
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
 import type RAPIER from "@dimforge/rapier3d-compat";
-import { isLiveRapierBody } from "@khr3/core";
+import { isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
+import { useKhrGlb } from "@khr3/core/react";
 import { useButtonStore } from "@pinkaphant/ecctrl/input";
+import { useTrait } from "koota/react";
+import { compileArmoryWeaponBundle } from "./armory/index.ts";
 import { ActorTrait, PilotLink, VehicleTrait, usePilotSession, useWorld } from "./ecs/index.ts";
 import { strikeBreakableJunk } from "./BreakableJunk.tsx";
-import { typingTarget, usePlay } from "./playContext.ts";
+import { HandheldSlotTrait, KolmoAssetBoundary, typingTarget, useClonedKhrBundle, usePlay } from "./playContext.ts";
 
 /** Hitscan reach of the driver's sidearm, metres. */
 export const SIDEARM_RANGE_M = 72;
@@ -18,14 +21,23 @@ const MISS_TRACER_M = 16;
 const TRACER_LIFE_S = 0.045;
 const SHOT_KICK = 16;
 
-const _offset = new THREE.Vector3();
 const _origin = new THREE.Vector3();
 const _dir = new THREE.Vector3();
 const _muzzle = new THREE.Vector3();
 const _hit = new THREE.Vector3();
-const _gunOffset = new THREE.Vector3(0.28, -0.26, -0.5);
+const _gripInvQuat = new THREE.Quaternion();
+const _gripNegPos = new THREE.Vector3();
+const _slideAxis = new THREE.Vector3();
 
 let _shotRay: RAPIER.Ray | null = null;
+let _defaultSidearmBundle: KhrAssetBundle | null = null;
+
+function getDefaultSidearmBundle(): KhrAssetBundle {
+    if (!_defaultSidearmBundle) {
+        _defaultSidearmBundle = compileArmoryWeaponBundle("pistol");
+    }
+    return _defaultSidearmBundle;
+}
 
 export function sidearmShotReady(nowS: number, lastShotS: number, cooldownS = SIDEARM_COOLDOWN_S): boolean {
     return nowS - lastShotS >= cooldownS;
@@ -53,43 +65,124 @@ function aimRay(
     return _shotRay;
 }
 
-function poseGun(camera: THREE.Camera, gun: THREE.Object3D, kickZ: number): void {
-    _offset.copy(_gunOffset);
-    _offset.z += kickZ;
-    _offset.applyQuaternion(camera.quaternion);
-    gun.position.copy(camera.position).add(_offset);
-    gun.quaternion.copy(camera.quaternion);
-    gun.scale.setScalar(1);
-    gun.updateMatrixWorld(true);
-}
-
 export interface FirearmProps {
     readonly enabled?: boolean;
     /** Also equip the sidearm in first-person foot mode. */
     readonly onFoot?: boolean;
+    /** Optional custom KHR weapon bundle (defaults to `compileArmoryWeaponBundle("pistol")`). */
+    readonly bundle?: KhrAssetBundle;
+    /** Optional `.glb` URL for a custom KHR sidearm bundle. */
+    readonly src?: string;
 }
 
-/**
- * Driver's sidearm. Lives on the camera while seated. Left click / the FIRE
- * button casts one Rapier ray and fractures `<BreakableJunk>`. It does not
- * write vehicle damage — a pistol is not a crash.
- */
-export function Firearm({ enabled = true, onFoot = false }: FirearmProps): React.JSX.Element {
+interface DrivenSlideJoint {
+    readonly object: THREE.Object3D;
+    readonly axis: THREE.Vector3;
+    readonly basePos: THREE.Vector3;
+    readonly fireTarget: number;
+    current: number;
+    target: number;
+}
+
+function MountedFirearm({
+    enabled = true,
+    onFoot = false,
+    bundle,
+}: Omit<FirearmProps, "src" | "bundle"> & { readonly bundle: KhrAssetBundle }): React.JSX.Element {
     const world = useWorld();
     const play = usePlay();
     const session = usePilotSession();
     const { world: physics, rapier } = useRapier();
     const camera = useThree((s) => s.camera);
     const gl = useThree((s) => s.gl);
-    const gunRef = useRef<THREE.Group>(null);
+
+    const gripHolder = useMemo(() => {
+        const g = new THREE.Group();
+        g.name = "Kolmo_Firearm_GripHolder";
+        return g;
+    }, []);
+    const muzzleLight = useMemo(() => new THREE.PointLight(0xffdf9e, 0, 4.5, 2), []);
     const tracerRef = useRef<THREE.Mesh>(null);
     const flashRef = useRef<THREE.Mesh>(null);
-    const equipped = enabled && (session.mode !== "foot" || (onFoot && session.perspective === "fps"));
+
+    const handheldSlot = useTrait(world, HandheldSlotTrait);
+    const footSlotAllowsFirearm = handheldSlot ? handheldSlot.active === "firearm" : true;
+    const equipped =
+        enabled &&
+        (session.mode !== "foot" || (onFoot && session.perspective === "fps" && footSlotAllowsFirearm));
     const equippedRef = useRef(equipped);
     equippedRef.current = equipped;
+
     const lastShotS = useRef(Number.NEGATIVE_INFINITY);
     const tracerUntilS = useRef(0);
-    const kick = useRef({ z: 0, vel: 0 });
+    const slideRecoverUntilS = useRef(0);
+
+    const drivenSlides = useMemo<DrivenSlideJoint[]>(() => {
+        const out: DrivenSlideJoint[] = [];
+        for (let i = 0; i < bundle.bodies.length; i++) {
+            const b = bundle.bodies[i]!;
+            if (!b.joint || b.joint.kind !== "prismatic") continue;
+            const limits = b.joint.limits;
+            const fireTarget = limits ? (Math.abs(limits[0]) >= Math.abs(limits[1]) ? limits[0] : limits[1]) : -0.045;
+            out.push({
+                object: b.object,
+                axis: new THREE.Vector3(b.joint.axis[0], b.joint.axis[1], b.joint.axis[2]).normalize(),
+                basePos: b.object.position.clone(),
+                fireTarget,
+                current: 0,
+                target: 0,
+            });
+        }
+        return out;
+    }, [bundle]);
+
+    const muzzleLocal = useMemo<readonly [number, number, number]>(() => {
+        const pose = bundle.socketPoses.Socket_Muzzle ?? bundle.socketPoses.muzzle;
+        if (pose) return pose.position;
+        const pos = bundle.sockets.Socket_Muzzle ?? bundle.sockets.muzzle;
+        if (pos) return pos;
+        return [0, 0.022, 0.148];
+    }, [bundle]);
+
+    useLayoutEffect(() => {
+        const gripPose = bundle.socketPoses.Socket_Hand_R ?? bundle.socketPoses.grip_primary;
+        bundle.scene.position.set(0, 0, 0);
+        bundle.scene.quaternion.set(0, 0, 0, 1);
+        if (gripPose) {
+            _gripInvQuat
+                .set(
+                    gripPose.quaternion[0],
+                    gripPose.quaternion[1],
+                    gripPose.quaternion[2],
+                    gripPose.quaternion[3],
+                )
+                .invert();
+            _gripNegPos
+                .set(gripPose.position[0], gripPose.position[1], gripPose.position[2])
+                .negate()
+                .applyQuaternion(_gripInvQuat);
+            bundle.scene.position.copy(_gripNegPos);
+            bundle.scene.quaternion.copy(_gripInvQuat);
+        }
+        muzzleLight.position.set(muzzleLocal[0], muzzleLocal[1], muzzleLocal[2]);
+        bundle.scene.add(muzzleLight);
+        gripHolder.add(bundle.scene);
+        return () => {
+            bundle.scene.remove(muzzleLight);
+            gripHolder.remove(bundle.scene);
+            muzzleLight.dispose();
+        };
+    }, [bundle, gripHolder, muzzleLight, muzzleLocal]);
+
+    const activeSocket = play.getViewModelSocket("Socket_Hand_R");
+
+    useLayoutEffect(() => {
+        if (!activeSocket) return;
+        activeSocket.add(gripHolder);
+        return () => {
+            activeSocket.remove(gripHolder);
+        };
+    }, [activeSocket, gripHolder]);
 
     const showTracer = useCallback((from: THREE.Vector3, to: THREE.Vector3) => {
         const tracer = tracerRef.current;
@@ -100,38 +193,33 @@ export function Firearm({ enabled = true, onFoot = false }: FirearmProps): React
         tracer.lookAt(to);
         tracer.scale.set(1, 1, dist);
         tracer.visible = true;
-        if (flash) flash.visible = true;
+        if (flash) {
+            flash.position.copy(from);
+            flash.quaternion.copy(camera.quaternion);
+            flash.visible = true;
+        }
+        muzzleLight.intensity = 14;
         tracerUntilS.current = performance.now() / 1000 + TRACER_LIFE_S;
-    }, []);
-
-    useEffect(() => {
-        const callbacks = play.afterCameraRef.current;
-        const pose = (currentCamera: THREE.Camera): void => {
-            const gun = gunRef.current;
-            if (gun?.visible) poseGun(currentCamera, gun, kick.current.z);
-        };
-        callbacks.add(pose);
-        return () => {
-            callbacks.delete(pose);
-        };
-    }, [play.afterCameraRef]);
+    }, [camera, muzzleLight]);
 
     const fire = useCallback(() => {
         if (!equippedRef.current) return;
         const nowS = performance.now() / 1000;
         if (!sidearmShotReady(nowS, lastShotS.current)) return;
-        const gun = gunRef.current;
-        if (!gun) return;
         lastShotS.current = nowS;
-        kick.current.vel += 7.5;
+        slideRecoverUntilS.current = nowS + 0.08;
+        play.triggerWeaponRecoil();
+        for (let i = 0; i < drivenSlides.length; i++) {
+            drivenSlides[i]!.target = drivenSlides[i]!.fireTarget;
+        }
 
         camera.getWorldPosition(_origin);
         camera.getWorldDirection(_dir);
         if (_dir.lengthSq() < 1e-8) _dir.set(0, 0, -1);
         else _dir.normalize();
 
-        poseGun(camera, gun, kick.current.z);
-        _muzzle.set(0, 0.028, -0.2).applyMatrix4(gun.matrixWorld);
+        bundle.scene.updateMatrixWorld(true);
+        _muzzle.set(muzzleLocal[0], muzzleLocal[1], muzzleLocal[2]).applyMatrix4(bundle.scene.matrixWorld);
 
         const shooterBody = (() => {
             const actor = world.queryFirst(ActorTrait);
@@ -139,7 +227,6 @@ export function Firearm({ enabled = true, onFoot = false }: FirearmProps): React
             const body = veh?.isAlive() ? veh.get(VehicleTrait)?.handle?.body : actor?.get(ActorTrait)?.handle?.body;
             return body && isLiveRapierBody(physics, body) ? body : null;
         })();
-
 
         const ray = aimRay(rapier, _origin.x, _origin.y, _origin.z, _dir.x, _dir.y, _dir.z);
         const hit = physics.castRay(
@@ -170,7 +257,7 @@ export function Firearm({ enabled = true, onFoot = false }: FirearmProps): React
         const toi = Math.min(hit.timeOfImpact, 40);
         _hit.copy(_origin).addScaledVector(_dir, toi);
         showTracer(_muzzle, _hit);
-    }, [camera, physics, rapier, showTracer, world]);
+    }, [bundle, camera, drivenSlides, muzzleLocal, physics, play, rapier, showTracer, world]);
 
     useEffect(() => {
         if (!equipped) return;
@@ -194,79 +281,78 @@ export function Firearm({ enabled = true, onFoot = false }: FirearmProps): React
     }, [fire, gl, equipped]);
 
     useFrame((_, rawDt) => {
-        const gun = gunRef.current;
-        const tracer = tracerRef.current;
-        const flash = flashRef.current;
-        if (!gun) return;
         const dt = Math.min(Math.max(rawDt, 0), 0.05);
-        const k = kick.current;
-        if (dt > 0) {
-            k.vel = (k.vel - dt * 280 * k.z) / (1 + dt * 22);
-            k.z += dt * k.vel;
-            if (Math.abs(k.z) < 1e-4 && Math.abs(k.vel) < 1e-3) {
-                k.z = 0;
-                k.vel = 0;
+        const nowS = performance.now() / 1000;
+        gripHolder.visible = equipped;
+
+        if (nowS >= slideRecoverUntilS.current) {
+            for (let i = 0; i < drivenSlides.length; i++) {
+                drivenSlides[i]!.target = 0;
             }
         }
-        gun.visible = equipped;
-        if (tracer?.visible && performance.now() / 1000 >= tracerUntilS.current) {
+        const lerpAlpha = 1 - Math.exp(-dt * 36);
+        for (let i = 0; i < drivenSlides.length; i++) {
+            const dj = drivenSlides[i]!;
+            dj.current += (dj.target - dj.current) * lerpAlpha;
+            if (Math.abs(dj.current - dj.target) < 1e-5) dj.current = dj.target;
+            _slideAxis.copy(dj.axis).multiplyScalar(dj.current);
+            dj.object.position.copy(dj.basePos).add(_slideAxis);
+        }
+
+        const tracer = tracerRef.current;
+        const flash = flashRef.current;
+        if (tracer?.visible && nowS >= tracerUntilS.current) {
             tracer.visible = false;
             if (flash) flash.visible = false;
+            muzzleLight.intensity = 0;
         }
     });
 
     return (
         <group>
-            <group ref={gunRef} visible={false}>
-                {/* Slide + barrel: ~24 cm service pistol, muzzle at local z ≈ -0.20 */}
-                <mesh position={[0, 0.02, -0.06]}>
-                    <boxGeometry args={[0.036, 0.045, 0.19]} />
-                    <meshStandardMaterial color="#1c2430" roughness={0.42} metalness={0.55} flatShading />
-                </mesh>
-                <mesh position={[0, 0.028, -0.17]}>
-                    <boxGeometry args={[0.018, 0.018, 0.05]} />
-                    <meshStandardMaterial color="#2c3848" roughness={0.35} metalness={0.7} flatShading />
-                </mesh>
-                <mesh position={[0, -0.014, -0.02]}>
-                    <boxGeometry args={[0.032, 0.04, 0.12]} />
-                    <meshStandardMaterial color="#243044" roughness={0.5} metalness={0.4} flatShading />
-                </mesh>
-                <mesh position={[0, 0.048, -0.14]}>
-                    <boxGeometry args={[0.008, 0.014, 0.016]} />
-                    <meshStandardMaterial color="#d6b25e" roughness={0.4} metalness={0.6} flatShading />
-                </mesh>
-                {/* Grip + trigger guard */}
-                <mesh position={[0, -0.075, 0.035]} rotation={[0.28, 0, 0]}>
-                    <boxGeometry args={[0.03, 0.095, 0.044]} />
-                    <meshStandardMaterial color="#2c2320" roughness={0.8} metalness={0.08} flatShading />
-                </mesh>
-                <mesh position={[0, -0.045, -0.045]}>
-                    <boxGeometry args={[0.026, 0.012, 0.055]} />
-                    <meshStandardMaterial color="#243044" roughness={0.5} metalness={0.4} flatShading />
-                </mesh>
-                {/* Gloved firing hand wrapped on the grip */}
-                <mesh position={[0.004, -0.088, 0.04]} rotation={[0.28, 0, 0]}>
-                    <boxGeometry args={[0.078, 0.1, 0.115]} />
-                    <meshStandardMaterial color="#232a34" roughness={0.85} metalness={0.05} flatShading />
-                </mesh>
-                <mesh position={[-0.036, -0.052, -0.03]} rotation={[0.5, 0, 0.35]}>
-                    <boxGeometry args={[0.03, 0.045, 0.07]} />
-                    <meshStandardMaterial color="#232a34" roughness={0.85} metalness={0.05} flatShading />
-                </mesh>
-                {/* Forearm reaching down-right out of the view edge */}
-                <mesh position={[0.05, -0.21, 0.31]} rotation={[0.62, -0.1, -0.18]}>
-                    <boxGeometry args={[0.09, 0.1, 0.38]} />
-                    <meshStandardMaterial color="#33404d" roughness={0.9} metalness={0.02} flatShading />
-                </mesh>
-                <mesh ref={flashRef} position={[0, 0.028, -0.2]} visible={false}>
-                    <boxGeometry args={[0.024, 0.024, 0.05]} />
-                    <meshBasicMaterial color="#fff1c9" toneMapped={false} />
-                </mesh>
-            </group>
+            <mesh ref={flashRef} visible={false} frustumCulled={false}>
+                <octahedronGeometry args={[0.028, 0]} />
+                <meshBasicMaterial color="#fff1c9" toneMapped={false} />
+            </mesh>
             <mesh ref={tracerRef} visible={false} frustumCulled={false}>
                 <boxGeometry args={[0.012, 0.012, 1]} />
                 <meshBasicMaterial color="#f3d48a" toneMapped={false} />
             </mesh>
         </group>
     );
+}
+
+function ClonedFirearm(props: Omit<FirearmProps, "src" | "bundle"> & { readonly raw: KhrAssetBundle }): React.JSX.Element {
+    const { raw, ...rest } = props;
+    const bundle = useClonedKhrBundle(raw);
+    return <MountedFirearm {...rest} bundle={bundle} />;
+}
+
+function LoadedFirearm({ src, ...rest }: Omit<FirearmProps, "bundle"> & { readonly src: string }): React.JSX.Element {
+    const bundle = useKhrGlb(src);
+    return <MountedFirearm {...rest} bundle={bundle} />;
+}
+
+/**
+ * Articulated `src/armory/` CAD sidearm mounted on `Socket_Hand_R`.
+ * Left click (pointer-locked) or mobile `FIRE` casts one Rapier ray from `Socket_Muzzle`,
+ * cycles prismatic `Slide` blowback, and fractures `<BreakableJunk>`.
+ */
+export function Firearm(props: FirearmProps): React.JSX.Element {
+    usePlay();
+    if (props.bundle) {
+        const { bundle, src: _src, ...rest } = props;
+        return <ClonedFirearm {...rest} raw={bundle} />;
+    }
+    if (props.src) {
+        const { src, bundle: _bundle, ...rest } = props;
+        return (
+            <KolmoAssetBoundary>
+                <LoadedFirearm {...rest} src={src} />
+            </KolmoAssetBoundary>
+        );
+    }
+    const { src: _src, bundle: _bundle, ...rest } = props;
+    const defaultRaw = useMemo(getDefaultSidearmBundle, []);
+    return <ClonedFirearm {...rest} raw={defaultRaw} />;
 }

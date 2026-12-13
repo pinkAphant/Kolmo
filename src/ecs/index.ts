@@ -3,7 +3,6 @@ export {
     ActorTrait,
     AssemblyTrait,
     DamageDirty,
-    ENTITY_ID_MASK,
     PersistentPartTrait,
     PilotLink,
     PilotedTag,
@@ -33,12 +32,11 @@ export {
     type KolmoDriverKeys,
     type KolmoPerspectiveMode,
     type PersistentPartTraitData,
+    type PilotLiveTelemetry,
     type PilotSessionSnapshot,
     type VehicleTraitData,
 } from "./traits.ts";
 export {
-    createEmptyFootCmd,
-    createEmptyVehicleCmd,
     kolmoActions,
     latchDriverDoorClosed,
     pilotOf,
@@ -46,7 +44,8 @@ export {
     readPilotTelemetry,
     resolveDriverDoorTargets,
     resolveVehicleSockets,
-    type PilotLiveTelemetry,
+    type ResolvedVehicleSockets,
+    type VehicleResetPose,
 } from "./actions.ts";
 export {
     useActorEntity,
@@ -60,6 +59,7 @@ export {
 } from "./entities.ts";
 export {
     syncPostStepRigPose,
+    syncPostStepWorldKinematics,
     usePilotDriver,
     type PostStepRigPoseOptions,
     type UsePilotDriverOptions,

@@ -6,10 +6,12 @@ import {
     DOOR_DETENT_AJAR_RAD,
     DOOR_DETENT_OPEN_RAD,
     DOOR_DETENT_STATE,
-    DYADIC_MESH_QUANTUM_M,
-    deformMeshPositionsDyadic,
     type JointRuntime,
 } from "@khr3/core";
+import {
+    DYADIC_MESH_QUANTUM_M,
+    deformMeshPositionsDyadic,
+} from "../src/index.ts";
 import {
     DamageDirty,
     VehicleDamageTrait,

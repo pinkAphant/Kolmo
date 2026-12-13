@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { INTERSECTED, MeshBVH, NOT_INTERSECTED } from "three-mesh-bvh";
-import { refitBarycentricDecals } from "@khr3/core";
+import { refitBarycentricDecals } from "./vehicleDamage.ts";
 import { writeDitheredPixel } from "./textures.ts";
 
 export const NOOP_RAYCAST = (): null => null;

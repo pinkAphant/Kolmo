@@ -5,11 +5,11 @@ import {
     computeShapeInertia,
     ensureHeadlessFileReader,
     exportKhrGlb,
-    inspectAndNormalizeSiAsset,
     loadKhrGlb,
     type KhrAssetBundle,
     type KhrExportNodeSpec,
 } from "@khr3/core";
+import { inspectAndNormalizeSiAsset } from "./gate.ts";
 import { preserveNearestTextures } from "./textures.ts";
 
 export const MAX_GLASS_CRACKS = 8;

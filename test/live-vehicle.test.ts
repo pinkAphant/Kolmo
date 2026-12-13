@@ -5,7 +5,7 @@ import { act, create } from "@react-three/test-renderer";
 import { HeightfieldCollider, RigidBody, type RapierRigidBody } from "@react-three/rapier";
 import { disposeKhrBundle } from "@khr3/core";
 import { PhysicsWorld } from "@khr3/core/react";
-import { KhrVehicle } from "@khr3/core/vehicle";
+import { KhrVehicle } from "@khr3/core/ecctrl";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import { compileKolmogorovCarBundle } from "../src/cars/index.ts";
 

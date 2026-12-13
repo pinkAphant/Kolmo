@@ -1,120 +1,222 @@
-import { useRef } from "react";
+import { useRef, type RefObject } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
 import type RAPIER from "@dimforge/rapier3d-compat";
-import { damp3 } from "maath/easing";
 import { getStore, unpackEntity, type Entity, type World } from "koota";
-import { useWorld } from "koota/react";
-import type { EcctrlHandle, MovementInput } from "@pinkaphant/ecctrl";
+import { isLiveRapierBody } from "@khr3/core";
+import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 import { useButtonStore, useJoystickStore } from "@pinkaphant/ecctrl/input";
+import type { MovementInput } from "@pinkaphant/ecctrl";
 import type { VehicleInput } from "@pinkaphant/ecctrl/vehicle";
-import { isLiveRapierBody } from "@khr3/core";
-import { BODY_SI, bodyEyeOffsetY } from "@khr3/body";
+import { kolmoActions, latchDriverDoorClosed } from "./actions.ts";
+import { useActorEntity, type EntityRefHandle } from "./entities.ts";
 import {
     ActorSessionTrait,
     ActorTrait,
     AssemblyTrait,
     PilotLink,
-    PilotedTag,
     TransformTrait,
+    VehicleTelemetryTrait,
     VehicleTrait,
     VelocityTrait,
     WorldSessionTrait,
+    actorSimQuery,
     assemblySimQuery,
     commitActorSession,
-    commitWorldSession,
+    useWorld,
     vehicleSimQuery,
     type KolmoDriverKeys,
 } from "./traits.ts";
-import {
-    createEmptyFootCmd,
-    createEmptyVehicleCmd,
-    kolmoActions,
-    latchDriverDoorClosed,
-} from "./actions.ts";
-import { useActorEntity, type EntityRefHandle } from "./entities.ts";
 
-export interface UsePilotDriverOptions {
-    readonly ecctrlRef: React.RefObject<EcctrlHandle | null>;
-    readonly actorId?: string;
-    readonly camCtrlRef?: React.RefObject<EcctrlCameraControlsHandle | null>;
-    readonly getKeys?: () => KolmoDriverKeys;
-    readonly paused?: boolean;
-    readonly footEyeOffsetY?: number;
-    readonly vehicleEyeOffsetY?: number;
+const _seatLocal = new THREE.Vector3();
+const _seatWorld = new THREE.Vector3();
+const _vehQuat = new THREE.Quaternion();
+const _targetPos = new THREE.Vector3();
+const _camUp = new THREE.Vector3(0, 1, 0);
+const _camFwd = new THREE.Vector3();
+const _camRight = new THREE.Vector3();
+const _camUpOrtho = new THREE.Vector3();
+const _camRotMat = new THREE.Matrix4();
+const _camQuat = new THREE.Quaternion();
+const _worldUp = new THREE.Vector3(0, 1, 0);
+
+const _footInput: MovementInput = {
+    forward: false,
+    backward: false,
+    leftward: false,
+    rightward: false,
+    run: false,
+    jump: false,
+    joystick: { x: 0, y: 0 },
+};
+
+const _carInput: VehicleInput = {
+    forward: false,
+    backward: false,
+    steerLeft: false,
+    steerRight: false,
+    brake: false,
+    boost: false,
+    joystickL: { x: 0, y: 0 },
+    joystickR: { x: 0, y: 0 },
+};
+
+const _flightInput: VehicleInput = {
+    throttleUp: false,
+    throttleDown: false,
+    yawLeft: false,
+    yawRight: false,
+    pitchForward: false,
+    pitchBackward: false,
+    rollLeft: false,
+    rollRight: false,
+    boost: false,
+    joystickL: { x: 0, y: 0 },
+    joystickR: { x: 0, y: 0 },
+};
+
+/**
+ * Copies live post-step Rapier body poses, velocities, and vehicle telemetry directly into
+ * flat Koota SoA stores with zero heap allocations.
+ */
+export function syncPostStepWorldKinematics(
+    world: World,
+    rapierWorld: RAPIER.World | null | undefined,
+    actorHandle?: EcctrlHandle | null,
+): void {
+    if (!rapierWorld) return;
+
+    const actors = world.query(actorSimQuery);
+    if (actors.length > 0) {
+        const xfStore = getStore(world, TransformTrait);
+        const velStore = getStore(world, VelocityTrait);
+        for (let i = 0; i < actors.length; i++) {
+            const ent = actors[i]!;
+            const handle = ent.get(ActorTrait)?.handle ?? (i === 0 ? actorHandle : null);
+            const body = handle?.body;
+            if (!body || !isLiveRapierBody(rapierWorld, body) || !body.isEnabled()) continue;
+            const { entityId } = unpackEntity(ent);
+            const t = body.translation();
+            const r = body.rotation();
+            const v = body.linvel();
+            xfStore.x[entityId] = t.x;
+            xfStore.y[entityId] = t.y;
+            xfStore.z[entityId] = t.z;
+            xfStore.qx[entityId] = r.x;
+            xfStore.qy[entityId] = r.y;
+            xfStore.qz[entityId] = r.z;
+            xfStore.qw[entityId] = r.w;
+            velStore.vx[entityId] = v.x;
+            velStore.vy[entityId] = v.y;
+            velStore.vz[entityId] = v.z;
+            velStore.speedKmh[entityId] = Math.hypot(v.x, v.y, v.z) * 3.6;
+        }
+    }
+
+    const vehicles = world.query(vehicleSimQuery);
+    if (vehicles.length > 0) {
+        const xfStore = getStore(world, TransformTrait);
+        const velStore = getStore(world, VelocityTrait);
+        for (let i = 0; i < vehicles.length; i++) {
+            const ent = vehicles[i]!;
+            const handle = ent.get(VehicleTrait)?.handle;
+            const body = handle?.body;
+            if (!body || !isLiveRapierBody(rapierWorld, body)) continue;
+            const { entityId } = unpackEntity(ent);
+            const t = body.translation();
+            const r = body.rotation();
+            const v = body.linvel();
+            xfStore.x[entityId] = t.x;
+            xfStore.y[entityId] = t.y;
+            xfStore.z[entityId] = t.z;
+            xfStore.qx[entityId] = r.x;
+            xfStore.qy[entityId] = r.y;
+            xfStore.qz[entityId] = r.z;
+            xfStore.qw[entityId] = r.w;
+            velStore.vx[entityId] = v.x;
+            velStore.vy[entityId] = v.y;
+            velStore.vz[entityId] = v.z;
+            velStore.speedKmh[entityId] = Math.hypot(v.x, v.y, v.z) * 3.6;
+
+            if (ent.has(VehicleTelemetryTrait)) {
+                const telStore = getStore(world, VehicleTelemetryTrait);
+                telStore.rpm[entityId] = Number.isFinite(handle.engineRPM) ? handle.engineRPM : 0;
+                telStore.gear[entityId] = Number.isFinite(handle.gearIndex) ? handle.gearIndex : 0;
+                const inp = handle.input;
+                const thr =
+                    typeof inp?.throttle === "number"
+                        ? Math.abs(inp.throttle)
+                        : inp?.forward || inp?.throttleUp
+                          ? 1
+                          : Math.abs(inp?.joystickL?.y ?? 0);
+                telStore.throttle[entityId] = Math.min(1, Math.max(0, thr));
+                let maxSlip = 0;
+                if (handle.wheelsInfo) {
+                    for (const wRef of handle.wheelsInfo.values()) {
+                        const slip = wRef.current?.slipStrength ?? 0;
+                        if (slip > maxSlip) maxSlip = slip;
+                    }
+                }
+                telStore.slip[entityId] = maxSlip;
+            }
+        }
+    }
+
+    const assemblies = world.query(assemblySimQuery);
+    if (assemblies.length > 0) {
+        const xfStore = getStore(world, TransformTrait);
+        const velStore = getStore(world, VelocityTrait);
+        for (let i = 0; i < assemblies.length; i++) {
+            const ent = assemblies[i]!;
+            const data = ent.get(AssemblyTrait);
+            if (!data || data.fixed || !data.handle) continue;
+            const body = data.handle.getBody(data.rootBodyName);
+            if (!body || !isLiveRapierBody(rapierWorld, body)) continue;
+            const { entityId } = unpackEntity(ent);
+            const t = body.translation();
+            const r = body.rotation();
+            const v = body.linvel();
+            xfStore.x[entityId] = t.x;
+            xfStore.y[entityId] = t.y;
+            xfStore.z[entityId] = t.z;
+            xfStore.qx[entityId] = r.x;
+            xfStore.qy[entityId] = r.y;
+            xfStore.qz[entityId] = r.z;
+            xfStore.qw[entityId] = r.w;
+            velStore.vx[entityId] = v.x;
+            velStore.vy[entityId] = v.y;
+            velStore.vz[entityId] = v.z;
+            velStore.speedKmh[entityId] = Math.hypot(v.x, v.y, v.z) * 3.6;
+        }
+    }
 }
 
 export interface PostStepRigPoseOptions {
     readonly world: World;
-    readonly rapierWorld: RAPIER.World | null;
-    readonly actorHandle: EcctrlHandle | null;
-    readonly cam: EcctrlCameraControlsHandle | null;
+    readonly rapierWorld: RAPIER.World | null | undefined;
+    readonly actorHandle: EcctrlHandle | null | undefined;
+    readonly cam: EcctrlCameraControlsHandle | null | undefined;
     readonly camera: THREE.Camera;
     readonly delta: number;
     readonly paused?: boolean;
-    readonly footEyeOffsetY?: number;
-    readonly vehicleEyeOffsetY?: number;
+    readonly footEyeOffsetY: number;
     readonly smoothedCamUp: THREE.Vector3;
     readonly cockpitState: { veh: Entity | null; prevAzimuth: number };
-    readonly actorEnt?: Entity | null;
 }
 
-const _camTarget = new THREE.Vector3();
-const _seatWorld = new THREE.Vector3();
-const _liveVehPos = new THREE.Vector3();
-const _liveActorPos = new THREE.Vector3();
-const _tmpQuat = new THREE.Quaternion();
-const _vehFwd = new THREE.Vector3();
-const _vehBodyUp = new THREE.Vector3();
-const _fpsEye = new THREE.Vector3();
-const _fpsDir = new THREE.Vector3();
-const EMPTY_KEYS: KolmoDriverKeys = Object.freeze({});
-const DEFAULT_FPS_EYE_OFFSET_Y = bodyEyeOffsetY(BODY_SI);
-
-function wrapDeltaAngle(rad: number): number {
-    let d = rad;
-    while (d > Math.PI) d -= Math.PI * 2;
-    while (d < -Math.PI) d += Math.PI * 2;
-    return d;
-}
-
-type CameraControlsExt = EcctrlCameraControlsHandle & {
-    azimuthAngle?: number;
-    polarAngle?: number;
-    currentAction?: number;
-    rotate?: (azimuthAngle: number, polarAngle: number, enableTransition: boolean) => unknown;
-    rotateTo?: (azimuthAngle: number, polarAngle: number, enableTransition: boolean) => unknown;
-    update?: (deltaTime: number) => unknown;
-};
-
-/**
- * First-person camera is pinned 1:1 to the eye: exact eye position, exact
- * mouse orientation, no orbit offset, no damped up-vector, no easing. The
- * camera-controls instance stays on only as the mouse-delta accumulator (its
- * spherical angles are the input state); the orbit pose it writes is discarded
- * and the default camera is hard-attached instead.
- */
 function hardAttachFpsCamera(
-    cam: CameraControlsExt,
     camera: THREE.Camera,
-    eye: THREE.Vector3,
-    up: THREE.Vector3 | null,
+    targetPos: THREE.Vector3,
 ): void {
-    cam.update?.(0);
-    _fpsDir.set(0, 0, -1).applyQuaternion(camera.quaternion);
-    if (up && up.lengthSq() > 0.5) camera.up.copy(up);
-    else camera.up.set(0, 1, 0);
-    camera.position.copy(eye);
-    camera.lookAt(eye.x + _fpsDir.x, eye.y + _fpsDir.y, eye.z + _fpsDir.z);
+    camera.position.copy(targetPos);
+    camera.updateMatrixWorld(true);
 }
 
 /**
- * Post-physics-step pose & camera synchronizer: reads live Rapier translation/rotation after
- * `<PhysicsWorld>`'s `<TimeStepper>` so cockpit, vehicle chase, and foot camera targets match
- * rendered `<RigidBody>` matrices on the exact same frame (`0.000 m` cockpit lag).
- * Controller-owned handle vectors are read-only here. Seated actor poses belong to the ECS.
+ * Post-step camera & seated actor pose synchronization (runs immediately after `rapier.step(dt)`
+ * and `syncPostStepWorldKinematics` inside `Game.tsx`'s tail pipeline for zero 1-frame lag).
  */
 export function syncPostStepRigPose({
     world,
@@ -124,616 +226,334 @@ export function syncPostStepRigPose({
     camera,
     delta,
     paused = false,
-    footEyeOffsetY = DEFAULT_FPS_EYE_OFFSET_Y,
-    vehicleEyeOffsetY = 0.85,
+    footEyeOffsetY,
     smoothedCamUp,
     cockpitState,
-    actorEnt: explicitActorEnt,
 }: PostStepRigPoseOptions): void {
-    const actorEnt = explicitActorEnt ?? world.queryFirst(ActorTrait) ?? null;
-
-    if (paused) {
-        if (!cam || !actorEnt || !actorEnt.isAlive()) return;
-        const veh = actorEnt.targetFor(PilotLink);
-        const vData = veh && veh.isAlive() ? veh.get(VehicleTrait) : undefined;
-        const src = vData?.handle ?? actorHandle;
-        if (!src) return;
-        const off = vData?.handle ? vehicleEyeOffsetY : footEyeOffsetY;
-        const up = src.upAxis;
-        if (up.lengthSq() > 0.5) {
-            _camTarget.copy(src.currPos).addScaledVector(up, off);
-            damp3(smoothedCamUp, up, 0.1, delta);
-            smoothedCamUp.normalize();
-            camera.up.copy(smoothedCamUp);
-            cam.setUp(smoothedCamUp);
-        } else {
-            _camTarget.set(src.currPos.x, src.currPos.y + off, src.currPos.z);
-        }
-        cam.moveTo(_camTarget.x, _camTarget.y, _camTarget.z, true);
-        return;
+    if (rapierWorld) {
+        syncPostStepWorldKinematics(world, rapierWorld, actorHandle);
     }
 
-    const activeVehEnt = actorEnt && actorEnt.isAlive() ? actorEnt.targetFor(PilotLink) ?? null : null;
-    const perspective =
-        (actorEnt && actorEnt.isAlive() ? actorEnt.get(ActorSessionTrait)?.perspective : undefined) ??
-        world.get(WorldSessionTrait)?.perspective ??
-        "fps";
-    const isFps = perspective === "fps";
-    const xfStore = getStore(world, TransformTrait);
+    const actorEnt = world.queryFirst(ActorTrait);
+    const session =
+        (actorEnt?.isAlive() ? actorEnt.get(ActorSessionTrait) : undefined) ??
+        world.get(WorldSessionTrait);
+    const perspective = session?.perspective ?? "fps";
 
-    if (activeVehEnt && activeVehEnt.isAlive()) {
-        const vData = activeVehEnt.get(VehicleTrait);
-        if (vData?.handle) {
-            const rawVehBody = vData.handle.body;
-            let vehSpeed = 0;
-            if (rapierWorld && rawVehBody && isLiveRapierBody(rapierWorld, rawVehBody)) {
-                const lt = rawVehBody.translation();
-                const lr = rawVehBody.rotation();
-                const lv = rawVehBody.linvel();
-                vehSpeed = Math.hypot(lv.x, lv.y, lv.z);
-                _liveVehPos.set(lt.x, lt.y, lt.z);
-                _tmpQuat.set(lr.x, lr.y, lr.z, lr.w);
-                const { entityId: vehId } = unpackEntity(activeVehEnt);
-                xfStore.x[vehId] = lt.x;
-                xfStore.y[vehId] = lt.y;
-                xfStore.z[vehId] = lt.z;
-                xfStore.qx[vehId] = lr.x;
-                xfStore.qy[vehId] = lr.y;
-                xfStore.qz[vehId] = lr.z;
-                xfStore.qw[vehId] = lr.w;
-            } else {
-                _liveVehPos.copy(vData.handle.currPos);
-                _tmpQuat.copy(vData.handle.currQuat);
-                vehSpeed = vData.handle.currLinVel.length();
-            }
+    const vehEnt = actorEnt?.isAlive() ? actorEnt.targetFor(PilotLink) : undefined;
+    let hasTarget = false;
 
-            _seatWorld
-                .set(vData.seatOffset[0], vData.seatOffset[1], vData.seatOffset[2])
-                .applyQuaternion(_tmpQuat)
-                .add(_liveVehPos);
+    if (vehEnt && vehEnt.isAlive()) {
+        const xfStore = getStore(world, TransformTrait);
+        const vData = vehEnt.get(VehicleTrait);
+        const { entityId: vid } = unpackEntity(vehEnt);
+        const vx = xfStore.x[vid] ?? 0;
+        const vy = xfStore.y[vid] ?? 0;
+        const vz = xfStore.z[vid] ?? 0;
+        _vehQuat.set(xfStore.qx[vid] ?? 0, xfStore.qy[vid] ?? 0, xfStore.qz[vid] ?? 0, xfStore.qw[vid] ?? 1);
 
-            if (actorEnt && actorEnt.isAlive()) {
-                const { entityId } = unpackEntity(actorEnt);
-                xfStore.x[entityId] = _seatWorld.x;
-                xfStore.y[entityId] = _seatWorld.y;
-                xfStore.z[entityId] = _seatWorld.z;
-                xfStore.qx[entityId] = _tmpQuat.x;
-                xfStore.qy[entityId] = _tmpQuat.y;
-                xfStore.qz[entityId] = _tmpQuat.z;
-                xfStore.qw[entityId] = _tmpQuat.w;
-            }
+        const seat = vData?.seatOffset ?? [0, 0, 0];
+        _seatLocal.set(seat[0], seat[1], seat[2]);
+        _seatWorld.copy(_seatLocal).applyQuaternion(_vehQuat);
+        _seatWorld.x += vx;
+        _seatWorld.y += vy;
+        _seatWorld.z += vz;
 
-            if (cam) {
-                const camExt = cam as CameraControlsExt;
-                const up = vData.handle.upAxis;
-                const hasUp = up.lengthSq() > 0.5;
-                if (hasUp && !isFps) {
-                    damp3(smoothedCamUp, up, 0.1, delta);
-                    smoothedCamUp.normalize();
-                    camera.up.copy(smoothedCamUp);
-                    cam.setUp(smoothedCamUp);
-                }
-                if (isFps) {
-                    _vehFwd.set(0, 0, 1).applyQuaternion(_tmpQuat);
-                    if (hasUp) _vehFwd.projectOnPlane(up);
-                    else _vehFwd.y = 0;
-                    const vehAzimuth =
-                        _vehFwd.lengthSq() > 1e-6
-                            ? Math.atan2(-_vehFwd.x, -_vehFwd.z)
-                            : cockpitState.prevAzimuth;
-                    if (cockpitState.veh !== activeVehEnt) {
-                        cockpitState.veh = activeVehEnt;
-                        cockpitState.prevAzimuth = vehAzimuth;
-                        if (typeof camExt.rotateTo === "function") {
-                            camExt.rotateTo(vehAzimuth, Math.PI * 0.52, false);
-                        }
-                    } else {
-                        const dAz = wrapDeltaAngle(vehAzimuth - cockpitState.prevAzimuth);
-                        cockpitState.prevAzimuth = vehAzimuth;
-                        if (Math.abs(dAz) > 1e-7) {
-                            if (typeof camExt.rotate === "function") {
-                                camExt.rotate(dAz, 0, false);
-                            } else if (typeof camExt.azimuthAngle === "number") {
-                                camExt.azimuthAngle += dAz;
-                            }
-                        }
-                    }
-                    if (hasUp) _fpsEye.copy(_seatWorld).addScaledVector(up, 0.58);
-                    else _fpsEye.set(_seatWorld.x, _seatWorld.y + 0.58, _seatWorld.z);
-                    hardAttachFpsCamera(camExt, camera, _fpsEye, hasUp ? up : null);
-                } else {
-                    cockpitState.veh = null;
-                    _vehBodyUp.set(0, 1, 0).applyQuaternion(_tmpQuat);
-                    _camTarget.copy(_liveVehPos).addScaledVector(_vehBodyUp, vehicleEyeOffsetY);
-                    cam.moveTo(_camTarget.x, _camTarget.y, _camTarget.z, true);
-                    if (
-                        (camExt.currentAction ?? 0) === 0 &&
-                        (typeof document === "undefined" || !document.pointerLockElement) &&
-                        vehSpeed > 1.5 &&
-                        typeof camExt.azimuthAngle === "number" &&
-                        typeof camExt.rotate === "function"
-                    ) {
-                        _vehFwd.set(0, 0, 1).applyQuaternion(_tmpQuat);
-                        if (hasUp) _vehFwd.projectOnPlane(up);
-                        else _vehFwd.y = 0;
-                        if (_vehFwd.lengthSq() > 1e-6) {
-                            const chaseAzimuth = Math.atan2(-_vehFwd.x, -_vehFwd.z);
-                            const signedAngle = wrapDeltaAngle(chaseAzimuth - camExt.azimuthAngle);
-                            camExt.rotate(delta * 1.6 * signedAngle, 0, false);
-                        }
-                    }
-                }
-            }
-            return;
-        }
-    }
-
-    cockpitState.veh = null;
-    if (!actorHandle) return;
-
-    const liveBody = rapierWorld && isLiveRapierBody(rapierWorld, actorHandle.body) ? actorHandle.body : null;
-    if (liveBody && liveBody.isEnabled()) {
-        const lt = liveBody.translation();
-        const lr = liveBody.rotation();
-        _liveActorPos.set(lt.x, lt.y, lt.z);
-        _tmpQuat.set(lr.x, lr.y, lr.z, lr.w);
         if (actorEnt && actorEnt.isAlive()) {
-            const { entityId } = unpackEntity(actorEnt);
-            xfStore.x[entityId] = lt.x;
-            xfStore.y[entityId] = lt.y;
-            xfStore.z[entityId] = lt.z;
-            xfStore.qx[entityId] = lr.x;
-            xfStore.qy[entityId] = lr.y;
-            xfStore.qz[entityId] = lr.z;
-            xfStore.qw[entityId] = lr.w;
+            const { entityId: aid } = unpackEntity(actorEnt);
+            xfStore.x[aid] = _seatWorld.x;
+            xfStore.y[aid] = _seatWorld.y;
+            xfStore.z[aid] = _seatWorld.z;
+            xfStore.qx[aid] = _vehQuat.x;
+            xfStore.qy[aid] = _vehQuat.y;
+            xfStore.qz[aid] = _vehQuat.z;
+            xfStore.qw[aid] = _vehQuat.w;
+        }
+
+        _targetPos.copy(_seatWorld);
+        if (perspective === "fps") {
+            _targetPos.y += 0.62;
+        } else {
+            _targetPos.set(vx, vy + 0.9, vz);
+        }
+
+        const up = vData?.handle?.upAxis ?? _worldUp;
+        _camUp.copy(up).normalize();
+        hasTarget = true;
+
+        if (cockpitState.veh !== vehEnt) {
+            cockpitState.veh = vehEnt;
+            cockpitState.prevAzimuth = cam?.azimuthAngle ?? 0;
         }
     } else {
-        _liveActorPos.copy(actorHandle.currPos);
+        cockpitState.veh = null;
+        const resolvedActorHandle = actorHandle ?? (actorEnt?.isAlive() ? actorEnt.get(ActorTrait)?.handle : null);
+        const aBody = resolvedActorHandle?.body;
+        if (aBody && rapierWorld && isLiveRapierBody(rapierWorld, aBody)) {
+            const t = aBody.translation();
+            _targetPos.set(t.x, t.y + footEyeOffsetY, t.z);
+            hasTarget = true;
+        } else if (resolvedActorHandle?.currPos) {
+            _targetPos.set(
+                resolvedActorHandle.currPos.x,
+                resolvedActorHandle.currPos.y + footEyeOffsetY,
+                resolvedActorHandle.currPos.z,
+            );
+            hasTarget = true;
+        } else if (actorEnt && actorEnt.isAlive() && actorEnt.has(TransformTrait)) {
+            const xfStore = getStore(world, TransformTrait);
+            const { entityId: aid } = unpackEntity(actorEnt);
+            _targetPos.set(xfStore.x[aid] ?? 0, (xfStore.y[aid] ?? 0) + footEyeOffsetY, xfStore.z[aid] ?? 0);
+            hasTarget = true;
+        }
+        if (hasTarget) {
+            const up = resolvedActorHandle?.upAxis ?? _worldUp;
+            _camUp.copy(up).normalize();
+        }
     }
 
-    if (!cam) return;
-    const camExt = cam as CameraControlsExt;
-    const up = actorHandle.upAxis;
-    const hasUp = up.lengthSq() > 0.5;
-    if (hasUp && !isFps) {
-        damp3(smoothedCamUp, up, 0.1, delta);
-        smoothedCamUp.normalize();
-        camera.up.copy(smoothedCamUp);
+    if (!cam || !hasTarget) return;
+
+    const blend = 1 - Math.exp(-Math.max(delta, 0) * 10);
+    smoothedCamUp.lerp(_camUp, blend).normalize();
+    if (typeof cam.setUp === "function") {
         cam.setUp(smoothedCamUp);
     }
 
-    if (actorHandle.isOnPlatform && actorHandle.turnOnYQuat) {
-        const q = actorHandle.turnOnYQuat;
-        const dotUp = hasUp ? q.x * up.x + q.y * up.y + q.z * up.z : q.y;
-        const dYaw = wrapDeltaAngle(2 * Math.atan2(dotUp, q.w));
-        if (Math.abs(dYaw) > 1e-7) {
-            if (typeof camExt.rotate === "function") {
-                camExt.rotate(dYaw, 0, false);
-            } else if (typeof camExt.azimuthAngle === "number") {
-                camExt.azimuthAngle += dYaw;
-            }
+    cam.moveTo(_targetPos.x, _targetPos.y, _targetPos.z, false);
+
+    const camExt = cam as EcctrlCameraControlsHandle & { stepPostPhysics?: (d: number) => boolean };
+    if (!paused) {
+        if (typeof camExt.stepPostPhysics === "function") {
+            camExt.stepPostPhysics(delta);
+        } else if (typeof cam.update === "function") {
+            cam.update(delta);
         }
     }
 
-    if (isFps) {
-        if (hasUp) _fpsEye.copy(_liveActorPos).addScaledVector(up, footEyeOffsetY);
-        else _fpsEye.set(_liveActorPos.x, _liveActorPos.y + footEyeOffsetY, _liveActorPos.z);
-        hardAttachFpsCamera(camExt, camera, _fpsEye, hasUp ? up : null);
-    } else {
-        if (hasUp) _camTarget.copy(_liveActorPos).addScaledVector(up, footEyeOffsetY);
-        else _camTarget.set(_liveActorPos.x, _liveActorPos.y + footEyeOffsetY, _liveActorPos.z);
-        cam.moveTo(_camTarget.x, _camTarget.y, _camTarget.z, true);
+    if (perspective === "fps") {
+        hardAttachFpsCamera(camera, _targetPos);
     }
 }
 
-/**
- * Imperative per-frame Koota driver for `<Ecctrl>`, `<KhrVehicle>`, and `<EcctrlCameraControls>`:
- * - Reads live Rapier `RigidBody` translation/rotation in `useFrame` (no 1-frame pose lag).
- * - Uses persistent `{ x: 0, y: 0 }` joystick refs zeroed on idle when calling `setMovement`.
- * - Uses variable `delta` + `maath/easing` `damp3` (never hardcoded `1/60`).
- */
+export interface UsePilotDriverOptions {
+    readonly id?: string;
+    readonly ecctrlRef: RefObject<EcctrlHandle | null>;
+    readonly camCtrlRef?: RefObject<EcctrlCameraControlsHandle | null>;
+    readonly getKeys: () => KolmoDriverKeys;
+    readonly footEyeOffsetY?: number;
+}
+
 export function usePilotDriver({
+    id = "actor",
     ecctrlRef,
-    actorId = "pilot",
     camCtrlRef,
     getKeys,
-    paused = false,
-    footEyeOffsetY = DEFAULT_FPS_EYE_OFFSET_Y,
-    vehicleEyeOffsetY = 0.85,
+    footEyeOffsetY = 0.62,
 }: UsePilotDriverOptions): EntityRefHandle<EcctrlHandle> {
     const world = useWorld();
     const { world: rapierWorld } = useRapier();
-    const actorEntRef = useActorEntity({ id: actorId, ecctrlRef });
-    const prevInteractRef = useRef(false);
-    const prevFlipRef = useRef(false);
-    const prevViewRef = useRef(false);
-    const prevLightsRef = useRef(false);
-    const prevLockFwdRef = useRef<boolean | null>(null);
+    const actorEnt = useActorEntity({ id, ecctrlRef });
+
+    const prevEdgesRef = useRef({
+        interact: false,
+        flip: false,
+        toggleView: false,
+        toggleLights: false,
+    });
+    const smoothedUpRef = useRef(new THREE.Vector3(0, 1, 0));
     const cockpitStateRef = useRef<{ veh: Entity | null; prevAzimuth: number }>({
         veh: null,
         prevAzimuth: 0,
     });
-    const footInputScratch = useRef<MovementInput>(createEmptyFootCmd());
-    const vehInputScratch = useRef<VehicleInput>(createEmptyVehicleCmd(false));
-    const footJoyScratch = useRef({ x: 0, y: 0 });
-    const vehJoyLScratch = useRef({ x: 0, y: 0 });
-    const vehJoyRScratch = useRef({ x: 0, y: 0 });
-    const smoothedCamUp = useRef(new THREE.Vector3(0, 1, 0));
 
-    useFrame((state, rawDelta) => {
-        const delta = Math.min(Math.max(rawDelta, 0), 0.1);
-        if (paused) {
-            if (camCtrlRef?.current) {
-                syncPostStepRigPose({
-                    world,
-                    rapierWorld,
-                    actorHandle: ecctrlRef.current,
-                    cam: camCtrlRef.current,
-                    camera: state.camera,
-                    delta,
-                    paused: true,
-                    footEyeOffsetY,
-                    vehicleEyeOffsetY,
-                    smoothedCamUp: smoothedCamUp.current,
-                    cockpitState: cockpitStateRef.current,
-                    actorEnt: actorEntRef.current,
-                });
-            }
-            return;
-        }
-
-        const actorEnt = actorEntRef.current;
-        const actorHandle = ecctrlRef.current;
-        const xfStore = getStore(world, TransformTrait);
-        const velStore = getStore(world, VelocityTrait);
-
-        let actorPos: { x: number; y: number; z: number } | null = null;
-        if (actorEnt && actorEnt.isAlive() && actorHandle) {
-            const liveActorBody = isLiveRapierBody(rapierWorld, actorHandle.body) ? actorHandle.body : null;
-            if (liveActorBody && liveActorBody.isEnabled()) {
-                const rt = liveActorBody.translation();
-                const rr = liveActorBody.rotation();
-                const v = liveActorBody.linvel();
-                const px = rt.x;
-                const py = rt.y;
-                const pz = rt.z;
-                const qx = rr.x;
-                const qy = rr.y;
-                const qz = rr.z;
-                const qw = rr.w;
-                actorPos = _liveActorPos.set(px, py, pz);
-                const { entityId } = unpackEntity(actorEnt);
-                xfStore.x[entityId] = px;
-                xfStore.y[entityId] = py;
-                xfStore.z[entityId] = pz;
-                xfStore.qx[entityId] = qx;
-                xfStore.qy[entityId] = qy;
-                xfStore.qz[entityId] = qz;
-                xfStore.qw[entityId] = qw;
-                velStore.vx[entityId] = v.x;
-                velStore.vy[entityId] = v.y;
-                velStore.vz[entityId] = v.z;
-                velStore.speedKmh[entityId] = Math.hypot(v.x, v.y, v.z) * 3.6;
-            }
-        }
-
-        let pilotedVehEnt =
-            actorEnt && actorEnt.isAlive() ? actorEnt.targetFor(PilotLink) ?? null : null;
-
-        let nearestVehEnt = null as Entity | null;
-        let nearestVehId = "";
-        let nearestVehLabel = "";
-        let bestDistSq = Infinity;
-        let autoBoardCandidate = null as Entity | null;
-
-        world.query(vehicleSimQuery).updateEach(
-            ([v, xf, vel, tel], ent) => {
-                const handle = v.handle;
-                const rawBody = handle?.body ?? null;
-                if (!handle || !rawBody || !isLiveRapierBody(rapierWorld, rawBody)) return;
-
-                const rt = rawBody.translation();
-                const rr = rawBody.rotation();
-                const px = rt.x;
-                const py = rt.y;
-                const pz = rt.z;
-                const qx = rr.x;
-                const qy = rr.y;
-                const qz = rr.z;
-                const qw = rr.w;
-                const lv = rawBody.linvel();
-
-                xf.x = px;
-                xf.y = py;
-                xf.z = pz;
-                xf.qx = qx;
-                xf.qy = qy;
-                xf.qz = qz;
-                xf.qw = qw;
-                vel.vx = lv.x;
-                vel.vy = lv.y;
-                vel.vz = lv.z;
-                vel.speedKmh = Math.hypot(lv.x, lv.y, lv.z) * 3.6;
-                tel.rpm = handle.engineRPM;
-                tel.gear = handle.gearIndex;
-                const inp = handle.input;
-                tel.throttle = v.isFlight
-                    ? (inp?.throttleUp ? 1 : 0) - (inp?.throttleDown ? 1 : 0)
-                    : inp?.joystickL && (inp.joystickL.x !== 0 || inp.joystickL.y !== 0)
-                      ? Math.max(-1, Math.min(1, inp.joystickL.y))
-                      : (inp?.forward ? 1 : 0) - (inp?.backward ? 1 : 0);
-
-                let maxSlip = 0;
-                for (const wRef of handle.wheelsInfo.values()) {
-                    const s = wRef.current?.slipStrength ?? 0;
-                    if (s > maxSlip) maxSlip = s;
-                }
-                tel.slip = maxSlip;
-
-                if (v.doorAutoCloseSec && v.doorAutoCloseSec > 0) {
-                    const rem = v.doorAutoCloseSec - delta;
-                    if (rem <= 0) {
-                        latchDriverDoorClosed(v);
-                    } else {
-                        v.doorAutoCloseSec = rem;
-                    }
-                }
-
-                if (!pilotedVehEnt && !autoBoardCandidate && v.defaultPiloted && !v.autoBoarded && !ent.has(PilotedTag)) {
-                    autoBoardCandidate = ent;
-                }
-
-                if (!pilotedVehEnt && actorPos && !ent.has(PilotedTag)) {
-                    const dx = px - actorPos.x;
-                    const dy = py - actorPos.y;
-                    const dz = pz - actorPos.z;
-                    const dSq = dx * dx + dy * dy + dz * dz;
-                    const maxR = v.enterRadius;
-                    if (dSq <= maxR * maxR && dSq < bestDistSq) {
-                        bestDistSq = dSq;
-                        nearestVehEnt = ent;
-                        nearestVehId = v.id;
-                        nearestVehLabel = v.label || v.id;
-                    }
-                }
-            },
-            { changeDetection: "never" },
-        );
-
-        let nearestAsmEnt = null as Entity | null;
-        let bestAsmDistSq = 3.2 * 3.2;
-
-        world.query(assemblySimQuery).updateEach(
-            ([a, xf, vel], ent) => {
-                if (!a || !a.handle) return;
-                if (!a.fixed) {
-                    const body = a.handle.getBody(a.rootBodyName || "body");
-                    if (body && isLiveRapierBody(rapierWorld, body)) {
-                        const t = body.translation();
-                        const r = body.rotation();
-                        const lv = body.linvel();
-                        xf.x = t.x;
-                        xf.y = t.y;
-                        xf.z = t.z;
-                        xf.qx = r.x;
-                        xf.qy = r.y;
-                        xf.qz = r.z;
-                        xf.qw = r.w;
-                        vel.vx = lv.x;
-                        vel.vy = lv.y;
-                        vel.vz = lv.z;
-                        vel.speedKmh = Math.hypot(lv.x, lv.y, lv.z) * 3.6;
-                    }
-                }
-                if (!pilotedVehEnt && actorPos && a.handle.jointNames.length > 0) {
-                    const dx = xf.x - actorPos.x;
-                    const dy = xf.y - actorPos.y;
-                    const dz = xf.z - actorPos.z;
-                    const dSq = dx * dx + dy * dy + dz * dz;
-                    if (dSq <= bestAsmDistSq) {
-                        bestAsmDistSq = dSq;
-                        nearestAsmEnt = ent;
-                    }
-                }
-            },
-            { changeDetection: "never" },
-        );
-
-        if (!pilotedVehEnt) {
-            if (actorEnt && actorEnt.isAlive()) {
-                commitActorSession(world, actorEnt, {
-                    mode: "foot",
-                    nearVehicleId: nearestVehId,
-                    nearVehicleLabel: nearestVehLabel,
-                    pilotedVehicleId: "",
-                    pilotedVehicleLabel: "",
-                });
-            } else {
-                commitWorldSession(world, {
-                    mode: "foot",
-                    nearVehicleId: nearestVehId,
-                    nearVehicleLabel: nearestVehLabel,
-                    pilotedVehicleId: "",
-                    pilotedVehicleLabel: "",
-                });
-            }
-        }
-
-        const keys = getKeys ? getKeys() : EMPTY_KEYS;
-        const joyState = useJoystickStore.getState().joysticks;
-        const mainJoy = joyState.left?.active ? joyState.left : joyState.default;
-        const rightJoy = joyState.right;
-        const btns = useButtonStore.getState().buttons;
-
-        const interactNow = Boolean(keys.interact || btns.interact);
-        const interactJustPressed = interactNow && !prevInteractRef.current;
-        prevInteractRef.current = interactNow;
-
-        const flipNow = Boolean(keys.flip || btns.flip);
-        const flipJustPressed = flipNow && !prevFlipRef.current;
-        prevFlipRef.current = flipNow;
-
-        const viewNow = Boolean(keys.toggleView || btns.view);
-        const viewJustPressed = viewNow && !prevViewRef.current;
-        prevViewRef.current = viewNow;
-
-        const lightsNow = Boolean(keys.toggleLights || btns.lights);
-        const lightsJustPressed = lightsNow && !prevLightsRef.current;
-        prevLightsRef.current = lightsNow;
+    useFrame((state, rawDt) => {
+        const dt = Math.min(Math.max(rawDt, 0), 0.1);
+        const actor = actorEnt.current;
+        if (!actor || !actor.isAlive()) return;
 
         const actions = kolmoActions(world);
-        if (!pilotedVehEnt && autoBoardCandidate && actorEnt && actorEnt.isAlive()) {
-            const cv = autoBoardCandidate.get(VehicleTrait);
-            if (cv) {
-                autoBoardCandidate.set(VehicleTrait, { ...cv, autoBoarded: true });
-                if (actions.boardVehicle(rapierWorld, actorEnt, autoBoardCandidate)) {
-                    pilotedVehEnt = autoBoardCandidate;
-                    cockpitStateRef.current.veh = null;
+        const xfStore = getStore(world, TransformTrait);
+
+        // 1. Auto-board defaultPiloted vehicle once on spawn + tick SoA door auto-close timers
+        const vehicles = world.query(vehicleSimQuery);
+        for (let i = 0; i < vehicles.length; i++) {
+            const ve = vehicles[i]!;
+            const vData = ve.get(VehicleTrait);
+            if (!vData) continue;
+            if (vData.defaultPiloted && !vData.autoBoarded && !actor.targetFor(PilotLink)) {
+                vData.autoBoarded = true;
+                actions.boardVehicle(rapierWorld, actor, ve);
+            }
+            if (ve.has(VehicleTelemetryTrait)) {
+                const telStore = getStore(world, VehicleTelemetryTrait);
+                const { entityId: vid } = unpackEntity(ve);
+                const rem = telStore.doorAutoCloseSec[vid] ?? 0;
+                if (rem > 0) {
+                    const nextRem = rem - dt;
+                    if (nextRem <= 0) {
+                        latchDriverDoorClosed(vData, world, ve);
+                    } else {
+                        telStore.doorAutoCloseSec[vid] = nextRem;
+                    }
                 }
             }
         }
-        if (viewJustPressed) {
-            actions.togglePerspective(actorEnt);
-        }
-        const perspective =
-            (actorEnt && actorEnt.isAlive() ? actorEnt.get(ActorSessionTrait)?.perspective : undefined) ??
-            world.get(WorldSessionTrait)?.perspective ??
-            "fps";
-        const isFps = perspective === "fps";
 
-        let activeVehEnt = pilotedVehEnt;
+        // 2. Read keyboard + touch buttons/joysticks
+        const keys = getKeys();
+        const btnState = useButtonStore.getState().buttons;
+        const joyState = useJoystickStore.getState();
+        const interactDown = keys.interact || Boolean(btnState.interact);
+        const flipDown = keys.flip || Boolean(btnState.flip);
+        const viewDown = keys.toggleView || Boolean(btnState.view);
+        const lightsDown = keys.toggleLights || Boolean(btnState.lights);
 
-        if (interactJustPressed && actorEnt) {
-            if (activeVehEnt) {
-                actions.exitVehicle(rapierWorld, actorEnt);
-                activeVehEnt = null;
-                cockpitStateRef.current.veh = null;
-            } else if (nearestVehEnt) {
-                if (actions.boardVehicle(rapierWorld, actorEnt, nearestVehEnt)) {
-                    activeVehEnt = nearestVehEnt;
-                    cockpitStateRef.current.veh = null;
-                }
-            } else if (nearestAsmEnt) {
-                actions.toggleAssemblyJoints(nearestAsmEnt);
+        const prev = prevEdgesRef.current;
+        const interactEdge = interactDown && !prev.interact;
+        const flipEdge = flipDown && !prev.flip;
+        const viewEdge = viewDown && !prev.toggleView;
+        const lightsEdge = lightsDown && !prev.toggleLights;
+        prev.interact = interactDown;
+        prev.flip = flipDown;
+        prev.toggleView = viewDown;
+        prev.toggleLights = lightsDown;
+
+        if (viewEdge) actions.togglePerspective(actor);
+        if (lightsEdge) actions.toggleVehicleHeadlights();
+
+        const pilotedVeh = actor.targetFor(PilotLink);
+
+        if (pilotedVeh && pilotedVeh.isAlive()) {
+            if (flipEdge) actions.flipVehicleUpright(rapierWorld, pilotedVeh);
+            if (interactEdge) {
+                actions.exitVehicle(rapierWorld, actor);
+                return;
             }
-        }
-
-        if (activeVehEnt && activeVehEnt.isAlive()) {
-            const vData = activeVehEnt.get(VehicleTrait);
-            if (flipJustPressed) actions.flipVehicleUpright(rapierWorld, activeVehEnt);
-            if (lightsJustPressed) actions.toggleVehicleHeadlights(activeVehEnt);
-
-            if (vData?.handle) {
-                const cmd = vehInputScratch.current;
+            const vData = pilotedVeh.get(VehicleTrait);
+            const vHandle = vData?.handle;
+            if (vHandle) {
+                const joy = joyState.joysticks.default ?? joyState.joysticks.left;
+                const jx = joy?.x ?? 0;
+                const jy = joy?.y ?? 0;
                 if (vData.isFlight) {
-                    cmd.forward = false;
-                    cmd.backward = false;
-                    cmd.steerLeft = false;
-                    cmd.steerRight = false;
-                    cmd.brake = Boolean(keys.brake || btns.brake);
-                    cmd.throttle = undefined;
-                    cmd.throttleUp = Boolean(keys.jump || btns.jump);
-                    cmd.throttleDown = Boolean(keys.descend || keys.brake || btns.descend);
-                    cmd.pitchForward = Boolean(keys.forward);
-                    cmd.pitchBackward = Boolean(keys.backward);
-                    cmd.rollLeft = Boolean(keys.leftward);
-                    cmd.rollRight = Boolean(keys.rightward);
-                    cmd.yawLeft = Boolean(keys.yawLeft);
-                    cmd.yawRight = Boolean(keys.yawRight);
-                    cmd.boost = Boolean(keys.run || btns.run);
+                    _flightInput.throttleUp = keys.jump || keys.forward;
+                    _flightInput.throttleDown = keys.descend || keys.backward;
+                    _flightInput.yawLeft = keys.yawLeft || keys.leftward;
+                    _flightInput.yawRight = keys.yawRight || keys.rightward;
+                    _flightInput.pitchForward = keys.forward;
+                    _flightInput.pitchBackward = keys.backward;
+                    _flightInput.rollLeft = keys.leftward;
+                    _flightInput.rollRight = keys.rightward;
+                    _flightInput.boost = keys.run || Boolean(btnState.boost);
+                    _flightInput.joystickL!.x = jx;
+                    _flightInput.joystickL!.y = jy;
+                    _flightInput.joystickR!.x = 0;
+                    _flightInput.joystickR!.y = 0;
+                    vHandle.setMovement(_flightInput);
                 } else {
-                    const boostHeld = Boolean(keys.run || btns.run);
-                    const joyY = mainJoy?.active ? mainJoy.y : 0;
-                    const hasWheels = vData.handle.wheelsInfo.size > 0;
-                    const isWheeledBooster = hasWheels && vData.handle.propellersInfo.size > 0;
-                    cmd.forward = Boolean(keys.forward || btns.forward || joyY > 0.08);
-                    cmd.backward = Boolean(keys.backward || btns.backward || joyY < -0.08);
-                    cmd.steerLeft = Boolean(keys.leftward);
-                    cmd.steerRight = Boolean(keys.rightward);
-                    cmd.brake = Boolean(keys.brake || keys.jump || btns.brake);
-                    cmd.throttle = isWheeledBooster
-                        ? boostHeld
-                            ? 1
-                            : 0
-                        : !hasWheels && Math.abs(joyY) > 0.02
-                          ? joyY
-                          : undefined;
-                    cmd.throttleUp = boostHeld;
-                    cmd.throttleDown = false;
-                    cmd.pitchForward = false;
-                    cmd.pitchBackward = false;
-                    cmd.rollLeft = false;
-                    cmd.rollRight = false;
-                    cmd.yawLeft = false;
-                    cmd.yawRight = false;
-                    cmd.boost = boostHeld;
+                    _carInput.forward = keys.forward;
+                    _carInput.backward = keys.backward;
+                    _carInput.steerLeft = keys.leftward;
+                    _carInput.steerRight = keys.rightward;
+                    _carInput.brake = keys.brake || keys.jump || Boolean(btnState.brake);
+                    _carInput.boost = keys.run || Boolean(btnState.boost);
+                    _carInput.joystickL!.x = jx;
+                    _carInput.joystickL!.y = jy;
+                    _carInput.joystickR!.x = 0;
+                    _carInput.joystickR!.y = 0;
+                    vHandle.setMovement(_carInput);
                 }
-                const jL = vehJoyLScratch.current;
-                jL.x = mainJoy?.active ? mainJoy.x : 0;
-                jL.y = mainJoy?.active ? mainJoy.y : 0;
-                const jR = vehJoyRScratch.current;
-                jR.x = rightJoy?.active ? rightJoy.x : 0;
-                jR.y = rightJoy?.active ? rightJoy.y : 0;
-                cmd.joystickL = jL;
-                cmd.joystickR = jR;
-                vData.handle.setMovement(cmd);
             }
-            if (camCtrlRef?.current) {
-                syncPostStepRigPose({
-                    world,
-                    rapierWorld,
-                    actorHandle,
-                    cam: camCtrlRef.current,
-                    camera: state.camera,
-                    delta,
-                    paused: false,
-                    footEyeOffsetY,
-                    vehicleEyeOffsetY,
-                    smoothedCamUp: smoothedCamUp.current,
-                    cockpitState: cockpitStateRef.current,
-                    actorEnt,
-                });
+        } else {
+            // Foot mode: scan nearest vehicle & nearest jointed assembly
+            const { entityId: aid } = unpackEntity(actor);
+            const ax = xfStore.x[aid] ?? 0;
+            const ay = xfStore.y[aid] ?? 0;
+            const az = xfStore.z[aid] ?? 0;
+
+            let bestVeh: Entity | null = null;
+            let bestVehDistSq = Number.POSITIVE_INFINITY;
+            for (let i = 0; i < vehicles.length; i++) {
+                const ve = vehicles[i]!;
+                const vData = ve.get(VehicleTrait);
+                if (!vData) continue;
+                const { entityId: vid } = unpackEntity(ve);
+                const dx = (xfStore.x[vid] ?? 0) - ax;
+                const dy = (xfStore.y[vid] ?? 0) - ay;
+                const dz = (xfStore.z[vid] ?? 0) - az;
+                const dSq = dx * dx + dy * dy + dz * dz;
+                const maxSq = vData.enterRadius * vData.enterRadius;
+                if (dSq <= maxSq && dSq < bestVehDistSq) {
+                    bestVehDistSq = dSq;
+                    bestVeh = ve;
+                }
             }
-            return;
+
+            const bestVData = bestVeh?.get(VehicleTrait);
+            commitActorSession(world, actor, {
+                nearVehicleId: bestVData?.id ?? null,
+                nearVehicleLabel: bestVData?.label ?? null,
+            });
+
+            if (interactEdge) {
+                if (bestVeh) {
+                    actions.boardVehicle(rapierWorld, actor, bestVeh);
+                    return;
+                }
+                const assemblies = world.query(assemblySimQuery);
+                let bestAsm: Entity | null = null;
+                let bestAsmDistSq = 3.2 * 3.2;
+                for (let i = 0; i < assemblies.length; i++) {
+                    const ae = assemblies[i]!;
+                    const aHandle = ae.get(AssemblyTrait)?.handle;
+                    if (!aHandle || aHandle.jointNames.length === 0) continue;
+                    const { entityId: asmid } = unpackEntity(ae);
+                    const dx = (xfStore.x[asmid] ?? 0) - ax;
+                    const dy = (xfStore.y[asmid] ?? 0) - ay;
+                    const dz = (xfStore.z[asmid] ?? 0) - az;
+                    const dSq = dx * dx + dy * dy + dz * dz;
+                    if (dSq < bestAsmDistSq) {
+                        bestAsmDistSq = dSq;
+                        bestAsm = ae;
+                    }
+                }
+                if (bestAsm) {
+                    actions.toggleAssemblyJoints(bestAsm);
+                }
+            }
+
+            const aHandle = ecctrlRef.current;
+            if (aHandle) {
+                const joy = joyState.joysticks.default ?? joyState.joysticks.left;
+                _footInput.forward = keys.forward;
+                _footInput.backward = keys.backward;
+                _footInput.leftward = keys.leftward;
+                _footInput.rightward = keys.rightward;
+                _footInput.run = keys.run || Boolean(btnState.run);
+                _footInput.jump = keys.jump || Boolean(btnState.jump);
+                _footInput.joystick!.x = joy?.x ?? 0;
+                _footInput.joystick!.y = joy?.y ?? 0;
+                aHandle.setMovement(_footInput);
+            }
         }
 
-        cockpitStateRef.current.veh = null;
-        if (actorHandle) {
-            if (prevLockFwdRef.current !== isFps && typeof actorHandle.setLockForward === "function") {
-                actorHandle.setLockForward(isFps);
-                prevLockFwdRef.current = isFps;
-            }
-            const foot = footInputScratch.current;
-            foot.forward = Boolean(keys.forward);
-            foot.backward = Boolean(keys.backward);
-            foot.leftward = Boolean(keys.leftward);
-            foot.rightward = Boolean(keys.rightward);
-            foot.jump = Boolean(keys.jump || btns.jump);
-            foot.run = Boolean(keys.run || btns.run);
-            const fJoy = footJoyScratch.current;
-            fJoy.x = mainJoy?.active ? mainJoy.x : 0;
-            fJoy.y = mainJoy?.active ? mainJoy.y : 0;
-            foot.joystick = fJoy;
-            actorHandle.setMovement(foot);
-
-            if (camCtrlRef?.current) {
-                syncPostStepRigPose({
-                    world,
-                    rapierWorld,
-                    actorHandle,
-                    cam: camCtrlRef.current,
-                    camera: state.camera,
-                    delta,
-                    paused: false,
-                    footEyeOffsetY,
-                    vehicleEyeOffsetY,
-                    smoothedCamUp: smoothedCamUp.current,
-                    cockpitState: cockpitStateRef.current,
-                    actorEnt,
-                });
-            }
+        // Standalone fallback when mounted outside Game.tsx's postStepCameraRig
+        if (camCtrlRef?.current) {
+            syncPostStepWorldKinematics(world, rapierWorld, ecctrlRef.current);
+            syncPostStepRigPose({
+                world,
+                rapierWorld,
+                actorHandle: ecctrlRef.current,
+                cam: camCtrlRef.current,
+                camera: state.camera,
+                delta: dt,
+                footEyeOffsetY,
+                smoothedCamUp: smoothedUpRef.current,
+                cockpitState: cockpitStateRef.current,
+            });
         }
-    });
+    }, -2);
 
-    return actorEntRef;
+    return actorEnt;
 }

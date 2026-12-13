@@ -13,7 +13,7 @@ import {
   type KhrColliderSpec,
   type KhrJointDriveSpec,
 } from '@khr3/core';
-import { solveWheelLoads } from '@khr3/core/vehicle';
+import { solveWheelLoads } from '@khr3/core/ecctrl';
 import type { CarConfigType } from '@pinkaphant/ecctrl/vehicle';
 import type { KhrJointSpec } from './vehicleSpecs.ts';
 import type { BuiltVehicleRig } from './vehicleBuilder.ts';
@@ -160,7 +160,7 @@ export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): Kh
       restitution: VEHICLE_COL_PROPS.restitution,
       ...(collisionGroups === undefined ? {} : { collisionGroups }),
     }));
-  const chassisColliders = pieceColliders(chassisTarget, ATTACHED_PANEL_INTERACTION_GROUPS);
+  const chassisColliders = pieceColliders(chassisTarget);
 
   chassisTarget.getWorldPosition(wp);
   chassisTarget.getWorldQuaternion(wq);

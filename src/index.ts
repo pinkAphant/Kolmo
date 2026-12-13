@@ -17,8 +17,6 @@ export {
     actorSimQuery,
     assemblySimQuery,
     commitActorSession,
-    createEmptyFootCmd,
-    createEmptyVehicleCmd,
     dirtyVehicleDamageQuery,
     ensureWorldSession,
     findActorById,
@@ -34,6 +32,7 @@ export {
     useActorEntity,
     useAssemblyEntity,
     syncPostStepRigPose,
+    syncPostStepWorldKinematics,
     usePilotDriver,
     usePilotSession,
     useVehicleEntity,
@@ -98,6 +97,69 @@ export {
     type JunkStrikeImpulse,
 } from "./BreakableJunk.tsx";
 export { Firearm, SIDEARM_COOLDOWN_S, SIDEARM_RANGE_M, sidearmShotReady, type FirearmProps } from "./Firearm.tsx";
+export {
+    compileArmoryWeaponBundle,
+    type ArmorySupportedArchetypeId,
+    type ModularLoadout,
+    type PistolChassisId,
+    type WeaponArchetypeId,
+} from "./armory/index.ts";
+export {
+    compileMeleeBundle,
+    exportMeleeKhrGlb,
+    MELEE_PRESETS,
+    type KolmoParams as MeleeParams,
+    type MeleePreset,
+} from "./melee/index.ts";
+export {
+    compileAircraftBundle,
+    exportAircraftGlb,
+    type VehicleArchetypeId as AircraftArchetypeId,
+    type VehicleLoadout as AircraftLoadout,
+} from "./aircraft/index.ts";
+export {
+    compileVesselBundle,
+    exportAndValidateVesselKhrGlb,
+    VESSEL_CATALOG,
+    VESSEL_IDS,
+    type VesselId,
+    type VesselLoadout,
+} from "./watercraft/index.ts";
+export {
+    compileBuildingBundle,
+    exportBuildingGlb,
+    HOUSE_PRESET_RECIPES,
+} from "./buildings/index.ts";
+export {
+    DEFAULT_PERSON_RECIPE,
+    ECCTRL_LOCOMOTION_CLIP_NAMES,
+    PERSON_CANONICAL_SOCKET_IDS,
+    PERSON_IK_FINGER_SOCKET_IDS,
+    autoRigCharacterBundle,
+    compilePersonBundle,
+    exportPersonBundleToKhrGlb,
+    exportPersonKhrGlb,
+    fitWardrobeToPersonBundle,
+    type GarmentPresetId,
+    type GarmentSlot,
+    type PersonAnthropometrics,
+    type PersonCanonicalSocketId,
+    type PersonRecipe,
+    type WardrobeLayerSpec,
+} from "./people/index.ts";
+export {
+    SCREEN_ARCHETYPE_IDS,
+    attachScreenSocketNode,
+    compileScreenBundle,
+    exportScreenKhrGlb,
+    readScreenSocketSizeM,
+    stampScreenApertureSocket,
+    type CompileScreenOptions,
+    type ScreenArchetypeId,
+    type ScreenSocketMetadata,
+    type StampScreenApertureOptions,
+} from "./screens/index.ts";
+export { DiegeticScreen, type DiegeticScreenProps } from "./DiegeticScreen.tsx";
 export {
     ASTEROID_SUIKA_TIERS,
     DEFAULT_SUIKA_TIERS,
@@ -167,14 +229,17 @@ export {
 export type { ToolgunStudioProps } from "./ToolgunStudio.tsx";
 export { Hud, type HudProps } from "./Hud.tsx";
 export {
+    HandheldSlotTrait,
     SkyTrait,
     ToolgunTrait,
     useClonedKhrBundle,
     useKolmogorovCarBundle,
+    useKolmogorovPersonBundle,
     useKolmogorovRecipeBundle,
     useKolmogorovSpacecraftBundle,
     usePlay,
     usePlayBuoyancy,
+    type HandheldSlotId,
     type KolmoSky,
     type PlayContextValue,
 } from "./playContext.ts";
@@ -225,6 +290,7 @@ export {
     nearestYaw,
     planSettlement,
     poseToFloat,
+    sampleRapierHeightfieldFromFn,
     settlementShoulderWidth,
     HOUSE_PAD_APRON_M,
     housePadsFromBuildings,
@@ -253,7 +319,9 @@ export {
     type SocketKind,
     type SurfaceSpawnPose,
 } from "./world.ts";
+export * from "./vehicleDamage.ts";
+export { inspectAndNormalizeSiAsset, validateSiScene, type SiExtentRange, type SiGateOptions, type SiGateResult } from "./gate.ts";
 export type { EcctrlHandle } from "@pinkaphant/ecctrl";
 export type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 export type { KhrAssetBundle } from "@khr3/core";
-export type { KhrVehicleJointsHandle } from "@khr3/core/vehicle";
+export type { KhrVehicleJointsHandle } from "@khr3/core/ecctrl";

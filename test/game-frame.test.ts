@@ -8,7 +8,7 @@ import { useKolmoMcpStore } from "../src/mcp/index.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-test("McpSceneLayer retains excess sampling time and captures once per render", async () => {
+test("McpSceneLayer is idle by default and retains excess sampling time when recording is enabled", async () => {
     const gameModule = await import("../src/Game.tsx");
     const McpSceneLayer = (gameModule as unknown as { McpSceneLayer?: React.ComponentType }).McpSceneLayer;
     assert.equal(typeof McpSceneLayer, "function", "McpSceneLayer should expose its real frame behavior");
@@ -23,9 +23,14 @@ test("McpSceneLayer retains excess sampling time and captures once per render", 
 
     let renderer: Awaited<ReturnType<typeof ReactThreeTestRenderer.create>> | undefined;
     try {
+        useKolmoMcpStore.getState().setReplayRecording(false);
         renderer = await ReactThreeTestRenderer.create(
             React.createElement(WorldProvider, { world }, React.createElement(McpSceneLayer)),
         );
+        await renderer.advanceFrames(3, 0.04);
+        assert.equal(captureTimes.length, 0, "idle McpSceneLayer must not capture replay frames in background");
+
+        useKolmoMcpStore.getState().setReplayRecording(true);
         for (const delta of [0.02, 0.02, 0.02, 0.01]) {
             await renderer.advanceFrames(1, delta);
         }
@@ -37,6 +42,7 @@ test("McpSceneLayer retains excess sampling time and captures once per render", 
         await renderer.advanceFrames(1, 0.1);
         assert.equal(captureTimes.length, 1, "a long render should still produce only one capture");
     } finally {
+        useKolmoMcpStore.getState().setReplayRecording(false);
         await renderer?.unmount();
         replay.captureWorld = originalCapture;
     }

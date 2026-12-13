@@ -4,7 +4,7 @@ import * as THREE from "three";
 import { createWorld } from "koota";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
-import type { KhrVehicleJointsHandle } from "@khr3/core/vehicle";
+import type { KhrVehicleJointsHandle } from "@khr3/core/ecctrl";
 import { discoverHumanoidBones, retargetHumanoidClips } from "../src/Actor.tsx";
 import {
     ActorSessionTrait,
@@ -258,11 +258,11 @@ test("boardVehicle and exitVehicle physically swing door_fl revolute hinge open 
 
     assert.equal(actions.boardVehicle(null, pilot, coupe), true);
     assert.equal(doorTarget, -1.12);
-    assert.equal(coupe.get(VehicleTrait)?.doorAutoCloseSec, 0.65);
+    assert.ok(Math.abs((coupe.get(VehicleTelemetryTrait)?.doorAutoCloseSec ?? 0) - 0.65) < 1e-5);
 
-    assert.equal(latchDriverDoorClosed(coupe.get(VehicleTrait)!), true);
+    assert.equal(latchDriverDoorClosed(coupe.get(VehicleTrait)!, world, coupe), true);
     assert.equal(doorTarget, 0);
-    assert.equal(coupe.get(VehicleTrait)?.doorAutoCloseSec, 0);
+    assert.equal(coupe.get(VehicleTelemetryTrait)?.doorAutoCloseSec, 0);
 
     assert.equal(actions.exitVehicle(null, pilot), true);
     assert.equal(doorTarget, -1.12);

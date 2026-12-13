@@ -1,9 +1,9 @@
 ---
 name: kolmo
-description: Build 3D driving, walking, space 6DOF, ocean, Suika, decal, shatter, and Toolgun sandbox games with @pinkaphant/kolmo@^0.25.1, @khr3/core@^0.3.2, @pinkaphant/ecctrl@2.0.4-beta.14, and three@^0.184.0.
+description: Build 3D driving, walking, space 6DOF, ocean, Suika, decal, shatter, person/wardrobe, diegetic screen, and Toolgun sandbox games with @pinkaphant/kolmo@^0.26.0, @khr3/core@^0.4.1, @pinkaphant/ecctrl@2.0.4-beta.19, and three@^0.184.0.
 ---
 
-# `@pinkaphant/kolmo` Skill (`0.25.1`)
+# `@pinkaphant/kolmo` Skill (`0.26.0`)
 
 ## 2027 PMNDRS Frame-Loop Contract (`useRef` = C Pointer in `useFrame`)
 1. **React mounts the scene graph once. `useFrame` runs the simulation.**
@@ -25,12 +25,15 @@ description: Build 3D driving, walking, space 6DOF, ocean, Suika, decal, shatter
 - `<Prop src bundle position rotation quaternion fixed={false} buoyant={false} id />`
 - `<BreakableJunk position rotation linearVelocity radiusM={1.05} massKg={80} color seed src bundle breakSpeed={5.5} burstSpeed={3.4} fixed={false} buoyant={false} onBreak />` — Fractures into 8 volumetric convex-hull octants (`shatterGeometryIntoOctants`); `buoyant` floats both intact prop and fractured shards in `<Water>`.
 - `<SuikaCannon tiers={DEFAULT_SUIKA_TIERS} muzzleSpeed={26} maxBodies={48} maxSpawnTier={2} fireKey="KeyF" clickToFire={true} onMerge />` — Fires on click, `fireKey`, or mobile `FIRE` virtual button.
-- `<Toolgun />` — Modes: `"spawn" | "c12" | "suika" | "shatter" | "decal" | "inspect"`. Defaults to `usePlay().actorRef` and procedural `[1,1,1]` SI emitter bundle.
+- `<Firearm src bundle />` — Articulated `[1, 1, 1]` SI sidearm (`compileArmoryWeaponBundle("pistol")`) mounted on `Socket_Hand_R` (`[1]` Toolgun, `[2]` Firearm, `[0]` Holster).
+- `<DiegeticScreen bundle socketName="Socket_Screen" pixelDensity={256} />` — Anchors `@react-three/uikit` 1.x `<Container>` onto `Socket_Screen` (`screenSizeM: [widthM, heightM]`, `+0.0015 m` `+Z` offset) driven by `@preact/signals-core` signals.
+- `<Toolgun />` — Modes: `"spawn" | "c12" | "suika" | "shatter" | "decal" | "inspect"`. Defaults to `usePlay().actorRef` and procedural `[1,1,1]` SI emitter bundle with diegetic `Socket_Screen` deck readout.
 - `<Terrain heights segments size position={[0,0,0]} color="#3f4d38" />`
 - `<Settlement batches hingedDoors={true} />`
 - `<Water level={0} size={[576,576]} segments={96} seed={1} waveCount={6} wavelength={24} amplitude={0.42} steepness={0.75} foam={1.0} field surface clock followPosition />`
 - `<Hud world={kolmoWorld} actorId />` — Inside `<Game>` renders signal-driven `@react-three/uikit` HUD; outside `<Game>` renders DOM signal fallback. `<Radar spec />` mounts outside `<Game>`.
-- **Hooks & Helpers (all exported from `@pinkaphant/kolmo` root):** `useKolmogorovCarBundle`, `useKolmogorovSpacecraftBundle`, `useClonedKhrBundle`, `usePlay` (`registerCameraCollider`), `usePlayBuoyancy`, `useWorld`, `readPilotTelemetry` (includes `position`, `quaternion`, `linearVelocity`, `speedKmh`, `rpm`, `gear`, `throttle`, `slip`), `kolmoActions(world)` (`boardVehicle`, `exitVehicle`, `flipVehicleUpright`, `resetVehicle`, `toggleAssemblyJoints`), `ECCTRL_EXCLUDE_RAY_USERDATA`, `shatterGeometryIntoOctants`, `TouchControls`.
+- **8 Headless `[1, 1, 1]` SI Domain Compilers:** `./cars`, `./aircraft`, `./watercraft`, `./buildings`, `./firearms`, `./blades`, `./people` (`compilePersonBundle`, `fitWardrobeToPersonBundle`, `autoRigCharacterBundle`, `exportPersonKhrGlb`), `./screens` (`compileScreenBundle`, `exportScreenKhrGlb`, `stampScreenApertureSocket`).
+- **Hooks & Helpers (all exported from `@pinkaphant/kolmo` root):** `useKolmogorovCarBundle`, `useKolmogorovPersonBundle`, `useKolmogorovSpacecraftBundle`, `useClonedKhrBundle`, `usePlay` (`registerCameraCollider`), `usePlayBuoyancy`, `useWorld`, `readPilotTelemetry` (includes `position`, `quaternion`, `linearVelocity`, `speedKmh`, `rpm`, `gear`, `throttle`, `slip`), `kolmoActions(world)` (`boardVehicle`, `exitVehicle`, `flipVehicleUpright`, `resetVehicle`, `toggleAssemblyJoints`), `ECCTRL_EXCLUDE_RAY_USERDATA`, `shatterGeometryIntoOctants`, `TouchControls`.
 
 ## Idiomatic `useRef` + `useFrame` Game Loop Pattern
 ```tsx

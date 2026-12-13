@@ -1,27 +1,32 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
+import { Container, Text } from "@react-three/uikit";
+import { signal } from "@preact/signals-core";
 import { ConvexHullCollider, RigidBody, useRapier } from "@react-three/rapier";
 import type RAPIER from "@dimforge/rapier3d-compat";
 import { damp } from "maath/easing";
 import {
-    GLASS_PANE,
     assertSceneIdentityWorldScale,
-    createPristineVehicleDamage,
-    getGlassPaneState,
     isLiveRapierBody,
-    ratchetGlassHit,
-    type GlassPaneIndex,
     type KhrAssetBundle,
     type KhrBodySpec,
     type KhrJointSpec,
     type KhrSocketPose,
-    type VehicleDamageWords,
 } from "@khr3/core";
+import {
+    GLASS_PANE,
+    createPristineVehicleDamage,
+    getGlassPaneState,
+    ratchetGlassHit,
+    type GlassPaneIndex,
+    type VehicleDamageWords,
+} from "./vehicleDamage.ts";
 import { useKhrGlb } from "@khr3/core/react";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import { useButtonStore } from "@pinkaphant/ecctrl/input";
 import { type World } from "koota";
+import { useTrait } from "koota/react";
 import { usePilotSession, useWorld } from "./ecs/index.ts";
 import { ACTOR_GROUND_CLEARANCE } from "./Actor.tsx";
 import { Vehicle } from "./Vehicle.tsx";
@@ -50,7 +55,16 @@ import {
     snapToolgunC12Placement,
     type KolmoC12PieceKind,
 } from "./world.ts";
-import { KolmoAssetBoundary, ToolgunTrait, typingTarget, useClonedKhrBundle, usePlay } from "./playContext.ts";
+import {
+    HandheldSlotTrait,
+    KolmoAssetBoundary,
+    ToolgunTrait,
+    typingTarget,
+    useClonedKhrBundle,
+    usePlay,
+} from "./playContext.ts";
+import { DiegeticScreen } from "./DiegeticScreen.tsx";
+import { attachScreenSocketNode } from "./screens/compiler.ts";
 
 export type ToolgunMode = "spawn" | "c12" | "suika" | "shatter" | "decal" | "inspect";
 
@@ -404,12 +418,17 @@ function MountedVisualHeldToolgun({
     readonly enabled?: ToolgunProps["enabled"];
 }): React.JSX.Element {
     const play = usePlay();
+    const world = useWorld();
     const gl = useThree((s) => s.gl);
     const session = usePilotSession();
     const flashTimerRef = useRef(0);
     const fireRecoverTimerRef = useRef(0);
     const enabledRef = useRef(enabled);
     enabledRef.current = enabled;
+
+    const deckModeSig = useMemo(() => signal("KOLMO TOOL"), []);
+    const deckTargetSig = useMemo(() => signal("READY"), []);
+    const prevArmedRef = useRef("");
 
     const gripHolder = useMemo(() => {
         const g = new THREE.Group();
@@ -525,6 +544,18 @@ function MountedVisualHeldToolgun({
         gripHolder.visible = isEnabled && session.mode === "foot";
         tpsSocket.visible = isEnabled && session.mode === "foot" && session.perspective !== "fps";
         const dt = Math.min(Math.max(rawDt, 0), 0.05);
+        const armedText = world.has(ToolgunTrait) ? (world.get(ToolgunTrait)?.armedName ?? "") : "";
+        if (armedText !== prevArmedRef.current) {
+            prevArmedRef.current = armedText;
+            const sep = armedText.indexOf(" ");
+            if (sep > 0) {
+                deckModeSig.value = armedText.slice(0, sep);
+                deckTargetSig.value = armedText.slice(sep + 1);
+            } else {
+                deckModeSig.value = "TOOLGUN";
+                deckTargetSig.value = armedText || "READY";
+            }
+        }
         if (flashTimerRef.current > 0) {
             flashTimerRef.current = Math.max(0, flashTimerRef.current - dt);
             if (flashTimerRef.current === 0) muzzleLight.intensity = 0;
@@ -561,11 +592,41 @@ function MountedVisualHeldToolgun({
     });
 
     return (
-        <primitive
-            object={tpsSocket}
-            visible={readEnabled(enabled) && session.mode === "foot" && session.perspective !== "fps"}
-            dispose={null}
-        />
+        <>
+            <primitive
+                object={tpsSocket}
+                visible={readEnabled(enabled) && session.mode === "foot" && session.perspective !== "fps"}
+                dispose={null}
+            />
+            {bundle.socketPoses.Socket_Screen ? (
+                <DiegeticScreen
+                    bundle={bundle}
+                    socketName="Socket_Screen"
+                    pixelDensity={2048}
+                    normalOffsetM={0.0008}
+                    attachToSceneNode
+                    backgroundColor="#060d18"
+                >
+                    <Container
+                        width="100%"
+                        height="100%"
+                        flexDirection="column"
+                        justifyContent="space-between"
+                        paddingX={5}
+                        paddingY={3}
+                        borderWidth={1}
+                        borderColor="#0284c7"
+                    >
+                        <Text fontSize={9} fontWeight="bold" color="#38bdf8">
+                            {deckModeSig}
+                        </Text>
+                        <Text fontSize={11} fontWeight="bold" color="#fde68a">
+                            {deckTargetSig}
+                        </Text>
+                    </Container>
+                </DiegeticScreen>
+            ) : null}
+        </>
     );
 }
 
@@ -606,51 +667,108 @@ export function compileKolmogorovToolgunBundle(): KhrAssetBundle {
     const scene = new THREE.Group();
     scene.name = "Kolmo_ProceduralToolgun";
 
-    const frameMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.36, metalness: 0.62 });
-    const alloyMat = new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.24, metalness: 0.82 });
-    const gripMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.78, metalness: 0.12 });
+    const frameMat = new THREE.MeshStandardMaterial({
+        color: 0x1e293b,
+        roughness: 0.36,
+        metalness: 0.62,
+        flatShading: true,
+    });
+    const alloyMat = new THREE.MeshStandardMaterial({
+        color: 0xcbd5e1,
+        roughness: 0.24,
+        metalness: 0.82,
+        flatShading: true,
+    });
+    const gripMat = new THREE.MeshStandardMaterial({
+        color: 0x0f172a,
+        roughness: 0.78,
+        metalness: 0.12,
+        flatShading: true,
+    });
     const coilMat = new THREE.MeshStandardMaterial({
         color: 0x38bdf8,
         emissive: 0x0284c7,
         emissiveIntensity: 0.85,
         roughness: 0.22,
         metalness: 0.35,
+        flatShading: true,
     });
 
     const receiver = new THREE.Group();
     receiver.name = "Receiver";
     scene.add(receiver);
 
-    // Lathe emitter barrel along +Z
+    // Faceted 8-gon stepped emitter barrel along +Z
     const barrelPts = [
         new THREE.Vector2(0.017, 0.01),
-        new THREE.Vector2(0.02, 0.09),
-        new THREE.Vector2(0.015, 0.155),
-        new THREE.Vector2(0.022, 0.195),
-        new THREE.Vector2(0.013, 0.214),
+        new THREE.Vector2(0.02, 0.088),
+        new THREE.Vector2(0.0145, 0.092),
+        new THREE.Vector2(0.0145, 0.16),
+        new THREE.Vector2(0.022, 0.192),
+        new THREE.Vector2(0.013, 0.215),
     ];
-    const barrelGeo = new THREE.LatheGeometry(barrelPts, 18);
+    const barrelGeo = new THREE.LatheGeometry(barrelPts, 8);
     barrelGeo.rotateX(Math.PI * 0.5);
     const barrelMesh = new THREE.Mesh(barrelGeo, alloyMat);
     barrelMesh.position.set(0, 0.046, 0);
     receiver.add(barrelMesh);
 
-    // Energy inductor rings
-    for (const zRing of [0.095, 0.125, 0.155]) {
-        const ringGeo = new THREE.TorusGeometry(0.0185, 0.0032, 8, 20);
-        const ring = new THREE.Mesh(ringGeo, coilMat);
-        ring.position.set(0, 0.046, zRing);
-        receiver.add(ring);
+    // Faceted octagonal inductor fins
+    for (const zRing of [0.096, 0.126, 0.156]) {
+        const finGeo = new THREE.CylinderGeometry(0.0205, 0.0205, 0.0065, 8);
+        finGeo.rotateX(Math.PI * 0.5);
+        const fin = new THREE.Mesh(finGeo, coilMat);
+        fin.position.set(0, 0.046, zRing);
+        receiver.add(fin);
     }
 
-    // Ergonomic raked capsule grip centered at origin (`Socket_Hand_R`)
-    const gripGeo = new THREE.CapsuleGeometry(0.016, 0.088, 6, 14);
+    // Machined lower chassis + trigger guard frame
+    const lowerShape = new THREE.Shape();
+    lowerShape.moveTo(-0.042, 0.008);
+    lowerShape.lineTo(0.095, 0.008);
+    lowerShape.lineTo(0.112, 0.028);
+    lowerShape.lineTo(-0.048, 0.028);
+    lowerShape.closePath();
+    const lowerGeo = new THREE.ExtrudeGeometry(lowerShape, { depth: 0.028, bevelEnabled: false });
+    lowerGeo.rotateY(Math.PI * 0.5);
+    lowerGeo.translate(-0.014, 0, 0);
+    // ExtrudeGeometry after +90 deg Y maps shape X -> -Z; mirror shape X into +Z:
+    lowerGeo.scale(1, 1, -1);
+    lowerGeo.computeVertexNormals();
+    const lowerMesh = new THREE.Mesh(lowerGeo, frameMat);
+    receiver.add(lowerMesh);
+
+    // Faceted chamfered CAD pistol grip raked from origin (`Socket_Hand_R`)
+    const gripCross = new THREE.Shape();
+    gripCross.moveTo(-0.014, -0.018);
+    gripCross.lineTo(0.014, -0.018);
+    gripCross.lineTo(0.016, -0.006);
+    gripCross.lineTo(0.016, 0.012);
+    gripCross.lineTo(0.012, 0.02);
+    gripCross.lineTo(-0.012, 0.02);
+    gripCross.lineTo(-0.016, 0.012);
+    gripCross.lineTo(-0.016, -0.006);
+    gripCross.closePath();
+    const gripGeo = new THREE.ExtrudeGeometry(gripCross, {
+        depth: 0.104,
+        bevelEnabled: true,
+        bevelSize: 0.002,
+        bevelThickness: 0.002,
+        bevelSegments: 1,
+    });
+    gripGeo.rotateX(Math.PI * 0.5);
+    gripGeo.translate(0, 0.012, -0.008);
     const gripMesh = new THREE.Mesh(gripGeo, gripMat);
-    gripMesh.position.set(0, -0.022, -0.012);
-    gripMesh.rotation.x = -0.24;
+    gripMesh.rotation.x = -0.22;
     receiver.add(gripMesh);
 
-    // Prismatic top recoil slide (`-Z` impulse kick on fire)
+    // Trigger guard bow
+    const guardGeo = new THREE.BoxGeometry(0.012, 0.028, 0.044);
+    const guardMesh = new THREE.Mesh(guardGeo, frameMat);
+    guardMesh.position.set(0, -0.006, 0.036);
+    receiver.add(guardMesh);
+
+    // Prismatic top recoil slide (`-Z` impulse kick on fire) with machined Picatinny top ribs
     const slide = new THREE.Group();
     slide.name = "Slide";
     scene.add(slide);
@@ -658,19 +776,65 @@ export function compileKolmogorovToolgunBundle(): KhrAssetBundle {
     const slideShape = new THREE.Shape();
     slideShape.moveTo(-0.017, 0.028);
     slideShape.lineTo(0.017, 0.028);
-    slideShape.lineTo(0.014, 0.064);
-    slideShape.lineTo(-0.014, 0.064);
+    slideShape.lineTo(0.017, 0.056);
+    slideShape.lineTo(0.012, 0.065);
+    slideShape.lineTo(-0.012, 0.065);
+    slideShape.lineTo(-0.017, 0.056);
     slideShape.closePath();
     const slideGeo = new THREE.ExtrudeGeometry(slideShape, {
         depth: 0.145,
         bevelEnabled: true,
-        bevelSize: 0.0025,
-        bevelThickness: 0.003,
-        bevelSegments: 2,
+        bevelSize: 0.002,
+        bevelThickness: 0.0025,
+        bevelSegments: 1,
     });
     slideGeo.translate(0, 0, -0.055);
     const slideMesh = new THREE.Mesh(slideGeo, frameMat);
     slide.add(slideMesh);
+
+    for (let zRib = -0.035; zRib <= 0.075; zRib += 0.012) {
+        const rib = new THREE.Mesh(new THREE.BoxGeometry(0.021, 0.004, 0.0055), alloyMat);
+        rib.position.set(0, 0.068, zRib);
+        slide.add(rib);
+    }
+
+    // Angled top telemetry deck (`Socket_Screen`, `0.044 m × 0.028 m`) mounted at rear of Receiver
+    const deckTiltRad = -0.58; // tilted upward & backward toward the operator's eye (`+Z` local normal faces `-Z / +Y`)
+    const deckGroup = new THREE.Group();
+    deckGroup.name = "TelemetryDeck";
+    deckGroup.position.set(0, 0.081, -0.056);
+    deckGroup.rotation.set(deckTiltRad, Math.PI, 0);
+    deckGroup.scale.set(1, 1, 1);
+    const deckHousing = new THREE.Mesh(new THREE.BoxGeometry(0.048, 0.032, 0.007), frameMat);
+    deckHousing.position.set(0, 0, -0.0036);
+    deckGroup.add(deckHousing);
+    const deckGlassMat = new THREE.MeshStandardMaterial({
+        color: 0x060d18,
+        roughness: 0.18,
+        metalness: 0.14,
+        flatShading: true,
+    });
+    const deckGlass = new THREE.Mesh(new THREE.PlaneGeometry(0.044, 0.028), deckGlassMat);
+    deckGlass.name = "ToolgunDeckGlass";
+    deckGroup.add(deckGlass);
+    receiver.add(deckGroup);
+    scene.updateMatrixWorld(true);
+
+    const deckWorldPos = new THREE.Vector3();
+    const deckWorldQuat = new THREE.Quaternion();
+    deckGroup.getWorldPosition(deckWorldPos);
+    deckGroup.getWorldQuaternion(deckWorldQuat);
+    const stampedDeckScreen = attachScreenSocketNode(
+        receiver,
+        [
+            Math.round(deckWorldPos.x * 10000) / 10000,
+            Math.round(deckWorldPos.y * 10000) / 10000,
+            Math.round(deckWorldPos.z * 10000) / 10000,
+        ],
+        [deckWorldQuat.x, deckWorldQuat.y, deckWorldQuat.z, deckWorldQuat.w],
+        [0.044, 0.028],
+        "Socket_Screen",
+    );
 
     const idQuat: [number, number, number, number] = [0, 0, 0, 1];
     const receiverBody: KhrBodySpec = {
@@ -734,11 +898,13 @@ export function compileKolmogorovToolgunBundle(): KhrAssetBundle {
 
     const handPos: [number, number, number] = [0, 0, 0];
     const muzzlePos: [number, number, number] = [0, 0.046, 0.215];
+    const screenPos: [number, number, number] = [...stampedDeckScreen.pose.position];
     const socketPoses: Record<string, KhrSocketPose> = {
         Socket_Hand_R: { name: "Socket_Hand_R", position: handPos, quaternion: idQuat, parentPartName: "Receiver" },
         grip_primary: { name: "grip_primary", position: handPos, quaternion: idQuat, parentPartName: "Receiver" },
         Socket_Muzzle: { name: "Socket_Muzzle", position: muzzlePos, quaternion: idQuat, parentPartName: "Receiver" },
         muzzle: { name: "muzzle", position: muzzlePos, quaternion: idQuat, parentPartName: "Receiver" },
+        Socket_Screen: stampedDeckScreen.pose,
     };
 
     scene.updateMatrixWorld(true);
@@ -754,6 +920,7 @@ export function compileKolmogorovToolgunBundle(): KhrAssetBundle {
             grip_primary: handPos,
             Socket_Muzzle: muzzlePos,
             muzzle: muzzlePos,
+            Socket_Screen: screenPos,
         },
         socketPoses,
         totalDynamicMass: 1.07,
@@ -841,6 +1008,20 @@ export function Toolgun({
     }, [defaultArmedAsset]);
 
     const serialRef = useRef(0);
+    useEffect(() => {
+        if (!world.has(HandheldSlotTrait)) {
+            world.add(HandheldSlotTrait({ active: "toolgun" }));
+        }
+        return () => {
+            if (world.has(HandheldSlotTrait)) {
+                world.remove(HandheldSlotTrait);
+            }
+        };
+    }, [world]);
+    const handheldSlot = useTrait(world, HandheldSlotTrait);
+    const slotActive = (handheldSlot?.active ?? "toolgun") === "toolgun";
+    const slotActiveRef = useRef(slotActive);
+    slotActiveRef.current = slotActive;
     const enabledRef = useRef(enabled);
     enabledRef.current = enabled;
     const stateRef = useRef({ mode, armedAsset, c12Piece, yawStep, suikaTier, studioOpen });
@@ -887,7 +1068,7 @@ export function Toolgun({
             }
         }
 
-        const isEnabled = readEnabled(enabledRef.current);
+        const isEnabled = slotActiveRef.current && readEnabled(enabledRef.current);
 
         const g = ghostRef.current;
         if (!g) return;
@@ -907,7 +1088,7 @@ export function Toolgun({
 
     useEffect(() => {
         const sync = (): void => {
-            setToolgunArmedName(world, readEnabled(enabled) ? hudLabel : "");
+            setToolgunArmedName(world, slotActive && readEnabled(enabled) ? hudLabel : "");
         };
         sync();
         let unsubSignal: (() => void) | undefined;
@@ -923,12 +1104,12 @@ export function Toolgun({
             unsubSignal?.();
             setToolgunArmedName(world, "");
         };
-    }, [world, hudLabel, enabled]);
+    }, [world, hudLabel, enabled, slotActive]);
 
     useEffect(() => {
         const fireToolgun = (): void => {
             const st = stateRef.current;
-            if (!readEnabled(enabledRef.current) || st.studioOpen || typingTarget()) return;
+            if (!slotActiveRef.current || !readEnabled(enabledRef.current) || st.studioOpen || typingTarget()) return;
 
             if (st.mode === "spawn") {
                 const asset = st.armedAsset;
@@ -1173,6 +1354,21 @@ export function Toolgun({
                 return;
             }
             if (stateRef.current.studioOpen || typingTarget()) return;
+            if (session.mode === "foot" && !event.repeat && world.has(HandheldSlotTrait)) {
+                if (event.code === "Digit1") {
+                    world.set(HandheldSlotTrait, { active: "toolgun" });
+                    return;
+                }
+                if (event.code === "Digit2") {
+                    world.set(HandheldSlotTrait, { active: "firearm" });
+                    return;
+                }
+                if (event.code === "Digit0") {
+                    world.set(HandheldSlotTrait, { active: "none" });
+                    return;
+                }
+            }
+            if (!slotActiveRef.current) return;
             if (event.code === "KeyT" && !event.repeat) {
                 fireToolgun();
             } else if (event.code === "KeyR" && !event.repeat && session.mode === "foot") {
@@ -1180,7 +1376,7 @@ export function Toolgun({
             }
         };
         const onPointer = (event: PointerEvent): void => {
-            if (!readEnabled(enabledRef.current) || stateRef.current.studioOpen) return;
+            if (!slotActiveRef.current || !readEnabled(enabledRef.current) || stateRef.current.studioOpen) return;
             if (event.button === 2) {
                 fireToolgun();
             } else if (
@@ -1250,13 +1446,15 @@ export function Toolgun({
     const effectiveHeldBundle = heldOverrideBundle ?? initialHeldBundle ?? (src ? null : getDefaultToolgunBundle());
     const isVehGhost = mode === "spawn" && armedAsset?.kind === "vehicle";
 
+    const effectiveHeldEnabled = slotActive && readEnabled(enabled);
+
     return (
         <>
             {ghostPreview ? (
                 <mesh
                     ref={ghostRef}
                     name="Kolmo_GhostSnapPreview"
-                    visible={readEnabled(enabled) && session.mode === "foot" && (mode === "spawn" || mode === "c12")}
+                    visible={effectiveHeldEnabled && session.mode === "foot" && (mode === "spawn" || mode === "c12")}
                     raycast={NOOP_RAYCAST}
                 >
                     <planeGeometry
@@ -1273,10 +1471,10 @@ export function Toolgun({
             ) : null}
 
             {effectiveHeldBundle ? (
-                <ClonedHeldToolgun raw={effectiveHeldBundle} actorRef={actorRef} enabled={enabled} />
+                <ClonedHeldToolgun raw={effectiveHeldBundle} actorRef={actorRef} enabled={effectiveHeldEnabled} />
             ) : src ? (
                 <KolmoAssetBoundary>
-                    <SrcHeldToolgun src={src} actorRef={actorRef} enabled={enabled} />
+                    <SrcHeldToolgun src={src} actorRef={actorRef} enabled={effectiveHeldEnabled} />
                 </KolmoAssetBoundary>
             ) : null}
 

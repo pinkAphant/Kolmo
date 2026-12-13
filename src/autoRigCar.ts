@@ -10,7 +10,7 @@ import {
     type KhrAssetBundle,
     type KhrExportNodeSpec,
 } from "@khr3/core";
-import { solveWheelLoads } from "@khr3/core/vehicle";
+import { solveWheelLoads } from "@khr3/core/ecctrl";
 import {
     ENGINE_TORQUE_CURVE,
     PACEJKA_LAT_SLIP_CURVE,

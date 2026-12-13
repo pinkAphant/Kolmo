@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
 import { effect, signal } from "@preact/signals-core";
@@ -25,6 +25,7 @@ import {
   radarFootprintsFromBatches,
   radarRoadFromSpline,
   readPilotTelemetry,
+  sampleRapierHeightfieldFromFn,
   settlementShoulderWidth,
   heightWithHousePads,
   housePadsFromBuildings,
@@ -116,6 +117,7 @@ function IslandSalvageDirector({ carPose }: { readonly carPose: SurfaceSpawnPose
 }
 
 function IslandSalvageHud() {
+  const [hidden, setHidden] = useState(false);
   const lineRef = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
@@ -123,73 +125,74 @@ function IslandSalvageHud() {
       const el = lineRef.current;
       if (!el) return;
       const count = Math.min(TOTAL_SALVAGE, salvageSignal.value);
-      const cleared = count >= TOTAL_SALVAGE ? " · ISLAND CLEARED" : "";
-      el.textContent = `COASTAL SALVAGE ${count}/${TOTAL_SALVAGE}${cleared} · PEAK ${peakSpeedSignal.value} · [R] RECOVER`;
+      const cleared = count >= TOTAL_SALVAGE ? " · CLEARED" : "";
+      el.textContent = `SALVAGE ${count}/${TOTAL_SALVAGE}${cleared} · ${peakSpeedSignal.value}`;
     });
-  }, []);
+  }, [hidden]);
 
   return (
     <div
       style={{
         position: "fixed",
-        top: 12,
-        right: 12,
+        top: "max(12px, env(safe-area-inset-top))",
+        left: "50%",
+        transform: "translateX(-50%)",
+        maxWidth: "calc(100vw - 140px)",
         zIndex: 110,
         display: "flex",
         alignItems: "center",
-        gap: 8,
-        padding: "5px 10px",
-        borderRadius: 3,
+        gap: 6,
+        padding: "4px 8px",
+        borderRadius: 4,
         border: "1px solid oklch(27% 0.010 265)",
-        background: "oklch(16.5% 0.008 265)",
+        background: "oklch(16.5% 0.008 265 / 0.9)",
         color: "oklch(94% 0.008 85)",
         font: '600 11px/1.3 "IBM Plex Mono", ui-monospace, monospace',
         fontVariantNumeric: "tabular-nums",
         whiteSpace: "nowrap",
       }}
     >
-      <span ref={lineRef} style={{ color: "oklch(80% 0.165 78)" }}>
-        {`COASTAL SALVAGE 0/${TOTAL_SALVAGE} · PEAK 0 km/h · [R] RECOVER`}
-      </span>
-      <span style={{ width: 1, height: 13, background: "oklch(27% 0.010 265)" }} />
+      {hidden ? null : (
+        <>
+          <span ref={lineRef} style={{ color: "oklch(80% 0.165 78)", overflow: "hidden", textOverflow: "ellipsis" }}>
+            {`SALVAGE 0/${TOTAL_SALVAGE} · 0 km/h`}
+          </span>
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent("kolmo:dust-reset"))}
+            style={{
+              minHeight: 24,
+              padding: "2px 7px",
+              borderRadius: 2,
+              border: "1px solid oklch(27% 0.010 265)",
+              background: "oklch(21% 0.009 265)",
+              color: "oklch(94% 0.008 85)",
+              font: '600 10px/1.2 "IBM Plex Mono", ui-monospace, monospace',
+              cursor: "pointer",
+            }}
+          >
+            RESET
+          </button>
+        </>
+      )}
       <button
         type="button"
-        onClick={() => window.dispatchEvent(new CustomEvent("kolmo:dust-reset"))}
+        onClick={() => setHidden((h) => !h)}
         style={{
           minHeight: 24,
-          padding: "3px 8px",
+          padding: "2px 6px",
           borderRadius: 2,
           border: "1px solid oklch(27% 0.010 265)",
-          background: "oklch(21% 0.009 265)",
-          color: "oklch(94% 0.008 85)",
-          font: '600 11px/1.2 "IBM Plex Mono", ui-monospace, monospace',
+          background: "transparent",
+          color: "#94a3b8",
+          font: '700 10px/1.2 "IBM Plex Mono", ui-monospace, monospace',
           cursor: "pointer",
         }}
       >
-        OUTPOST RESET
+        {hidden ? "SALVAGE ▾" : "✕"}
       </button>
     </div>
   );
-}
-
-function sampleRapierHeightfield(
-  fn: (x: number, z: number) => number,
-  minX: number,
-  minZ: number,
-  sizeX: number,
-  sizeZ: number,
-  segments: number,
-): Float32Array {
-  const stride = segments + 1;
-  const out = new Float32Array(stride * stride);
-  for (let col = 0; col <= segments; col++) {
-    const x = minX + (col / segments) * sizeX;
-    for (let row = 0; row <= segments; row++) {
-      const z = minZ + (row / segments) * sizeZ;
-      out[col * stride + row] = fn(x, z);
-    }
-  }
-  return out;
 }
 
 export default function App() {
@@ -248,7 +251,7 @@ export default function App() {
     };
 
     const ground = heightWithHousePads(islandHeight, housePadsFromBuildings(settlement.buildings), { maxSlope: 0.5, road });
-    const heights = sampleRapierHeightfield(ground, -192, -192, 384, 384, 128);
+    const heights = sampleRapierHeightfieldFromFn(ground, -192, -192, 384, 384, 128);
     const carPose = computeSurfaceSpawnPose(ground, 12, 6, 0.55, scrapLowestTireY, 0.03);
     const actor: [number, number, number] = [6, ground(6, 10) + ACTOR_GROUND_CLEARANCE, 10];
     const lots = frontage(road, { spacing: 24, setback: 6 });

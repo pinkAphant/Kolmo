@@ -1,4 +1,4 @@
-# Kolmo — Repo Agent Guide (`@pinkaphant/kolmo@0.25.11`)
+# Kolmo — Repo Agent Guide (`@pinkaphant/kolmo@0.26.0`)
 
 Read [docs/getting-started/stack.mdx](./docs/getting-started/stack.mdx) before touching physics, vehicles, or another repo. `wheen`, `NoFog*`, `Clarity*`, and `dream*` are dead. Do not resume them.
 

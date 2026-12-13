@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
@@ -22,7 +22,6 @@ import {
   VehicleTrait,
   computeBundleLowestTireY,
   computeSplineSpawnPose,
-  createEmptyVehicleCmd,
   kolmoActions,
   radarFootprintsFromBatches,
   radarRoadFromSpline,
@@ -185,7 +184,7 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos }: SpeedwayRefere
         lap: 0,
         totalProgress: slot.startS,
       })),
-      aiCmd: createEmptyVehicleCmd(false),
+      aiCmd: {} as Parameters<import("@pinkaphant/ecctrl/vehicle").EcctrlVehicleHandle["setMovement"]>[0],
       holdUntilMs: 0,
       joyL: { x: 0, y: 0 },
       quat: new THREE.Quaternion(),
@@ -387,34 +386,55 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos }: SpeedwayRefere
 }
 
 function SpeedwayTimingStrip() {
-  const lineRef = useRef<HTMLDivElement>(null);
+  const [hidden, setHidden] = useState(false);
+  const lineRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
     return effect(() => {
       if (!lineRef.current) return;
       lineRef.current.textContent =
-        `POS ${posSignal.value}/4 · LAP ${lapSignal.value} · TIME ${lapTimeSignal.value} · BEST ${bestLapSignal.value} · PEAK ${peakKmhSignal.value} · JUNK ${smashedSignal.value} · [LMB] SHOOT · [R] GRID RESET`;
+        `POS ${posSignal.value}/4 · LAP ${lapSignal.value} · ${lapTimeSignal.value} · BEST ${bestLapSignal.value} · PEAK ${peakKmhSignal.value} · JUNK ${smashedSignal.value}`;
     });
-  }, []);
+  }, [hidden]);
 
   return (
     <div
-      ref={lineRef}
       style={{
         position: "fixed",
         top: "max(12px, env(safe-area-inset-top))",
         left: "50%",
         transform: "translateX(-50%)",
+        maxWidth: "calc(100vw - 140px)",
         zIndex: 110,
-        padding: "5px 10px",
+        display: "flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "4px 8px",
         background: "rgba(9, 11, 15, 0.84)",
         border: "1px solid rgba(148, 163, 184, 0.28)",
+        borderRadius: 4,
         color: "#e2e8f0",
         font: "600 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace",
         fontVariantNumeric: "tabular-nums",
-        whiteSpace: "nowrap",
-        pointerEvents: "none",
+        overflow: "hidden",
       }}
-    />
+    >
+      {hidden ? null : <span ref={lineRef} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} />}
+      <button
+        type="button"
+        onClick={() => setHidden((h) => !h)}
+        style={{
+          padding: "1px 5px",
+          border: "1px solid rgba(148, 163, 184, 0.3)",
+          borderRadius: 3,
+          background: "transparent",
+          color: "#94a3b8",
+          font: "700 10px/1.2 ui-monospace, monospace",
+          cursor: "pointer",
+        }}
+      >
+        {hidden ? "RACE ▾" : "✕"}
+      </button>
+    </div>
   );
 }
 

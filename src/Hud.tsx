@@ -1,4 +1,4 @@
-import React, { useContext, useEffect, useMemo, useRef } from "react";
+import React, { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Container, Fullscreen, Text } from "@react-three/uikit";
 import { batch, signal } from "@preact/signals-core";
@@ -15,7 +15,7 @@ import {
     readPilotTelemetry,
     type PilotLiveTelemetry,
 } from "./ecs/index.ts";
-import { PlayContext, SkyTrait, ToolgunTrait } from "./playContext.ts";
+import { PlayContext, SkyTrait, ToolgunTrait, typingTarget } from "./playContext.ts";
 import { ECCTRL_EXCLUDE_RAY_USERDATA } from "./shatter.ts";
 
 export interface HudProps {
@@ -109,6 +109,7 @@ export function formatHudStrings(
  * digit widths never shift adjacent telemetry columns horizontally.
  */
 function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?: string }): React.JSX.Element {
+    const [hudHidden, setHudHidden] = useState(false);
     const scratch = useMemo(createHudScratch, []);
     const formatted = useMemo(createFormattedHudStrings, []);
     const smoothState = useRef({ speed: 0, rpm: 0, throttlePct: 0 });
@@ -137,7 +138,9 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
         [],
     );
 
-    useFrame((_, rawDelta) => {
+    const play = useContext(PlayContext);
+
+    const flushHudSignals = (rawDelta: number): void => {
         const dt = Math.min(Math.max(rawDelta, 0), 0.1);
         const live = readPilotTelemetry(world, scratch, actorId);
         damp(smoothState.current, "speed", live.speedKmh, 0.08, dt);
@@ -202,7 +205,47 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
             if (signals.barWidthSig.value !== nextBar) signals.barWidthSig.value = nextBar;
             if (signals.crosshairOpacitySig.value !== nextOpacity) signals.crosshairOpacitySig.value = nextOpacity;
         });
+    };
+
+    const flushRef = useRef(flushHudSignals);
+    flushRef.current = flushHudSignals;
+    const lastDeltaRef = useRef(1 / 60);
+
+    useEffect(() => {
+        const callbacks = play?.afterCameraRef?.current;
+        if (!callbacks) return;
+        const onPostStep = (): void => {
+            flushRef.current(lastDeltaRef.current);
+        };
+        callbacks.add(onPostStep);
+        return () => {
+            callbacks.delete(onPostStep);
+        };
+    }, [play?.afterCameraRef]);
+
+    useEffect(() => {
+        const onKey = (e: KeyboardEvent): void => {
+            if (e.code === "KeyH" && !e.repeat && !typingTarget()) {
+                setHudHidden((h) => !h);
+            }
+        };
+        const onToggleEvt = (): void => setHudHidden((h) => !h);
+        window.addEventListener("keydown", onKey);
+        window.addEventListener("kolmo:toggle-hud", onToggleEvt);
+        return () => {
+            window.removeEventListener("keydown", onKey);
+            window.removeEventListener("kolmo:toggle-hud", onToggleEvt);
+        };
+    }, []);
+
+    useFrame((_, rawDelta) => {
+        lastDeltaRef.current = rawDelta;
+        if (!play?.afterCameraRef?.current) {
+            flushRef.current(rawDelta);
+        }
     });
+
+    if (hudHidden) return <group name="Kolmo_UiKitHud" />;
 
     return (
         <group name="Kolmo_UiKitHud" userData={ECCTRL_EXCLUDE_RAY_USERDATA}>

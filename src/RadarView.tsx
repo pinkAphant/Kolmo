@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { type World } from "koota";
 import { kolmoWorld } from "./ecs/index.ts";
 import {
@@ -13,25 +13,42 @@ export interface RadarProps {
     readonly spec?: RadarSpec;
     readonly world?: World;
     readonly size?: number;
+    readonly defaultCollapsed?: boolean;
 }
 
-export function Radar({ spec, world = kolmoWorld, size = 152 }: RadarProps = {}): React.JSX.Element {
+function detectCompactMobileScreen(): boolean {
+    if (typeof window === "undefined") return false;
+    return window.innerWidth < 768 || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0 && window.innerHeight < 540);
+}
+
+export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }: RadarProps = {}): React.JSX.Element {
+    const [collapsed, setCollapsed] = useState<boolean>(() => defaultCollapsed ?? detectCompactMobileScreen());
+    const [compact, setCompact] = useState<boolean>(detectCompactMobileScreen);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const labelRef = useRef<HTMLDivElement | null>(null);
     const radar = useMemo(() => new KolmoRadar(spec), []);
+    const activeSize = compact ? Math.min(size, 96) : size;
+
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        const onResize = (): void => setCompact(detectCompactMobileScreen());
+        window.addEventListener("resize", onResize);
+        return () => window.removeEventListener("resize", onResize);
+    }, []);
 
     useEffect(() => {
         if (spec) radar.setSpec(spec);
     }, [radar, spec]);
 
     useEffect(() => {
+        if (collapsed) return;
         let frame = 0;
         const paint = (): void => {
             const canvas = canvasRef.current;
             const ctx = canvas?.getContext("2d");
             if (canvas && ctx) {
                 const dpr = Math.min(2, window.devicePixelRatio || 1);
-                const w = Math.round(size * dpr);
+                const w = Math.round(activeSize * dpr);
                 if (canvas.width !== w || canvas.height !== w) {
                     canvas.width = w;
                     canvas.height = w;
@@ -141,35 +158,86 @@ export function Radar({ spec, world = kolmoWorld, size = 152 }: RadarProps = {})
         };
         frame = window.requestAnimationFrame(paint);
         return () => window.cancelAnimationFrame(frame);
-    }, [radar, size, world]);
+    }, [radar, activeSize, world, collapsed]);
 
     return (
         <div
             style={{
                 position: "fixed",
-                right: 12,
-                bottom: 12,
-                zIndex: 10,
+                right: compact ? "auto" : "max(12px, env(safe-area-inset-right))",
+                left: compact ? "max(12px, env(safe-area-inset-left))" : "auto",
+                top: compact ? "calc(max(12px, env(safe-area-inset-top)) + 54px)" : "auto",
+                bottom: compact ? "auto" : "max(12px, env(safe-area-inset-bottom))",
+                zIndex: 125,
                 display: "flex",
                 flexDirection: "column",
-                alignItems: "center",
+                alignItems: compact ? "flex-start" : "center",
                 gap: 4,
-                pointerEvents: "none",
+                pointerEvents: "auto",
             }}
         >
-            <canvas ref={canvasRef} style={{ width: size, height: size, display: "block" }} />
-            <div
-                ref={labelRef}
-                style={{
-                    padding: "2px 7px",
-                    borderRadius: 2,
-                    border: "1px solid oklch(27% 0.010 265)",
-                    background: "oklch(16.5% 0.008 265 / 0.92)",
-                    color: "oklch(94% 0.008 85)",
-                    font: "600 10px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace",
-                    fontVariantNumeric: "tabular-nums",
-                }}
-            />
+            {collapsed ? (
+                <button
+                    type="button"
+                    onClick={() => setCollapsed(false)}
+                    style={{
+                        padding: "4px 8px",
+                        borderRadius: 4,
+                        border: "1px solid rgba(148, 163, 184, 0.35)",
+                        background: "rgba(10, 14, 20, 0.76)",
+                        color: "#38bdf8",
+                        font: "700 10px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace",
+                        letterSpacing: "0.05em",
+                        cursor: "pointer",
+                    }}
+                >
+                    MAP ▾
+                </button>
+            ) : (
+                <>
+                    <div style={{ position: "relative" }}>
+                        <canvas
+                            ref={canvasRef}
+                            onClick={() => setCollapsed(true)}
+                            title="Tap to minimize radar"
+                            style={{ width: activeSize, height: activeSize, display: "block", cursor: "pointer" }}
+                        />
+                        <button
+                            type="button"
+                            aria-label="Hide radar"
+                            onClick={() => setCollapsed(true)}
+                            style={{
+                                position: "absolute",
+                                top: 0,
+                                right: 0,
+                                width: 22,
+                                height: 22,
+                                borderRadius: "50%",
+                                border: "1px solid rgba(148, 163, 184, 0.35)",
+                                background: "rgba(10, 14, 20, 0.85)",
+                                color: "#cbd5e1",
+                                font: "700 10px/1 ui-monospace, monospace",
+                                cursor: "pointer",
+                            }}
+                        >
+                            ✕
+                        </button>
+                    </div>
+                    <div
+                        ref={labelRef}
+                        style={{
+                            padding: "2px 7px",
+                            borderRadius: 2,
+                            border: "1px solid oklch(27% 0.010 265)",
+                            background: "oklch(16.5% 0.008 265 / 0.92)",
+                            color: "oklch(94% 0.008 85)",
+                            font: "600 10px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace",
+                            fontVariantNumeric: "tabular-nums",
+                            pointerEvents: "none",
+                        }}
+                    />
+                </>
+            )}
         </div>
     );
 }

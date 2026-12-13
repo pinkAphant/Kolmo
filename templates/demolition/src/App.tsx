@@ -16,9 +16,9 @@ import {
   VehicleTrait,
   computeBundleLowestTireY,
   computeSurfaceSpawnPose,
-  createEmptyVehicleCmd,
   kolmoActions,
   kolmoWorld,
+  sampleRapierHeightfieldFromFn,
   type EcctrlHandle,
   type SurfaceSpawnPose,
 } from "@pinkaphant/kolmo";
@@ -36,26 +36,7 @@ import {
 } from "@pinkaphant/kolmo/cars";
 import { disposeKhrBundle, isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
 
-function sampleRapierHeightfield(
-  fn: (x: number, z: number) => number,
-  minX: number,
-  minZ: number,
-  sizeX: number,
-  sizeZ: number,
-  segments: number,
-): Float32Array {
-  const stride = segments + 1;
-  const out = new Float32Array(stride * stride);
-  for (let col = 0; col <= segments; col++) {
-    const x = minX + (col / segments) * sizeX;
-    for (let row = 0; row <= segments; row++) {
-      const z = minZ + (row / segments) * sizeZ;
-      out[col * stride + row] = fn(x, z);
-    }
-  }
-  return out;
-}
-import type { KhrVehicleJointsHandle } from "@khr3/core/vehicle";
+import type { KhrVehicleJointsHandle } from "@khr3/core/ecctrl";
 import type { EcctrlVehicleHandle, VehicleInput } from "@pinkaphant/ecctrl/vehicle";
 
 const ARENA_SIZE = 128;
@@ -218,7 +199,7 @@ function DerbyReferee({
         brake: false,
         boost: false,
       },
-      vehCmd: createEmptyVehicleCmd(false),
+      vehCmd: {} as Parameters<import("@pinkaphant/ecctrl/vehicle").EcctrlVehicleHandle["setMovement"]>[0],
       quat: new THREE.Quaternion(),
       fwd: new THREE.Vector3(),
       up: new THREE.Vector3(),
@@ -501,12 +482,13 @@ export default function App() {
   const actorRef = useRef<EcctrlHandle>(null);
   const telemetryRef = useRef<HTMLSpanElement>(null);
   const [boutId, setBoutId] = useState(0);
+  const [stripHidden, setStripHidden] = useState(false);
 
   const vehicleRefs = useRef<Array<EcctrlVehicleHandle | null>>(Array.from({ length: TOTAL_CARS }, () => null));
   const jointsRefs = useRef<Array<KhrVehicleJointsHandle | null>>(Array.from({ length: TOTAL_CARS }, () => null));
 
   const arena = useMemo(() => {
-    const heights = sampleRapierHeightfield(
+    const heights = sampleRapierHeightfieldFromFn(
       derbyBowlHeight,
       -ARENA_SIZE * 0.5,
       -ARENA_SIZE * 0.5,
@@ -612,41 +594,63 @@ export default function App() {
       <div
         style={{
           position: "fixed",
-          top: 12,
-          right: 12,
-          zIndex: 10,
+          top: "max(12px, env(safe-area-inset-top))",
+          left: "50%",
+          transform: "translateX(-50%)",
+          maxWidth: "calc(100vw - 140px)",
+          zIndex: 110,
           display: "flex",
           alignItems: "center",
-          gap: 8,
-          padding: "5px 9px",
-          borderRadius: 3,
+          gap: 6,
+          padding: "4px 8px",
+          borderRadius: 4,
           border: "1px solid oklch(27% 0.010 265)",
-          background: "oklch(16.5% 0.008 265)",
+          background: "oklch(16.5% 0.008 265 / 0.9)",
           color: "oklch(94% 0.008 85)",
           font: '600 11px/1.3 "IBM Plex Mono", ui-monospace, monospace',
           fontVariantNumeric: "tabular-nums",
+          whiteSpace: "nowrap",
         }}
       >
-        <span ref={telemetryRef} style={{ color: "oklch(80% 0.165 78)", minWidth: 340 }}>
-          {`PANELS 6/6 · KOs 0/${RIVAL_COUNT} · [E] EXIT/BOARD · [R] NEW BOUT`}
-        </span>
-        <span style={{ width: 1, height: 14, background: "oklch(27% 0.010 265)" }} />
+        {stripHidden ? null : (
+          <>
+            <span ref={telemetryRef} style={{ color: "oklch(80% 0.165 78)", overflow: "hidden", textOverflow: "ellipsis" }}>
+              {`PANELS 6/6 · KOs 0/${RIVAL_COUNT}`}
+            </span>
+            <button
+              type="button"
+              onClick={startNewBout}
+              style={{
+                minHeight: 24,
+                padding: "2px 7px",
+                borderRadius: 2,
+                border: "1px solid oklch(27% 0.010 265)",
+                background: "oklch(21% 0.009 265)",
+                color: "oklch(94% 0.008 85)",
+                font: '600 10px/1.2 "IBM Plex Mono", ui-monospace, monospace',
+                fontVariantNumeric: "tabular-nums",
+                cursor: "pointer",
+              }}
+            >
+              NEW BOUT
+            </button>
+          </>
+        )}
         <button
           type="button"
-          onClick={startNewBout}
+          onClick={() => setStripHidden((h) => !h)}
           style={{
-            minHeight: 28,
-            padding: "4px 9px",
+            minHeight: 24,
+            padding: "2px 6px",
             borderRadius: 2,
             border: "1px solid oklch(27% 0.010 265)",
-            background: "oklch(21% 0.009 265)",
-            color: "oklch(94% 0.008 85)",
-            font: '600 11px/1.2 "IBM Plex Mono", ui-monospace, monospace',
-            fontVariantNumeric: "tabular-nums",
+            background: "transparent",
+            color: "#94a3b8",
+            font: '700 10px/1.2 "IBM Plex Mono", ui-monospace, monospace',
             cursor: "pointer",
           }}
         >
-          NEW BOUT
+          {stripHidden ? "BOUT ▾" : "✕"}
         </button>
       </div>
 

@@ -10,19 +10,21 @@ import {
     applyDoorDetentState,
     closedTargetForLimits,
     computeDoorSlamTorqueImpulse,
-    deformMeshPositionsDyadic,
     isJointOpen,
     isLiveRapierBody,
     openTargetForLimits,
-    ratchetVehicleImpact,
-    refitBarycentricDecals,
     type DoorDetentState,
     type JointRuntime,
     type KhrAssetBundle,
-    type VehicleDamageWords,
 } from "@khr3/core";
 import { useKhrGlb } from "@khr3/core/react";
-import { KhrVehicle, type KhrVehicleJointsHandle } from "@khr3/core/vehicle";
+import { KhrVehicle, type KhrVehicleJointsHandle } from "@khr3/core/ecctrl";
+import {
+    deformMeshPositionsDyadic,
+    ratchetVehicleImpact,
+    refitBarycentricDecals,
+    type VehicleDamageWords,
+} from "./vehicleDamage.ts";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import {
     DamageDirty,
@@ -42,9 +44,6 @@ import {
 } from "./playContext.ts";
 
 const _hlBox = new THREE.Box3();
-const _hlMeshBox = new THREE.Box3();
-const _hlWorldPos = new THREE.Vector3();
-const _hlInvRoot = new THREE.Matrix4();
 const _cfLocalVec = new THREE.Vector3();
 const _cfDirVec = new THREE.Vector3();
 const _cfInvQuat = new THREE.Quaternion();
@@ -408,47 +407,23 @@ export function ensureVehicleHeadlights(bundle: KhrAssetBundle): THREE.SpotLight
         return existing;
     }
 
-    _hlInvRoot.copy(bundle.scene.matrixWorld).invert();
-    let leftPos: THREE.Vector3 | null = null;
-    let rightPos: THREE.Vector3 | null = null;
-    _hlBox.makeEmpty();
+    const socketL = bundle.socketPoses?.Socket_Headlight_L?.position ?? bundle.sockets?.Socket_Headlight_L;
+    const socketR = bundle.socketPoses?.Socket_Headlight_R?.position ?? bundle.sockets?.Socket_Headlight_R;
 
-    bundle.scene.traverse((node) => {
-        const low = node.name.toLowerCase();
-        if (
-            !leftPos &&
-            (low === "headlight_l" || low === "hl_beam_l" || low === "hl_beam_fl" || low === "hl_l" || low === "lamp_fl")
-        ) {
-            node.getWorldPosition(_hlWorldPos).applyMatrix4(_hlInvRoot);
-            leftPos = _hlWorldPos.clone();
-        } else if (
-            !rightPos &&
-            (low === "headlight_r" || low === "hl_beam_r" || low === "hl_beam_fr" || low === "hl_r" || low === "lamp_fr")
-        ) {
-            node.getWorldPosition(_hlWorldPos).applyMatrix4(_hlInvRoot);
-            rightPos = _hlWorldPos.clone();
+    let posL: THREE.Vector3 | null = socketL ? new THREE.Vector3(socketL[0], socketL[1], socketL[2]) : null;
+    let posR: THREE.Vector3 | null = socketR ? new THREE.Vector3(socketR[0], socketR[1], socketR[2]) : null;
+
+    if (!posL || !posR) {
+        _hlBox.setFromObject(bundle.scene);
+        if (_hlBox.isEmpty() || !Number.isFinite(_hlBox.min.x) || !Number.isFinite(_hlBox.max.z)) {
+            return [];
         }
-        if ((node as THREE.Mesh).isMesh) {
-            const mesh = node as THREE.Mesh;
-            if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-            if (mesh.geometry.boundingBox) {
-                _hlMeshBox.copy(mesh.geometry.boundingBox).applyMatrix4(mesh.matrixWorld).applyMatrix4(_hlInvRoot);
-                _hlBox.union(_hlMeshBox);
-            }
-        }
-    });
-
-    const minX = Number.isFinite(_hlBox.min.x) ? _hlBox.min.x : -0.88;
-    const maxX = Number.isFinite(_hlBox.max.x) ? _hlBox.max.x : 0.88;
-    const minY = Number.isFinite(_hlBox.min.y) ? _hlBox.min.y : -0.32;
-    const maxY = Number.isFinite(_hlBox.max.y) ? _hlBox.max.y : 1.12;
-    const maxZ = Number.isFinite(_hlBox.max.z) ? _hlBox.max.z : 2.15;
-    const hw = Math.max(0.45, (maxX - minX) * 0.5);
-    const hh = minY + (maxY - minY) * 0.5;
-    const hl = maxZ - 0.02;
-
-    const posL = leftPos ?? new THREE.Vector3(hw * 0.7, hh, hl);
-    const posR = rightPos ?? new THREE.Vector3(-hw * 0.7, hh, hl);
+        const hw = Math.max(0.45, (_hlBox.max.x - _hlBox.min.x) * 0.5);
+        const hh = _hlBox.min.y + (_hlBox.max.y - _hlBox.min.y) * 0.5;
+        const hl = _hlBox.max.z - 0.02;
+        posL = posL ?? new THREE.Vector3(hw * 0.7, hh, hl);
+        posR = posR ?? new THREE.Vector3(-hw * 0.7, hh, hl);
+    }
 
     const makeLamp = (name: string, pos: THREE.Vector3): THREE.SpotLight => {
         const spot = new THREE.SpotLight(0xfff6e5, 520, 68, 0.58, 0.28, 1.35);
@@ -527,6 +502,7 @@ function MountedVehicle({
     damageGraceS = VEHICLE_SPAWN_DAMAGE_GRACE_S,
 }: Omit<VehicleProps, "src" | "bundle"> & { readonly bundle: KhrAssetBundle }): React.JSX.Element {
     const world = useWorld();
+    const play = usePlay();
     const { world: rapierWorld } = useRapier();
     const lights = useMemo(() => {
         preserveNearestTextures(bundle.scene, false);
@@ -635,7 +611,9 @@ function MountedVehicle({
     );
 
     useFrame(() => {
-        flushDirtyVehicleDamage(world);
+        if (!play.postStepCameraRig) {
+            flushDirtyVehicleDamage(world);
+        }
 
         const j = jointsRef.current;
         const v = vehicleRef.current;

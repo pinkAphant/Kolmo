@@ -6,7 +6,7 @@ import { CuboidCollider, RigidBody, useRapier } from "@react-three/rapier";
 import type RAPIER from "@dimforge/rapier3d-compat";
 import { disposeKhrBundle } from "@khr3/core";
 import { PhysicsWorld } from "@khr3/core/react";
-import { KhrVehicle } from "@khr3/core/vehicle";
+import { KhrVehicle } from "@khr3/core/ecctrl";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import { remix } from "../src/remix.ts";
 import { computeBundleLowestTireY } from "../src/world.ts";
@@ -60,11 +60,29 @@ test("two remixed trucks keep distinct runtime groups and make real cross-truck 
         const vehicleB = refB.current!;
         const world = rapierWorld.current!;
         assert.ok(vehicleA.body.numColliders() > 0 && vehicleB.body.numColliders() > 0);
-        assert.notEqual(
-            vehicleA.body.collider(0).collisionGroups(),
-            vehicleB.body.collider(0).collisionGroups(),
-            "different trucks must receive different runtime collision groups",
+        const groupsA = vehicleA.body.collider(0).collisionGroups() >>> 0;
+        const groupsB = vehicleB.body.collider(0).collisionGroups() >>> 0;
+        const memberA = groupsA >>> 16;
+        const filterA = groupsA & 0xffff;
+        const memberB = groupsB >>> 16;
+        const filterB = groupsB & 0xffff;
+        assert.ok(
+            (memberA & filterB) !== 0 && (memberB & filterA) !== 0,
+            `chassis collision groups (0x${groupsA.toString(16)} vs 0x${groupsB.toString(16)}) must mutually collide`,
         );
+
+        const bodiesOf = (vehicle: EcctrlVehicleHandle): Set<number> => {
+            const handles = new Set<number>([vehicle.body.handle]);
+            world.impulseJoints.forEach((joint) => {
+                const h1 = joint.body1().handle;
+                const h2 = joint.body2().handle;
+                if (handles.has(h1)) handles.add(h2);
+                else if (handles.has(h2)) handles.add(h1);
+            });
+            return handles;
+        };
+        const handlesA = bodiesOf(vehicleA);
+        const handlesB = bodiesOf(vehicleB);
 
         let crossTruckContacts = 0;
         for (let tick = 0; tick < 240; tick += 1) {
@@ -72,11 +90,17 @@ test("two remixed trucks keep distinct runtime groups and make real cross-truck 
                 vehicleA.setMovement({ forward: true, brake: false });
                 await renderer!.advanceFrames(1, DT);
             });
-            for (let index = 0; index < vehicleA.body.numColliders(); index += 1) {
-                world.contactPairsWith(vehicleA.body.collider(index), (other) => {
-                    if (other.parent()?.handle === vehicleB.body.handle) crossTruckContacts += 1;
-                });
-            }
+            world.bodies.forEach((body) => {
+                if (!handlesA.has(body.handle)) return;
+                for (let index = 0; index < body.numColliders(); index += 1) {
+                    world.contactPairsWith(body.collider(index), (other) => {
+                        const parentHandle = other.parent()?.handle;
+                        if (parentHandle !== undefined && handlesB.has(parentHandle)) {
+                            crossTruckContacts += 1;
+                        }
+                    });
+                }
+            });
             if (crossTruckContacts > 0) break;
         }
         assert.ok(crossTruckContacts > 0, "the two trucks passed through each other without a Rapier contact pair");

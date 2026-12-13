@@ -1,13 +1,13 @@
-# `@pinkaphant/kolmo` (`0.25.1`)
+# `@pinkaphant/kolmo` (`0.26.0`)
 
 **Live Hub (all 6 playable templates + KHR workbenches, mobile + desktop):** https://kolmo.optimuspi.workers.dev/
 
 `[1, 1, 1]` SI Koota ECS pilot/vehicle 3D physics game engine, frame-1 zero-GLB procedural cars & 6DOF spacecraft (`<Vehicle defaultPiloted />`), built-in `@pinkaphant/ecctrl/input` multi-touch mobile controls (`touchControls="auto"`), drag-and-drop `.glb` auto-rigger (`dropSpawn`), 10-identical-cars frozen-mesh Ecctrl curve race, 1-tag `<SuikaCannon />` + `<BreakableJunk buoyant />`, 20-byte dyadic vehicle damage, BVH barycentric decals, 2-stage Voronoi glass fracture, `[Tab]` `<ToolgunStudio>` Asset Gate, live `@khr3/assets` R2 vault client, 6 `npx` game templates, `@react-three/uikit` + `@preact/signals-core` HUD, W3C WebMCP + MCP App Studio, and Khronos glTF 2.0 replay.
 
-## Architecture: One Engine, Pure KHR Makers
+## Architecture: One Engine, 8 Headless `[1, 1, 1]` SI CAD Compilers
 
-- **Specialist KHR Makers** (`threejs-khr-world`, `garage`, `marina`, `flight`, `house`, `body`, `melee`, `armory`) each author pure `[1, 1, 1]` SI `KHR_physics_rigid_bodies` `.glb` assets (terrain/planets/roads, vehicles, watercraft, aircraft, C12 buildings, avatars, blades, firearms).
-- **`@pinkaphant/kolmo` is the game engine** that plays all of them together under one flat PMNDRS runtime (`R3F` + `Rapier` `<Physics timeStep="vary">` + `@pinkaphant/ecctrl` + `koota` flat SoA + `zustand` + `@preact/signals-core` -> `@react-three/uikit` 1.x).
+- **8 Headless `[1, 1, 1]` SI Domain Compilers** (`./cars`, `./aircraft`, `./watercraft`, `./buildings`, `./firearms`, `./blades`, `./people`, `./screens`, built on `./cad`) each author pure `[1, 1, 1]` SI `KHR_physics_rigid_bodies` `.glb` assets and synchronous `KhrAssetBundle`s in Node, CLI, WebMCP, and the browser with zero React/DOM/Rapier imports.
+- **`@pinkaphant/kolmo` is the game engine** that plays all of them together under one flat PMNDRS runtime (`R3F` + `Rapier` `<Physics paused timeStep="vary">` + `@pinkaphant/ecctrl@2.0.4-beta.19` + `@khr3/core@^0.4.1` + `koota` flat SoA + `zustand` + `@preact/signals-core` -> `@react-three/uikit` 1.x).
 
 ## Idiomatic PMNDRS Frame Loop (`useRef` = C Pointer in `useFrame`)
 
@@ -110,14 +110,15 @@ export function SpaceSuikaGame() {
 
 ## Modules
 
-- `@pinkaphant/kolmo` — `<Game>`, `<TouchControls>`, `<Actor>`, `<Vehicle defaultPiloted />`, `<Prop>`, `<BreakableJunk buoyant />`, `<SuikaCannon>`, `<SuikaBody>`, `useKolmogorovCarBundle`, `useKolmogorovSpacecraftBundle`, `useClonedKhrBundle`, `usePlay`, `usePlayBuoyancy`, `compileKolmogorovCarBundle`, `compileKolmogorovSpacecraftBundle`, `TEN_IDENTICAL_TUNE_BYTES`, `mutateTuneLineupAroundWinner`, `<Terrain>`, `<RoadRibbon>`, `<Settlement>`, `<C12HingedDoorLeaf>`, `<C12SinglePiece>`, `<Water>`, `<Toolgun>`, `<Hud actorId />`, `<Radar>`, `ECCTRL_EXCLUDE_RAY_USERDATA`, `shatterGeometryIntoOctants`, `cloneDeformableVehicleGeometries`, `deformVehicleSceneAndRefitDecals`, `flushDirtyVehicleDamage`.
-- `@pinkaphant/kolmo/ecs` — `ActorSessionTrait`, `commitActorSession`, `findActorById`, `readPilotTelemetry` (pose + velocity + telemetry), `kolmoActions` (`boardVehicle`, `exitVehicle`, `flipVehicleUpright`, `resetVehicle`, `toggleAssemblyJoints`), 20-byte `VehicleDamageTrait` + `DamageDirty` + `dirtyVehicleDamageQuery`, `PersistentPartTrait`, `usePilotDriver`, `usePilotSession`.
+- `@pinkaphant/kolmo` — `<Game>`, `<TouchControls>`, `<Actor>`, `<Vehicle defaultPiloted />`, `<Prop>`, `<BreakableJunk buoyant />`, `<Firearm>`, `<DiegeticScreen>`, `<SuikaCannon>`, `<SuikaBody>`, `useKolmogorovCarBundle`, `useKolmogorovPersonBundle`, `useKolmogorovSpacecraftBundle`, `useClonedKhrBundle`, `usePlay`, `usePlayBuoyancy`, `compileKolmogorovCarBundle`, `compilePersonBundle`, `compileScreenBundle`, `compileKolmogorovSpacecraftBundle`, `TEN_IDENTICAL_TUNE_BYTES`, `mutateTuneLineupAroundWinner`, `<Terrain>`, `<RoadRibbon>`, `<Settlement>`, `<C12HingedDoorLeaf>`, `<C12SinglePiece>`, `<Water>`, `<Toolgun>`, `<Hud actorId />`, `<Radar>`, `ECCTRL_EXCLUDE_RAY_USERDATA`, `shatterGeometryIntoOctants`, `cloneDeformableVehicleGeometries`, `deformVehicleSceneAndRefitDecals`, `flushDirtyVehicleDamage`.
+- `@pinkaphant/kolmo/ecs` — `ActorSessionTrait`, `commitActorSession`, `findActorById`, `readPilotTelemetry` (pose + velocity + telemetry), `kolmoActions` (`boardVehicle`, `exitVehicle`, `flipVehicleUpright`, `resetVehicle`, `toggleAssemblyJoints`), 20-byte `VehicleDamageTrait` + `DamageDirty` + `dirtyVehicleDamageQuery`, `PersistentPartTrait`, `syncPostStepWorldKinematics`, `syncPostStepRigPose`, `usePilotDriver`, `usePilotSession`.
+- `@pinkaphant/kolmo/cars`, `/aircraft`, `/watercraft`, `/buildings`, `/firearms`, `/blades`, `/people`, `/screens`, `/cad` — 8 headless `[1, 1, 1]` SI `KHR_physics_rigid_bodies` domain compilers (`compileKolmogorovCarBundle`, `compileAircraftBundle`, `compileVesselBundle`, `compileBuildingBundle`, `compileArmoryWeaponBundle`, `compileMeleeBundle`, `compilePersonBundle`, `fitWardrobeToPersonBundle`, `autoRigCharacterBundle`, `compileScreenBundle`, `stampScreenApertureSocket`).
 - `@pinkaphant/kolmo/decals` — `DecalRingMesh`, `getOrAttachDecalRingMesh`, `KolmoDecalPool`, `createKolmoImpactDecalTexture`.
 - `@pinkaphant/kolmo/shatter` — `applyLaminatedGlassShader`, `stampLaminatedGlassCrack`, `fractureGlassPaneVoronoi`, `GlassShardPool`, `shatterGeometryIntoOctants`, `splitGlbSheetToBundles`, `decimateClusterMesh`.
-- `@pinkaphant/kolmo/gate` — `[1, 1, 1]` SI Asset Gate (`bakeGateAssetGlb`, `loadRawGatePreview`).
+- `@pinkaphant/kolmo/gate` — `[1, 1, 1]` SI Asset Gate (`bakeGateAssetGlb` with static character auto-rigging, `loadRawGatePreview`).
 - `@pinkaphant/kolmo/vault` — Live `@khr3/assets` R2 vault client (`createAssetVault`, `loadVaultGlbBundle`, `vaultAssetUrl`).
 - `@pinkaphant/kolmo/suika` — `<SuikaCannon>`, `<SuikaBody>`, `SuikaMergeArbiter`, `DEFAULT_SUIKA_TIERS`, `buildSuikaPolyhedronData`.
-- `@pinkaphant/kolmo/cars`, `/water`, `/water/react`, `/mcp`, `/mcp-server`, `/replay`, `/radar`, `/world`, `/autorig`, `/vite`.
+- `@pinkaphant/kolmo/water`, `/water/react`, `/mcp`, `/mcp-server`, `/replay`, `/remix`, `/authoring`, `/radar`, `/world`, `/autorig`, `/vite`.
 
 ## Development & Single-Repo Publishing
 

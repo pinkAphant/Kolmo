@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { exportKhrGlb, loadKhrGlb, type EcctrlWheelTag, type KhrExportNodeSpec } from '@khr3/core';
-import { solveWheelLoads } from '@khr3/core/vehicle';
+import { solveWheelLoads } from '@khr3/core/ecctrl';
 import type { CarConfigType } from '@pinkaphant/ecctrl/vehicle';
 import type {
   CustomShapePartSpec,

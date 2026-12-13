@@ -1,324 +1,252 @@
-import { useCallback, useEffect, useRef } from "react";
-import * as THREE from "three";
-import { useRapier } from "@react-three/rapier";
-import { type Entity } from "koota";
-import { useWorld } from "koota/react";
-import type { EcctrlHandle } from "@pinkaphant/ecctrl";
-import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
+import { useCallback, useEffect, useMemo, useRef, type RefObject } from "react";
+import type * as THREE from "three";
+import type { Entity } from "koota";
 import type { KhrAssetBundle } from "@khr3/core";
 import type { KhrAssemblyHandle } from "@khr3/core/react";
-import type { KhrVehicleJointsHandle } from "@khr3/core/vehicle";
+import type { KhrVehicleJointsHandle } from "@khr3/core/ecctrl";
+import type { EcctrlHandle } from "@pinkaphant/ecctrl";
+import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
+import { resolveVehicleSockets } from "./actions.ts";
 import {
     ActorSessionTrait,
     ActorTrait,
     AssemblyTrait,
-    PilotLink,
     Ref,
     TransformTrait,
     VehicleDamageTrait,
     VehicleTelemetryTrait,
     VehicleTrait,
     VelocityTrait,
-    ensureWorldSession,
+    useWorld,
 } from "./traits.ts";
-import { kolmoActions, pilotOf, resolveVehicleSockets } from "./actions.ts";
 
-export type EntityRefHandle<T> = React.RefObject<Entity | null> & {
-    readonly attachRef: (obj: T | null) => (() => void) | void;
-};
+export interface EntityRefHandle<T> {
+    readonly current: Entity | null;
+    readonly attachRef: (handle: T | null) => (() => void) | void;
+}
+
+export interface VehicleEntityRefHandle extends EntityRefHandle<EcctrlVehicleHandle> {
+    readonly attachJointsRef: (handle: KhrVehicleJointsHandle | null) => (() => void) | void;
+}
 
 export interface UseActorEntityOptions {
     readonly id?: string;
-    readonly ecctrlRef: React.RefObject<EcctrlHandle | null>;
+    readonly ecctrlRef: RefObject<EcctrlHandle | null>;
 }
 
-/**
- * Registers a `@pinkaphant/ecctrl` `<Ecctrl>` handle as a Koota `ActorTrait` entity
- * using React 19 ref callback cleanups (`entity.add(Ref(obj))` / `entity.remove(Ref)`).
- */
-export function useActorEntity({
-    id = "pilot",
-    ecctrlRef,
-}: UseActorEntityOptions): EntityRefHandle<EcctrlHandle> {
+export function useActorEntity({ id = "actor", ecctrlRef }: UseActorEntityOptions): EntityRefHandle<EcctrlHandle> {
     const world = useWorld();
-    const { world: rapierWorld } = useRapier();
-    const rapierRef = useRef(rapierWorld);
-    rapierRef.current = rapierWorld;
-    const entityRef = useRef<Entity | null>(null);
-    const pendingHandleRef = useRef<EcctrlHandle | null>(null);
+    const entRef = useRef<Entity | null>(null);
 
     useEffect(() => {
-        ensureWorldSession(world);
-        const initialHandle = pendingHandleRef.current ?? ecctrlRef.current;
         const ent = world.spawn(
-            ActorTrait({ id, handle: initialHandle }),
+            ActorTrait({ id, handle: ecctrlRef.current }),
             ActorSessionTrait,
             TransformTrait,
             VelocityTrait,
         );
-        if (initialHandle && ent.isAlive()) {
-            ent.add(Ref(initialHandle));
-        }
-        entityRef.current = ent;
+        entRef.current = ent;
         return () => {
-            entityRef.current = null;
-            if (ent.isAlive()) {
-                if (ent.targetFor(PilotLink)) {
-                    kolmoActions(world).exitVehicle(rapierRef.current, ent);
-                }
-                ent.destroy();
-            }
+            if (entRef.current === ent) entRef.current = null;
+            if (ent.isAlive()) ent.destroy();
         };
     }, [world, id, ecctrlRef]);
 
-    const attachRef = useCallback(
-        (obj: EcctrlHandle | null) => {
-            pendingHandleRef.current = obj;
-            if (!obj) return;
-            const entity = entityRef.current;
-            if (entity && entity.isAlive()) {
-                entity.add(Ref(obj));
-                const cur = entity.get(ActorTrait);
-                if (cur) entity.set(ActorTrait, { ...cur, handle: obj });
-            }
+    const attachRef = useCallback((handle: EcctrlHandle | null) => {
+        const ent = entRef.current;
+        if (!ent || !ent.isAlive()) return;
+        const data = ent.get(ActorTrait);
+        if (data) data.handle = handle;
+        if (handle) {
+            if (ent.has(Ref)) ent.set(Ref, handle);
+            else ent.add(Ref(handle));
             return () => {
-                if (pendingHandleRef.current === obj) pendingHandleRef.current = null;
-                const live = entityRef.current;
-                if (!live || !live.isAlive()) return;
-                live.remove(Ref);
-                const c = live.get(ActorTrait);
-                if (c && c.handle === obj) live.set(ActorTrait, { ...c, handle: null });
+                if (!ent.isAlive()) return;
+                const d = ent.get(ActorTrait);
+                if (d && d.handle === handle) d.handle = null;
+                if (ent.has(Ref)) ent.remove(Ref);
             };
-        },
-        [],
-    );
+        }
+        return undefined;
+    }, []);
 
-    return Object.assign(entityRef, { attachRef });
+    return useMemo(
+        () => ({
+            get current() {
+                return entRef.current;
+            },
+            attachRef,
+        }),
+        [attachRef],
+    );
 }
 
 export interface UseVehicleEntityOptions {
     readonly id: string;
-    readonly label?: string;
+    readonly label: string;
     readonly bundle: KhrAssetBundle;
-    readonly vehicleRef: React.RefObject<EcctrlVehicleHandle | null>;
-    readonly jointsRef?: React.RefObject<KhrVehicleJointsHandle | null>;
-    readonly lights?: readonly THREE.Light[];
+    readonly vehicleRef: RefObject<EcctrlVehicleHandle | null>;
+    readonly jointsRef: RefObject<KhrVehicleJointsHandle | null>;
+    readonly lights?: readonly THREE.SpotLight[];
     readonly headlightsOn?: boolean;
     readonly defaultPiloted?: boolean;
-    readonly seatOffset?: readonly [number, number, number];
-    readonly exitOffset?: readonly [number, number, number];
     readonly enterRadius?: number;
 }
 
-export type VehicleEntityRefHandle = EntityRefHandle<EcctrlVehicleHandle> & {
-    readonly attachJointsRef: (joints: KhrVehicleJointsHandle | null) => (() => void) | void;
-};
-
-/**
- * Registers a `@khr3/core/vehicle` `<KhrVehicle>` handle as a boardable Koota `VehicleTrait` entity
- * using React 19 ref callback cleanups (zero per-frame handle pollers).
- */
 export function useVehicleEntity({
     id,
     label,
     bundle,
     vehicleRef,
     jointsRef,
-    lights,
+    lights = [],
     headlightsOn = true,
     defaultPiloted = false,
-    seatOffset: explicitSeatOffset,
-    exitOffset: explicitExitOffset,
     enterRadius = 3.8,
 }: UseVehicleEntityOptions): VehicleEntityRefHandle {
     const world = useWorld();
-    const { world: rapierWorld } = useRapier();
-    const rapierRef = useRef(rapierWorld);
-    rapierRef.current = rapierWorld;
-    const entityRef = useRef<Entity | null>(null);
-    const pendingVehRef = useRef<EcctrlVehicleHandle | null>(null);
-    const pendingJointsRef = useRef<KhrVehicleJointsHandle | null>(null);
-
-    const sx = explicitSeatOffset?.[0];
-    const sy = explicitSeatOffset?.[1];
-    const sz = explicitSeatOffset?.[2];
-    const ex = explicitExitOffset?.[0];
-    const ey = explicitExitOffset?.[1];
-    const ez = explicitExitOffset?.[2];
+    const entRef = useRef<Entity | null>(null);
+    const sockets = useMemo(() => resolveVehicleSockets(bundle), [bundle]);
 
     useEffect(() => {
-        ensureWorldSession(world);
-        const sockets = resolveVehicleSockets(bundle);
-        const seatOffset: [number, number, number] =
-            sx !== undefined && sy !== undefined && sz !== undefined
-                ? [sx, sy, sz]
-                : sockets.seatOffset;
-        const exitOffset: [number, number, number] =
-            ex !== undefined && ey !== undefined && ez !== undefined
-                ? [ex, ey, ez]
-                : sockets.exitOffset;
-        const ownedLights = lights ? Array.from(lights) : [];
-        for (let i = 0; i < ownedLights.length; i++) {
-            ownedLights[i]!.visible = headlightsOn;
+        for (let i = 0; i < lights.length; i++) {
+            lights[i]!.visible = headlightsOn;
         }
-        const initialHandle = pendingVehRef.current ?? vehicleRef.current;
-        const initialJoints = pendingJointsRef.current ?? jointsRef?.current ?? null;
         const ent = world.spawn(
             VehicleTrait({
                 id,
-                label: label ?? id,
-                handle: initialHandle,
-                jointsHandle: initialJoints,
-                seatOffset,
-                exitOffset,
+                label,
+                handle: vehicleRef.current,
+                jointsHandle: jointsRef.current,
+                seatOffset: sockets.seatOffset,
+                exitOffset: sockets.exitOffset,
                 isFlight: sockets.isFlight,
                 enterRadius,
-                lights: ownedLights,
+                lights,
                 headlightsOn,
                 defaultPiloted,
                 autoBoarded: false,
+                activeDoorJointName: null,
             }),
             TransformTrait,
             VelocityTrait,
             VehicleTelemetryTrait,
             VehicleDamageTrait,
         );
-        if (initialHandle && ent.isAlive()) {
-            ent.add(Ref(initialHandle));
-        }
-        entityRef.current = ent;
+        entRef.current = ent;
         return () => {
-            entityRef.current = null;
-            if (ent.isAlive()) {
-                const actorEnt = pilotOf(world, ent);
-                if (actorEnt) kolmoActions(world).exitVehicle(rapierRef.current, actorEnt);
-                ent.destroy();
-            }
+            if (entRef.current === ent) entRef.current = null;
+            if (ent.isAlive()) ent.destroy();
         };
-    }, [world, id, label, bundle, vehicleRef, jointsRef, lights, headlightsOn, defaultPiloted, enterRadius, sx, sy, sz, ex, ey, ez]);
+    }, [world, id, label, sockets, vehicleRef, jointsRef, lights, headlightsOn, defaultPiloted, enterRadius]);
 
-    const attachRef = useCallback(
-        (obj: EcctrlVehicleHandle | null) => {
-            pendingVehRef.current = obj;
-            if (!obj) return;
-            const entity = entityRef.current;
-            if (entity && entity.isAlive()) {
-                entity.add(Ref(obj));
-                const cur = entity.get(VehicleTrait);
-                if (cur) entity.set(VehicleTrait, { ...cur, handle: obj });
-            }
+    const attachRef = useCallback((handle: EcctrlVehicleHandle | null) => {
+        const ent = entRef.current;
+        if (!ent || !ent.isAlive()) return;
+        const data = ent.get(VehicleTrait);
+        if (data) data.handle = handle;
+        if (handle) {
+            if (ent.has(Ref)) ent.set(Ref, handle);
+            else ent.add(Ref(handle));
             return () => {
-                if (pendingVehRef.current === obj) pendingVehRef.current = null;
-                const live = entityRef.current;
-                if (!live || !live.isAlive()) return;
-                live.remove(Ref);
-                const c = live.get(VehicleTrait);
-                if (c && c.handle === obj) live.set(VehicleTrait, { ...c, handle: null });
+                if (!ent.isAlive()) return;
+                const d = ent.get(VehicleTrait);
+                if (d && d.handle === handle) d.handle = null;
+                if (ent.has(Ref)) ent.remove(Ref);
             };
-        },
-        [],
-    );
+        }
+        return undefined;
+    }, []);
 
-    const attachJointsRef = useCallback(
-        (joints: KhrVehicleJointsHandle | null) => {
-            pendingJointsRef.current = joints;
-            if (!joints) return;
-            const entity = entityRef.current;
-            if (entity && entity.isAlive()) {
-                const cur = entity.get(VehicleTrait);
-                if (cur) entity.set(VehicleTrait, { ...cur, jointsHandle: joints });
-            }
+    const attachJointsRef = useCallback((handle: KhrVehicleJointsHandle | null) => {
+        const ent = entRef.current;
+        if (!ent || !ent.isAlive()) return;
+        const data = ent.get(VehicleTrait);
+        if (data) data.jointsHandle = handle;
+        if (handle) {
             return () => {
-                if (pendingJointsRef.current === joints) pendingJointsRef.current = null;
-                const live = entityRef.current;
-                if (!live || !live.isAlive()) return;
-                const c = live.get(VehicleTrait);
-                if (c && c.jointsHandle === joints) live.set(VehicleTrait, { ...c, jointsHandle: null });
+                if (!ent.isAlive()) return;
+                const d = ent.get(VehicleTrait);
+                if (d && d.jointsHandle === handle) d.jointsHandle = null;
             };
-        },
-        [],
-    );
+        }
+        return undefined;
+    }, []);
 
-    return Object.assign(entityRef, { attachRef, attachJointsRef });
+    return useMemo(
+        () => ({
+            get current() {
+                return entRef.current;
+            },
+            attachRef,
+            attachJointsRef,
+        }),
+        [attachRef, attachJointsRef],
+    );
 }
 
 export interface UseAssemblyEntityOptions {
     readonly id: string;
-    readonly bundle?: KhrAssetBundle | null;
-    readonly rootBodyName?: string;
-    readonly assemblyRef: React.RefObject<KhrAssemblyHandle | null>;
+    readonly bundle: KhrAssetBundle;
+    readonly rootBodyName: string;
+    readonly assemblyRef: RefObject<KhrAssemblyHandle | null>;
     readonly fixed?: boolean;
     readonly position?: readonly [number, number, number];
 }
 
-/**
- * Registers a `@khr3/core` `<KhrAssembly>` handle as a Koota `AssemblyTrait` entity
- * using React 19 ref callback cleanups (zero per-frame handle pollers).
- */
 export function useAssemblyEntity({
     id,
-    bundle,
     rootBodyName,
     assemblyRef,
     fixed = false,
-    position,
+    position = [0, 0, 0],
 }: UseAssemblyEntityOptions): EntityRefHandle<KhrAssemblyHandle> {
     const world = useWorld();
-    const entityRef = useRef<Entity | null>(null);
-    const pendingAsmRef = useRef<KhrAssemblyHandle | null>(null);
-    const resolvedRootName =
-        rootBodyName ??
-        bundle?.bodies.find((b) => b.joint === null)?.nodeName ??
-        bundle?.bodies[0]?.nodeName ??
-        "body";
-    const px = position?.[0] ?? 0;
-    const py = position?.[1] ?? 0;
-    const pz = position?.[2] ?? 0;
+    const entRef = useRef<Entity | null>(null);
 
     useEffect(() => {
-        ensureWorldSession(world);
-        const initialHandle = pendingAsmRef.current ?? assemblyRef.current;
         const ent = world.spawn(
             AssemblyTrait({
                 id,
-                rootBodyName: resolvedRootName,
-                handle: initialHandle,
+                rootBodyName,
+                handle: assemblyRef.current,
                 fixed,
             }),
-            TransformTrait({ x: px, y: py, z: pz, qx: 0, qy: 0, qz: 0, qw: 1 }),
+            TransformTrait({ x: position[0], y: position[1], z: position[2], qx: 0, qy: 0, qz: 0, qw: 1 }),
             VelocityTrait,
         );
-        if (initialHandle && ent.isAlive()) {
-            ent.add(Ref(initialHandle));
-        }
-        entityRef.current = ent;
+        entRef.current = ent;
         return () => {
-            entityRef.current = null;
+            if (entRef.current === ent) entRef.current = null;
             if (ent.isAlive()) ent.destroy();
         };
-    }, [world, id, resolvedRootName, assemblyRef, fixed, px, py, pz]);
+    }, [world, id, rootBodyName, assemblyRef, fixed, position[0], position[1], position[2]]);
 
-    const attachRef = useCallback(
-        (obj: KhrAssemblyHandle | null) => {
-            pendingAsmRef.current = obj;
-            if (!obj) return;
-            const entity = entityRef.current;
-            if (entity && entity.isAlive()) {
-                entity.add(Ref(obj));
-                const cur = entity.get(AssemblyTrait);
-                if (cur) entity.set(AssemblyTrait, { ...cur, handle: obj });
-            }
+    const attachRef = useCallback((handle: KhrAssemblyHandle | null) => {
+        const ent = entRef.current;
+        if (!ent || !ent.isAlive()) return;
+        const data = ent.get(AssemblyTrait);
+        if (data) data.handle = handle;
+        if (handle) {
+            if (ent.has(Ref)) ent.set(Ref, handle);
+            else ent.add(Ref(handle));
             return () => {
-                if (pendingAsmRef.current === obj) pendingAsmRef.current = null;
-                const live = entityRef.current;
-                if (!live || !live.isAlive()) return;
-                live.remove(Ref);
-                const c = live.get(AssemblyTrait);
-                if (c && c.handle === obj) live.set(AssemblyTrait, { ...c, handle: null });
+                if (!ent.isAlive()) return;
+                const d = ent.get(AssemblyTrait);
+                if (d && d.handle === handle) d.handle = null;
+                if (ent.has(Ref)) ent.remove(Ref);
             };
-        },
-        [],
-    );
+        }
+        return undefined;
+    }, []);
 
-    return Object.assign(entityRef, { attachRef });
+    return useMemo(
+        () => ({
+            get current() {
+                return entRef.current;
+            },
+            attachRef,
+        }),
+        [attachRef],
+    );
 }

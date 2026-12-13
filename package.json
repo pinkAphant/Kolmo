@@ -1,6 +1,6 @@
 {
   "name": "@pinkaphant/kolmo",
-  "version": "0.25.12",
+  "version": "0.26.0",
   "description": "Minimal Koota ECS pilot/vehicle 3D physics game engine, 6 built-in npx game templates, live R2 asset vault + BoxCar 3D evolution, Garry's Mod Toolgun Studio + [1,1,1] SI Asset Gate, Suika/Shatter/Decals, UIKit signal HUD, WebMCP + MCP App studio, and Khronos glTF 2.0 scene replay.",
   "license": "MIT",
   "type": "module",
@@ -20,6 +20,10 @@
       "types": "./dist/index.d.ts",
       "import": "./dist/index.js"
     },
+    "./aircraft": {
+      "types": "./dist/aircraft/index.d.ts",
+      "import": "./dist/aircraft.js"
+    },
     "./autorig": {
       "types": "./dist/autorig.d.ts",
       "import": "./dist/autorig.js"
@@ -27,6 +31,14 @@
     "./authoring": {
       "types": "./dist/authoring/index.d.ts",
       "import": "./dist/authoring.js"
+    },
+    "./blades": {
+      "types": "./dist/melee/index.d.ts",
+      "import": "./dist/blades.js"
+    },
+    "./buildings": {
+      "types": "./dist/buildings/index.d.ts",
+      "import": "./dist/buildings.js"
     },
     "./cad": {
       "types": "./dist/cad/index.d.ts",
@@ -44,6 +56,10 @@
       "types": "./dist/ecs/index.d.ts",
       "import": "./dist/ecs.js"
     },
+    "./firearms": {
+      "types": "./dist/armory/index.d.ts",
+      "import": "./dist/firearms.js"
+    },
     "./gate": {
       "types": "./dist/gate.d.ts",
       "import": "./dist/gate.js"
@@ -55,6 +71,10 @@
     "./mcp-server": {
       "types": "./dist/mcp/server.d.ts",
       "import": "./dist/mcp-server.js"
+    },
+    "./people": {
+      "types": "./dist/people/index.d.ts",
+      "import": "./dist/people.js"
     },
     "./radar": {
       "types": "./dist/radar.d.ts",
@@ -68,6 +88,10 @@
       "types": "./dist/remix.d.ts",
       "import": "./dist/remix.js"
     },
+    "./screens": {
+      "types": "./dist/screens/index.d.ts",
+      "import": "./dist/screens.js"
+    },
     "./shatter": {
       "types": "./dist/shatter.d.ts",
       "import": "./dist/shatter.js"
@@ -80,6 +104,10 @@
       "types": "./dist/vault/index.d.ts",
       "import": "./dist/vault.js"
     },
+    "./vehicle-damage": {
+      "types": "./dist/vehicleDamage.d.ts",
+      "import": "./dist/vehicleDamage.js"
+    },
     "./vite": {
       "types": "./dist/vite.d.ts",
       "import": "./dist/vite.js"
@@ -91,6 +119,10 @@
     "./water/react": {
       "types": "./dist/water-react.d.ts",
       "import": "./dist/water-react.js"
+    },
+    "./watercraft": {
+      "types": "./dist/watercraft/index.d.ts",
+      "import": "./dist/watercraft.js"
     },
     "./world": {
       "types": "./dist/world.d.ts",
@@ -141,7 +173,7 @@
   },
   "peerDependencies": {
     "@dimforge/rapier3d-compat": "^0.19.2",
-    "@khr3/core": "^0.3.4",
+    "@khr3/core": "^0.4.1",
     "@pinkaphant/ecctrl": "^2.0.4-beta.19",
     "@react-three/drei": ">=10.7.7",
     "@react-three/fiber": "^9.6.1",
@@ -165,7 +197,7 @@
   },
   "devDependencies": {
     "@dimforge/rapier3d-compat": "0.19.2",
-    "@khr3/core": "^0.3.4",
+    "@khr3/core": "^0.4.1",
     "@pinkaphant/ecctrl": "^2.0.4-beta.19",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",

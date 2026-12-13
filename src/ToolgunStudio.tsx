@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { DEFAULT_VAULT_URL, createAssetVault, type VaultAssetEntry } from "@khr3/assets";
+import { DEFAULT_VAULT_URL, createAssetVault, resolveVaultBaseUrl, type VaultAssetEntry } from "@khr3/assets";
 import { loadKhrGlb, type KhrAssetBundle } from "@khr3/core";
 import type { World } from "koota";
 import { rigPlayableVehicleGlb } from "./autoRigCar.ts";
@@ -30,11 +30,18 @@ import {
     type GateSizeAxis,
     type RawGatePreview,
 } from "./gate.ts";
+import {
+    DEFAULT_PERSON_RECIPE,
+    compilePersonBundle,
+    type GarmentPresetId,
+    type GarmentSlot,
+    type WardrobeLayerSpec,
+} from "./people/index.ts";
 import { DEFAULT_SUIKA_TIERS } from "./suika.tsx";
 import type { KolmoArmedAsset, ToolgunMode } from "./Toolgun.tsx";
 import type { KolmoC12PieceKind } from "./world.ts";
 
-const PRIMARY_CLOUD_ORIGIN = "https://kolmo.optimuspi.workers.dev";
+const PRIMARY_CLOUD_ORIGIN = resolveVaultBaseUrl();
 
 const C12_KINDS: readonly KolmoC12PieceKind[] = [
     "FoundationSquare",
@@ -117,6 +124,20 @@ const BUILTIN_VEHICLES: ReadonlyArray<{
 const GATE_KINDS: readonly GateAssetKind[] = ["vehicle", "character", "handheld", "building", "prop", "junk"];
 const TOOLGUN_MODES: readonly ToolgunMode[] = ["spawn", "c12", "suika", "shatter", "decal", "inspect"];
 
+const PERSON_OUTFIT_PRESETS: ReadonlyArray<{
+    readonly id: GarmentPresetId;
+    readonly label: string;
+    readonly slot: GarmentSlot;
+    readonly defaultColor: string;
+}> = [
+    { id: "tank", label: "Tank Top", slot: "top", defaultColor: "#38bdf8" },
+    { id: "vest", label: "Utility Vest", slot: "vest", defaultColor: "#f59e0b" },
+    { id: "crop-jacket", label: "Crop Jacket", slot: "jacket", defaultColor: "#9333ea" },
+    { id: "cargo-pants", label: "Cargo Pants", slot: "bottom", defaultColor: "#334155" },
+    { id: "denim-shorts", label: "Denim Shorts", slot: "bottom", defaultColor: "#2563eb" },
+];
+const PERSON_GARMENT_SLOTS: readonly GarmentSlot[] = ["top", "vest", "jacket", "bottom", "dress", "skirt", "shoes", "belt"];
+
 export interface ToolgunStudioProps {
     readonly open: boolean;
     readonly onClose: () => void;
@@ -139,33 +160,51 @@ export interface ToolgunStudioProps {
 const S_BACKDROP: React.CSSProperties = {
     position: "fixed",
     inset: 0,
-    zIndex: 90,
-    background: "oklch(0.11 0.012 255 / 0.86)",
-    backdropFilter: "blur(6px)",
+    zIndex: 180,
+    background: "rgba(5, 8, 13, 0.72)",
+    backdropFilter: "blur(5px)",
     color: "#e2e8f0",
     fontFamily: "ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace",
     fontSize: 12,
     display: "flex",
     flexDirection: "column",
+    alignItems: "center",
+    justifyContent: "center",
+    padding: "max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left))",
     pointerEvents: "auto",
     userSelect: "none",
 };
 
+const S_SHEET: React.CSSProperties = {
+    width: "min(980px, 100%)",
+    maxHeight: "min(86dvh, 760px)",
+    display: "flex",
+    flexDirection: "column",
+    background: "oklch(0.13 0.014 255 / 0.96)",
+    border: "1px solid oklch(0.30 0.02 250)",
+    borderRadius: 6,
+    boxShadow: "0 16px 48px rgba(0, 0, 0, 0.6)",
+    overflow: "hidden",
+};
+
 const S_TOPBAR: React.CSSProperties = {
     display: "flex",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
-    padding: "10px 16px",
+    gap: 8,
+    padding: "10px 14px",
     borderBottom: "1px solid oklch(0.28 0.02 250)",
-    background: "oklch(0.14 0.015 255)",
+    background: "oklch(0.15 0.016 255)",
 };
 
 const S_BTN: React.CSSProperties = {
     background: "oklch(0.20 0.02 252)",
     color: "#e2e8f0",
     border: "1px solid oklch(0.34 0.025 250)",
-    borderRadius: 3,
-    padding: "5px 10px",
+    borderRadius: 4,
+    minHeight: 34,
+    padding: "6px 12px",
     fontFamily: "inherit",
     fontSize: 11,
     cursor: "pointer",
@@ -437,7 +476,20 @@ export default function ToolgunStudio({
     onSuikaTierChange,
     onClearWorldSpawns,
 }: ToolgunStudioProps): React.JSX.Element | null {
-    const [tab, setTab] = useState<"catalog" | "import" | "tools">("catalog");
+    const [tab, setTab] = useState<"catalog" | "import" | "tools" | "person">("catalog");
+
+    // Person & Wardrobe tab state
+    const [personHeightM, setPersonHeightM] = useState<number>(DEFAULT_PERSON_RECIPE.heightM);
+    const [personFrameBlend, setPersonFrameBlend] = useState<number>(DEFAULT_PERSON_RECIPE.frameBlend);
+    const [personShoulders, setPersonShoulders] = useState<number>(DEFAULT_PERSON_RECIPE.shoulderWidth);
+    const [personHips, setPersonHips] = useState<number>(DEFAULT_PERSON_RECIPE.hipWidth);
+    const [personMuscle, setPersonMuscle] = useState<number>(DEFAULT_PERSON_RECIPE.muscle);
+    const [personPresets, setPersonPresets] = useState<readonly GarmentPresetId[]>(["tank", "cargo-pants"]);
+    const [customGarmentSlot, setCustomGarmentSlot] = useState<GarmentSlot>("jacket");
+    const [customGarments, setCustomGarments] = useState<
+        ReadonlyArray<{ readonly name: string; readonly slot: GarmentSlot; readonly bundle: KhrAssetBundle }>
+    >([]);
+    const [personStatus, setPersonStatus] = useState<string>("");
 
     // Import Model tab state
     const [rawName, setRawName] = useState<string>("");
@@ -676,6 +728,80 @@ export default function ToolgunStudio({
         [ingestRawFile],
     );
 
+    const togglePersonPreset = useCallback((id: GarmentPresetId) => {
+        setPersonPresets((prev) => {
+            if (prev.includes(id)) return prev.filter((p) => p !== id);
+            // Mutually exclusive lower-body presets
+            if (id === "cargo-pants" || id === "denim-shorts") {
+                return [...prev.filter((p) => p !== "cargo-pants" && p !== "denim-shorts"), id];
+            }
+            return [...prev, id];
+        });
+    }, []);
+
+    const onPersonGarmentFileChange = useCallback(
+        async (e: React.ChangeEvent<HTMLInputElement>) => {
+            const f = e.target.files?.[0];
+            if (!f) return;
+            setPersonStatus(`Fitting ${f.name} (${customGarmentSlot})...`);
+            try {
+                const ab = await f.arrayBuffer();
+                const bakedGarment = await bakeGateAssetGlb(ab, {
+                    kind: "prop",
+                    sizeAxis: "y",
+                    targetMetres: personHeightM,
+                });
+                setCustomGarments((prev) => [
+                    ...prev,
+                    { name: f.name.replace(/\.glb$/i, ""), slot: customGarmentSlot, bundle: bakedGarment.bundle },
+                ]);
+                setPersonStatus(`Added ${f.name} (${customGarmentSlot})`);
+            } catch (err) {
+                setPersonStatus(`Garment load failed: ${err instanceof Error ? err.message : String(err)}`);
+            }
+        },
+        [customGarmentSlot, personHeightM],
+    );
+
+    const applyCompiledPersonAvatar = useCallback(() => {
+        const layers: WardrobeLayerSpec[] = [];
+        for (const pid of personPresets) {
+            const meta = PERSON_OUTFIT_PRESETS.find((p) => p.id === pid);
+            layers.push({
+                preset: pid,
+                slot: meta?.slot,
+                colorHex: meta?.defaultColor,
+            });
+        }
+        for (const cg of customGarments) {
+            layers.push({
+                slot: cg.slot,
+                bundle: cg.bundle,
+            });
+        }
+        const compiled = compilePersonBundle(
+            {
+                heightM: personHeightM,
+                frameBlend: personFrameBlend,
+                shoulderWidth: personShoulders,
+                hipWidth: personHips,
+                muscle: personMuscle,
+            },
+            layers,
+        );
+        onMountActorBundle(compiled);
+        setPersonStatus(`Applied ${personHeightM.toFixed(2)} m avatar (${layers.length} layers)`);
+    }, [
+        customGarments,
+        onMountActorBundle,
+        personFrameBlend,
+        personHeightM,
+        personHips,
+        personMuscle,
+        personPresets,
+        personShoulders,
+    ]);
+
     if (!open || typeof document === "undefined") return null;
 
     const vehicles = world.query(vehicleSimQuery);
@@ -684,6 +810,11 @@ export default function ToolgunStudio({
     return (
         <div
             style={S_BACKDROP}
+            onClick={(e) => {
+                if (e.target === e.currentTarget) {
+                    onClose();
+                }
+            }}
             onKeyDown={(e) => {
                 if (e.code === "Escape") {
                     e.stopPropagation();
@@ -691,45 +822,58 @@ export default function ToolgunStudio({
                 }
             }}
         >
+            <div style={S_SHEET}>
             <div style={S_TOPBAR}>
-                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
                     <span style={{ color: "#38bdf8", fontWeight: 700, letterSpacing: "0.08em" }}>
-                        SPAWN MENU
+                        KOLMO STUDIO
                     </span>
                     <button
                         type="button"
                         style={tab === "catalog" ? S_BTN_ACTIVE : S_BTN}
                         onClick={() => setTab("catalog")}
                     >
-                        CATALOG
-                    </button>
-                    <button
-                        type="button"
-                        style={tab === "import" ? S_BTN_ACTIVE : S_BTN}
-                        onClick={() => setTab("import")}
-                    >
-                        IMPORT MODEL
+                        1 · PICK / SPAWN
                     </button>
                     <button
                         type="button"
                         style={tab === "tools" ? S_BTN_ACTIVE : S_BTN}
                         onClick={() => setTab("tools")}
                     >
-                        TOOLS &amp; WORLD ({vehicles.length + props.length})
+                        2 · BUILD &amp; WORLD ({vehicles.length + props.length})
+                    </button>
+                    <button
+                        type="button"
+                        style={tab === "import" ? S_BTN_ACTIVE : S_BTN}
+                        onClick={() => setTab("import")}
+                    >
+                        3 · IMPORT .GLB
+                    </button>
+                    <button
+                        type="button"
+                        style={tab === "person" ? S_BTN_ACTIVE : S_BTN}
+                        onClick={() => setTab("person")}
+                    >
+                        4 · PERSON
                     </button>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-                    <span style={{ color: "#94a3b8" }}>
-                        TOOL: <strong style={{ color: "#f59e0b" }}>{mode.toUpperCase()}</strong>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                    <span style={{ color: "#94a3b8", fontSize: 11 }}>
+                        <strong style={{ color: "#f59e0b" }}>{mode.toUpperCase()}</strong>
                         {armedAsset ? ` · ${armedAsset.name}` : ""}
                     </span>
-                    <button type="button" style={S_BTN} onClick={onClose}>
-                        [TAB / ESC] CLOSE
+                    <button
+                        type="button"
+                        aria-label="Close Studio"
+                        style={{ ...S_BTN, borderColor: "#f59e0b", color: "#fde68a", fontWeight: 700 }}
+                        onClick={onClose}
+                    >
+                        ✕ CLOSE
                     </button>
                 </div>
             </div>
 
-            <div style={{ flex: 1, overflow: "auto", padding: 16 }}>
+            <div style={{ flex: 1, overflow: "auto", padding: 14, WebkitOverflowScrolling: "touch" }}>
                 {tab === "catalog" ? (
                     <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1120 }}>
                         <div>
@@ -1277,6 +1421,169 @@ export default function ToolgunStudio({
                         </div>
                     </div>
                 ) : null}
+
+                {tab === "person" ? (
+                    <div
+                        style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 960 }}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={(e) => {
+                            e.preventDefault();
+                            const f = e.dataTransfer?.files?.[0];
+                            if (!f) return;
+                            void f.arrayBuffer().then(async (ab) => {
+                                setPersonStatus(`Fitting ${f.name} (${customGarmentSlot})...`);
+                                try {
+                                    const bakedGarment = await bakeGateAssetGlb(ab, {
+                                        kind: "prop",
+                                        sizeAxis: "y",
+                                        targetMetres: personHeightM,
+                                    });
+                                    setCustomGarments((prev) => [
+                                        ...prev,
+                                        {
+                                            name: f.name.replace(/\.glb$/i, ""),
+                                            slot: customGarmentSlot,
+                                            bundle: bakedGarment.bundle,
+                                        },
+                                    ]);
+                                    setPersonStatus(`Added ${f.name} (${customGarmentSlot})`);
+                                } catch (err) {
+                                    setPersonStatus(
+                                        `Garment drop failed: ${err instanceof Error ? err.message : String(err)}`,
+                                    );
+                                }
+                            });
+                        }}
+                    >
+                        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 }}>
+                            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                <span style={{ color: "#94a3b8" }}>STATURE: {personHeightM.toFixed(2)} m</span>
+                                <input
+                                    type="range"
+                                    min={0.6}
+                                    max={2.4}
+                                    step={0.01}
+                                    value={personHeightM}
+                                    onChange={(e) => setPersonHeightM(Number(e.target.value))}
+                                />
+                            </label>
+                            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                <span style={{ color: "#94a3b8" }}>FRAME BLEND: {personFrameBlend.toFixed(2)}</span>
+                                <input
+                                    type="range"
+                                    min={0}
+                                    max={1}
+                                    step={0.02}
+                                    value={personFrameBlend}
+                                    onChange={(e) => setPersonFrameBlend(Number(e.target.value))}
+                                />
+                            </label>
+                            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                <span style={{ color: "#94a3b8" }}>SHOULDERS: {personShoulders.toFixed(2)}×</span>
+                                <input
+                                    type="range"
+                                    min={0.75}
+                                    max={1.35}
+                                    step={0.02}
+                                    value={personShoulders}
+                                    onChange={(e) => setPersonShoulders(Number(e.target.value))}
+                                />
+                            </label>
+                            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                <span style={{ color: "#94a3b8" }}>HIPS: {personHips.toFixed(2)}×</span>
+                                <input
+                                    type="range"
+                                    min={0.75}
+                                    max={1.35}
+                                    step={0.02}
+                                    value={personHips}
+                                    onChange={(e) => setPersonHips(Number(e.target.value))}
+                                />
+                            </label>
+                            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                <span style={{ color: "#94a3b8" }}>MUSCLE: {personMuscle.toFixed(2)}×</span>
+                                <input
+                                    type="range"
+                                    min={0.75}
+                                    max={1.5}
+                                    step={0.02}
+                                    value={personMuscle}
+                                    onChange={(e) => setPersonMuscle(Number(e.target.value))}
+                                />
+                            </label>
+                        </div>
+
+                        <div>
+                            <div style={{ color: "#94a3b8", marginBottom: 6 }}>PROCEDURAL OUTFIT LAYERS</div>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
+                                {PERSON_OUTFIT_PRESETS.map((p) => (
+                                    <button
+                                        key={p.id}
+                                        type="button"
+                                        style={personPresets.includes(p.id) ? S_BTN_ACTIVE : S_BTN}
+                                        onClick={() => togglePersonPreset(p.id)}
+                                    >
+                                        {p.label.toUpperCase()}
+                                    </button>
+                                ))}
+                            </div>
+                        </div>
+
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+                            <span style={{ color: "#94a3b8" }}>FIT .GLB GARMENT:</span>
+                            <select
+                                value={customGarmentSlot}
+                                onChange={(e) => setCustomGarmentSlot(e.target.value as GarmentSlot)}
+                                style={S_INPUT}
+                            >
+                                {PERSON_GARMENT_SLOTS.map((slot) => (
+                                    <option key={slot} value={slot}>
+                                        {slot.toUpperCase()}
+                                    </option>
+                                ))}
+                            </select>
+                            <label style={{ ...S_BTN, borderStyle: "dashed", borderColor: "#38bdf8", color: "#38bdf8" }}>
+                                LOAD / DROP GARMENT .GLB
+                                <input
+                                    type="file"
+                                    accept=".glb,model/gltf-binary"
+                                    onChange={onPersonGarmentFileChange}
+                                    style={{ display: "none" }}
+                                />
+                            </label>
+                            {customGarments.map((cg, idx) => (
+                                <button
+                                    key={`${cg.name}-${idx}`}
+                                    type="button"
+                                    style={S_BTN}
+                                    onClick={() =>
+                                        setCustomGarments((prev) => prev.filter((_, i) => i !== idx))
+                                    }
+                                >
+                                    ✕ {cg.name} ({cg.slot})
+                                </button>
+                            ))}
+                        </div>
+
+                        <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
+                            <button type="button" style={S_BTN_ACTIVE} onClick={applyCompiledPersonAvatar}>
+                                APPLY TO PLAYER AVATAR
+                            </button>
+                            <button
+                                type="button"
+                                style={S_BTN}
+                                onClick={() => {
+                                    onMountActorBundle(null);
+                                    setPersonStatus("Reset to scene default avatar");
+                                }}
+                            >
+                                RESET AVATAR
+                            </button>
+                            <span style={{ color: "#38bdf8" }}>{personStatus}</span>
+                        </div>
+                    </div>
+                ) : null}
+            </div>
             </div>
         </div>
     );

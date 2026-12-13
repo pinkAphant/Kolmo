@@ -10,7 +10,6 @@ import {
   Terrain,
   computeBundleLowestTireY,
   computeSplineSpawnPose,
-  createEmptyVehicleCmd,
   type SurfaceSpawnPose,
 } from "@pinkaphant/kolmo";
 import {
@@ -36,7 +35,7 @@ import {
   isLiveRapierBody,
   type KhrAssetBundle,
 } from "@khr3/core";
-import { KhrVehicle, type KhrVehicleJointsHandle } from "@khr3/core/vehicle";
+import { KhrVehicle, type KhrVehicleJointsHandle } from "@khr3/core/ecctrl";
 import { makeTerrain, roadFromPoints, type Road, type V3 } from "@khr3/roads";
 import type { EcctrlVehicleHandle, VehicleInput } from "@pinkaphant/ecctrl/vehicle";
 
@@ -191,7 +190,10 @@ function GauntletRunner({
       elapsedS: 0,
       completed: false,
       activeFocusSlot: 0,
-      cmds: Array.from({ length: slots.length }, () => createEmptyVehicleCmd(false)),
+      cmds: Array.from(
+        { length: slots.length },
+        () => ({}) as Parameters<import("@pinkaphant/ecctrl/vehicle").EcctrlVehicleHandle["setMovement"]>[0],
+      ),
       joyLs: Array.from({ length: slots.length }, () => ({ x: 0, y: 0 })),
       progress: slots.map((s) => ({
         startZ: s.pose.position[2],
@@ -398,6 +400,7 @@ export default function App() {
   const [hexInput, setHexInput] = useState("0xBFA4D5AC");
   const [injectError, setInjectError] = useState("");
   const [queuedGenes, setQueuedGenes] = useState<number[]>([]);
+  const [dockOpen, setDockOpen] = useState<boolean>(() => (typeof window !== "undefined" ? window.innerWidth >= 768 : true));
 
   const selectedSlotRef = useRef(selectedSlot);
   selectedSlotRef.current = selectedSlot;
@@ -655,8 +658,18 @@ export default function App() {
         <span ref={leaderRef} className="evo-val">
           {slots[0]?.label ?? "0x00"}
         </span>
+        <span className="evo-sep" />
+        <button
+          type="button"
+          className="evo-btn"
+          onClick={() => setDockOpen((o) => !o)}
+          aria-expanded={dockOpen}
+        >
+          {dockOpen ? "✕ HIDE DOCK" : "DOCK ▾"}
+        </button>
       </div>
 
+      {dockOpen ? (
       <aside className="evo-dock" aria-label="Evolution CAD Dock">
         <div className="evo-dock-section">
           <div className="evo-controls">
@@ -772,6 +785,7 @@ export default function App() {
           {injectError ? <div className="evo-error">{injectError}</div> : null}
         </div>
       </aside>
+      ) : null}
     </>
   );
 }

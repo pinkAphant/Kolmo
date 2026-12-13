@@ -725,6 +725,32 @@ export function computeSurfaceSpawnPose(
 }
 
 /**
+ * Samples a height function `(x, z) => y` into a Rapier column-major `Float32Array`
+ * (`out[col * (segments + 1) + row]` where `col` steps along `+X` and `row` steps along `+Z`)
+ * ready for `<Terrain heights={...} segments={segments} size={[sizeX, sizeZ]} />`.
+ */
+export function sampleRapierHeightfieldFromFn(
+    fn: (x: number, z: number) => number,
+    minX: number,
+    minZ: number,
+    sizeX: number,
+    sizeZ: number,
+    segments: number,
+    out?: Float32Array,
+): Float32Array {
+    const stride = segments + 1;
+    const target = out && out.length === stride * stride ? out : new Float32Array(stride * stride);
+    for (let col = 0; col <= segments; col++) {
+        const x = minX + (col / segments) * sizeX;
+        for (let row = 0; row <= segments; row++) {
+            const z = minZ + (row / segments) * sizeZ;
+            target[col * stride + row] = fn(x, z);
+        }
+    }
+    return target;
+}
+
+/**
  * Computes an $SO(3)$ road-aligned spawn pose along `road.at(s)` with lateral lane offset `lateralM`.
  */
 export function computeSplineSpawnPose(

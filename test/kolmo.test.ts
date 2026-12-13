@@ -6,7 +6,8 @@ import { spawn, spawnSync } from "node:child_process";
 import { test } from "node:test";
 import * as THREE from "three";
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
-import { assertSceneIdentityWorldScale, ensureHeadlessFileReader, loadKhrGlb } from "@khr3/core";
+import { KhrValidationError, assertSceneIdentityWorldScale, ensureHeadlessFileReader, loadKhrGlb } from "@khr3/core";
+import { compileArmoryWeaponBundle } from "../src/armory/index.ts";
 import { ingestPlayableGlb } from "../src/autorig.ts";
 import { actorHalfHeightForStature } from "../src/Actor.tsx";
 import { bakeGateAssetGlb } from "../src/gate.ts";
@@ -42,9 +43,13 @@ import {
     uniformGravity,
 } from "../src/water.ts";
 import {
+    ActorSessionTrait,
+    ActorTrait,
     AssemblyTrait,
-    createEmptyFootCmd,
-    createEmptyVehicleCmd,
+    TransformTrait,
+    VehicleTelemetryTrait,
+    VehicleTrait,
+    VelocityTrait,
     kolmoActions,
     kolmoWorld,
     resolveVehicleSockets,
@@ -305,14 +310,85 @@ test("512x512 HD ordered-Bayer-dithered textures enforce exact THREE.NearestFilt
         tex.dispose();
     }
 
-    const foot = createEmptyFootCmd();
-    assert.deepEqual(foot.joystick, { x: 0, y: 0 });
-    const veh = createEmptyVehicleCmd(true);
-    assert.equal(veh.brake, true);
-    assert.equal("throttle" in veh, true, "createEmptyVehicleCmd must carry explicit throttle key to reset EcctrlVehicle");
-    assert.equal(veh.throttle, undefined);
-    assert.deepEqual(veh.joystickL, { x: 0, y: 0 });
-    assert.deepEqual(veh.joystickR, { x: 0, y: 0 });
+    // Strict KHR vehicle socket gate: throws KhrValidationError when Socket_DriverSeat / Socket_DriverExit are absent
+    assert.throws(
+        () =>
+            resolveVehicleSockets({
+                scene: new THREE.Group(),
+                bodies: [],
+                wheels: [],
+                propellers: [],
+                sockets: {},
+                socketPoses: {},
+                totalDynamicMass: 1000,
+                centerOfMass: [0, 0, 0],
+            }),
+        KhrValidationError,
+    );
+
+    // Stock ecctrl resetMovement() + partial brake handoff on board / exit / reset
+    let actorResets = 0;
+    let vehResets = 0;
+    const vehMoves: Array<Record<string, unknown>> = [];
+    const actorEnt = kolmoWorld.spawn(
+        ActorTrait({
+            id: "reset-test-actor",
+            handle: {
+                body: null,
+                resetMovement: () => {
+                    actorResets += 1;
+                },
+                setMovement: () => {},
+            } as never,
+        }),
+        ActorSessionTrait,
+        TransformTrait,
+        VelocityTrait,
+    );
+    const vehEnt = kolmoWorld.spawn(
+        VehicleTrait({
+            id: "reset-test-car",
+            label: "Reset Car",
+            handle: {
+                body: null,
+                resetMovement: () => {
+                    vehResets += 1;
+                },
+                setMovement: (cmd: Record<string, unknown>) => {
+                    vehMoves.push({ ...cmd });
+                },
+            } as never,
+            jointsHandle: null,
+            seatOffset: [0, 0.5, 0],
+            exitOffset: [-1.4, 0.5, 0],
+            isFlight: false,
+            enterRadius: 3.8,
+        }),
+        TransformTrait,
+        VelocityTrait,
+        VehicleTelemetryTrait,
+    );
+    try {
+        const actions = kolmoActions(kolmoWorld);
+        assert.equal(actions.boardVehicle(null, actorEnt, vehEnt), true);
+        assert.equal(actorResets, 1);
+        assert.equal(vehResets, 1);
+        assert.equal(actions.exitVehicle(null, actorEnt), true);
+        assert.equal(vehResets, 2);
+        assert.deepEqual(vehMoves.at(-1), { brake: true });
+        actions.resetVehicle(null, vehEnt);
+        assert.equal(vehResets, 3);
+    } finally {
+        actorEnt.destroy();
+        vehEnt.destroy();
+    }
+
+    // Real articulated src/armory/ pistol compiles [1, 1, 1] SI bundle with Socket_Hand_R, Socket_Muzzle, and prismatic Slide
+    const pistolBundle = compileArmoryWeaponBundle("pistol");
+    assertSceneIdentityWorldScale(pistolBundle.scene);
+    assert.ok(pistolBundle.socketPoses.Socket_Hand_R);
+    assert.ok(pistolBundle.socketPoses.Socket_Muzzle);
+    assert.equal(pistolBundle.bodies.some((b) => b.nodeName === "Slide" && b.joint?.kind === "prismatic"), true);
 });
 
 test("exportKolmogorovCarGlb round-trips exact panel collider localPosition offsets and Toolgun/Actor SI poses", async () => {
@@ -441,7 +517,7 @@ test("built-in npx kolmo CLI scaffolds all 6 templates + lonedrive alias directl
             ).version;
             assert.equal(pkg.name, `app-${tpl}`);
             assert.equal(pkg.dependencies["@pinkaphant/kolmo"], `^${rootVersion}`);
-            assert.equal(pkg.dependencies["@khr3/core"], "^0.3.3");
+            assert.equal(pkg.dependencies["@khr3/core"], "^0.4.1");
             assert.ok(fs.existsSync(path.join(target, ".mcp.json")));
             const appSrc = fs.readFileSync(path.join(target, "src/App.tsx"), "utf8");
             assert.match(appSrc, /<(?:Kolmo)?Game\b/, `${tpl}: every built-in template must mount @pinkaphant/kolmo <Game>`);
@@ -525,7 +601,7 @@ test("installKolmoWebMcp gates /__kolmo_mcp bridge on DEV/enableDevBridge and ex
         assert.equal(mcpProd.diagnostics.isSecureContext, true);
         assert.equal(mcpProd.diagnostics.webMcpHostAvailable, true);
         assert.equal(mcpProd.diagnostics.devBridgeActive, false);
-        assert.equal(mcpProd.diagnostics.registeredTools.length, 9);
+        assert.equal(mcpProd.diagnostics.registeredTools.length, 10);
         assert.equal(esUrls.length, 0, "EventSource must not connect when dev bridge is inactive");
         assert.equal(fetchUrls.filter((u) => u.includes("/__kolmo_mcp")).length, 0);
 
@@ -626,8 +702,13 @@ test("bin/kolmo.mjs mcp starts stdio MCP server and completes JSON-RPC initializ
     });
 
     const parsed = JSON.parse(reply) as { result: { serverInfo: { name: string; version: string } } };
+    const rootVersion = (
+        JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../package.json"), "utf8")) as {
+            version: string;
+        }
+    ).version;
     assert.equal(parsed.result.serverInfo.name, "kolmo-studio");
-    assert.equal(parsed.result.serverInfo.version, "0.25.6");
+    assert.equal(parsed.result.serverInfo.version, rootVersion);
 });
 
 test("@pinkaphant/kolmo/water exports WaveField, hydrostatics cells, and BuoyancySolver cleanly", () => {
