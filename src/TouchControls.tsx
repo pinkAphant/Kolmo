@@ -474,8 +474,8 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
             {studioOffset >= 0 ? (
                 <button
                     type="button"
-                    aria-label="Open Asset Gate & Studio"
-                    onClick={() => window.dispatchEvent(new CustomEvent("kolmo:open-gate"))}
+                    aria-label="Open Studio & Compilers"
+                    onClick={() => window.dispatchEvent(new CustomEvent("kolmo:toggle-studio", { detail: { tab: "catalog" } }))}
                     style={{
                         ...makeUtilityWrapper(topAnchor, studioOffset),
                         borderColor: "rgba(125, 211, 252, 0.55)",

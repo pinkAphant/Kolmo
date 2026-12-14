@@ -1054,6 +1054,23 @@ export default function ToolgunStudio({
         personShoulders,
     ]);
 
+    useEffect(() => {
+        if (!open || typeof document === "undefined") return;
+        document.documentElement.dataset.kolmoStudioOpen = "true";
+        const onWindowKey = (e: KeyboardEvent) => {
+            if (e.code === "Escape") {
+                e.preventDefault();
+                e.stopImmediatePropagation();
+                onClose();
+            }
+        };
+        window.addEventListener("keydown", onWindowKey, true);
+        return () => {
+            delete document.documentElement.dataset.kolmoStudioOpen;
+            window.removeEventListener("keydown", onWindowKey, true);
+        };
+    }, [open, onClose]);
+
     if (!open || typeof document === "undefined") return null;
 
     const vehicles = world.query(vehicleSimQuery);
@@ -1062,6 +1079,10 @@ export default function ToolgunStudio({
     return (
         <div
             data-kolmo-hud="true"
+            data-kolmo-studio="true"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Kolmo Studio"
             style={S_BACKDROP}
             onClick={(e) => {
                 if (e.target === e.currentTarget) {

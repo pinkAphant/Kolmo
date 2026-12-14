@@ -183,7 +183,9 @@ export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }
                 position: "fixed",
                 right: compact ? "auto" : "max(12px, env(safe-area-inset-right))",
                 left: compact ? "max(12px, env(safe-area-inset-left))" : "auto",
-                top: compact ? "calc(max(12px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px) + 46px)" : "auto",
+                top: compact
+                    ? "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px) + 4px)"
+                    : "auto",
                 bottom: compact ? "auto" : "max(12px, env(safe-area-inset-bottom))",
                 zIndex: 125,
                 display: "flex",

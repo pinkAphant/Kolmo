@@ -84,6 +84,25 @@ function RootApp() {
     [active, syncUrl],
   );
 
+  const handleOpenStudio = useCallback(
+    (tab: "catalog" | "import" | "tools" | "person") => {
+      const target: TemplateId = active === "tugline" || active === "fps" ? "road" : active;
+      const pendingWin = window as Window & {
+        __kolmoPendingStudioTab?: "catalog" | "import" | "tools" | "person" | null;
+      };
+      pendingWin.__kolmoPendingStudioTab = tab;
+      setActive(target);
+      setHasStarted(true);
+      syncMenuDocumentFlag(false);
+      setMenuOpen(false);
+      syncUrl(target, true);
+      if (target === active) {
+        window.dispatchEvent(new CustomEvent("kolmo:toggle-studio", { detail: { tab } }));
+      }
+    },
+    [active, syncUrl],
+  );
+
   const handleOpenMenu = useCallback(() => {
     if (document.pointerLockElement) {
       document.exitPointerLock();
@@ -94,13 +113,31 @@ function RootApp() {
 
   useEffect(() => {
     const onOpenEvt = () => handleOpenMenu();
+    const onOpenGate = () => {
+      if (active === "tugline" || active === "fps") {
+        handleOpenStudio("import");
+      }
+    };
+    const onToggleStudio = (ev: Event) => {
+      if (active === "tugline" || active === "fps") {
+        const tab = (ev as CustomEvent<{ tab?: "catalog" | "import" | "tools" | "person" }>).detail?.tab ?? "catalog";
+        handleOpenStudio(tab);
+      }
+    };
     window.addEventListener("kolmo:open-menu", onOpenEvt);
-    return () => window.removeEventListener("kolmo:open-menu", onOpenEvt);
-  }, [handleOpenMenu]);
+    window.addEventListener("kolmo:open-gate", onOpenGate);
+    window.addEventListener("kolmo:toggle-studio", onToggleStudio);
+    return () => {
+      window.removeEventListener("kolmo:open-menu", onOpenEvt);
+      window.removeEventListener("kolmo:open-gate", onOpenGate);
+      window.removeEventListener("kolmo:toggle-studio", onToggleStudio);
+    };
+  }, [active, handleOpenMenu, handleOpenStudio]);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.code === "Escape" && !menuOpen) {
+        if (document.documentElement.dataset.kolmoStudioOpen === "true") return;
         const tag = document.activeElement?.tagName;
         if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
         syncMenuDocumentFlag(true);
@@ -145,6 +182,7 @@ function RootApp() {
           activeView={active}
           onSelectView={handleSelectView}
           onOpenMenu={handleOpenMenu}
+          onOpenStudio={handleOpenStudio}
         />
       )}
 
@@ -154,6 +192,7 @@ function RootApp() {
         activeView={active}
         onSelectView={handleSelectView}
         onStart={handleStart}
+        onOpenStudio={handleOpenStudio}
       />
     </div>
   );

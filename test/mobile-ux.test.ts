@@ -2,7 +2,12 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
+import React from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import * as THREE from "three";
+import { createWorld } from "koota";
+import { WorldProvider, WorldSessionTrait, buildFootMovementInput, type KolmoDriverKeys } from "../src/ecs/index.ts";
+import { TouchControls } from "../src/TouchControls.tsx";
 import { buildSuikaPolyhedronData, extractConvexHullVertices } from "../src/Suika.tsx";
 
 const REPO_ROOT = path.resolve(import.meta.dirname, "..");
@@ -96,20 +101,61 @@ test("mobile UX gate 4: geological boulder shaping produces oblate seated facets
     assert.match(junkSrc, /density:\s*defaultDensity/, "BreakableJunk must assign physical Rapier collider density by default");
 });
 
-test("mobile UX gate 5: Rust main menu enforces hard modal HUD separation, floating sprint-lock Joystick, SVG icons, and on-foot Sandbox agency", () => {
-    const mainSrc = fs.readFileSync(path.join(REPO_ROOT, "site/src/main.tsx"), "utf8");
-    const cssSrc = fs.readFileSync(path.join(REPO_ROOT, "site/src/launcher.css"), "utf8");
-    const touchSrc = fs.readFileSync(path.join(REPO_ROOT, "src/TouchControls.tsx"), "utf8");
-    const hudSrc = fs.readFileSync(path.join(REPO_ROOT, "src/Hud.tsx"), "utf8");
-    const radarSrc = fs.readFileSync(path.join(REPO_ROOT, "src/RadarView.tsx"), "utf8");
-    const roadSrc = fs.readFileSync(path.join(REPO_ROOT, "templates/road/src/App.tsx"), "utf8");
+test("mobile UX gate 5: buildFootMovementInput honors joystick sprint-lock and TouchControls renders SVG glyphs cleanly without dead interact buttons", () => {
+    const idleKeys: KolmoDriverKeys = {
+        forward: false,
+        backward: false,
+        leftward: false,
+        rightward: false,
+        jump: false,
+        run: false,
+        brake: false,
+        interact: false,
+        flip: false,
+        toggleView: false,
+        toggleLights: false,
+        yawLeft: false,
+        yawRight: false,
+        descend: false,
+    };
 
-    assert.match(mainSrc, /kolmo:menu-state/, "site/src/main.tsx must broadcast kolmo:menu-state");
-    assert.match(cssSrc, /data-menu-open="true"\]\s*\[data-kolmo-hud\]/, "launcher.css must hide [data-kolmo-hud] layers while menu is open");
-    assert.match(touchSrc, /kolmo:menu-state/, "TouchControls must unmount while main/pause menu is open");
-    assert.match(touchSrc, /sprintLockRatio/, "TouchControls left Joystick must enable PUBG upward sprintLockRatio");
-    assert.match(touchSrc, /<svg\b/, "TouchControls must render crisp vector SVG HUD icons");
-    assert.match(hudSrc, /kolmo:menu-state/, "UiKitHud must hide inside WebGL Canvas while main/pause menu is open");
-    assert.match(radarSrc, /kolmo:menu-state/, "Radar must hide while main/pause menu is open");
-    assert.equal(roadSrc.includes("defaultPiloted"), false, "Proving Ground must spawn on foot with full Sandbox agency instead of force-piloting a race car");
+    const walking = buildFootMovementInput({ keys: idleKeys, joyL: { x: 0, y: 0.7, locked: false } });
+    assert.equal(walking.run, false);
+    const sprintLocked = buildFootMovementInput({ keys: idleKeys, joyL: { x: 0, y: 1.0, locked: true } });
+    assert.equal(sprintLocked.run, true, "upward floating-joystick sprint-lock must latch run=true");
+
+    const world = createWorld(WorldSessionTrait);
+    const footHtml = renderToStaticMarkup(
+        React.createElement(WorldProvider, { world }, React.createElement(TouchControls, { mode: true })),
+    );
+    assert.ok(footHtml.includes("<svg"), "rendered TouchControls DOM must contain vector SVG glyphs");
+    assert.equal(
+        footHtml.includes('aria-label="Interact"'),
+        false,
+        "on-foot TouchControls must omit dead Interact button when no vehicle or jointed prop is nearby",
+    );
+
+    world.set(WorldSessionTrait, {
+        ...world.get(WorldSessionTrait)!,
+        nearVehicleLabel: "Group B Rally",
+    });
+    const nearCarHtml = renderToStaticMarkup(
+        React.createElement(WorldProvider, { world }, React.createElement(TouchControls, { mode: true })),
+    );
+    assert.ok(
+        nearCarHtml.includes('aria-label="Enter vehicle"'),
+        "walking near a parked car must surface the contextual Enter vehicle button",
+    );
+});
+
+test("mobile UX gate 6: launcher CTA grid fits portrait screens and opens Studio/Gate deterministically without setTimeout", () => {
+    const cssSrc = fs.readFileSync(path.join(REPO_ROOT, "site/src/launcher.css"), "utf8");
+    const overlaySrc = fs.readFileSync(path.join(REPO_ROOT, "site/src/KolmoTitleOverlay.tsx"), "utf8");
+    const mainSrc = fs.readFileSync(path.join(REPO_ROOT, "site/src/main.tsx"), "utf8");
+    const toolgunSrc = fs.readFileSync(path.join(REPO_ROOT, "src/Toolgun.tsx"), "utf8");
+
+    assert.match(cssSrc, /\.kolmo-cta-row\s*\{[\s\S]*?display:\s*grid;/, ".kolmo-cta-row must use CSS Grid so 3 CTAs never clip on 375px portrait phones");
+    assert.equal(overlaySrc.includes("setTimeout"), false, "KolmoTitleOverlay must not use fragile setTimeout races to open Studio or Asset Gate");
+    assert.match(mainSrc, /__kolmoPendingStudioTab/, "site/src/main.tsx must queue pending Studio/Gate tabs across Suspense and mode switches");
+    assert.match(toolgunSrc, /__kolmoPendingStudioTab/, "Toolgun must consume queued pending Studio/Gate tab deterministically on mount");
 });

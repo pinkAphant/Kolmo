@@ -134,6 +134,7 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
             barWidthSig: signal<`${number}%`>("0%"),
             crosshairOpacitySig: signal(1),
             hudDisplaySig: signal<"flex" | "none">("flex"),
+            speedCardDisplaySig: signal<"flex" | "none">("none"),
         }),
         [],
     );
@@ -196,8 +197,10 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
         const next = formatHudStrings(world, live, qSpeedTenths * 0.1, qRpm, formatted, actorId);
         const nextBar: `${number}%` = `${qBar}%`;
         const nextOpacity = next.showCrosshair ? 0.92 : 0;
+        const nextCardDisplay: "flex" | "none" = live.mode === "foot" ? "none" : "flex";
 
         batch(() => {
+            if (signals.speedCardDisplaySig.value !== nextCardDisplay) signals.speedCardDisplaySig.value = nextCardDisplay;
             if (signals.modeSig.value !== next.modeLabel) signals.modeSig.value = next.modeLabel;
             if (signals.speedKmhSig.value !== next.speedText) signals.speedKmhSig.value = next.speedText;
             if (signals.rpmGearSig.value !== next.rpmGearText) signals.rpmGearSig.value = next.rpmGearText;
@@ -263,11 +266,20 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
         if (typeof window === "undefined") return;
         const syncLayout = (): void => {
             setCompactHud(window.innerWidth < 768 || (navigator.maxTouchPoints > 0 && window.innerWidth < 1024));
-            setHasSiteHeader(Boolean(document.querySelector(".kolmo-mode-header")));
+            setHasSiteHeader(
+                Boolean(document.querySelector(".kolmo-mode-header")) ||
+                    document.documentElement.style.getPropertyValue("--kolmo-header-offset") === "44px",
+            );
         };
         syncLayout();
+        const raf = window.requestAnimationFrame(syncLayout);
         window.addEventListener("resize", syncLayout);
-        return () => window.removeEventListener("resize", syncLayout);
+        window.addEventListener("kolmo:menu-state", syncLayout);
+        return () => {
+            window.cancelAnimationFrame(raf);
+            window.removeEventListener("resize", syncLayout);
+            window.removeEventListener("kolmo:menu-state", syncLayout);
+        };
     }, []);
 
     useFrame((_, rawDelta) => {
@@ -282,23 +294,26 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
             <Fullscreen
                 display={signals.hudDisplaySig}
                 flexDirection="column"
-                justifyContent="space-between"
+                justifyContent="flex-end"
+                alignItems="center"
                 paddingLeft={12}
                 paddingRight={12}
-                paddingBottom={12}
-                paddingTop={hasSiteHeader ? 54 : 12}
+                paddingBottom={16}
+                paddingTop={12}
                 pointerEvents="none"
             >
             <Container
-                alignSelf="flex-start"
+                display={signals.speedCardDisplaySig}
+                alignSelf="center"
                 flexDirection="column"
-                gap={compactHud ? 2 : 4}
-                paddingX={compactHud ? 8 : 12}
+                alignItems="center"
+                gap={compactHud ? 3 : 4}
+                paddingX={compactHud ? 10 : 14}
                 paddingY={compactHud ? 5 : 8}
-                borderRadius={4}
+                borderRadius={8}
                 borderWidth={1}
-                borderColor="rgba(148, 163, 184, 0.25)"
-                backgroundColor="rgba(18, 21, 28, 0.88)"
+                borderColor="rgba(255, 255, 255, 0.18)"
+                backgroundColor="rgba(11, 15, 23, 0.52)"
                 pointerEvents="none"
             >
                 <Container flexDirection="row" alignItems="center" gap={compactHud ? 6 : 10}>

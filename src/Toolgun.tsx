@@ -2115,7 +2115,12 @@ export function Toolgun({
             }
         };
 
+        const pendingWin = window as Window & {
+            __kolmoPendingStudioTab?: "catalog" | "import" | "tools" | "person" | null;
+        };
+
         const toggleStudioFromEvent = (ev?: Event): void => {
+            pendingWin.__kolmoPendingStudioTab = null;
             const detail = (ev as CustomEvent<{ tab?: "catalog" | "import" | "tools" | "person" }> | undefined)?.detail;
             if (detail?.tab) {
                 setStudioTab(detail.tab);
@@ -2133,6 +2138,7 @@ export function Toolgun({
             });
         };
         const openGateFromEvent = (): void => {
+            pendingWin.__kolmoPendingStudioTab = null;
             setStudioTab("import");
             setStudioOpen(true);
             if (typeof document !== "undefined") {
@@ -2142,6 +2148,19 @@ export function Toolgun({
         const rotateFromEvent = (): void => {
             setYawStep((s) => (s + 1) % 12);
         };
+        const closeStudioOnMenu = (): void => {
+            setStudioOpen(false);
+        };
+
+        if (pendingWin.__kolmoPendingStudioTab) {
+            const queuedTab = pendingWin.__kolmoPendingStudioTab;
+            pendingWin.__kolmoPendingStudioTab = null;
+            setStudioTab(queuedTab);
+            setStudioOpen(true);
+            if (typeof document !== "undefined") {
+                document.exitPointerLock?.();
+            }
+        }
 
         const onKey = (event: KeyboardEvent): void => {
             if (!readEnabled(enabledRef.current) && !stateRef.current.studioOpen) return;
@@ -2235,6 +2254,7 @@ export function Toolgun({
         window.addEventListener("kolmo:toggle-studio", toggleStudioFromEvent);
         window.addEventListener("kolmo:open-gate", openGateFromEvent);
         window.addEventListener("kolmo:toolgun-rotate", rotateFromEvent);
+        window.addEventListener("kolmo:open-menu", closeStudioOnMenu);
         gl.domElement.addEventListener("pointerdown", onPointerDown);
         gl.domElement.addEventListener("pointerup", onPointerUp);
         gl.domElement.addEventListener("contextmenu", onContext);
@@ -2244,6 +2264,7 @@ export function Toolgun({
             window.removeEventListener("kolmo:toggle-studio", toggleStudioFromEvent);
             window.removeEventListener("kolmo:open-gate", openGateFromEvent);
             window.removeEventListener("kolmo:toolgun-rotate", rotateFromEvent);
+            window.removeEventListener("kolmo:open-menu", closeStudioOnMenu);
             gl.domElement.removeEventListener("pointerdown", onPointerDown);
             gl.domElement.removeEventListener("pointerup", onPointerUp);
             gl.domElement.removeEventListener("contextmenu", onContext);

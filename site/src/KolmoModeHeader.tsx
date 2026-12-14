@@ -5,17 +5,19 @@ export interface KolmoModeHeaderProps {
   readonly activeView: TemplateId;
   readonly onSelectView: (view: TemplateId) => void;
   readonly onOpenMenu: () => void;
+  readonly onOpenStudio: (tab: "catalog" | "import" | "tools" | "person") => void;
 }
 
 /**
  * Gameplay menu trigger & desktop world switcher.
- * On phones (`< 768px`), collapses to a single compact top-left menu pill (`☰ KOLMO`)
- * so the top-center and top-right remain 100% clear for gameplay sightlines and touch icons.
+ * On phones (`< 768px`), keeps top-left compact (`☰ Kolmo | .glb`) so the top-center
+ * and top-right utility squircles never collide on 375px–430px portrait screens.
  */
 export function KolmoModeHeader({
   activeView,
   onSelectView,
   onOpenMenu,
+  onOpenStudio,
 }: KolmoModeHeaderProps): React.JSX.Element {
   useEffect(() => {
     document.documentElement.style.setProperty("--kolmo-header-offset", "44px");
@@ -77,10 +79,10 @@ export function KolmoModeHeader({
           tabIndex={-1}
           onClick={(e) => {
             e.currentTarget.blur();
-            window.dispatchEvent(new CustomEvent("kolmo:toggle-studio", { detail: { tab: "catalog" } }));
+            onOpenStudio("catalog");
           }}
           aria-label="Open Studio & Compilers"
-          className="kolmo-pill-tab"
+          className="kolmo-pill-tab kolmo-header-studio-btn"
         >
           Studio
         </button>
@@ -90,13 +92,13 @@ export function KolmoModeHeader({
           tabIndex={-1}
           onClick={(e) => {
             e.currentTarget.blur();
-            window.dispatchEvent(new CustomEvent("kolmo:open-gate"));
+            onOpenStudio("import");
           }}
           aria-label="Open Asset Importer Gate"
-          className="kolmo-pill-tab"
-          style={{ color: "#7dd3fc", fontWeight: 650 }}
+          className="kolmo-pill-tab kolmo-pill-gate"
         >
-          Import .glb
+          <span className="kolmo-gate-label-full">Import .glb</span>
+          <span className="kolmo-gate-label-short">.glb</span>
         </button>
       </nav>
     </div>

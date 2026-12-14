@@ -7,6 +7,7 @@ export interface KolmoTitleOverlayProps {
   readonly activeView: TemplateId;
   readonly onSelectView: (view: TemplateId) => void;
   readonly onStart: (view?: TemplateId) => void;
+  readonly onOpenStudio: (tab: "catalog" | "import" | "tools" | "person") => void;
 }
 
 /**
@@ -20,6 +21,7 @@ export function KolmoTitleOverlay({
   activeView,
   onSelectView,
   onStart,
+  onOpenStudio,
 }: KolmoTitleOverlayProps): React.JSX.Element | null {
   const [copied, setCopied] = useState(false);
 
@@ -145,8 +147,7 @@ export function KolmoTitleOverlay({
             type="button"
             onClick={(e) => {
               e.currentTarget.blur();
-              onStart(activeView === "tugline" || activeView === "fps" ? "road" : activeView);
-              setTimeout(() => window.dispatchEvent(new CustomEvent("kolmo:toggle-studio", { detail: { tab: "catalog" } })), 250);
+              onOpenStudio("catalog");
             }}
             className="kolmo-secondary-cta"
           >
@@ -157,11 +158,9 @@ export function KolmoTitleOverlay({
             type="button"
             onClick={(e) => {
               e.currentTarget.blur();
-              onStart(activeView === "tugline" || activeView === "fps" ? "road" : activeView);
-              setTimeout(() => window.dispatchEvent(new CustomEvent("kolmo:open-gate")), 250);
+              onOpenStudio("import");
             }}
-            className="kolmo-secondary-cta"
-            style={{ borderColor: "rgba(125, 211, 252, 0.45)", color: "#7dd3fc" }}
+            className="kolmo-secondary-cta kolmo-gate-cta"
           >
             Asset Gate (.glb)
           </button>

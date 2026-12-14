@@ -425,12 +425,39 @@ function SpeedwayTimingStrip({
     });
   }, [racing]);
 
+  if (!racing) {
+    return (
+      <button
+        type="button"
+        data-kolmo-hud="true"
+        onClick={onToggleRacing}
+        style={{
+          position: "fixed",
+          top: "calc(max(10px, env(safe-area-inset-top)) + 44px)",
+          right: "max(10px, env(safe-area-inset-right))",
+          zIndex: 110,
+          minHeight: 30,
+          padding: "0 11px",
+          border: "1px solid rgba(255, 255, 255, 0.20)",
+          borderRadius: 8,
+          background: "rgba(11, 15, 23, 0.48)",
+          color: "#fcd34d",
+          font: "650 11px/1 system-ui, -apple-system, sans-serif",
+          cursor: "pointer",
+          boxShadow: "0 2px 10px rgba(0, 0, 0, 0.22)",
+        }}
+      >
+        Race ▸
+      </button>
+    );
+  }
+
   return (
     <div
       data-kolmo-hud="true"
       style={{
         position: "fixed",
-        top: "calc(max(10px, env(safe-area-inset-top)) + 48px)",
+        top: "calc(max(10px, env(safe-area-inset-top)) + 44px)",
         right: "max(10px, env(safe-area-inset-right))",
         maxWidth: "calc(100vw - 24px)",
         zIndex: 110,
@@ -438,7 +465,7 @@ function SpeedwayTimingStrip({
         alignItems: "center",
         gap: 6,
         padding: "4px 8px",
-        background: "rgba(11, 15, 23, 0.54)",
+        background: "rgba(11, 15, 23, 0.56)",
         border: "1px solid rgba(255, 255, 255, 0.18)",
         borderRadius: 8,
         color: "#e2e8f0",
@@ -447,44 +474,40 @@ function SpeedwayTimingStrip({
         overflow: "hidden",
       }}
     >
-      {racing ? (
-        <>
-          <span ref={lineRef} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} />
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent("kolmo:road-reset"))}
-            style={{
-              minHeight: 26,
-              padding: "2px 8px",
-              border: "1px solid rgba(255, 255, 255, 0.22)",
-              borderRadius: 6,
-              background: "rgba(30, 41, 59, 0.65)",
-              color: "#f8fafc",
-              font: "600 10.5px/1.2 ui-monospace, monospace",
-              cursor: "pointer",
-              flexShrink: 0,
-            }}
-          >
-            Reset
-          </button>
-        </>
-      ) : null}
+      <span ref={lineRef} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} />
+      <button
+        type="button"
+        onClick={() => window.dispatchEvent(new CustomEvent("kolmo:road-reset"))}
+        style={{
+          minHeight: 26,
+          padding: "2px 8px",
+          border: "1px solid rgba(255, 255, 255, 0.22)",
+          borderRadius: 6,
+          background: "rgba(30, 41, 59, 0.65)",
+          color: "#f8fafc",
+          font: "600 10.5px/1.2 ui-monospace, monospace",
+          cursor: "pointer",
+          flexShrink: 0,
+        }}
+      >
+        Reset
+      </button>
       <button
         type="button"
         onClick={onToggleRacing}
         style={{
           minHeight: 26,
           padding: "2px 8px",
-          border: racing ? "1px solid rgba(248, 113, 113, 0.45)" : "1px solid rgba(251, 191, 36, 0.45)",
+          border: "1px solid rgba(248, 113, 113, 0.45)",
           borderRadius: 6,
           background: "transparent",
-          color: racing ? "#fca5a5" : "#fcd34d",
+          color: "#fca5a5",
           font: "650 10.5px/1.2 system-ui, -apple-system, sans-serif",
           cursor: "pointer",
           flexShrink: 0,
         }}
       >
-        {racing ? "Stop Race" : "Race"}
+        Stop
       </button>
     </div>
   );
@@ -555,9 +578,9 @@ export default function App() {
       halfwayPos: [sHalf.pos[0], sHalf.pos[1], sHalf.pos[2]] as [number, number, number],
       chicaneCrates,
       actorPos: [
-        s0.pos[0] + lx * 4.4,
+        s0.pos[0] - lx * 3.8,
         s0.pos[1] + ACTOR_GROUND_CLEARANCE,
-        s0.pos[2] + lz * 4.4,
+        s0.pos[2] - lz * 3.8,
       ] as [number, number, number],
     };
   }, []);
@@ -568,30 +591,30 @@ export default function App() {
       {
         id: "speedway-car",
         label: "Group B Rally",
-        startS: 56,
-        laneOffset: -2.6,
-        pose: computeSplineSpawnPose(road, 56, -2.6, computeBundleLowestTireY(starterCar), 0.03),
+        startS: 68,
+        laneOffset: -2.4,
+        pose: computeSplineSpawnPose(road, 68, -2.4, computeBundleLowestTireY(starterCar), 0.03),
       },
       {
         id: "rival-1",
         label: "86 Touge Coupe",
-        startS: 36,
-        laneOffset: 2.6,
-        pose: computeSplineSpawnPose(road, 36, 2.6, computeBundleLowestTireY(rivalCar1), 0.03),
+        startS: 80,
+        laneOffset: 2.4,
+        pose: computeSplineSpawnPose(road, 80, 2.4, computeBundleLowestTireY(rivalCar1), 0.03),
       },
       {
         id: "rival-2",
         label: "4-Door Sedan",
-        startS: 16,
-        laneOffset: -2.6,
-        pose: computeSplineSpawnPose(road, 16, -2.6, computeBundleLowestTireY(rivalCar2), 0.03),
+        startS: 94,
+        laneOffset: -2.4,
+        pose: computeSplineSpawnPose(road, 94, -2.4, computeBundleLowestTireY(rivalCar2), 0.03),
       },
       {
         id: "rival-3",
         label: "Baja Trophy Pickup",
-        startS: 4,
-        laneOffset: 2.6,
-        pose: computeSplineSpawnPose(road, 4, 2.6, computeBundleLowestTireY(rivalCar3), 0.03),
+        startS: 108,
+        laneOffset: 2.4,
+        pose: computeSplineSpawnPose(road, 108, 2.4, computeBundleLowestTireY(rivalCar3), 0.03),
       },
     ];
   }, [world.road, starterCar, rivalCar1, rivalCar2, rivalCar3]);
