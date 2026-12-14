@@ -13,7 +13,7 @@ export default defineConfig({
     },
     assets: {
       notFoundHandling: "single-page-application",
-      runWorkerFirst: ["/api/*", "/assets/*"],
+      runWorkerFirst: ["/api/*", "/assets/*", "/manifest.webmanifest", "/icon.svg"],
     },
     env: {
       ASSETS: bindings.assets(),

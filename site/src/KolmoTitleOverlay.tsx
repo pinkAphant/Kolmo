@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect } from "react";
 import { SITE_MODES, getSiteModeMeta, type TemplateId } from "./modeState.ts";
 
 export interface KolmoTitleOverlayProps {
@@ -11,9 +11,10 @@ export interface KolmoTitleOverlayProps {
 }
 
 /**
- * Asymmetric left-rail main menu over the live 3D diorama.
- * Fits `100dvh` with zero vertical scroll across portrait phones, tablets, and desktop,
- * while keeping the live 3D scene completely free of gameplay HUD overlays underneath.
+ * Minimal sandbox launcher over the live 3D diorama:
+ * - Zero marketing copy or CLI clutter.
+ * - Clean map picker ("Map") where every map opens the same unified sandbox with live Toolgun & Studio.
+ * - Fits 100dvh in both portrait and landscape with zero vertical scroll.
  */
 export function KolmoTitleOverlay({
   open,
@@ -23,12 +24,6 @@ export function KolmoTitleOverlay({
   onStart,
   onOpenStudio,
 }: KolmoTitleOverlayProps): React.JSX.Element | null {
-  const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    setCopied(false);
-  }, [activeView]);
-
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -58,9 +53,7 @@ export function KolmoTitleOverlay({
       className="kolmo-launcher-scrim"
     >
       <div className="kolmo-launcher-topbar">
-        <span className="kolmo-launcher-kicker">
-          3D Physics Game Engine · 8 KHR Compilers · Asset Gate
-        </span>
+        <span className="kolmo-launcher-kicker">3D Physics Sandbox</span>
         {isPauseMenu && (
           <button
             type="button"
@@ -103,12 +96,13 @@ export function KolmoTitleOverlay({
               KOLMO
             </text>
           </svg>
-          <p className="kolmo-launcher-tagline">{activeMeta.tagline}.</p>
         </div>
+
+        <div className="kolmo-section-label">Map</div>
 
         <div
           role="radiogroup"
-          aria-label="Select world"
+          aria-label="Select map"
           className="kolmo-mode-rail"
         >
           {SITE_MODES.map((m) => {
@@ -140,7 +134,7 @@ export function KolmoTitleOverlay({
             }}
             className="kolmo-primary-cta"
           >
-            {isPauseMenu ? `Continue · ${activeMeta.shortLabel}` : activeMeta.primaryCta}
+            {isPauseMenu ? `Resume · ${activeMeta.shortLabel}` : `Play · ${activeMeta.shortLabel}`}
           </button>
 
           <button
@@ -162,21 +156,7 @@ export function KolmoTitleOverlay({
             }}
             className="kolmo-secondary-cta kolmo-gate-cta"
           >
-            Asset Gate (.glb)
-          </button>
-        </div>
-
-        <div className="kolmo-cli-strip kolmo-desktop-only">
-          <code>{activeMeta.cliCmd}</code>
-          <button
-            type="button"
-            className="kolmo-cli-copy"
-            onClick={() => {
-              void navigator.clipboard?.writeText(activeMeta.cliCmd);
-              setCopied(true);
-            }}
-          >
-            {copied ? "Copied" : "Copy"}
+            Import .glb
           </button>
         </div>
       </div>
@@ -187,9 +167,6 @@ export function KolmoTitleOverlay({
           <a href="./wheel-lab.html">Wheel Lab</a>
           <a href="https://github.com/pinkAphant/Kolmo" target="_blank" rel="noreferrer">
             GitHub ↗
-          </a>
-          <a href="https://www.npmjs.com/package/@pinkaphant/kolmo" target="_blank" rel="noreferrer">
-            @pinkaphant/kolmo ↗
           </a>
         </span>
       </div>

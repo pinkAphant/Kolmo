@@ -192,6 +192,33 @@ async function handlePutAsset(key: string, request: Request, env: KolmoSiteEnv):
     });
 }
 
+const APP_ICON_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <rect width="512" height="512" rx="112" fill="#090d16"/>
+  <polygon points="88,108 336,108 424,256 336,404 88,404 168,256" fill="#f59e0b"/>
+  <polygon points="172,176 304,176 352,256 304,336 172,336 212,256" fill="#090d16"/>
+  <polygon points="224,214 286,214 310,256 286,298 224,298 244,256" fill="#38bdf8"/>
+</svg>`;
+
+const WEB_APP_MANIFEST = JSON.stringify({
+    name: "Kolmo",
+    short_name: "Kolmo",
+    description: "3D physics sandbox with procedural vehicles, C12 worlds, and live Toolgun.",
+    start_url: "/?play=road",
+    scope: "/",
+    display: "standalone",
+    orientation: "any",
+    background_color: "#090b0f",
+    theme_color: "#090b0f",
+    icons: [
+        {
+            src: "/icon.svg",
+            sizes: "any",
+            type: "image/svg+xml",
+            purpose: "any maskable",
+        },
+    ],
+});
+
 export default {
     async fetch(request: Request, env: KolmoSiteEnv): Promise<Response> {
         if (request.method === "OPTIONS") {
@@ -200,6 +227,28 @@ export default {
 
         const url = new URL(request.url);
         const path = url.pathname;
+
+        if (path === "/manifest.webmanifest") {
+            return new Response(WEB_APP_MANIFEST, {
+                status: 200,
+                headers: {
+                    ...CORS_HEADERS,
+                    "Content-Type": "application/manifest+json; charset=utf-8",
+                    "Cache-Control": "public, max-age=3600",
+                },
+            });
+        }
+
+        if (path === "/icon.svg") {
+            return new Response(APP_ICON_SVG, {
+                status: 200,
+                headers: {
+                    ...CORS_HEADERS,
+                    "Content-Type": "image/svg+xml; charset=utf-8",
+                    "Cache-Control": "public, max-age=86400",
+                },
+            });
+        }
 
         if (path === "/api/health") {
             return jsonResponse({

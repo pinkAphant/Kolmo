@@ -145,11 +145,56 @@ html[data-kolmo-hud-hidden="true"] [data-kolmo-hud="true"]:not([data-kolmo-hud-r
   text-wrap: pretty;
 }
 
-/* Clean left-hand world selector rail */
+.kolmo-section-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+  color: rgba(148, 163, 184, 0.85);
+  margin-bottom: -6px;
+}
+
+/* Clean left-hand map selector rail (2-column compact grid on short mobile landscape so 100dvh never scrolls) */
 .kolmo-mode-rail {
   display: flex;
   flex-direction: column;
   gap: 5px;
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .kolmo-launcher-scrim {
+    padding:
+      max(10px, env(safe-area-inset-top))
+      max(18px, env(safe-area-inset-right))
+      max(10px, env(safe-area-inset-bottom))
+      max(18px, env(safe-area-inset-left));
+  }
+  .kolmo-launcher-column {
+    max-width: 480px;
+    gap: 8px;
+    padding: 2px 0;
+  }
+  .kolmo-launcher-logo {
+    height: 34px;
+  }
+  .kolmo-mode-rail {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 5px;
+  }
+  .kolmo-rail-item {
+    min-height: 36px;
+    padding: 0 10px;
+  }
+  .kolmo-cta-row {
+    grid-template-columns: 1.4fr 1fr 1fr;
+  }
+  .kolmo-primary-cta {
+    grid-column: auto;
+    min-height: 38px;
+  }
+  .kolmo-secondary-cta {
+    min-height: 38px;
+  }
 }
 
 .kolmo-rail-item {

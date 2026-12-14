@@ -501,10 +501,23 @@ interface DroppedAssetEntry {
 const _dropFwd = new THREE.Vector3();
 const _dropQuat = new THREE.Quaternion();
 
-function detectCoarseMobileDevice(): boolean {
-    if (typeof window === "undefined") return false;
-    if (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0 && window.innerWidth < 1100) return true;
-    return typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+type MobileGpuTier = "desktop" | "flagship-mobile" | "budget-mobile";
+
+function detectMobileGpuTier(): MobileGpuTier {
+    if (typeof window === "undefined") return "desktop";
+    const coarse =
+        (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0) ||
+        (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches);
+    if (!coarse) return "desktop";
+    const nav = typeof navigator !== "undefined" ? (navigator as Navigator & { deviceMemory?: number }) : undefined;
+    const ua = nav?.userAgent ?? "";
+    const isAndroid = /Android/i.test(ua);
+    const lowRam = typeof nav?.deviceMemory === "number" && nav.deviceMemory <= 4;
+    const lowCores = typeof nav?.hardwareConcurrency === "number" && nav.hardwareConcurrency <= 4;
+    if (lowRam || lowCores || (isAndroid && typeof nav?.deviceMemory === "number" && nav.deviceMemory <= 6)) {
+        return "budget-mobile";
+    }
+    return "flagship-mobile";
 }
 
 function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Element {
@@ -737,9 +750,10 @@ export function Game({
     dpr,
     children,
 }: GameProps): React.JSX.Element {
-    const isMobileGpu = useMemo(detectCoarseMobileDevice, []);
-    const resolvedDpr: React.ComponentProps<typeof Canvas>["dpr"] = dpr ?? (isMobileGpu ? [1, 1.5] : [1, 2]);
-    const shadowMapRes = isMobileGpu ? 1024 : 2048;
+    const gpuTier = useMemo(detectMobileGpuTier, []);
+    const resolvedDpr: React.ComponentProps<typeof Canvas>["dpr"] =
+        dpr ?? (gpuTier === "budget-mobile" ? [1, 1.15] : gpuTier === "flagship-mobile" ? [1, 1.5] : [1, 2]);
+    const shadowMapRes = gpuTier === "budget-mobile" ? 512 : gpuTier === "flagship-mobile" ? 1024 : 2048;
     const [activeSky, setActiveSky] = useState<KolmoSky>(skybox);
     const [actorOverrideBundle, setActorOverrideBundle] = useState<KhrAssetBundle | null>(null);
     const [bundleOverrides, setBundleOverrides] = useState<Readonly<Record<string, KhrAssetBundle>>>({});

@@ -332,6 +332,8 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
     const [controlsHidden, setControlsHidden] = useState<boolean>(false);
     const [menuOpen, setMenuOpen] = useState<boolean>(readMenuOpen);
     const [wideDesktop, setWideDesktop] = useState<boolean>(detectWideDesktopBar);
+    const [leftStickActive, setLeftStickActive] = useState<boolean>(false);
+    const [leftSprintLocked, setLeftSprintLocked] = useState<boolean>(false);
 
     useEffect(() => {
         if (mode !== "auto") {
@@ -507,25 +509,44 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
                 </button>
             ) : null}
 
-            {/* Bottom-left floating thumb quadrant (dynamic thumb zone + sprint-lock upward on foot) */}
+            {/* Dynamic lower-left third thumb zone:
+                - Captures touch anywhere in the lower-left ~40vw × 52dvh region (capped so center/right remain free for camera drag & pinch).
+                - Spawns the ring & knob dynamically right where the thumb first touches down (`floating`) and fades idle so it never blocks the 3D view. */}
             <Joystick
                 id="left"
                 floating
+                aria-label="Movement thumbstick"
                 axis={inVehicle && !isFlight ? "x" : "both"}
                 sprintLockRatio={!inVehicle ? 1.35 : undefined}
-                joystickMaxRadius={44}
+                joystickMaxRadius={46}
+                onSprintLockChange={setLeftSprintLocked}
+                onMove={(x, y, locked) => {
+                    const active = locked || Math.abs(x) > 0.001 || Math.abs(y) > 0.001;
+                    setLeftStickActive((prev) => (prev === active ? prev : active));
+                }}
                 joystickWrapperStyle={{
                     ...NO_CALLOUT_STYLE,
                     position: "fixed",
-                    left: "max(6px, env(safe-area-inset-left))",
-                    bottom: "max(8px, env(safe-area-inset-bottom))",
-                    width: "172px",
-                    height: "172px",
-                    borderRadius: "24px",
-                    zIndex: 130,
+                    left: 0,
+                    bottom: 0,
+                    width: "min(40vw, 280px)",
+                    height: "min(52dvh, 340px)",
+                    borderRadius: 0,
+                    background: "transparent",
+                    zIndex: 125,
                 }}
-                joystickBaseStyle={JOY_BASE_STYLE}
-                joystickKnobStyle={JOY_KNOB_STYLE}
+                joystickBaseStyle={{
+                    ...JOY_BASE_STYLE,
+                    left: "max(62px, calc(env(safe-area-inset-left) + 56px))",
+                    top: "calc(100% - max(66px, calc(env(safe-area-inset-bottom) + 60px)))",
+                    opacity: leftStickActive || leftSprintLocked ? 0.94 : 0.24,
+                    transition: leftStickActive ? "opacity 70ms ease-out" : "opacity 220ms ease-in",
+                    pointerEvents: "none",
+                }}
+                joystickKnobStyle={{
+                    ...JOY_KNOB_STYLE,
+                    opacity: leftStickActive || leftSprintLocked ? 0.96 : 0.34,
+                }}
             />
 
             {/* Bottom-right mode-adaptive thumb arc / vehicle pedals */}

@@ -1,15 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import RAPIER from "@dimforge/rapier3d-compat";
 import * as THREE from "three";
 import { createWorld } from "koota";
 import {
-    DOOR_DETENT_AJAR_RAD,
-    DOOR_DETENT_OPEN_RAD,
-    DOOR_DETENT_STATE,
-    type JointRuntime,
+    ATTACHED_PANEL_INTERACTION_GROUPS,
+    DETACHED_PANEL_INTERACTION_GROUPS,
+    createRapierImpulseJoint,
+    type KhrJointSpec,
 } from "@khr3/core";
 import {
     DYADIC_MESH_QUANTUM_M,
+    compileKolmogorovCarBundle,
     deformMeshPositionsDyadic,
 } from "../src/index.ts";
 import {
@@ -20,9 +22,9 @@ import {
 } from "../src/ecs/index.ts";
 import {
     applyVehicleContactForce,
-    cycleJointRuntimeDetent,
+    createLockableVehiclePanelRuntime,
     flushDirtyVehicleDamage,
-    stepPendingDoorSlams,
+    toggleVehicleJointOpenClosed,
     type BarycentricDecalRingLike,
 } from "../src/Vehicle.tsx";
 
@@ -204,78 +206,160 @@ test("wheel_fl subtree stays round/undeformed while pivot-offset door_fl crumple
     assert.ok(doorPos.getX(0) < 0, "door_fl should crush inward (-X) in root-space SideFL zone");
 });
 
-test("3-stage CLICK-CLACK door detents + striker-timed slam latch & chassis torque impulse", () => {
-    let coord = 0;
-    const motorCalls: Array<{ target: number; kp: number; kd: number }> = [];
-    const limitCalls: Array<[number, number]> = [];
-    const rt: JointRuntime = {
-        nodeName: "door_fl",
-        role: "door_fl",
-        kind: "revolute",
-        limits: [0, 1.15],
-        drive: { stiffness: 140, damping: 22 },
-        detached: false,
-        unlatched: false,
-        positionTarget: 0,
-        parentBody: null,
-        childBody: null,
-        rapierJoint: {
-            configureMotorPosition(target: number, kp: number, kd: number) {
-                motorCalls.push({ target, kp, kd });
+test("compiled Kolmogorov car doors merge mirror & glass meshes directly onto door_fl/fr without nested sub-joints", () => {
+    const bundle = compileKolmogorovCarBundle({ seed: 0x0411a51c });
+    const jointedNames = bundle.bodies.filter((b) => b.joint !== null).map((b) => b.nodeName);
+    assert.ok(jointedNames.includes("door_fl"), "expected door_fl hinged body");
+    assert.ok(jointedNames.includes("door_fr"), "expected door_fr hinged body");
+    assert.equal(jointedNames.includes("window_fl"), false, "window_fl must not be a separate jointed RigidBody");
+    assert.equal(jointedNames.includes("window_fr"), false, "window_fr must not be a separate jointed RigidBody");
+    assert.equal(jointedNames.includes("mirror_fl"), false, "mirror_fl must not be a separate jointed RigidBody");
+    assert.equal(jointedNames.includes("mirror_fr"), false, "mirror_fr must not be a separate jointed RigidBody");
+});
+
+test("Rapier WASM door lock lifecycle: 0.000 m closed drift at 30 m/s, physical hinge swing, auto-relock, and crash breakaway", async () => {
+    await RAPIER.init();
+    const rapierWorld = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
+    const dt = 1 / 60;
+    rapierWorld.timestep = dt;
+
+    try {
+        // 1,800 kg dynamic chassis moving at 30 m/s with active yaw/pitch/roll angular velocity
+        const chassisDesc = RAPIER.RigidBodyDesc.dynamic()
+            .setTranslation(0, 1.0, 0)
+            .setLinvel(4.5, 0.2, 30.0)
+            .setAngvel({ x: 0.35, y: 2.1, z: 0.28 })
+            .setAdditionalSolverIterations(8);
+        const chassisBody = rapierWorld.createRigidBody(chassisDesc);
+        rapierWorld.createCollider(
+            RAPIER.ColliderDesc.cuboid(0.92, 0.22, 2.15).setMass(1800),
+            chassisBody,
+        );
+
+        const hingeAnchor: [number, number, number] = [0.88, 0.35, 0.72];
+        const doorDesc = RAPIER.RigidBodyDesc.dynamic()
+            .setTranslation(hingeAnchor[0], 1.0 + hingeAnchor[1], hingeAnchor[2])
+            .setAdditionalSolverIterations(8)
+            .setAngularDamping(4)
+            .setLinearDamping(0.4)
+            .setUserData({ ecctrl: { excludeVehicleRay: true } });
+        const doorBody = rapierWorld.createRigidBody(doorDesc);
+        const doorCol = rapierWorld.createCollider(
+            RAPIER.ColliderDesc.cuboid(0.06, 0.32, 0.48)
+                .setTranslation(0, 0, -0.48)
+                .setMass(26.3)
+                .setCollisionGroups(ATTACHED_PANEL_INTERACTION_GROUPS)
+                .setSolverGroups(ATTACHED_PANEL_INTERACTION_GROUPS),
+            doorBody,
+        );
+
+        const bundle = compileKolmogorovCarBundle({ seed: 0x0411a51c });
+        const doorSpec = bundle.bodies.find((b) => b.nodeName === "door_fl" && b.joint !== null);
+        assert.ok(doorSpec?.joint, "expected compiled door_fl KhrBodySpec with revolute joint");
+        const jointSpec: KhrJointSpec = doorSpec.joint;
+        const axisParent: [number, number, number] = [jointSpec.axis[0], jointSpec.axis[1], jointSpec.axis[2]];
+        const limits: [number, number] = jointSpec.limits ?? [-1.18, 0];
+        const restRelQuat: [number, number, number, number] = [0, 0, 0, 1];
+        const makeJoint = () =>
+            createRapierImpulseJoint(
+                RAPIER,
+                rapierWorld,
+                chassisBody,
+                doorBody,
+                jointSpec,
+                hingeAnchor,
+                [0, 0, 0],
+                axisParent,
+                axisParent,
+                restRelQuat,
+            );
+
+        let slotActive = true;
+        const rt = createLockableVehiclePanelRuntime({
+            rapier: RAPIER,
+            world: rapierWorld,
+            nodeName: doorSpec.nodeName,
+            role: jointSpec.role,
+            kind: jointSpec.kind,
+            object: doorSpec.object,
+            axisParent,
+            anchorParent: hingeAnchor,
+            restRelParentQuat: restRelQuat,
+            limits,
+            drive: jointSpec.drive,
+            breakaway: doorSpec.breakaway ?? { latchImpulseNs: 550, breakImpulseNs: 2200 },
+            rapierJoint: makeJoint(),
+            parentBody: chassisBody,
+            childBody: doorBody,
+            rebuildJoint: makeJoint,
+            onSlotActiveChange: (inSlot) => {
+                slotActive = inSlot;
             },
-            setLimits(min: number, max: number) {
-                limitCalls.push([min, max]);
-            },
-        } as unknown as JointRuntime["rapierJoint"],
-        getCoordinate: () => coord,
-        applyTarget: () => {},
-    };
+        });
 
-    const detentMap = new Map<string, 0 | 1 | 2>();
-    const pendingSlamSet = new Set<string>();
+        // 1. Spawn state: closed door is locked onto Chassis and disabled in Rapier (0.000 rad drift under 30 m/s + yaw)
+        assert.equal(rt.isLockedClosed(), true);
+        assert.equal(doorBody.isEnabled(), false);
+        assert.equal(slotActive, false);
+        for (let step = 0; step < 60; step++) {
+            rapierWorld.step();
+            rt.stepClosingLock(dt);
+            assert.equal(rt.getCoordinate(), 0);
+            assert.equal(doorBody.isEnabled(), false);
+        }
 
-    // Stage 1: LATCHED -> AJAR_CLICK (0.14 rad, kp=45, kd=10)
-    cycleJointRuntimeDetent(rt, detentMap, pendingSlamSet);
-    assert.equal(detentMap.get("door_fl"), DOOR_DETENT_STATE.AJAR_CLICK);
-    assert.equal(motorCalls.at(-1)?.target, DOOR_DETENT_AJAR_RAD);
-    assert.equal(motorCalls.at(-1)?.kp, 45);
-    assert.deepEqual(limitCalls.at(-1), [0, 1.15]);
+        // 2. Open door: body enables at exact moving chassis socket pose/velocity and physically swings open on hinge
+        toggleVehicleJointOpenClosed(rt);
+        assert.equal(rt.isLockedClosed(), false);
+        assert.equal(doorBody.isEnabled(), true);
+        assert.equal(slotActive, true);
+        for (let step = 0; step < 45; step++) {
+            rapierWorld.step();
+            rt.stepClosingLock(dt);
+        }
+        const openAngle = Math.abs(rt.getCoordinate());
+        assert.ok(openAngle > 0.65, `expected Rapier hinge to swing open > 0.65 rad, got ${openAngle}`);
+        assert.equal(rt.isLockedClosed(), false);
 
-    // Stage 2: AJAR_CLICK -> OPEN_DETENT (1.05 rad, kp=65, kd=12)
-    cycleJointRuntimeDetent(rt, detentMap, pendingSlamSet);
-    assert.equal(detentMap.get("door_fl"), DOOR_DETENT_STATE.OPEN_DETENT);
-    assert.equal(motorCalls.at(-1)?.target, DOOR_DETENT_OPEN_RAD);
-    assert.equal(motorCalls.at(-1)?.kp, 65);
+        // 3. Close door: motor drives hinge back to 0 rad and automatically re-locks + disables childBody
+        toggleVehicleJointOpenClosed(rt);
+        let relocked = false;
+        for (let step = 0; step < 60; step++) {
+            rapierWorld.step();
+            if (rt.stepClosingLock(dt)) {
+                relocked = true;
+                break;
+            }
+        }
+        assert.equal(relocked, true, "expected closing door to reach striker tolerance and re-lock");
+        assert.equal(rt.isLockedClosed(), true);
+        assert.equal(doorBody.isEnabled(), false);
+        assert.equal(slotActive, false);
 
-    // Stage 3: OPEN_DETENT -> LATCHED while door is open (coord = 0.85 rad): limits stay unlocked & pendingSlamSet queued
-    coord = 0.85;
-    cycleJointRuntimeDetent(rt, detentMap, pendingSlamSet);
-    assert.equal(detentMap.get("door_fl"), DOOR_DETENT_STATE.LATCHED);
-    assert.equal(pendingSlamSet.has("door_fl"), true);
-    assert.deepEqual(limitCalls.at(-1), [0, 1.15]);
+        // 4. Severe crash impulse (>= breakImpulseNs) wakes and severs the panel into live world debris
+        const outcome = rt.applyImpactImpulse(2800);
+        assert.equal(outcome, "detached");
+        assert.equal(rt.detached, true);
+        assert.equal(rt.isLockedClosed(), false);
+        assert.equal(doorBody.isEnabled(), true);
+        assert.equal(rt.rapierJoint, null);
+        assert.equal(doorCol.collisionGroups(), DETACHED_PANEL_INTERACTION_GROUPS);
+        assert.equal(
+            (doorBody.userData as { ecctrl?: { excludeVehicleRay?: boolean } }).ecctrl?.excludeVehicleRay,
+            false,
+        );
 
-    const impulses: Array<{ x: number; y: number; z: number }> = [];
-    const mockChassis = {
-        applyTorqueImpulse(t: { x: number; y: number; z: number }) {
-            impulses.push(t);
-        },
-    };
-    const mockJoints = {
-        getJointRuntime: (name: string) => (name === "door_fl" ? rt : null),
-    };
-
-    // Mid-swing (|theta - 0| = 0.25 > 0.03 rad): no striker lock yet
-    coord = 0.25;
-    assert.equal(stepPendingDoorSlams(mockJoints, mockChassis, 1400, [0, 0, 1], pendingSlamSet), 0);
-    assert.equal(impulses.length, 0);
-    assert.equal(pendingSlamSet.has("door_fl"), true);
-
-    // Striker arrival (|theta - 0| = 0.02 <= 0.03 rad): rigid [0, 0] latch + chassis roll torque impulse!
-    coord = 0.02;
-    assert.equal(stepPendingDoorSlams(mockJoints, mockChassis, 1400, [0, 0, 1], pendingSlamSet), 1);
-    assert.equal(pendingSlamSet.has("door_fl"), false);
-    assert.equal(rt.unlatched, false);
-    assert.deepEqual(limitCalls.at(-1), [0, 0]);
-    assert.equal(impulses.length, 1);
-    assert.ok(Math.abs(impulses[0]!.z - 0.045 * 1400) < 1e-6);
+        // 5. Repair / reattach restores attached collision groups, excludeVehicleRay, and locked closed state
+        assert.equal(rt.reattach(), "reattached");
+        assert.equal(rt.detached, false);
+        assert.equal(rt.isLockedClosed(), true);
+        assert.equal(doorBody.isEnabled(), false);
+        assert.equal(doorCol.collisionGroups(), ATTACHED_PANEL_INTERACTION_GROUPS);
+        assert.equal(
+            (doorBody.userData as { ecctrl?: { excludeVehicleRay?: boolean } }).ecctrl?.excludeVehicleRay,
+            true,
+        );
+    } finally {
+        rapierWorld.free();
+    }
 });

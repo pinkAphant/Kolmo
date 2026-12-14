@@ -552,13 +552,13 @@ export default function App() {
       const side = idx % 2 === 0 ? 1 : -1;
       const sx = sample.left?.[0] ?? 1;
       const sz = sample.left?.[2] ?? 0;
-      const bx = sample.pos[0] + sx * side * 5.2;
-      const bz = sample.pos[2] + sz * side * 5.2;
+      const bx = sample.pos[0] + sx * side * 9.5;
+      const bz = sample.pos[2] + sz * side * 9.5;
       return {
         id: `chicane-${idx}`,
         position: [
           bx,
-          graded(bx, bz) + 0.74,
+          graded(bx, bz) + 0.88,
           bz,
         ] as [number, number, number],
         seed: 101 + idx * 17,
@@ -595,28 +595,28 @@ export default function App() {
         label: "Group B Rally",
         startS: 68,
         laneOffset: -2.4,
-        pose: computeSplineSpawnPose(road, 68, -2.4, computeBundleLowestTireY(starterCar), 0.03),
+        pose: computeSplineSpawnPose(road, 68, -2.4, computeBundleLowestTireY(starterCar), 0.14),
       },
       {
         id: "rival-1",
         label: "86 Touge Coupe",
         startS: 80,
         laneOffset: 2.4,
-        pose: computeSplineSpawnPose(road, 80, 2.4, computeBundleLowestTireY(rivalCar1), 0.03),
+        pose: computeSplineSpawnPose(road, 80, 2.4, computeBundleLowestTireY(rivalCar1), 0.14),
       },
       {
         id: "rival-2",
         label: "4-Door Sedan",
         startS: 94,
         laneOffset: -2.4,
-        pose: computeSplineSpawnPose(road, 94, -2.4, computeBundleLowestTireY(rivalCar2), 0.03),
+        pose: computeSplineSpawnPose(road, 94, -2.4, computeBundleLowestTireY(rivalCar2), 0.14),
       },
       {
         id: "rival-3",
         label: "Baja Trophy Pickup",
         startS: 108,
         laneOffset: 2.4,
-        pose: computeSplineSpawnPose(road, 108, 2.4, computeBundleLowestTireY(rivalCar3), 0.03),
+        pose: computeSplineSpawnPose(road, 108, 2.4, computeBundleLowestTireY(rivalCar3), 0.14),
       },
     ];
   }, [world.road, starterCar, rivalCar1, rivalCar2, rivalCar3]);

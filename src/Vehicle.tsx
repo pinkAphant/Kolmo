@@ -1,4 +1,4 @@
-import React, { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, type Ref } from "react";
+import React, { useCallback, useContext, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, type Ref } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import {
@@ -8,31 +8,37 @@ import {
     ConvexHullCollider,
     CuboidCollider,
     CylinderCollider,
+    RigidBody,
     TrimeshCollider,
     useRapier,
     type ContactForcePayload,
+    type RapierRigidBody,
+    type RigidBodyProps,
 } from "@react-three/rapier";
+import type RAPIER from "@dimforge/rapier3d-compat";
 import type { Entity, World } from "koota";
 import {
-    DOOR_DETENT_STATE,
+    ATTACHED_PANEL_INTERACTION_GROUPS,
+    DETACHED_PANEL_INTERACTION_GROUPS,
     DOOR_LATCH_CLOSE_TOL_RAD,
     KHR_TRIMESH_FLAGS,
     KhrValidationError,
     STANDARD_GRAVITY,
-    applyClosedLatch,
-    applyDoorDetentState,
     assertSceneIdentityWorldScale,
     bodyPoseMatrix,
     captureSubtreeOrigins,
     closedTargetForLimits,
-    computeDoorSlamTorqueImpulse,
+    configureJointDrive,
+    createRapierImpulseJoint,
+    isAttachedPanelInteractionGroups,
     isJointOpen,
     isLiveRapierBody,
+    measureJointCoordinate,
     openTargetForLimits,
     registerMountedSubtree,
+    resolveHitJoint,
     restoreSubtreeOrigin,
     solveWheelLoads,
-    type DoorDetentState,
     type EcctrlPropellerTag,
     type JointRuntime,
     type KhrAssetBundle,
@@ -45,8 +51,14 @@ import {
     type SubtreeOrigin,
     type Vec3Tuple,
 } from "@khr3/core";
-import { BundleSceneHost, assignRef, useKhrGlb } from "@khr3/core/react";
-import { KhrVehicleJoints, type KhrVehicleJointsHandle } from "@khr3/core/ecctrl";
+import { BundleSceneHost, KhrCollider, assignRef, useKhrGlb } from "@khr3/core/react";
+import {
+    mergeVehiclePanelUserData,
+    planVehicleJointParts,
+    type KhrVehicleJointsHandle,
+    type PlannedVehiclePart,
+} from "@khr3/core/ecctrl";
+import { useCustomGravity } from "@pinkaphant/ecctrl/gravity";
 import {
     EcctrlVehicle,
     ShapeCastWheel,
@@ -94,9 +106,12 @@ const _cfDirVec = new THREE.Vector3();
 const _cfInvQuat = new THREE.Quaternion();
 const _cfLocalPos: [number, number, number] = [0, 0, 0];
 const _cfLocalDir: [number, number, number] = [0, 0, -1];
-const _slamTorqueScratch: [number, number, number] = [0, 0, 0];
-const _slamBodyZAxis: [number, number, number] = [0, 0, 1];
-const _slamNamesScratch: string[] = [];
+const _panelQ1 = new THREE.Quaternion();
+const _panelQ2 = new THREE.Quaternion();
+const _panelSockPos = new THREE.Vector3();
+const _panelP = new THREE.Vector3();
+const _panelW = new THREE.Vector3();
+const _panelV = new THREE.Vector3();
 const _invSceneRoot = new THREE.Matrix4();
 const _meshRelPos = new THREE.Vector3();
 const _partPivotScratch: [number, number, number] = [0, 0, 0];
@@ -288,103 +303,645 @@ export function flushDirtyVehicleDamage(
     return dirty.length;
 }
 
-export function isRevoluteSideDoor(rt: JointRuntime): boolean {
-    return (
-        rt.kind === "revolute" &&
-        (rt.role === "door_fl" || rt.role === "door_fr" || rt.role === "door_rl" || rt.role === "door_rr")
-    );
+export interface LockedPanelRuntime extends JointRuntime {
+    readonly isLockedClosed: () => boolean;
+    readonly stepClosingLock: (dt: number) => boolean;
 }
 
-export function driveDoorToDetent(
-    rt: JointRuntime,
-    detent: DoorDetentState,
-    detentMap: Map<string, DoorDetentState>,
-    pendingSlamSet: Set<string>,
-): void {
-    if (rt.detached || !rt.limits) return;
-    detentMap.set(rt.nodeName, detent);
-    if (!isRevoluteSideDoor(rt)) {
-        rt.applyTarget(
-            detent === DOOR_DETENT_STATE.LATCHED ? closedTargetForLimits(rt.limits) : openTargetForLimits(rt.limits),
-        );
-        return;
+/**
+ * Builds a vehicle panel `JointRuntime` that keeps `childBody` disabled (`setEnabled(false)`)
+ * and `object` parented directly on `Chassis` whenever closed and intact (`0.000 mm` jiggle at any speed),
+ * enabling the live Rapier `ImpulseJoint` body only while opening, open, closing, unlatched, or detached.
+ */
+export function createLockableVehiclePanelRuntime(params: {
+    readonly rapier: typeof RAPIER;
+    readonly world: RAPIER.World;
+    readonly nodeName: string;
+    readonly role: string | null;
+    readonly kind: "fixed" | "revolute" | "prismatic";
+    readonly object: THREE.Object3D;
+    readonly axisParent: readonly [number, number, number];
+    readonly anchorParent: readonly [number, number, number];
+    readonly restRelParentQuat: readonly [number, number, number, number];
+    readonly limits: [number, number] | null;
+    readonly drive: JointRuntime["drive"];
+    readonly breakaway?: KhrBodySpec["breakaway"];
+    readonly rapierJoint: RAPIER.ImpulseJoint;
+    readonly parentBody: RAPIER.RigidBody;
+    readonly childBody: RAPIER.RigidBody;
+    readonly rebuildJoint: () => RAPIER.ImpulseJoint;
+    readonly onSlotActiveChange?: (inSlot: boolean) => void;
+}): LockedPanelRuntime {
+    const {
+        rapier,
+        world,
+        nodeName,
+        role,
+        kind,
+        object,
+        axisParent,
+        anchorParent,
+        restRelParentQuat,
+        limits,
+        drive,
+        breakaway,
+        rapierJoint,
+        parentBody,
+        childBody,
+        rebuildJoint,
+        onSlotActiveChange,
+    } = params;
+
+    let locked = false;
+    let closingElapsedS = 0;
+    let savedAttachedState: { groups: Array<[number, number]>; excludeVehicleRay: unknown } | null = null;
+
+    const syncChildToChassisSocket = (): void => {
+        const pt = parentBody.translation();
+        const pr = parentBody.rotation();
+        const parentQuat = _panelQ1.set(pr.x, pr.y, pr.z, pr.w);
+        const socketPos = _panelSockPos
+            .set(anchorParent[0], anchorParent[1], anchorParent[2])
+            .applyQuaternion(parentQuat)
+            .add(_panelP.set(pt.x, pt.y, pt.z));
+        const socketQuat = _panelQ2
+            .set(restRelParentQuat[0], restRelParentQuat[1], restRelParentQuat[2], restRelParentQuat[3])
+            .normalize()
+            .premultiply(parentQuat);
+        const v = parentBody.linvel();
+        const w = parentBody.angvel();
+        const com = parentBody.worldCom();
+        const r = _panelP.set(socketPos.x - com.x, socketPos.y - com.y, socketPos.z - com.z);
+        const wv = _panelW.set(w.x, w.y, w.z);
+        const pointVel = r.crossVectors(wv, r).add(_panelV.set(v.x, v.y, v.z));
+        childBody.setTranslation({ x: socketPos.x, y: socketPos.y, z: socketPos.z }, false);
+        childBody.setRotation({ x: socketQuat.x, y: socketQuat.y, z: socketQuat.z, w: socketQuat.w }, false);
+        childBody.setLinvel({ x: pointVel.x, y: pointVel.y, z: pointVel.z }, false);
+        childBody.setAngvel({ x: w.x, y: w.y, z: w.z }, false);
+    };
+
+    const setLockedClosed = (nextLocked: boolean): void => {
+        if (nextLocked) {
+            closingElapsedS = 0;
+            if (!locked) {
+                locked = true;
+                onSlotActiveChange?.(false);
+            }
+            if (childBody.isEnabled()) {
+                childBody.setEnabled(false);
+            }
+        } else if (locked) {
+            locked = false;
+            syncChildToChassisSocket();
+            if (!childBody.isEnabled()) {
+                childBody.setEnabled(true);
+            }
+            onSlotActiveChange?.(true);
+        }
+    };
+
+    const closedCoord = limits ? closedTargetForLimits(limits) : 0;
+
+    const rt: LockedPanelRuntime = {
+        nodeName,
+        role,
+        kind,
+        object,
+        axis: new THREE.Vector3(axisParent[0], axisParent[1], axisParent[2]).normalize(),
+        limits,
+        drive,
+        positionTarget: drive?.positionTarget ?? closedCoord,
+        velocityTarget: drive?.velocityTarget ?? 0,
+        rapierJoint,
+        parentBody,
+        childBody,
+        unlatched: false,
+        detached: false,
+        isLockedClosed: () => locked,
+        getCoordinate: () => {
+            if (locked) return closedCoord;
+            return measureJointCoordinate(rt.parentBody, rt.childBody, kind, axisParent, anchorParent);
+        },
+        applyTarget: (target: number) => {
+            if (!Number.isFinite(target)) {
+                throw new KhrValidationError(`Joint "${nodeName}" target must be a finite number`);
+            }
+            if (rt.detached || !rt.rapierJoint || !drive || drive.stiffness === undefined) return;
+            const wantsClosed = limits !== null && Math.abs(target - closedCoord) <= 1e-4;
+            rt.unlatched = false;
+            rt.positionTarget = target;
+            closingElapsedS = 0;
+            if (wantsClosed && locked) return;
+            if (!wantsClosed && locked) {
+                setLockedClosed(false);
+            }
+            if (limits && kind !== "fixed") {
+                (rt.rapierJoint as RAPIER.RevoluteImpulseJoint).setLimits(limits[0], limits[1]);
+            }
+            configureJointDrive(rapier, rt.rapierJoint, kind, drive, target);
+            if (parentBody.isDynamic() && parentBody.isEnabled()) parentBody.wakeUp();
+            if (childBody.isDynamic() && childBody.isEnabled()) childBody.wakeUp();
+        },
+        applyImpactImpulse: (impulseNs: number) => {
+            if (rt.detached || !breakaway || !(impulseNs > 0)) {
+                return rt.detached ? "detached" : rt.unlatched ? "unlatched" : "intact";
+            }
+            if (impulseNs >= breakaway.breakImpulseNs) {
+                if (locked) setLockedClosed(false);
+                if (rt.rapierJoint && world.getImpulseJoint(rt.rapierJoint.handle)) {
+                    world.removeImpulseJoint(rt.rapierJoint, true);
+                }
+                rt.rapierJoint = null;
+                rt.detached = true;
+                rt.unlatched = true;
+                rt.positionTarget = null;
+                const savedGroups: Array<[number, number]> = [];
+                for (let i = 0; i < childBody.numColliders(); i++) {
+                    const col = childBody.collider(i);
+                    savedGroups.push([col.collisionGroups(), col.solverGroups()]);
+                }
+                savedAttachedState = {
+                    groups: savedGroups,
+                    excludeVehicleRay: (childBody.userData as { ecctrl?: Record<string, unknown> } | undefined)?.ecctrl?.excludeVehicleRay,
+                };
+                const ud = childBody.userData as { ecctrl?: Record<string, unknown> } | undefined;
+                if (ud?.ecctrl) {
+                    childBody.userData = { ...ud, ecctrl: { ...ud.ecctrl, excludeVehicleRay: false } };
+                }
+                for (let i = 0; i < childBody.numColliders(); i++) {
+                    const col = childBody.collider(i);
+                    if (isAttachedPanelInteractionGroups(col.collisionGroups())) {
+                        col.setCollisionGroups(DETACHED_PANEL_INTERACTION_GROUPS);
+                        col.setSolverGroups(DETACHED_PANEL_INTERACTION_GROUPS);
+                    }
+                }
+                if (childBody.isDynamic() && childBody.isEnabled()) childBody.wakeUp();
+                return "detached";
+            }
+            if (breakaway.latchImpulseNs !== undefined && impulseNs >= breakaway.latchImpulseNs && !rt.unlatched) {
+                if (locked) setLockedClosed(false);
+                rt.unlatched = true;
+                rt.positionTarget = null;
+                if (kind !== "fixed" && rt.rapierJoint) {
+                    const unit = rt.rapierJoint as RAPIER.UnitImpulseJoint;
+                    unit.configureMotorPosition(0, 0, Math.min(drive?.damping ?? 1.5, 2.5));
+                    if (limits) {
+                        (rt.rapierJoint as RAPIER.RevoluteImpulseJoint).setLimits(limits[0], limits[1]);
+                    }
+                }
+                if (childBody.isDynamic() && childBody.isEnabled()) childBody.wakeUp();
+                return "unlatched";
+            }
+            return rt.unlatched ? "unlatched" : "intact";
+        },
+        stepClosingLock: (dt: number) => {
+            if (locked || rt.detached || rt.unlatched || kind === "fixed" || !limits) return false;
+            if (rt.positionTarget === null || Math.abs(rt.positionTarget - closedCoord) > 1e-4) return false;
+            closingElapsedS += Math.max(0, dt);
+            if (Math.abs(rt.getCoordinate() - closedCoord) <= Math.max(0.04, DOOR_LATCH_CLOSE_TOL_RAD) || closingElapsedS >= 0.85) {
+                setLockedClosed(true);
+                return true;
+            }
+            return false;
+        },
+        reattach: (options?: { maxDistanceM?: number }) => {
+            if (!rt.detached) return "not_detached";
+            if (!world.getRigidBody(parentBody.handle) || !world.getRigidBody(childBody.handle)) return "unavailable";
+            if (options?.maxDistanceM !== undefined) {
+                const pt = parentBody.translation();
+                const pr = parentBody.rotation();
+                const parentQuat = _panelQ1.set(pr.x, pr.y, pr.z, pr.w);
+                const socketPos = _panelSockPos
+                    .set(anchorParent[0], anchorParent[1], anchorParent[2])
+                    .applyQuaternion(parentQuat)
+                    .add(_panelP.set(pt.x, pt.y, pt.z));
+                const ct = childBody.translation();
+                if (_panelP.set(ct.x, ct.y, ct.z).distanceTo(socketPos) > options.maxDistanceM) return "too_far";
+            }
+            syncChildToChassisSocket();
+            const saved = savedAttachedState;
+            if (saved) {
+                const n = Math.min(saved.groups.length, childBody.numColliders());
+                for (let i = 0; i < n; i++) {
+                    const col = childBody.collider(i);
+                    col.setCollisionGroups(saved.groups[i]![0]);
+                    col.setSolverGroups(saved.groups[i]![1]);
+                }
+                const ud = childBody.userData as { ecctrl?: Record<string, unknown> } | undefined;
+                if (ud?.ecctrl) {
+                    childBody.userData = { ...ud, ecctrl: { ...ud.ecctrl, excludeVehicleRay: saved.excludeVehicleRay } };
+                }
+            }
+            rt.rapierJoint = rebuildJoint();
+            rt.detached = false;
+            rt.unlatched = false;
+            rt.positionTarget = drive?.positionTarget ?? closedCoord;
+            savedAttachedState = null;
+            setLockedClosed(true);
+            return "reattached";
+        },
+    };
+
+    const startsClosed = kind === "fixed" || limits === null || Math.abs((rt.positionTarget ?? closedCoord) - closedCoord) <= 1e-4;
+    if (startsClosed) {
+        setLockedClosed(true);
     }
-    const closed = closedTargetForLimits(rt.limits);
-    const wasOpen = Math.abs(rt.getCoordinate() - closed) > DOOR_LATCH_CLOSE_TOL_RAD;
-    applyDoorDetentState(rt, detent);
-    if (detent === DOOR_DETENT_STATE.LATCHED && wasOpen) {
-        pendingSlamSet.add(rt.nodeName);
-    } else {
-        pendingSlamSet.delete(rt.nodeName);
-    }
+    return rt;
 }
 
-export function cycleJointRuntimeDetent(
-    rt: JointRuntime | null | undefined,
-    detentMap: Map<string, DoorDetentState>,
-    pendingSlamSet: Set<string>,
-): void {
+export function toggleVehicleJointOpenClosed(rt: JointRuntime | null | undefined): void {
     if (!rt || rt.detached || !rt.limits || !rt.drive || rt.drive.stiffness === undefined) return;
-    if (isRevoluteSideDoor(rt)) {
-        const cur =
-            detentMap.get(rt.nodeName) ??
-            (isJointOpen(rt) ? DOOR_DETENT_STATE.OPEN_DETENT : DOOR_DETENT_STATE.LATCHED);
-        const next: DoorDetentState =
-            cur === DOOR_DETENT_STATE.LATCHED
-                ? DOOR_DETENT_STATE.AJAR_CLICK
-                : cur === DOOR_DETENT_STATE.AJAR_CLICK
-                  ? DOOR_DETENT_STATE.OPEN_DETENT
-                  : DOOR_DETENT_STATE.LATCHED;
-        driveDoorToDetent(rt, next, detentMap, pendingSlamSet);
-        return;
-    }
     const target = isJointOpen(rt) ? closedTargetForLimits(rt.limits) : openTargetForLimits(rt.limits);
     rt.applyTarget(target);
 }
 
-export interface TorqueImpulseReceiver {
-    applyTorqueImpulse(torque: { x: number; y: number; z: number }, wakeUp: boolean): void;
+function LockablePanelSlot({
+    object,
+    quaternion,
+    origin,
+    initialInSlot,
+    setInSlotRef,
+}: {
+    readonly object: THREE.Object3D;
+    readonly quaternion: QuatTuple;
+    readonly origin?: SubtreeOrigin;
+    readonly initialInSlot: boolean;
+    readonly setInSlotRef: React.MutableRefObject<((inSlot: boolean) => void) | null>;
+}): React.JSX.Element {
+    const slotRef = useRef<THREE.Group | null>(null);
+    useLayoutEffect(() => {
+        const slot = slotRef.current;
+        if (!slot) return;
+        const snap = origin ?? captureSubtreeOrigins([object]).get(object)!;
+        let inSlot = false;
+        const apply = (wantInSlot: boolean): void => {
+            if (wantInSlot === inSlot) return;
+            inSlot = wantInSlot;
+            if (wantInSlot) {
+                if (snap.origParent && object.parent === snap.origParent) snap.origParent.remove(object);
+                object.position.set(0, 0, 0);
+                object.quaternion.set(0, 0, 0, 1);
+                object.scale.set(1, 1, 1);
+                slot.add(object);
+            } else {
+                if (object.parent === slot) slot.remove(object);
+                restoreSubtreeOrigin(object, snap);
+            }
+        };
+        setInSlotRef.current = apply;
+        apply(initialInSlot);
+        const untrack = registerMountedSubtree(snap.ownerScene, () => {
+            if (!inSlot) return () => {};
+            const p = object.position.clone();
+            const q = object.quaternion.clone();
+            const s = object.scale.clone();
+            if (object.parent === slot) slot.remove(object);
+            restoreSubtreeOrigin(object, snap);
+            return () => {
+                if (!inSlot) return;
+                if (snap.origParent) snap.origParent.remove(object);
+                object.position.copy(p);
+                object.quaternion.copy(q);
+                object.scale.copy(s);
+                slot.add(object);
+            };
+        });
+        return () => {
+            if (setInSlotRef.current === apply) setInSlotRef.current = null;
+            untrack();
+            if (object.parent === slot) slot.remove(object);
+            restoreSubtreeOrigin(object, snap);
+        };
+    }, [object, origin, initialInSlot, setInSlotRef]);
+    return <group ref={slotRef} quaternion={quaternion} />;
 }
 
-export function stepPendingDoorSlams(
-    joints: Pick<KhrVehicleJointsHandle, "getJointRuntime">,
-    chassisBody: TorqueImpulseReceiver | null,
-    chassisMassKg: number,
-    bodyZAxis: readonly [number, number, number],
-    pendingSlamSet: Set<string>,
-): number {
-    if (pendingSlamSet.size === 0) return 0;
-    _slamNamesScratch.length = 0;
-    for (const name of pendingSlamSet) {
-        _slamNamesScratch.push(name);
-    }
-    let slammed = 0;
-    for (let i = 0; i < _slamNamesScratch.length; i++) {
-        const slamName = _slamNamesScratch[i]!;
-        const rt = joints.getJointRuntime(slamName);
-        if (!rt || rt.detached || !rt.limits) {
-            pendingSlamSet.delete(slamName);
-            continue;
-        }
-        const closed = closedTargetForLimits(rt.limits);
-        if (Math.abs(rt.getCoordinate() - closed) <= DOOR_LATCH_CLOSE_TOL_RAD) {
-            pendingSlamSet.delete(slamName);
-            rt.unlatched = false;
-            rt.positionTarget = closed;
-            applyClosedLatch(rt);
-            if (chassisBody) {
-                const sideSign: 1 | -1 = rt.role === "door_fr" || rt.role === "door_rr" ? -1 : 1;
-                computeDoorSlamTorqueImpulse(sideSign, chassisMassKg, bodyZAxis, _slamTorqueScratch);
-                chassisBody.applyTorqueImpulse(
-                    { x: _slamTorqueScratch[0], y: _slamTorqueScratch[1], z: _slamTorqueScratch[2] },
-                    true,
-                );
+function LockableVehiclePartBody({
+    part,
+    rootPos,
+    rootQuat,
+    linearVelocity,
+    angularVelocity,
+    gravityScale,
+    parentBody,
+    resolveParentBody,
+    origin,
+    onBody,
+    onJointReady,
+}: {
+    readonly part: PlannedVehiclePart;
+    readonly rootPos: readonly [number, number, number];
+    readonly rootQuat: readonly [number, number, number, number];
+    readonly linearVelocity?: [number, number, number];
+    readonly angularVelocity?: [number, number, number];
+    readonly gravityScale?: number;
+    readonly parentBody: RapierRigidBody | null;
+    readonly resolveParentBody?: () => RapierRigidBody | null;
+    readonly origin?: SubtreeOrigin;
+    readonly onBody: (nodeName: string, rb: RapierRigidBody | null) => void;
+    readonly onJointReady: (nodeName: string, obj: THREE.Object3D, rt: LockedPanelRuntime | null) => void;
+}): React.JSX.Element {
+    const { rapier, world } = useRapier();
+    const rtRef = useRef<LockedPanelRuntime | null>(null);
+    const setInSlotRef = useRef<((inSlot: boolean) => void) | null>(null);
+    const [childBody, setChildBody] = React.useState<RapierRigidBody | null>(null);
+
+    const startsClosed = useMemo(() => {
+        const lim = part.joint.limits;
+        if (part.joint.kind === "fixed" || !lim) return true;
+        const closed = closedTargetForLimits(lim);
+        const initTarget = part.joint.drive?.positionTarget ?? closed;
+        return Math.abs(initTarget - closed) <= 1e-4;
+    }, [part.joint]);
+
+    const worldPose = useMemo(() => {
+        const rq = new THREE.Quaternion(rootQuat[0], rootQuat[1], rootQuat[2], rootQuat[3]).normalize();
+        const pos = new THREE.Vector3()
+            .fromArray(part.restRelRootPos)
+            .applyQuaternion(rq)
+            .add(new THREE.Vector3(rootPos[0], rootPos[1], rootPos[2]));
+        return {
+            pos: [pos.x, pos.y, pos.z] as Vec3Tuple,
+            quat: [rq.x, rq.y, rq.z, rq.w] as QuatTuple,
+        };
+    }, [part.restRelRootPos, rootPos, rootQuat]);
+
+    const assignChildRef = useCallback(
+        (rb: RapierRigidBody | null) => {
+            if (rb && startsClosed && rb.isEnabled()) {
+                rb.setEnabled(false);
             }
-            slammed++;
+            setChildBody(rb);
+            onBody(part.spec.nodeName, rb);
+        },
+        [part.spec.nodeName, onBody, startsClosed],
+    );
+
+    useEffect(() => () => onBody(part.spec.nodeName, null), [part.spec.nodeName, onBody]);
+
+    useEffect(() => {
+        const effParent = parentBody ?? resolveParentBody?.() ?? null;
+        if (!effParent || !childBody || !isLiveRapierBody(world, effParent) || !isLiveRapierBody(world, childBody)) return;
+        const makeJoint = (): RAPIER.ImpulseJoint =>
+            createRapierImpulseJoint(
+                rapier,
+                world,
+                effParent,
+                childBody,
+                part.joint,
+                part.restRelParentPos,
+                [0, 0, 0],
+                part.axisParent,
+                part.axisChild,
+                part.restRelParentQuat,
+            );
+        const imp = makeJoint();
+        const rt = createLockableVehiclePanelRuntime({
+            rapier,
+            world,
+            nodeName: part.spec.nodeName,
+            role: part.joint.role,
+            kind: part.joint.kind,
+            object: part.spec.object,
+            axisParent: part.axisParent,
+            anchorParent: part.restRelParentPos,
+            restRelParentQuat: part.restRelParentQuat,
+            limits: part.joint.limits,
+            drive: part.joint.drive,
+            breakaway: part.spec.breakaway,
+            rapierJoint: imp,
+            parentBody: effParent,
+            childBody,
+            rebuildJoint: makeJoint,
+            onSlotActiveChange: (inSlot) => {
+                setInSlotRef.current?.(inSlot);
+            },
+        });
+        rtRef.current = rt;
+        onJointReady(rt.nodeName, part.spec.object, rt);
+        return () => {
+            rtRef.current = null;
+            onJointReady(rt.nodeName, part.spec.object, null);
+            if (rt.rapierJoint && world.getImpulseJoint(rt.rapierJoint.handle) === rt.rapierJoint) {
+                world.removeImpulseJoint(rt.rapierJoint, true);
+            }
+        };
+    }, [rapier, world, part, parentBody, resolveParentBody, childBody, onJointReady]);
+
+    const onForce = useMemo(
+        () =>
+            part.spec.breakaway
+                ? (p: { totalForceMagnitude: number }) => {
+                      if (world.timestep > 0) rtRef.current?.applyImpactImpulse(p.totalForceMagnitude * world.timestep);
+                  }
+                : undefined,
+        [part.spec.breakaway, world],
+    );
+
+    const linVel = part.spec.linearVelocity ?? linearVelocity;
+    const angVel = part.spec.angularVelocity ?? angularVelocity;
+    const gravScale = part.spec.gravityFactor ?? gravityScale;
+
+    return (
+        <RigidBody
+            ref={assignChildRef}
+            type={part.spec.isKinematic ? "kinematicPosition" : "dynamic"}
+            position={worldPose.pos}
+            quaternion={worldPose.quat}
+            colliders={false}
+            additionalSolverIterations={8}
+            angularDamping={4}
+            linearDamping={0.4}
+            onContactForce={onForce}
+            userData={part.userData}
+            {...(linVel ? { linearVelocity: linVel } : {})}
+            {...(angVel ? { angularVelocity: angVel } : {})}
+            {...(gravScale === undefined ? {} : { gravityScale: gravScale })}
+        >
+            <LockablePanelSlot
+                object={part.spec.object}
+                quaternion={part.restRelRootQuat}
+                origin={origin}
+                initialInSlot={!startsClosed}
+                setInSlotRef={setInSlotRef}
+            />
+            {part.colliders.map((col, cIdx) => (
+                <KhrCollider
+                    key={`${part.spec.nodeName}:${cIdx}`}
+                    c={col.spec}
+                    position={col.position}
+                    quaternion={col.quaternion}
+                    {...(!part.spec.isKinematic && part.spec.mass > 0
+                        ? { mass: part.spec.mass / Math.max(1, part.colliders.length) }
+                        : {})}
+                />
+            ))}
+        </RigidBody>
+    );
+}
+
+function LockableVehicleJoints({
+    bundleScene,
+    bodies,
+    vehicleRef,
+    spawnPos,
+    spawnQuat,
+    enableCustomGravity = false,
+    linearVelocity,
+    angularVelocity,
+    gravityScale,
+    userData,
+    jointsRef,
+}: {
+    readonly bundleScene: THREE.Object3D;
+    readonly bodies: readonly KhrBodySpec[];
+    readonly vehicleRef: React.RefObject<EcctrlVehicleHandle | null>;
+    readonly spawnPos: readonly [number, number, number];
+    readonly spawnQuat: readonly [number, number, number, number];
+    readonly enableCustomGravity?: boolean;
+    readonly linearVelocity?: [number, number, number];
+    readonly angularVelocity?: [number, number, number];
+    readonly gravityScale?: number;
+    readonly userData?: RigidBodyProps["userData"];
+    readonly jointsRef?: React.Ref<KhrVehicleJointsHandle>;
+}): React.JSX.Element | null {
+    const { world } = useRapier();
+    const applyGravityField = useCustomGravity((state) => state.applyGravityField);
+    const mergedUserData = useMemo(() => mergeVehiclePanelUserData(userData), [userData]);
+    const parts = useMemo(
+        () => planVehicleJointParts(bodies, [0, 0, 0], ATTACHED_PANEL_INTERACTION_GROUPS, mergedUserData),
+        [bodies, mergedUserData],
+    );
+    const origins = useMemo(
+        () => (parts.length > 0 ? captureSubtreeOrigins(parts.map((p) => p.spec.object), bundleScene) : null),
+        [parts, bundleScene],
+    );
+    const bodyMapRef = useRef(new Map<string, RapierRigidBody>());
+    const [partBodies, setPartBodies] = React.useState<ReadonlyMap<string, RapierRigidBody>>(() => new Map());
+    const runtimeMapRef = useRef(new Map<string, LockedPanelRuntime>());
+    const roleMapRef = useRef(new Map<string, LockedPanelRuntime>());
+    const byObjectRef = useRef(new Map<THREE.Object3D, JointRuntime>());
+
+    useFrame((_, rawDelta) => {
+        if (parts.length === 0) return;
+        const dt = world.timestep > 0 ? world.timestep : Math.min(Math.max(rawDelta, 0), 0.1);
+        for (const rt of runtimeMapRef.current.values()) {
+            rt.stepClosingLock(dt);
         }
-    }
-    _slamNamesScratch.length = 0;
-    return slammed;
+        if (!enableCustomGravity || !(world.timestep > 0)) return;
+        for (const rb of bodyMapRef.current.values()) {
+            if (isLiveRapierBody(world, rb) && rb.isDynamic() && rb.isEnabled()) {
+                applyGravityField(rb, world.timestep);
+            }
+        }
+    });
+
+    const handleBody = useCallback((nodeName: string, rb: RapierRigidBody | null) => {
+        if (rb) bodyMapRef.current.set(nodeName, rb);
+        else bodyMapRef.current.delete(nodeName);
+        setPartBodies((prev) => {
+            if ((prev.get(nodeName) ?? null) === rb) return prev;
+            const next = new Map(prev);
+            if (rb) next.set(nodeName, rb);
+            else next.delete(nodeName);
+            return next;
+        });
+    }, []);
+
+    const handleJointReady = useCallback((nodeName: string, obj: THREE.Object3D, rt: LockedPanelRuntime | null) => {
+        if (rt) {
+            runtimeMapRef.current.set(nodeName, rt);
+            if (rt.role) roleMapRef.current.set(rt.role, rt);
+            byObjectRef.current.set(obj, rt);
+        } else {
+            const prev = runtimeMapRef.current.get(nodeName);
+            runtimeMapRef.current.delete(nodeName);
+            if (prev?.role && roleMapRef.current.get(prev.role) === prev) roleMapRef.current.delete(prev.role);
+            byObjectRef.current.delete(obj);
+        }
+    }, []);
+
+    useImperativeHandle(
+        jointsRef,
+        () => ({
+            get hasJoints() {
+                return parts.length > 0;
+            },
+            get jointNames() {
+                return parts.map((p) => p.spec.nodeName);
+            },
+            getBody: (nodeName: string) => bodyMapRef.current.get(nodeName) ?? null,
+            getJointRuntime: (nameOrRole: string) =>
+                runtimeMapRef.current.get(nameOrRole) ?? roleMapRef.current.get(nameOrRole) ?? null,
+            getJointCoordinate: (nameOrRole: string) =>
+                (runtimeMapRef.current.get(nameOrRole) ?? roleMapRef.current.get(nameOrRole))?.getCoordinate() ?? null,
+            getJointAngle: (nameOrRole: string) =>
+                (runtimeMapRef.current.get(nameOrRole) ?? roleMapRef.current.get(nameOrRole))?.getCoordinate() ?? null,
+            resolveHitJoint: (hit: THREE.Object3D | null) => resolveHitJoint(byObjectRef.current, hit),
+            setJointTarget: (nameOrRole: string, target: number) => {
+                (runtimeMapRef.current.get(nameOrRole) ?? roleMapRef.current.get(nameOrRole))?.applyTarget(target);
+            },
+            setRoleTarget: (role: string, target: number) => {
+                for (const rt of runtimeMapRef.current.values()) {
+                    if (rt.role === role) rt.applyTarget(target);
+                }
+            },
+            shiftBodies: (dx: number, dy: number, dz: number) => {
+                for (const part of parts) {
+                    const rb = bodyMapRef.current.get(part.spec.nodeName);
+                    const rt = runtimeMapRef.current.get(part.spec.nodeName);
+                    if (!rb || rt?.detached || rt?.isLockedClosed()) continue;
+                    const t = rb.translation();
+                    rb.setTranslation({ x: t.x + dx, y: t.y + dy, z: t.z + dz }, true);
+                }
+            },
+            syncBodiesToParent: () => {
+                const parent = vehicleRef.current?.body;
+                if (!parent) return;
+                const pt = parent.translation();
+                const pr = parent.rotation();
+                const lv = parent.linvel();
+                const av = parent.angvel();
+                _panelP.set(pt.x, pt.y, pt.z);
+                _panelQ1.set(pr.x, pr.y, pr.z, pr.w);
+                for (const part of parts) {
+                    const rb = bodyMapRef.current.get(part.spec.nodeName);
+                    const rt = runtimeMapRef.current.get(part.spec.nodeName);
+                    if (!rb || rt?.detached || rt?.isLockedClosed()) continue;
+                    _panelSockPos.fromArray(part.restRelChassisPos).applyQuaternion(_panelQ1).add(_panelP);
+                    rb.setTranslation({ x: _panelSockPos.x, y: _panelSockPos.y, z: _panelSockPos.z }, true);
+                    rb.setRotation(pr, true);
+                    rb.setLinvel(lv, true);
+                    rb.setAngvel(av, true);
+                }
+            },
+        }),
+        [parts, vehicleRef],
+    );
+
+    const resolveChassisBody = useCallback(() => vehicleRef.current?.body ?? null, [vehicleRef]);
+
+    if (parts.length === 0) return null;
+    return (
+        <>
+            {parts.map((part) => (
+                <LockableVehiclePartBody
+                    key={part.spec.nodeName}
+                    part={part}
+                    rootPos={spawnPos}
+                    rootQuat={spawnQuat}
+                    linearVelocity={linearVelocity}
+                    angularVelocity={angularVelocity}
+                    gravityScale={gravityScale}
+                    parentBody={part.parent ? (partBodies.get(part.parent.spec.nodeName) ?? null) : null}
+                    resolveParentBody={part.parent ? undefined : resolveChassisBody}
+                    origin={origins?.get(part.spec.object)}
+                    onBody={handleBody}
+                    onJointReady={handleJointReady}
+                />
+            ))}
+        </>
+    );
 }
 
 export function ensureVehicleHeadlights(bundle: KhrAssetBundle): THREE.SpotLight[] {
@@ -872,6 +1429,7 @@ function StockEcctrlVehicle({
                 ref={assignVehicleRef}
                 enable={enable}
                 canSleep
+                additionalSolverIterations={8}
                 enableCustomGravity={enableCustomGravity}
                 position={bodyPos}
                 quaternion={bodyQuat}
@@ -989,7 +1547,7 @@ function StockEcctrlVehicle({
                     );
                 })}
             </EcctrlVehicle>
-            <KhrVehicleJoints
+            <LockableVehicleJoints
                 bundleScene={bundle.scene}
                 bodies={bundle.bodies}
                 vehicleRef={innerRef}
@@ -1039,8 +1597,6 @@ function MountedVehicle({
     const jointsRef = useRef<KhrVehicleJointsHandle | null>(null);
     const spawnedAtRef = useRef(0);
     if (spawnedAtRef.current === 0) spawnedAtRef.current = performance.now();
-    const doorDetentMapRef = useRef(new Map<string, DoorDetentState>());
-    const pendingSlamSetRef = useRef(new Set<string>());
     const vehEnt = useVehicleEntity({
         id,
         label: label ?? id,
@@ -1127,6 +1683,28 @@ function MountedVehicle({
             _cfLocalDir[2] = _cfDirVec.z;
 
             applyVehicleContactForce(ent, _cfLocalPos, _cfLocalDir, impulseNs);
+
+            const jh = jointsRef.current;
+            if (jh && impulseNs >= 900) {
+                const halfX = Math.max(0.4, Math.max(Math.abs(contactBounds.minX), Math.abs(contactBounds.maxX)));
+                const halfZ = Math.max(0.8, Math.max(Math.abs(contactBounds.minZ), Math.abs(contactBounds.maxZ)));
+                const normX = _cfLocalVec.x / halfX;
+                const normZ = _cfLocalVec.z / halfZ;
+                const names = jh.jointNames;
+                for (let i = 0; i < names.length; i++) {
+                    const rt = jh.getJointRuntime(names[i]!);
+                    if (!rt || rt.detached || !rt.applyImpactImpulse) continue;
+                    const role = rt.role ?? rt.nodeName;
+                    let weight = 0;
+                    if ((role === "hood" || role === "bumper_front") && normZ > 0.35) weight = 0.85;
+                    else if ((role === "rear_gate" || role === "bumper_rear") && normZ < -0.35) weight = 0.85;
+                    else if ((role === "door_fl" || role === "door_rl") && normX > 0.35) weight = 0.9;
+                    else if ((role === "door_fr" || role === "door_rr") && normX < -0.35) weight = 0.9;
+                    if (weight > 0) {
+                        rt.applyImpactImpulse(impulseNs * weight);
+                    }
+                }
+            }
         },
         [externalOnContactForce, vehEnt, rapierWorld, damageGraceS, contactBounds],
     );
@@ -1134,21 +1712,6 @@ function MountedVehicle({
     useFrame(() => {
         if (!play.postStepCameraRig) {
             flushDirtyVehicleDamage(world);
-        }
-
-        const j = jointsRef.current;
-        const v = vehicleRef.current;
-        if (j && v?.body && pendingSlamSetRef.current.size > 0 && isLiveRapierBody(rapierWorld, v.body)) {
-            _slamBodyZAxis[0] = v.bodyZAxis.x;
-            _slamBodyZAxis[1] = v.bodyZAxis.y;
-            _slamBodyZAxis[2] = v.bodyZAxis.z;
-            stepPendingDoorSlams(
-                j,
-                v.body,
-                bundle.totalDynamicMass || 1400,
-                _slamBodyZAxis,
-                pendingSlamSetRef.current,
-            );
         }
     });
 
@@ -1159,7 +1722,7 @@ function MountedVehicle({
             const hitRt = j.resolveHitJoint(e.object);
             if (!hitRt) return;
             e.stopPropagation();
-            cycleJointRuntimeDetent(hitRt, doorDetentMapRef.current, pendingSlamSetRef.current);
+            toggleVehicleJointOpenClosed(hitRt);
         },
         [],
     );

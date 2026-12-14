@@ -114,40 +114,19 @@ export function buildDoorAssemblies(ctx: VehicleBuildContext): void {
   const { ySill, beltY, roofY, xOut } = grid;
   const planes = hull.planes;
 
-  const attachRollDownWindow = (
+  const attachDoorWindowMesh = (
     doorGroup: THREE.Group,
     side: string,
     glassMesh: THREE.Mesh,
     center: [number, number, number],
-    massKg = 3,
+    massKg = 2,
   ): void => {
     const name = `window_${side}`;
     const windowGroup = new THREE.Group();
     windowGroup.name = name;
     windowGroup.add(glassMesh);
     doorGroup.add(windowGroup);
-    registerPart(name, windowGroup, massKg, center, true);
-    glassMesh.geometry.computeBoundingBox();
-    let travel = 0.08;
-    if (glassMesh.geometry.boundingBox) {
-      const panelBottom = ySill - doorGroup.position.y + 0.008;
-      const box = glassMesh.geometry.boundingBox;
-      const glassSpanY = Math.max(0.08, box.max.y - box.min.y);
-      const roomBelow = Math.max(0.08, box.min.y - panelBottom);
-      travel = r3(Math.max(0.08, Math.min(glassSpanY - 0.012, roomBelow)));
-    }
-    joints.push({
-      nodeName: name,
-      connectedNodeName: doorGroup.name,
-      role: 'glass',
-      kind: 'prismatic',
-      axis: [0, 1, 0],
-      limits: [-travel, 0],
-      stiffness: 42,
-      damping: 12,
-      massKg,
-      breakawayImpulseNs: 900,
-    });
+    registerPart(name, windowGroup, massKg, center);
   };
 
   const makeDoorVerticalGlass = (
@@ -271,40 +250,26 @@ export function buildDoorAssemblies(ctx: VehicleBuildContext): void {
       ),
     );
     doorGroup.add(mg);
-    registerPart(`mirror_${side}`, mg, 1.8, [skinX + housingCenterX, yMirrorBase + mh * 0.5, zMirror - mirrorDepth * 0.5], true);
+    registerPart(`mirror_${side}`, mg, 1.8, [skinX + housingCenterX, yMirrorBase + mh * 0.5, zMirror - mirrorDepth * 0.5]);
 
     chassisGroup.add(doorGroup);
     registerPart(`door_${side}`, doorGroup, 22.5, [s * xOut, (ySill + roofY) * 0.5, doorMidZ], true);
-    joints.push(
-      {
-        nodeName: `door_${side}`,
-        connectedNodeName: 'Chassis',
-        role: s > 0 ? 'door_fl' : 'door_fr',
-        kind: 'revolute',
-        axis: [0, 1, 0],
-        limits: s > 0 ? [-1.18, 0] : [0, 1.18],
-        stiffness: 65,
-        damping: 14,
-        massKg: 22.5,
-        breakawayImpulseNs: 2400,
-      },
-      {
-        nodeName: `mirror_${side}`,
-        connectedNodeName: doorGroup.name,
-        role: 'mirror',
-        kind: 'fixed',
-        axis: [0, 1, 0],
-        limits: [0, 0],
-        stiffness: 0,
-        damping: 0,
-        massKg: 1.8,
-        breakawayImpulseNs: 180,
-      },
-    );
+    joints.push({
+      nodeName: `door_${side}`,
+      connectedNodeName: 'Chassis',
+      role: s > 0 ? 'door_fl' : 'door_fr',
+      kind: 'revolute',
+      axis: [0, 1, 0],
+      limits: s > 0 ? [-1.18, 0] : [0, 1.18],
+      stiffness: 140,
+      damping: 26,
+      massKg: 26.3,
+      breakawayImpulseNs: 2400,
+    });
 
     const glassMesh = makeDoorVerticalGlass(`door_glass_${side}`, glassId, doorId, s, piv);
     if (glassMesh) {
-      attachRollDownWindow(doorGroup, side, glassMesh, [s * xOut, (beltY + roofY) * 0.5, doorMidZ], 2);
+      attachDoorWindowMesh(doorGroup, side, glassMesh, [s * xOut, (beltY + roofY) * 0.5, doorMidZ], 2);
     }
   }
 
@@ -344,15 +309,15 @@ export function buildDoorAssemblies(ctx: VehicleBuildContext): void {
         kind: 'revolute',
         axis: [0, 1, 0],
         limits: s > 0 ? [-1.18, 0] : [0, 1.18],
-        stiffness: 65,
-        damping: 14,
-        massKg: 19.5,
+        stiffness: 140,
+        damping: 26,
+        massKg: 21.5,
         breakawayImpulseNs: 2400,
       });
 
       const glassMesh = makeDoorVerticalGlass(`door_glass_${side}`, glassId, doorId, s, piv);
       if (glassMesh) {
-        attachRollDownWindow(doorGroup, side, glassMesh, [s * xOut, (beltY + roofY) * 0.5, rMidZ], 2);
+        attachDoorWindowMesh(doorGroup, side, glassMesh, [s * xOut, (beltY + roofY) * 0.5, rMidZ], 2);
       }
     }
   } else if (isMinivan && planes.zRearDoorRear !== undefined) {
@@ -419,7 +384,7 @@ export function buildDoorAssemblies(ctx: VehicleBuildContext): void {
 
       const glassMesh = makeDoorVerticalGlass(`door_slide_glass_${side}`, glassId, doorId, s, carrierPiv);
       if (glassMesh) {
-        attachRollDownWindow(doorGroup, `slide_${side}`, glassMesh, [s * xOut, (beltY + roofY) * 0.5, slideMidZ], 2);
+        attachDoorWindowMesh(doorGroup, `slide_${side}`, glassMesh, [s * xOut, (beltY + roofY) * 0.5, slideMidZ], 2);
       }
     }
   }

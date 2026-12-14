@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { RigidBody, useRapier, type RapierRigidBody } from "@react-three/rapier";
 import { usePlay, useStrictModeDispose } from "./playContext.ts";
@@ -119,7 +119,7 @@ export function Terrain({
 }: TerrainProps): React.JSX.Element {
     const play = usePlay();
     const { rapier, world: rapierWorld } = useRapier();
-    const rbRef = useRef<RapierRigidBody | null>(null);
+    const [rb, setRb] = useState<RapierRigidBody | null>(null);
     const nrows = typeof segments === "number" ? segments : segments[0];
     const ncols = typeof segments === "number" ? segments : segments[1];
     const sizeX = size[0];
@@ -135,7 +135,6 @@ export function Terrain({
     }, [sizeX, sizeZ]);
 
     useEffect(() => {
-        const rb = rbRef.current;
         if (!rb || rapierWorld.getRigidBody(rb.handle) !== rb) return;
         const expected = (nrows + 1) * (ncols + 1);
         if (heights.length !== expected) {
@@ -158,7 +157,7 @@ export function Terrain({
                 rapierWorld.removeCollider(col, false);
             }
         };
-    }, [rapier, rapierWorld, heights, nrows, ncols, sizeX, sizeZ, friction, restitution]);
+    }, [rb, rapier, rapierWorld, heights, nrows, ncols, sizeX, sizeZ, friction, restitution]);
 
     useStrictModeDispose(geometry, (g) => g.dispose());
     useStrictModeDispose(detailTex, (t) => t.dispose());
@@ -169,7 +168,7 @@ export function Terrain({
     );
 
     return (
-        <RigidBody ref={rbRef} type="fixed" colliders={false} position={position}>
+        <RigidBody ref={setRb} type="fixed" colliders={false} position={position}>
             <mesh ref={attachTerrainMesh} geometry={geometry} receiveShadow>
                 <meshStandardMaterial color={color} map={detailTex} roughness={0.92} flatShading />
             </mesh>
