@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect } from "react";
 import { SITE_MODES, type TemplateId } from "./modeState.ts";
 
 export interface KolmoModeHeaderProps {
@@ -15,6 +15,13 @@ export function KolmoModeHeader({
   onSelectView,
   onOpenMenu,
 }: KolmoModeHeaderProps): React.JSX.Element {
+  useEffect(() => {
+    document.documentElement.style.setProperty("--kolmo-header-offset", "44px");
+    return () => {
+      document.documentElement.style.setProperty("--kolmo-header-offset", "0px");
+    };
+  }, []);
+
   return (
     <div className="kolmo-mode-header">
       <nav aria-label="Kolmo modes" className="kolmo-mode-pill">

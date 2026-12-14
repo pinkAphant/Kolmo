@@ -122,10 +122,7 @@ function HighwayDirector({
   }, [stops, starterLowestTireY]);
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== "KeyR" || e.repeat) return;
-      const tag = document.activeElement?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    const recoverToRoad = () => {
       const actorEnt = world.queryFirst(ActorTrait);
       const pilotedVeh =
         (actorEnt && actorEnt.isAlive() ? actorEnt.targetFor(PilotLink) : undefined) ??
@@ -145,8 +142,20 @@ function HighwayDirector({
       const recoveryPose = computeSplineSpawnPose(activeRoad, sRecover, 0, tireY, 0.03);
       kolmoActions(world).resetVehicle(rapierWorld, pilotedVeh, recoveryPose);
     };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "KeyR" || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      recoverToRoad();
+    };
+    const onRecoverEvent = () => recoverToRoad();
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("kolmo:highway-recover", onRecoverEvent);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("kolmo:highway-recover", onRecoverEvent);
+    };
   }, [world, rapierWorld, startZ, starterLowestTireY]);
 
   useFrame((state) => {
@@ -181,7 +190,7 @@ function HighwayDirector({
     const frac = tenths % 10;
     const distStr = `${String(whole).padStart(3, "0")}.${frac} km`;
     const peakStr = `${Math.round(statsRef.current.peakKmh)} km/h`;
-    const nextText = `HIGHWAY +Z · ${distStr} · PEAK ${peakStr} · STOPS ${visitedStopsRef.current.size} · [R] ROAD RECOVER`;
+    const nextText = `Highway +Z · ${distStr} · Peak ${peakStr} · Stops ${visitedStopsRef.current.size}`;
 
     if (nextText !== statsRef.current.lastHudText) {
       statsRef.current.lastHudText = nextText;
@@ -319,44 +328,62 @@ export default function App() {
       <div
         style={{
           position: "fixed",
-          top: "max(12px, env(safe-area-inset-top))",
+          top: "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px))",
           left: "50%",
           transform: "translateX(-50%)",
-          maxWidth: "calc(100vw - 140px)",
+          maxWidth: "calc(100vw - 24px)",
           zIndex: 110,
           display: "flex",
           alignItems: "center",
           gap: 6,
           padding: "4px 8px",
-          borderRadius: 4,
+          borderRadius: 6,
           border: "1px solid oklch(27% 0.010 265)",
           background: "oklch(16.5% 0.008 265 / 0.9)",
           color: "oklch(94% 0.008 85)",
-          font: '600 11px/1.3 "IBM Plex Mono", ui-monospace, monospace',
+          font: "600 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace",
           fontVariantNumeric: "tabular-nums",
           whiteSpace: "nowrap",
         }}
       >
         {stripHidden ? null : (
-          <span ref={hudRef} style={{ color: "oklch(80% 0.165 78)", overflow: "hidden", textOverflow: "ellipsis" }}>
-            HIGHWAY +Z · 000.0 km · PEAK 0 km/h
-          </span>
+          <>
+            <span ref={hudRef} style={{ color: "oklch(80% 0.165 78)", overflow: "hidden", textOverflow: "ellipsis" }}>
+              Highway +Z · 000.0 km · Peak 0 km/h
+            </span>
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new CustomEvent("kolmo:highway-recover"))}
+              style={{
+                minHeight: 24,
+                padding: "2px 8px",
+                borderRadius: 4,
+                border: "1px solid oklch(27% 0.010 265)",
+                background: "oklch(21% 0.009 265)",
+                color: "oklch(94% 0.008 85)",
+                font: "600 10.5px/1.2 ui-monospace, monospace",
+                cursor: "pointer",
+              }}
+            >
+              Recover
+            </button>
+          </>
         )}
         <button
           type="button"
           onClick={() => setStripHidden((h) => !h)}
           style={{
-            minHeight: 22,
-            padding: "1px 6px",
-            borderRadius: 2,
+            minHeight: 24,
+            padding: "2px 6px",
+            borderRadius: 4,
             border: "1px solid oklch(27% 0.010 265)",
             background: "transparent",
             color: "#94a3b8",
-            font: '700 10px/1.2 "IBM Plex Mono", ui-monospace, monospace',
+            font: "700 10.5px/1.2 ui-monospace, monospace",
             cursor: "pointer",
           }}
         >
-          {stripHidden ? "HIGHWAY ▾" : "✕"}
+          {stripHidden ? "Highway ▾" : "✕"}
         </button>
       </div>
       <Radar spec={radarSpec} />

@@ -3,7 +3,7 @@ import * as THREE from "three";
 import type { RapierRigidBody } from "@react-three/rapier";
 import { trait, type World } from "koota";
 import { cloneKhrBundle, disposeKhrBundle, type KhrAssetBundle } from "@khr3/core";
-import type { BodySocketId } from "@khr3/body";
+import type { BodySocketId } from "./people/bodySi.ts";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
@@ -17,7 +17,7 @@ import {
     type CompileKolmogorovCarOptions,
 } from "./cars/compiler.ts";
 import type { WaterSurface } from "./water/index.ts";
-import { useBuoyancy, type PhysicsClock } from "./water-react.ts";
+import { useBuoyancy, type PhysicsClock } from "./water/react.ts";
 
 export type KolmoSky = "day" | "dusk" | "night" | "space";
 export const SKY_ORDER: readonly KolmoSky[] = ["day", "dusk", "night", "space"];

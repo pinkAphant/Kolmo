@@ -47,7 +47,6 @@ interface SalvageTargetSpec {
   readonly id: string;
   readonly position: [number, number, number];
   readonly radiusM: number;
-  readonly massKg: number;
   readonly color: string;
   readonly seed: number;
   readonly buoyant: boolean;
@@ -89,7 +88,7 @@ function IslandSalvageDirector({ carPose }: { readonly carPose: SurfaceSpawnPose
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== "KeyR" || e.repeat) return;
+      if (e.code !== "KeyR" || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
       resetToSpur();
@@ -126,8 +125,8 @@ function IslandSalvageHud() {
       const el = lineRef.current;
       if (!el) return;
       const count = Math.min(TOTAL_SALVAGE, salvageSignal.value);
-      const cleared = count >= TOTAL_SALVAGE ? " · CLEARED" : "";
-      el.textContent = `SALVAGE ${count}/${TOTAL_SALVAGE}${cleared} · ${peakSpeedSignal.value}`;
+      const cleared = count >= TOTAL_SALVAGE ? " · Cleared" : "";
+      el.textContent = `Salvage ${count}/${TOTAL_SALVAGE}${cleared} · ${peakSpeedSignal.value}`;
     });
   }, [hidden]);
 
@@ -135,20 +134,20 @@ function IslandSalvageHud() {
     <div
       style={{
         position: "fixed",
-        top: "max(12px, env(safe-area-inset-top))",
+        top: "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px))",
         left: "50%",
         transform: "translateX(-50%)",
-        maxWidth: "calc(100vw - 140px)",
+        maxWidth: "calc(100vw - 24px)",
         zIndex: 110,
         display: "flex",
         alignItems: "center",
         gap: 6,
         padding: "4px 8px",
-        borderRadius: 4,
+        borderRadius: 6,
         border: "1px solid oklch(27% 0.010 265)",
         background: "oklch(16.5% 0.008 265 / 0.9)",
         color: "oklch(94% 0.008 85)",
-        font: '600 11px/1.3 "IBM Plex Mono", ui-monospace, monospace',
+        font: "600 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace",
         fontVariantNumeric: "tabular-nums",
         whiteSpace: "nowrap",
       }}
@@ -156,23 +155,23 @@ function IslandSalvageHud() {
       {hidden ? null : (
         <>
           <span ref={lineRef} style={{ color: "oklch(80% 0.165 78)", overflow: "hidden", textOverflow: "ellipsis" }}>
-            {`SALVAGE 0/${TOTAL_SALVAGE} · 0 km/h`}
+            {`Salvage 0/${TOTAL_SALVAGE} · 0 km/h`}
           </span>
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent("kolmo:dust-reset"))}
             style={{
               minHeight: 24,
-              padding: "2px 7px",
-              borderRadius: 2,
+              padding: "2px 8px",
+              borderRadius: 4,
               border: "1px solid oklch(27% 0.010 265)",
               background: "oklch(21% 0.009 265)",
               color: "oklch(94% 0.008 85)",
-              font: '600 10px/1.2 "IBM Plex Mono", ui-monospace, monospace',
+              font: "600 10.5px/1.2 ui-monospace, monospace",
               cursor: "pointer",
             }}
           >
-            RESET
+            Reset
           </button>
         </>
       )}
@@ -182,15 +181,15 @@ function IslandSalvageHud() {
         style={{
           minHeight: 24,
           padding: "2px 6px",
-          borderRadius: 2,
+          borderRadius: 4,
           border: "1px solid oklch(27% 0.010 265)",
           background: "transparent",
           color: "#94a3b8",
-          font: '700 10px/1.2 "IBM Plex Mono", ui-monospace, monospace',
+          font: "700 10.5px/1.2 ui-monospace, monospace",
           cursor: "pointer",
         }}
       >
-        {hidden ? "SALVAGE ▾" : "✕"}
+        {hidden ? "Salvage ▾" : "✕"}
       </button>
     </div>
   );
@@ -265,12 +264,12 @@ export default function App() {
       : [-21, ground(-21, -6), -6];
 
     const salvageTargets: SalvageTargetSpec[] = [
-      { id: "salvage-surf-a", position: [84, 0.4, 44], radiusM: 0.85, massKg: 45, color: "#b45309", seed: 17, buoyant: true },
-      { id: "salvage-surf-b", position: [94, 0.4, 30], radiusM: 0.95, massKg: 55, color: "#0f766e", seed: 29, buoyant: true },
-      { id: "salvage-cove-c", position: [70, 0.4, -76], radiusM: 0.90, massKg: 50, color: "#c2410c", seed: 41, buoyant: true },
-      { id: "salvage-spur-d", position: [-44, ground(-44, -22) + 0.9, -22], radiusM: 0.85, massKg: 40, color: "#d97706", seed: 53, buoyant: false },
-      { id: "salvage-trail-e", position: [36, ground(36, -16) + 0.88, -16], radiusM: 0.88, massKg: 48, color: "#0284c7", seed: 67, buoyant: false },
-      { id: "salvage-ridge-f", position: [-10, ground(-10, 30) + 0.95, 30], radiusM: 0.92, massKg: 52, color: "#eab308", seed: 83, buoyant: false },
+      { id: "salvage-surf-a", position: [84, 0.25, 44], radiusM: 0.85, color: "#b45309", seed: 17, buoyant: true },
+      { id: "salvage-surf-b", position: [94, 0.25, 30], radiusM: 0.95, color: "#0f766e", seed: 29, buoyant: true },
+      { id: "salvage-cove-c", position: [70, 0.25, -76], radiusM: 0.90, color: "#c2410c", seed: 41, buoyant: true },
+      { id: "salvage-spur-d", position: [-44, ground(-44, -22) + 0.72, -22], radiusM: 0.85, color: "#9a8c7a", seed: 53, buoyant: false },
+      { id: "salvage-trail-e", position: [36, ground(36, -16) + 0.75, -16], radiusM: 0.88, color: "#64748b", seed: 67, buoyant: false },
+      { id: "salvage-ridge-f", position: [-10, ground(-10, 30) + 0.78, 30], radiusM: 0.92, color: "#a8a29e", seed: 83, buoyant: false },
     ];
 
     const radarSpec = {
@@ -319,7 +318,6 @@ export default function App() {
             id={item.id}
             position={item.position}
             radiusM={item.radiusM}
-            massKg={item.massKg}
             color={item.color}
             seed={item.seed}
             buoyant={item.buoyant}

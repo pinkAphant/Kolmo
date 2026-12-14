@@ -77,8 +77,8 @@ test("architecture gate 2: headless CAD, compilers, and ecs/headless have zero R
         "src/aircraft",
         "src/watercraft",
         "src/buildings",
-        "src/armory",
-        "src/melee",
+        "src/firearms",
+        "src/blades",
         "src/people",
         "src/water",
     ];
@@ -87,7 +87,7 @@ test("architecture gate 2: headless CAD, compilers, and ecs/headless have zero R
         path.join(REPO_ROOT, "src/ecs/actions.ts"),
         path.join(REPO_ROOT, "src/ecs/headless.ts"),
         ...headlessRoots.flatMap((rel) => walkFiles(path.join(REPO_ROOT, rel))),
-    ].filter((f) => /\.(ts|tsx)$/.test(f));
+    ].filter((f) => /\.(ts|tsx)$/.test(f) && path.relative(REPO_ROOT, f) !== path.join("src", "water", "react.ts"));
 
     const forbiddenImport = /^\s*import\s+(?!type\b)[^;]+?from\s+["'](?:react|react-dom|koota\/react|@react-three\/[^"']+|@dimforge\/[^"']+)["']/m;
     const forbiddenDomGlobal = /\b(?:document\.createElement|window\.addEventListener|localStorage\.|indexedDB\.)/;
@@ -110,7 +110,7 @@ test("architecture gate 3: zero primitive box-slop in CAD compilers", () => {
     const screensSrc = fs.readFileSync(path.join(REPO_ROOT, "src/screens/compiler.ts"), "utf8");
     assert.equal(screensSrc.includes("boxPart("), false, "src/screens/compiler.ts must not call boxPart()");
 
-    const strictCadDirs = ["src/screens", "src/armory", "src/melee", "src/aircraft", "src/people", "src/watercraft"];
+    const strictCadDirs = ["src/screens", "src/firearms", "src/blades", "src/aircraft", "src/people", "src/watercraft"];
     const boxGeoViolations: string[] = [];
     for (const relDir of strictCadDirs) {
         for (const file of walkFiles(path.join(REPO_ROOT, relDir))) {
@@ -187,8 +187,12 @@ test("architecture gate 6: zero duplicate CAD primitives, GLB packers, or dead s
         "src/authoring.ts",
         "src/aircraft/cadLoft.ts",
         "src/aircraft/craftOps.ts",
-        "src/armory/simSolver.ts",
-        "src/melee/combat.ts",
+        "src/firearms/simSolver.ts",
+        "src/blades/combat.ts",
+        "src/armory",
+        "src/melee",
+        "src/water-react.ts",
+        "plans",
     ];
     for (const rel of bannedDeadFiles) {
         assert.equal(fs.existsSync(path.join(REPO_ROOT, rel)), false, `banned dead/duplicate file exists: ${rel}`);
@@ -219,4 +223,33 @@ test("architecture gate 6: zero duplicate CAD primitives, GLB packers, or dead s
         }
     }
     assert.deepEqual(violations, [], violations.join("\n"));
+});
+
+test("architecture gate 7: strict src/ file casing (PascalCase.tsx, camelCase.ts, zero kebab-case) and zero @khr3/body references", () => {
+    for (const entry of fs.readdirSync(SRC_ROOT, { withFileTypes: true })) {
+        if (!entry.isFile()) continue;
+        if (entry.name.endsWith(".tsx")) {
+            assert.match(
+                entry.name,
+                /^[A-Z][A-Za-z0-9]*\.tsx$/,
+                `src/${entry.name}: root React components in src/ must use PascalCase.tsx`,
+            );
+        } else if (entry.name.endsWith(".ts") && !entry.name.endsWith(".d.ts")) {
+            assert.equal(
+                entry.name.includes("-"),
+                false,
+                `src/${entry.name}: root TypeScript modules in src/ must use camelCase.ts (zero kebab-case)`,
+            );
+        }
+    }
+
+    for (const file of walkFiles(SRC_ROOT)) {
+        if (!/\.(ts|tsx)$/.test(file)) continue;
+        const src = fs.readFileSync(file, "utf8");
+        assert.equal(
+            src.includes("@khr3/body"),
+            false,
+            `${path.relative(REPO_ROOT, file)}: must not reference archived @khr3/body package`,
+        );
+    }
 });

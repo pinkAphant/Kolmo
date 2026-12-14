@@ -7,3 +7,4 @@ dist/
 /.wrangler
 /dist-site
 /docs-out
+.tmp-kolmo-*

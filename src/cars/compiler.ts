@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BODY_SI, bodyRestCenterY } from "@khr3/body";
+import { BODY_SI, bodyRestCenterY } from "../people/bodySi.ts";
 import {
     assertSceneIdentityWorldScale,
     exportKhrGlb,

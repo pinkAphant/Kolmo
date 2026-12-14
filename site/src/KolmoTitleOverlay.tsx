@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { SITE_MODES, getSiteModeMeta, type TemplateId } from "./modeState.ts";
 
 export interface KolmoTitleOverlayProps {
@@ -21,6 +21,12 @@ export function KolmoTitleOverlay({
   onSelectView,
   onStart,
 }: KolmoTitleOverlayProps): React.JSX.Element | null {
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setCopied(false);
+  }, [activeView]);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
@@ -51,7 +57,7 @@ export function KolmoTitleOverlay({
     >
       <div className="kolmo-launcher-topbar">
         <span className="kolmo-launcher-kicker">
-          3D PHYSICS SANDBOX · VEHICLES · C12 ARCHITECTURE · WORLDS
+          3D Physics Engine · Vehicles · C12 Architecture · Worlds
         </span>
         {isPauseMenu && (
           <button
@@ -117,7 +123,7 @@ export function KolmoTitleOverlay({
                 <span className="kolmo-mode-card-title">
                   <span>{m.label}</span>
                   {selected && (
-                    <span className="kolmo-mode-selected-tag">SELECTED</span>
+                    <span className="kolmo-mode-selected-tag">Active</span>
                   )}
                 </span>
                 <span className="kolmo-mode-card-desc">{m.tagline}</span>
@@ -146,6 +152,16 @@ export function KolmoTitleOverlay({
 
         <div className="kolmo-cli-strip">
           <code>{activeMeta.cliCmd}</code>
+          <button
+            type="button"
+            className="kolmo-cli-copy"
+            onClick={() => {
+              void navigator.clipboard?.writeText(activeMeta.cliCmd);
+              setCopied(true);
+            }}
+          >
+            {copied ? "Copied" : "Copy"}
+          </button>
         </div>
       </div>
 

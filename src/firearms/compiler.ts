@@ -69,7 +69,7 @@ function readScenePose(node: THREE.Object3D): {
 
 /**
  * Compiles any of the 7 articulated CAD weapon archetypes (`pistol`, `revolver`, `smg`,
- * `shotgun`, `bolt-rifle`, `rotary-gl`, `rpg`) from `src/armory/` into a strict `[1, 1, 1]` SI
+ * `shotgun`, `bolt-rifle`, `rotary-gl`, `rpg`) from `src/firearms/` into a strict `[1, 1, 1]` SI
  * `KhrAssetBundle` with `Receiver`, articulated `Slide` (`prismatic` blowback/bolt/pump where
  * applicable), and canonical `Socket_Hand_R`, `grip_primary`, `Socket_Muzzle`, `muzzle`,
  * `Socket_AdsEye`, and `Socket_Eject`.

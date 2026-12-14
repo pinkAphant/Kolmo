@@ -23,7 +23,7 @@ import {
   verifyWeaponRigContacts,
   WEAPON_ARCHETYPES,
   type WeaponArchetypeId,
-} from "../src/armory/index.ts";
+} from "../src/firearms/index.ts";
 
 const ALL_ARCHETYPES = Object.keys(WEAPON_ARCHETYPES) as WeaponArchetypeId[];
 const PRISMATIC_SLIDE_ARCHETYPES: ReadonlySet<WeaponArchetypeId> = new Set([

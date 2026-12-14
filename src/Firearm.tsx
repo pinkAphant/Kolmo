@@ -7,7 +7,7 @@ import { isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
 import { useKhrGlb } from "@khr3/core/react";
 import { useButtonStore } from "@pinkaphant/ecctrl/input";
 import { useTrait } from "koota/react";
-import { compileArmoryWeaponBundle } from "./armory/index.ts";
+import { compileArmoryWeaponBundle } from "./firearms/index.ts";
 import { ActorTrait, PilotLink, VehicleTrait, usePilotSession, useWorld } from "./ecs/index.ts";
 import { strikeBreakableJunk } from "./BreakableJunk.tsx";
 import { HandheldSlotTrait, KolmoAssetBoundary, typingTarget, useClonedKhrBundle, usePlay } from "./playContext.ts";
@@ -335,7 +335,7 @@ function LoadedFirearm({ src, ...rest }: Omit<FirearmProps, "bundle"> & { readon
 }
 
 /**
- * Articulated `src/armory/` CAD sidearm mounted on `Socket_Hand_R`.
+ * Articulated `src/firearms/` CAD sidearm mounted on `Socket_Hand_R`.
  * Left click (pointer-locked) or mobile `FIRE` casts one Rapier ray from `Socket_Muzzle`,
  * cycles prismatic `Slide` blowback, and fractures `<BreakableJunk>`.
  */

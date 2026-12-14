@@ -4,7 +4,7 @@ import { DEFAULT_VAULT_URL, createAssetVault, resolveVaultBaseUrl, type VaultAss
 import { loadKhrGlb, type KhrAssetBundle } from "@khr3/core";
 import type { World } from "koota";
 import { ARCHETYPE_SPECS as AIRCRAFT_SPECS, compileAircraftBundle, type VehicleArchetypeId as AircraftArchetypeId } from "./aircraft/index.ts";
-import { WEAPON_ARCHETYPES, compileArmoryWeaponBundle, type ArmorySupportedArchetypeId } from "./armory/index.ts";
+import { WEAPON_ARCHETYPES, compileArmoryWeaponBundle, type ArmorySupportedArchetypeId } from "./firearms/index.ts";
 import { HOUSE_PRESET_RECIPES, compileBuildingBundle } from "./buildings/index.ts";
 import {
     CAR_RECIPE_PRESETS,
@@ -14,7 +14,7 @@ import {
     compileKolmogorovSpacecraftBundle,
 } from "./cars/index.ts";
 import { discoverHumanoidBones } from "./humanoidClips.ts";
-import { MELEE_PRESETS, compileMeleeBundle } from "./melee/index.ts";
+import { MELEE_PRESETS, compileMeleeBundle } from "./blades/index.ts";
 import { HandheldSlotTrait } from "./playContext.ts";
 import {
     SCREEN_ARCHETYPE_IDS,
@@ -50,7 +50,7 @@ import {
     type GarmentSlot,
     type WardrobeLayerSpec,
 } from "./people/index.ts";
-import { DEFAULT_SUIKA_TIERS } from "./suika.tsx";
+import { DEFAULT_SUIKA_TIERS } from "./Suika.tsx";
 import type { KolmoArmedAsset, ToolgunMode } from "./Toolgun.tsx";
 import type { KolmoC12PieceKind } from "./world.ts";
 
@@ -232,12 +232,12 @@ const S_BACKDROP: React.CSSProperties = {
 
 const S_SHEET: React.CSSProperties = {
     width: "min(980px, 100%)",
-    maxHeight: "min(86dvh, 760px)",
+    maxHeight: "min(88dvh, 760px)",
     display: "flex",
     flexDirection: "column",
     background: "oklch(0.13 0.014 255 / 0.96)",
     border: "1px solid oklch(0.30 0.02 250)",
-    borderRadius: 6,
+    borderRadius: 8,
     boxShadow: "0 16px 48px rgba(0, 0, 0, 0.6)",
     overflow: "hidden",
 };
@@ -257,12 +257,13 @@ const S_BTN: React.CSSProperties = {
     background: "oklch(0.20 0.02 252)",
     color: "#e2e8f0",
     border: "1px solid oklch(0.34 0.025 250)",
-    borderRadius: 4,
-    minHeight: 34,
+    borderRadius: 6,
+    minHeight: 36,
     padding: "6px 12px",
     fontFamily: "inherit",
-    fontSize: 11,
+    fontSize: 12,
     cursor: "pointer",
+    touchAction: "manipulation",
 };
 
 const S_BTN_ACTIVE: React.CSSProperties = {
@@ -277,10 +278,12 @@ const S_INPUT: React.CSSProperties = {
     background: "oklch(0.12 0.012 255)",
     color: "#f8fafc",
     border: "1px solid oklch(0.30 0.02 250)",
-    borderRadius: 3,
-    padding: "5px 8px",
+    borderRadius: 6,
+    minHeight: 36,
+    padding: "5px 10px",
     fontFamily: "inherit",
-    fontSize: 12,
+    // >= 16px prevents iOS Safari forced viewport auto-zoom on input focus
+    fontSize: 16,
 };
 
 interface CloudLibraryEntry extends VaultAssetEntry {
@@ -596,8 +599,8 @@ function GatePreviewCanvas({
         renderer.render(scene, cam);
     }, [stampedScreen]);
 
-    const handleCanvasClick = useCallback(
-        (e: React.MouseEvent<HTMLCanvasElement>) => {
+    const handleCanvasPointerDown = useCallback(
+        (e: React.PointerEvent<HTMLCanvasElement>) => {
             const canvas = canvasRef.current;
             const ctx = glRef.current;
             if (!canvas || !ctx || !preview) return;
@@ -630,15 +633,18 @@ function GatePreviewCanvas({
             ref={canvasRef}
             width={300}
             height={220}
-            onClick={handleCanvasClick}
-            title="Click any flat display face to stamp Socket_Screen"
+            onPointerDown={handleCanvasPointerDown}
+            title="Tap any flat display face to stamp Socket_Screen"
             style={{
-                width: 300,
-                height: 220,
+                width: "100%",
+                maxWidth: 320,
+                height: "auto",
+                aspectRatio: "300 / 220",
                 border: "1px solid oklch(0.28 0.02 250)",
-                borderRadius: 3,
+                borderRadius: 6,
                 background: "#0b0f17",
                 cursor: preview ? "crosshair" : "default",
+                touchAction: "none",
             }}
         />
     );
@@ -1061,41 +1067,43 @@ export default function ToolgunStudio({
             <div style={S_SHEET}>
             <div style={S_TOPBAR}>
                 <div style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 8 }}>
-                    <span style={{ color: "#38bdf8", fontWeight: 700, letterSpacing: "0.08em" }}>
-                        KOLMO STUDIO
+                    <span style={{ color: "#38bdf8", fontWeight: 700, letterSpacing: "0.04em" }}>
+                        Kolmo Studio
                     </span>
                     <button
                         type="button"
                         style={tab === "catalog" ? S_BTN_ACTIVE : S_BTN}
                         onClick={() => setTab("catalog")}
                     >
-                        1 · PICK / SPAWN
+                        Catalog
                     </button>
                     <button
                         type="button"
                         style={tab === "tools" ? S_BTN_ACTIVE : S_BTN}
                         onClick={() => setTab("tools")}
                     >
-                        2 · BUILD &amp; WORLD ({vehicles.length + props.length})
+                        Build &amp; World ({vehicles.length + props.length})
                     </button>
                     <button
                         type="button"
                         style={tab === "import" ? S_BTN_ACTIVE : S_BTN}
                         onClick={() => setTab("import")}
                     >
-                        3 · IMPORT .GLB
+                        Import .glb
                     </button>
                     <button
                         type="button"
                         style={tab === "person" ? S_BTN_ACTIVE : S_BTN}
                         onClick={() => setTab("person")}
                     >
-                        4 · PERSON
+                        Avatar
                     </button>
                 </div>
                 <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
                     <span style={{ color: "#94a3b8", fontSize: 11 }}>
-                        <strong style={{ color: "#f59e0b" }}>{mode.toUpperCase()}</strong>
+                        <strong style={{ color: "#f59e0b" }}>
+                            {mode === "c12" ? "Build" : mode.charAt(0).toUpperCase() + mode.slice(1)}
+                        </strong>
                         {armedAsset ? ` · ${armedAsset.name}` : ""}
                     </span>
                     <button
@@ -1104,17 +1112,17 @@ export default function ToolgunStudio({
                         style={{ ...S_BTN, borderColor: "#f59e0b", color: "#fde68a", fontWeight: 700 }}
                         onClick={onClose}
                     >
-                        ✕ CLOSE
+                        Close
                     </button>
                 </div>
             </div>
 
-            <div style={{ flex: 1, overflow: "auto", padding: 14, WebkitOverflowScrolling: "touch" }}>
+            <div style={{ flex: 1, overflow: "auto", padding: 14, WebkitOverflowScrolling: "touch", overscrollBehavior: "contain" }}>
                 {tab === "catalog" ? (
                     <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1120 }}>
                         <div>
-                            <div style={{ color: "#94a3b8", marginBottom: 8, letterSpacing: "0.06em" }}>
-                                GARAGE VEHICLES (INSTANT SPAWN)
+                            <div style={{ color: "#94a3b8", marginBottom: 8, fontWeight: 600 }}>
+                                Garage Vehicles
                             </div>
                             <div
                                 style={{
@@ -1146,8 +1154,8 @@ export default function ToolgunStudio({
                         </div>
 
                         <div>
-                            <div style={{ color: "#94a3b8", marginBottom: 8, letterSpacing: "0.06em" }}>
-                                AIRCRAFT & VTOL (6 ARCHETYPES · BOARDABLE)
+                            <div style={{ color: "#94a3b8", marginBottom: 8, fontWeight: 600 }}>
+                                Aircraft &amp; VTOL (6 boardable craft)
                             </div>
                             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 8 }}>
                                 {BUILTIN_AIRCRAFT_IDS.map((aid) => {
@@ -1183,8 +1191,8 @@ export default function ToolgunStudio({
                         </div>
 
                         <div>
-                            <div style={{ color: "#94a3b8", marginBottom: 8, letterSpacing: "0.06em" }}>
-                                WATERCRAFT (12 BUOYANT VESSELS)
+                            <div style={{ color: "#94a3b8", marginBottom: 8, fontWeight: 600 }}>
+                                Watercraft (12 buoyant vessels)
                             </div>
                             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(180px, 1fr))", gap: 8 }}>
                                 {VESSEL_CATALOG.map((v) => (
@@ -1218,8 +1226,8 @@ export default function ToolgunStudio({
                         </div>
 
                         <div>
-                            <div style={{ color: "#94a3b8", marginBottom: 8, letterSpacing: "0.06em" }}>
-                                C12 BUILDINGS (6) & DIEGETIC SCREENS (12 · FIXED / DYNAMIC PROPS)
+                            <div style={{ color: "#94a3b8", marginBottom: 8, fontWeight: 600 }}>
+                                C12 Buildings (6) &amp; Diegetic Screens (12)
                             </div>
                             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(195px, 1fr))", gap: 8 }}>
                                 {HOUSE_PRESET_RECIPES.map((h) => (
@@ -1280,72 +1288,102 @@ export default function ToolgunStudio({
                         </div>
 
                         <div>
-                            <div style={{ color: "#94a3b8", marginBottom: 8, letterSpacing: "0.06em" }}>
-                                ARMORY FIREARMS (7) & MELEE BLADES (13 · CLICK EQUIP · SHIFT-CLICK PROP)
+                            <div style={{ color: "#94a3b8", marginBottom: 8, fontWeight: 600 }}>
+                                Firearms (7) &amp; Blades (13)
                             </div>
-                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(175px, 1fr))", gap: 8 }}>
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(185px, 1fr))", gap: 8 }}>
                                 {BUILTIN_ARMORY_IDS.map((wid) => {
                                     const wSpec = WEAPON_ARCHETYPES[wid];
                                     return (
-                                        <button
+                                        <div
                                             key={`armory-${wid}`}
-                                            type="button"
                                             style={{
                                                 ...S_BTN,
                                                 display: "flex",
-                                                flexDirection: "column",
-                                                alignItems: "flex-start",
-                                                gap: 3,
-                                                padding: "9px 11px",
-                                                textAlign: "left",
+                                                alignItems: "center",
+                                                justifyContent: "space-between",
+                                                gap: 6,
+                                                padding: "8px 10px",
                                             }}
-                                            onClick={(e) =>
-                                                e.shiftKey
-                                                    ? armProceduralAsset({
-                                                          id: `armory-${wid}`,
-                                                          label: wSpec.name,
-                                                          kind: "prop",
-                                                          build: () => compileArmoryWeaponBundle(wid),
-                                                      })
-                                                    : equipProceduralHandheld(() => compileArmoryWeaponBundle(wid))
-                                            }
                                         >
-                                            <strong style={{ color: "#f59e0b", fontSize: 12 }}>{wSpec.name}</strong>
-                                            <span style={{ color: "#64748b", fontSize: 10 }}>
-                                                {wSpec.caliberLabel} · Socket_Hand_R
-                                            </span>
-                                        </button>
+                                            <button
+                                                type="button"
+                                                onClick={() => equipProceduralHandheld(() => compileArmoryWeaponBundle(wid))}
+                                                style={{
+                                                    background: "transparent",
+                                                    border: "none",
+                                                    padding: 0,
+                                                    color: "inherit",
+                                                    font: "inherit",
+                                                    textAlign: "left",
+                                                    cursor: "pointer",
+                                                    flex: 1,
+                                                }}
+                                            >
+                                                <strong style={{ display: "block", color: "#f59e0b", fontSize: 12 }}>{wSpec.name}</strong>
+                                                <span style={{ color: "#64748b", fontSize: 10 }}>{wSpec.caliberLabel} · Equip</span>
+                                            </button>
+                                            <button
+                                                type="button"
+                                                onClick={() =>
+                                                    armProceduralAsset({
+                                                        id: `armory-${wid}`,
+                                                        label: wSpec.name,
+                                                        kind: "prop",
+                                                        build: () => compileArmoryWeaponBundle(wid),
+                                                    })
+                                                }
+                                                style={{ ...S_BTN, minHeight: 28, padding: "3px 8px", fontSize: 10 }}
+                                            >
+                                                Prop
+                                            </button>
+                                        </div>
                                     );
                                 })}
                                 {MELEE_PRESETS.map((mp) => (
-                                    <button
+                                    <div
                                         key={`melee-${mp.id}`}
-                                        type="button"
                                         style={{
                                             ...S_BTN,
                                             display: "flex",
-                                            flexDirection: "column",
-                                            alignItems: "flex-start",
-                                            gap: 3,
-                                            padding: "9px 11px",
-                                            textAlign: "left",
+                                            alignItems: "center",
+                                            justifyContent: "space-between",
+                                            gap: 6,
+                                            padding: "8px 10px",
                                         }}
-                                        onClick={(e) =>
-                                            e.shiftKey
-                                                ? armProceduralAsset({
-                                                      id: `melee-${mp.id}`,
-                                                      label: mp.label,
-                                                      kind: "prop",
-                                                      build: () => compileMeleeBundle(mp.id),
-                                                  })
-                                                : equipProceduralHandheld(() => compileMeleeBundle(mp.id))
-                                        }
                                     >
-                                        <strong style={{ color: "#e2e8f0", fontSize: 12 }}>{mp.label}</strong>
-                                        <span style={{ color: "#64748b", fontSize: 10 }}>
-                                            {mp.handedness} Blade · 10 IK_*
-                                        </span>
-                                    </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => equipProceduralHandheld(() => compileMeleeBundle(mp.id))}
+                                            style={{
+                                                background: "transparent",
+                                                border: "none",
+                                                padding: 0,
+                                                color: "inherit",
+                                                font: "inherit",
+                                                textAlign: "left",
+                                                cursor: "pointer",
+                                                flex: 1,
+                                            }}
+                                        >
+                                            <strong style={{ display: "block", color: "#e2e8f0", fontSize: 12 }}>{mp.label}</strong>
+                                            <span style={{ color: "#64748b", fontSize: 10 }}>{mp.handedness} Blade · Equip</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() =>
+                                                armProceduralAsset({
+                                                    id: `melee-${mp.id}`,
+                                                    label: mp.label,
+                                                    kind: "prop",
+                                                    build: () => compileMeleeBundle(mp.id),
+                                                })
+                                            }
+                                            style={{ ...S_BTN, minHeight: 28, padding: "3px 8px", fontSize: 10 }}
+                                        >
+                                            Prop
+                                        </button>
+                                    </div>
                                 ))}
                             </div>
                         </div>
@@ -1360,7 +1398,7 @@ export default function ToolgunStudio({
                                     marginBottom: 8,
                                 }}
                             >
-                                <span style={{ color: "#94a3b8", letterSpacing: "0.06em" }}>CLOUD LIBRARY</span>
+                                <span style={{ color: "#94a3b8", fontWeight: 600 }}>Cloud Library</span>
                                 <button
                                     type="button"
                                     style={vaultPrefix === "" ? S_BTN_ACTIVE : S_BTN}
@@ -1369,35 +1407,38 @@ export default function ToolgunStudio({
                                         void refreshCatalog("");
                                     }}
                                 >
-                                    ALL
+                                    All
                                 </button>
-                                {vaultFolders.map((folder) => (
-                                    <button
-                                        key={folder}
-                                        type="button"
-                                        style={vaultPrefix === folder ? S_BTN_ACTIVE : S_BTN}
-                                        onClick={() => {
-                                            setVaultPrefix(folder);
-                                            void refreshCatalog(folder);
-                                        }}
-                                    >
-                                        {folder.replace(/\/$/, "").toUpperCase()}
-                                    </button>
-                                ))}
+                                {vaultFolders.map((folder) => {
+                                    const cleanFolder = folder.replace(/\/$/, "");
+                                    return (
+                                        <button
+                                            key={folder}
+                                            type="button"
+                                            style={vaultPrefix === folder ? S_BTN_ACTIVE : S_BTN}
+                                            onClick={() => {
+                                                setVaultPrefix(folder);
+                                                void refreshCatalog(folder);
+                                            }}
+                                        >
+                                            {cleanFolder.charAt(0).toUpperCase() + cleanFolder.slice(1)}
+                                        </button>
+                                    );
+                                })}
                                 <button
                                     type="button"
                                     style={S_BTN}
                                     onClick={() => void refreshCatalog()}
                                     disabled={vaultBusy}
                                 >
-                                    {vaultBusy ? "LOADING..." : "REFRESH"}
+                                    {vaultBusy ? "Loading…" : "Refresh"}
                                 </button>
                                 <input
                                     type="text"
-                                    placeholder="Search models..."
+                                    placeholder="Search models…"
                                     value={vaultSearch}
                                     onChange={(e) => setVaultSearch(e.target.value)}
-                                    style={{ ...S_INPUT, flex: 1, minWidth: 180 }}
+                                    style={{ ...S_INPUT, flex: 1, minWidth: 160 }}
                                 />
                                 <span style={{ color: "#38bdf8" }}>{vaultStatus}</span>
                             </div>
@@ -1405,7 +1446,7 @@ export default function ToolgunStudio({
                             <div
                                 style={{
                                     border: "1px solid oklch(0.26 0.02 250)",
-                                    borderRadius: 3,
+                                    borderRadius: 6,
                                     maxHeight: "48vh",
                                     overflow: "auto",
                                 }}
@@ -1415,13 +1456,15 @@ export default function ToolgunStudio({
                                         key={entry.key}
                                         style={{
                                             display: "flex",
+                                            flexWrap: "wrap",
                                             alignItems: "center",
                                             justifyContent: "space-between",
-                                            padding: "7px 12px",
+                                            gap: 8,
+                                            padding: "8px 12px",
                                             borderBottom: "1px solid oklch(0.20 0.015 250)",
                                         }}
                                     >
-                                        <div>
+                                        <div style={{ wordBreak: "break-all" }}>
                                             <strong style={{ color: "#f1f5f9" }}>{entry.key}</strong>
                                             {entry.size ? (
                                                 <span style={{ color: "#64748b", marginLeft: 10 }}>
@@ -1429,34 +1472,34 @@ export default function ToolgunStudio({
                                                 </span>
                                             ) : null}
                                         </div>
-                                        <div style={{ display: "flex", gap: 6 }}>
+                                        <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                                             <button
                                                 type="button"
                                                 style={S_BTN_ACTIVE}
                                                 onClick={() => void armCloudEntry(entry, "vehicle")}
                                             >
-                                                SPAWN VEHICLE
+                                                Vehicle
                                             </button>
                                             <button
                                                 type="button"
                                                 style={S_BTN}
                                                 onClick={() => void armCloudEntry(entry, "prop")}
                                             >
-                                                SPAWN PROP
+                                                Prop
                                             </button>
                                             <button
                                                 type="button"
                                                 style={S_BTN}
                                                 onClick={() => void mountCloudCharacter(entry)}
                                             >
-                                                USE CHARACTER
+                                                Avatar
                                             </button>
                                             <button
                                                 type="button"
                                                 style={S_BTN}
                                                 onClick={() => void editCloudInImporter(entry)}
                                             >
-                                                CUSTOMIZE
+                                                Import
                                             </button>
                                         </div>
                                     </div>
@@ -1467,7 +1510,14 @@ export default function ToolgunStudio({
                 ) : null}
 
                 {tab === "import" ? (
-                    <div style={{ display: "grid", gridTemplateColumns: "320px 1fr", gap: 20, maxWidth: 1120 }}>
+                    <div
+                        style={{
+                            display: "grid",
+                            gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 280px), 1fr))",
+                            gap: 20,
+                            maxWidth: 1120,
+                        }}
+                    >
                         <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
                             <GatePreviewCanvas
                                 preview={preview}
@@ -1479,14 +1529,14 @@ export default function ToolgunStudio({
                                 onStampScreen={setStampedScreen}
                             />
                             <div style={{ color: "#94a3b8", fontSize: 11 }}>
-                                Blue arrow points forward · Click any flat face to stamp Socket_Screen
+                                Blue arrow points forward · Tap any flat face to stamp Socket_Screen
                                 {stampedScreen
                                     ? ` (${stampedScreen.screenSizeM[0].toFixed(3)}×${stampedScreen.screenSizeM[1].toFixed(3)} m)`
                                     : autoStampScreen
                                       ? " (auto BVH)"
                                       : ""}
                             </div>
-                            <div style={{ display: "flex", gap: 6 }}>
+                            <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                                 <button
                                     type="button"
                                     onClick={() => setAutoStampScreen((v) => !v)}
@@ -1497,7 +1547,7 @@ export default function ToolgunStudio({
                                         padding: "6px 8px",
                                     }}
                                 >
-                                    {autoStampScreen ? "AUTO-DETECT SCREEN: ON" : "AUTO-DETECT SCREEN"}
+                                    {autoStampScreen ? "Auto-detect screen: On" : "Auto-detect screen"}
                                 </button>
                                 {stampedScreen ? (
                                     <button
@@ -1505,7 +1555,7 @@ export default function ToolgunStudio({
                                         onClick={() => setStampedScreen(null)}
                                         style={{ ...S_BTN, fontSize: 11, padding: "6px 8px", color: "#fca5a5" }}
                                     >
-                                        CLEAR SCREEN
+                                        Clear screen
                                     </button>
                                 ) : null}
                             </div>
@@ -1520,7 +1570,7 @@ export default function ToolgunStudio({
                                     color: "#38bdf8",
                                 }}
                             >
-                                SELECT .GLB MODEL FILE
+                                Choose .glb model file
                                 <input
                                     type="file"
                                     accept=".glb,model/gltf-binary"
@@ -1531,9 +1581,9 @@ export default function ToolgunStudio({
                         </div>
 
                         <div style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-                            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 220px), 1fr))", gap: 10 }}>
                                 <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                    <span style={{ color: "#94a3b8" }}>MODEL NAME</span>
+                                    <span style={{ color: "#94a3b8" }}>Model name</span>
                                     <input
                                         type="text"
                                         placeholder="my_model"
@@ -1543,7 +1593,7 @@ export default function ToolgunStudio({
                                     />
                                 </label>
                                 <div>
-                                    <div style={{ color: "#94a3b8", marginBottom: 4 }}>CATEGORY</div>
+                                    <div style={{ color: "#94a3b8", marginBottom: 4 }}>Category</div>
                                     <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                                         {GATE_KINDS.map((k) => (
                                             <button
@@ -1552,7 +1602,7 @@ export default function ToolgunStudio({
                                                 style={gateKind === k ? S_BTN_ACTIVE : S_BTN}
                                                 onClick={() => selectGateKind(k)}
                                             >
-                                                {k.toUpperCase()}
+                                                {k.charAt(0).toUpperCase() + k.slice(1)}
                                             </button>
                                         ))}
                                     </div>
@@ -1560,56 +1610,56 @@ export default function ToolgunStudio({
                             </div>
 
                             <div style={{ display: "flex", flexWrap: "wrap", gap: 6, alignItems: "center" }}>
-                                <span style={{ color: "#94a3b8", marginRight: 4 }}>ORIENTATION:</span>
+                                <span style={{ color: "#94a3b8", marginRight: 4 }}>Orientation:</span>
                                 <button type="button" style={S_BTN} onClick={() => setRotDeg([0, 0, 0])}>
-                                    RESET
+                                    Reset
                                 </button>
                                 <button
                                     type="button"
                                     style={S_BTN}
                                     onClick={() => setRotDeg([rotDeg[0], (rotDeg[1] + 90) % 360, rotDeg[2]])}
                                 >
-                                    TURN 90°
+                                    Turn 90°
                                 </button>
                                 <button
                                     type="button"
                                     style={S_BTN}
                                     onClick={() => setRotDeg([rotDeg[0], (rotDeg[1] + 180) % 360, rotDeg[2]])}
                                 >
-                                    TURN 180°
+                                    Turn 180°
                                 </button>
                                 <button
                                     type="button"
                                     style={S_BTN}
                                     onClick={() => setRotDeg([(rotDeg[0] - 90) % 360, rotDeg[1], rotDeg[2]])}
                                 >
-                                    TILT UP (-90°)
+                                    Tilt −90°
                                 </button>
                                 <button
                                     type="button"
                                     style={S_BTN}
                                     onClick={() => setRotDeg([(rotDeg[0] + 90) % 360, rotDeg[1], rotDeg[2]])}
                                 >
-                                    TILT DOWN (+90°)
+                                    Tilt +90°
                                 </button>
                             </div>
 
-                            <div style={{ display: "grid", gridTemplateColumns: "repeat(4, 1fr)", gap: 10 }}>
+                            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(130px, 1fr))", gap: 10 }}>
                                 <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                    <span style={{ color: "#94a3b8" }}>FIT BY</span>
+                                    <span style={{ color: "#94a3b8" }}>Fit by</span>
                                     <select
                                         value={sizeAxis}
                                         onChange={(e) => setSizeAxis(e.target.value as GateSizeAxis)}
                                         style={S_INPUT}
                                     >
-                                        <option value="span">OVERALL SIZE</option>
-                                        <option value="x">WIDTH</option>
-                                        <option value="y">HEIGHT</option>
-                                        <option value="z">LENGTH</option>
+                                        <option value="span">Overall size</option>
+                                        <option value="x">Width (X)</option>
+                                        <option value="y">Height (Y)</option>
+                                        <option value="z">Length (Z)</option>
                                     </select>
                                 </label>
                                 <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                    <span style={{ color: "#94a3b8" }}>SIZE (M)</span>
+                                    <span style={{ color: "#94a3b8" }}>Size (m)</span>
                                     <input
                                         type="number"
                                         step={0.05}
@@ -1622,7 +1672,7 @@ export default function ToolgunStudio({
                                 {gateKind === "vehicle" ? (
                                     <>
                                         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                            <span style={{ color: "#94a3b8" }}>WEIGHT (KG)</span>
+                                            <span style={{ color: "#94a3b8" }}>Mass (kg)</span>
                                             <input
                                                 type="number"
                                                 step={50}
@@ -1632,7 +1682,7 @@ export default function ToolgunStudio({
                                             />
                                         </label>
                                         <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                            <span style={{ color: "#94a3b8" }}>POWER (HP)</span>
+                                            <span style={{ color: "#94a3b8" }}>Power (hp)</span>
                                             <input
                                                 type="number"
                                                 step={10}
@@ -1653,7 +1703,7 @@ export default function ToolgunStudio({
                                         border: "1px solid oklch(0.32 0.04 235)",
                                         background: "oklch(0.15 0.015 250)",
                                         padding: 12,
-                                        borderRadius: 3,
+                                        borderRadius: 6,
                                         display: "flex",
                                         flexDirection: "column",
                                         gap: 10,
@@ -1675,7 +1725,7 @@ export default function ToolgunStudio({
                                                 onClose();
                                             }}
                                         >
-                                            SPAWN WITH TOOLGUN
+                                            Arm in Toolgun
                                         </button>
                                         {baked.kind === "character" ? (
                                             <button
@@ -1686,7 +1736,7 @@ export default function ToolgunStudio({
                                                     onClose();
                                                 }}
                                             >
-                                                USE AS CHARACTER
+                                                Use as Avatar
                                             </button>
                                         ) : null}
                                         {baked.kind === "handheld" ? (
@@ -1698,7 +1748,7 @@ export default function ToolgunStudio({
                                                     onClose();
                                                 }}
                                             >
-                                                EQUIP IN HAND
+                                                Equip in Hand
                                             </button>
                                         ) : null}
                                         <button
@@ -1707,7 +1757,7 @@ export default function ToolgunStudio({
                                             onClick={() => void onSaveToLibrary()}
                                             disabled={gateBusy}
                                         >
-                                            SAVE TO LIBRARY
+                                            Save to Library
                                         </button>
                                     </div>
 
@@ -1729,7 +1779,7 @@ export default function ToolgunStudio({
                                                         onClose();
                                                     }}
                                                 >
-                                                    SPAWN PART #{idx + 1}: {it.name}
+                                                    Part #{idx + 1}: {it.name}
                                                 </button>
                                             ))}
                                         </div>
@@ -1743,7 +1793,7 @@ export default function ToolgunStudio({
                 {tab === "tools" ? (
                     <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1120 }}>
                         <div>
-                            <div style={{ color: "#94a3b8", marginBottom: 6 }}>TOOLGUN ACTION (CLICK OR [T])</div>
+                            <div style={{ color: "#94a3b8", marginBottom: 6, fontWeight: 600 }}>Toolgun Mode</div>
                             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                                 {TOOLGUN_MODES.map((m) => (
                                     <button
@@ -1752,14 +1802,14 @@ export default function ToolgunStudio({
                                         style={mode === m ? S_BTN_ACTIVE : S_BTN}
                                         onClick={() => onModeChange(m)}
                                     >
-                                        {m === "c12" ? "BUILD" : m.toUpperCase()}
+                                        {m === "c12" ? "Build C12" : m.charAt(0).toUpperCase() + m.slice(1)}
                                     </button>
                                 ))}
                                 <button type="button" style={S_BTN} onClick={onClearWorldSpawns}>
-                                    CLEAR SPAWNED ITEMS
+                                    Clear Spawns
                                 </button>
                                 <button type="button" style={S_BTN} onClick={() => onMountActorBundle(null)}>
-                                    RESET CHARACTER
+                                    Reset Avatar
                                 </button>
                             </div>
                         </div>
@@ -1767,7 +1817,7 @@ export default function ToolgunStudio({
                         {mode === "c12" ? (
                             <div>
                                 <div style={{ color: "#94a3b8", marginBottom: 6 }}>
-                                    BUILDING PIECE ([R] ROTATES 30° · CURRENT: {yawStep * 30}°)
+                                    Building Piece (Yaw: {yawStep * 30}°)
                                 </div>
                                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                                     {C12_KINDS.map((p) => (
@@ -1785,7 +1835,7 @@ export default function ToolgunStudio({
                                         style={S_BTN}
                                         onClick={() => onYawStepChange((yawStep + 1) % 12)}
                                     >
-                                        ROTATE +30° ([R])
+                                        Rotate +30°
                                     </button>
                                 </div>
                             </div>
@@ -1793,7 +1843,7 @@ export default function ToolgunStudio({
 
                         {mode === "suika" ? (
                             <div>
-                                <div style={{ color: "#94a3b8", marginBottom: 6 }}>SUIKA SHAPE TIER</div>
+                                <div style={{ color: "#94a3b8", marginBottom: 6 }}>Suika Boulder Tier</div>
                                 <div style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
                                     {DEFAULT_SUIKA_TIERS.map((t) => (
                                         <button
@@ -1810,13 +1860,13 @@ export default function ToolgunStudio({
                         ) : null}
 
                         <div>
-                            <div style={{ color: "#94a3b8", marginBottom: 6 }}>
-                                ACTIVE SCENE OBJECTS ({vehicles.length} VEHICLES · {props.length} PROPS)
+                            <div style={{ color: "#94a3b8", marginBottom: 6, fontWeight: 600 }}>
+                                Active Scene Objects ({vehicles.length} vehicles · {props.length} props)
                             </div>
                             <div
                                 style={{
                                     border: "1px solid oklch(0.26 0.02 250)",
-                                    borderRadius: 3,
+                                    borderRadius: 6,
                                     maxHeight: "42vh",
                                     overflow: "auto",
                                 }}
@@ -1831,9 +1881,11 @@ export default function ToolgunStudio({
                                             key={`veh-${vt.id}`}
                                             style={{
                                                 display: "flex",
+                                                flexWrap: "wrap",
                                                 justifyContent: "space-between",
                                                 alignItems: "center",
-                                                padding: "6px 10px",
+                                                gap: 8,
+                                                padding: "8px 10px",
                                                 borderBottom: "1px solid oklch(0.20 0.015 250)",
                                             }}
                                         >
@@ -1854,14 +1906,14 @@ export default function ToolgunStudio({
                                                         onClose();
                                                     }}
                                                 >
-                                                    DRIVE
+                                                    Drive
                                                 </button>
                                                 <button
                                                     type="button"
                                                     style={S_BTN}
                                                     onClick={() => kolmoActions(world).toggleVehicleHeadlights(ve)}
                                                 >
-                                                    HEADLIGHTS
+                                                    Lights
                                                 </button>
                                             </div>
                                         </div>
@@ -1878,7 +1930,7 @@ export default function ToolgunStudio({
                                                 display: "flex",
                                                 justifyContent: "space-between",
                                                 alignItems: "center",
-                                                padding: "6px 10px",
+                                                padding: "8px 10px",
                                                 borderBottom: "1px solid oklch(0.20 0.015 250)",
                                             }}
                                         >
@@ -1907,7 +1959,7 @@ export default function ToolgunStudio({
                     >
                         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12 }}>
                             <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                <span style={{ color: "#94a3b8" }}>STATURE: {personHeightM.toFixed(2)} m</span>
+                                <span style={{ color: "#94a3b8" }}>Stature: {personHeightM.toFixed(2)} m</span>
                                 <input
                                     type="range"
                                     min={0.6}
@@ -1918,7 +1970,7 @@ export default function ToolgunStudio({
                                 />
                             </label>
                             <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                <span style={{ color: "#94a3b8" }}>FRAME BLEND: {personFrameBlend.toFixed(2)}</span>
+                                <span style={{ color: "#94a3b8" }}>Frame blend: {personFrameBlend.toFixed(2)}</span>
                                 <input
                                     type="range"
                                     min={0}
@@ -1929,7 +1981,7 @@ export default function ToolgunStudio({
                                 />
                             </label>
                             <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                <span style={{ color: "#94a3b8" }}>SHOULDERS: {personShoulders.toFixed(2)}×</span>
+                                <span style={{ color: "#94a3b8" }}>Shoulders: {personShoulders.toFixed(2)}×</span>
                                 <input
                                     type="range"
                                     min={0.75}
@@ -1940,7 +1992,7 @@ export default function ToolgunStudio({
                                 />
                             </label>
                             <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                <span style={{ color: "#94a3b8" }}>HIPS: {personHips.toFixed(2)}×</span>
+                                <span style={{ color: "#94a3b8" }}>Hips: {personHips.toFixed(2)}×</span>
                                 <input
                                     type="range"
                                     min={0.75}
@@ -1951,7 +2003,7 @@ export default function ToolgunStudio({
                                 />
                             </label>
                             <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
-                                <span style={{ color: "#94a3b8" }}>MUSCLE: {personMuscle.toFixed(2)}×</span>
+                                <span style={{ color: "#94a3b8" }}>Muscle: {personMuscle.toFixed(2)}×</span>
                                 <input
                                     type="range"
                                     min={0.75}
@@ -1964,7 +2016,7 @@ export default function ToolgunStudio({
                         </div>
 
                         <div>
-                            <div style={{ color: "#94a3b8", marginBottom: 6 }}>PROCEDURAL OUTFIT LAYERS</div>
+                            <div style={{ color: "#94a3b8", marginBottom: 6, fontWeight: 600 }}>Outfit Layers</div>
                             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
                                 {PERSON_OUTFIT_PRESETS.map((p) => (
                                     <button
@@ -1973,14 +2025,14 @@ export default function ToolgunStudio({
                                         style={personPresets.includes(p.id) ? S_BTN_ACTIVE : S_BTN}
                                         onClick={() => togglePersonPreset(p.id)}
                                     >
-                                        {p.label.toUpperCase()}
+                                        {p.label}
                                     </button>
                                 ))}
                             </div>
                         </div>
 
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
-                            <span style={{ color: "#94a3b8" }}>FIT .GLB GARMENT:</span>
+                            <span style={{ color: "#94a3b8" }}>Fit .glb garment:</span>
                             <select
                                 value={customGarmentSlot}
                                 onChange={(e) => setCustomGarmentSlot(e.target.value as GarmentSlot)}
@@ -1988,12 +2040,12 @@ export default function ToolgunStudio({
                             >
                                 {PERSON_GARMENT_SLOTS.map((slot) => (
                                     <option key={slot} value={slot}>
-                                        {slot.toUpperCase()}
+                                        {slot.charAt(0).toUpperCase() + slot.slice(1)}
                                     </option>
                                 ))}
                             </select>
                             <label style={{ ...S_BTN, borderStyle: "dashed", borderColor: "#38bdf8", color: "#38bdf8" }}>
-                                LOAD / DROP GARMENT .GLB
+                                Load garment .glb
                                 <input
                                     type="file"
                                     accept=".glb,model/gltf-binary"
@@ -2017,7 +2069,7 @@ export default function ToolgunStudio({
 
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 10, alignItems: "center" }}>
                             <button type="button" style={S_BTN_ACTIVE} onClick={applyCompiledPersonAvatar}>
-                                APPLY TO PLAYER AVATAR
+                                Apply Avatar
                             </button>
                             <button
                                 type="button"
@@ -2027,7 +2079,7 @@ export default function ToolgunStudio({
                                     setPersonStatus("Reset to scene default avatar");
                                 }}
                             >
-                                RESET AVATAR
+                                Reset Avatar
                             </button>
                             <span style={{ color: "#38bdf8" }}>{personStatus}</span>
                         </div>

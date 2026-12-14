@@ -9,6 +9,7 @@
 **/.DS_Store
 **/*.log
 **/*.local
+.tmp-kolmo-*
 templates/**/dist/
 templates/**/package-lock.json
 templates/**/*.test.ts

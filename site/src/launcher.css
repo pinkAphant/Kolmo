@@ -6,7 +6,9 @@
   flex-direction: column;
   justify-content: space-between;
   overflow-y: auto;
-  padding: max(28px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(24px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
   background: linear-gradient(
     95deg,
     rgba(7, 11, 19, 0.94) 0%,
@@ -19,7 +21,7 @@
 
 @media (min-width: 640px) {
   .kolmo-launcher-scrim {
-    padding: 40px 48px;
+    padding: max(36px, env(safe-area-inset-top)) max(44px, env(safe-area-inset-right)) max(36px, env(safe-area-inset-bottom)) max(44px, env(safe-area-inset-left));
   }
 }
 
@@ -32,8 +34,8 @@
 
 .kolmo-launcher-kicker {
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
-  font-size: 11px;
-  letter-spacing: 0.22em;
+  font-size: 11.5px;
+  letter-spacing: 0.04em;
   color: #94a3b8;
 }
 
@@ -215,6 +217,24 @@
   overflow-x: auto;
 }
 
+.kolmo-cli-copy {
+  cursor: pointer;
+  flex-shrink: 0;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(18, 25, 39, 0.92);
+  padding: 4px 10px;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 600;
+  color: #e2e8f0;
+}
+
+.kolmo-cli-copy:hover {
+  border-color: rgba(255, 255, 255, 0.32);
+  color: #ffffff;
+}
+
 .kolmo-launcher-footer {
   display: flex;
   flex-wrap: wrap;
@@ -240,14 +260,14 @@
 .kolmo-mode-header {
   pointer-events: none;
   position: fixed;
-  left: 0;
-  right: 0;
+  left: max(8px, env(safe-area-inset-left));
+  right: max(8px, env(safe-area-inset-right));
   top: max(10px, env(safe-area-inset-top));
   z-index: 150;
   display: flex;
   align-items: flex-start;
   justify-content: center;
-  padding: 0 12px;
+  padding: 0 4px;
   font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
@@ -258,11 +278,17 @@
   gap: 2px;
   max-width: 100%;
   overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
   border-radius: 12px;
   border: 1px solid rgba(255, 255, 255, 0.14);
   background: rgba(11, 15, 23, 0.92);
   padding: 4px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+.kolmo-mode-pill::-webkit-scrollbar {
+  display: none;
 }
 
 .kolmo-pill-brand {

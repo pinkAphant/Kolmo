@@ -2,7 +2,7 @@ import React, { useLayoutEffect, useMemo } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { createWaveSpectrum, createWaveSurface, WaveField, type WaterSurface } from "./water/index.ts";
-import { usePhysicsClock, type PhysicsClock } from "./water-react.ts";
+import { usePhysicsClock, type PhysicsClock } from "./water/react.ts";
 import { usePlay, useStrictModeDispose, type ActiveWaterState } from "./playContext.ts";
 
 export const OCEAN_PALETTE = Object.freeze({

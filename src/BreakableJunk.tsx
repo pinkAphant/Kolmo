@@ -1,5 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import {
     ConvexHullCollider,
     RigidBody,
@@ -10,9 +11,9 @@ import {
 } from "@react-three/rapier";
 import { isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
 import { useKhrGlb } from "@khr3/core/react";
-import { KolmoAssetBoundary, usePlayBuoyancy } from "./playContext.ts";
+import { KolmoAssetBoundary, PlayContext, usePlayBuoyancy } from "./playContext.ts";
 import { ECCTRL_EXCLUDE_RAY_USERDATA, shatterGeometryIntoOctants, type ShatterShard } from "./shatter.ts";
-import { buildSuikaPolyhedronData } from "./suika.tsx";
+import { buildSuikaPolyhedronData, extractConvexHullVertices } from "./Suika.tsx";
 
 export type JunkStrikeImpulse = readonly [number, number, number];
 type JunkStrike = (impulse: JunkStrikeImpulse) => void;
@@ -70,45 +71,44 @@ const _fractureQuat = new THREE.Quaternion();
 const _fractureOffset = new THREE.Vector3();
 const _fractureDir = new THREE.Vector3();
 
-function extractFirstMeshGeometryAndColor(
+function extractBundleGeometryAndColor(
     root: THREE.Object3D,
     fallbackColor: string,
 ): { geometry: THREE.BufferGeometry; color: string } | null {
     root.updateMatrixWorld(true);
     _invExtractRoot.copy(root.matrixWorld).invert();
-    let pickedGeo: THREE.BufferGeometry | null = null;
+    const parts: THREE.BufferGeometry[] = [];
     let pickedColor = fallbackColor;
+    let hasColor = false;
     root.traverse((obj) => {
-        if (pickedGeo || !(obj as THREE.Mesh).isMesh) return;
+        if (!(obj as THREE.Mesh).isMesh || !obj.visible) return;
         const mesh = obj as THREE.Mesh;
-        if (!mesh.geometry) return;
-        const cloned = mesh.geometry.clone();
+        if (!mesh.geometry || !mesh.geometry.getAttribute("position")) return;
+        const nonIdx = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry.clone();
         _meshExtractMat.copy(_invExtractRoot).multiply(mesh.matrixWorld);
-        cloned.applyMatrix4(_meshExtractMat);
-        pickedGeo = cloned;
-        const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
-        if (mat && "color" in mat && (mat as THREE.MeshStandardMaterial).color instanceof THREE.Color) {
-            pickedColor = `#${(mat as THREE.MeshStandardMaterial).color.getHexString()}`;
+        nonIdx.applyMatrix4(_meshExtractMat);
+        // Strip incompatible optional attributes so mergeGeometries succeeds across multi-part GLBs
+        for (const attrName of Object.keys(nonIdx.attributes)) {
+            if (attrName !== "position") nonIdx.deleteAttribute(attrName);
+        }
+        nonIdx.computeVertexNormals();
+        parts.push(nonIdx);
+        if (!hasColor) {
+            const mat = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
+            if (mat && "color" in mat && (mat as THREE.MeshStandardMaterial).color instanceof THREE.Color) {
+                pickedColor = `#${(mat as THREE.MeshStandardMaterial).color.getHexString()}`;
+                hasColor = true;
+            }
         }
     });
-    return pickedGeo ? { geometry: pickedGeo, color: pickedColor } : null;
-}
-
-function extractHullVertices(geo: THREE.BufferGeometry): Float32Array {
-    const pos = geo.getAttribute("position");
-    const unique: number[] = [];
-    const seen = new Set<string>();
-    for (let i = 0; i < pos.count; i++) {
-        const x = pos.getX(i);
-        const y = pos.getY(i);
-        const z = pos.getZ(i);
-        const k = `${Math.round(x * 2000)},${Math.round(y * 2000)},${Math.round(z * 2000)}`;
-        if (!seen.has(k)) {
-            seen.add(k);
-            unique.push(x, y, z);
-        }
-    }
-    return new Float32Array(unique);
+    if (parts.length === 0) return null;
+    if (parts.length === 1) return { geometry: parts[0]!, color: pickedColor };
+    const merged = mergeGeometries(parts, false);
+    for (const p of parts) p.dispose();
+    if (!merged) return null;
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+    return { geometry: merged, color: pickedColor };
 }
 
 function BreakableShardBody({
@@ -151,7 +151,7 @@ function MountedBreakableJunk({
     rotation,
     linearVelocity,
     radiusM = 1.05,
-    massKg = 80,
+    massKg,
     color = "#8b7355",
     seed = 1,
     bundle,
@@ -161,21 +161,23 @@ function MountedBreakableJunk({
     buoyant = false,
     onBreak,
 }: Omit<BreakableJunkProps, "src">): React.JSX.Element {
+    const play = useContext(PlayContext);
     const { world: rapierWorld } = useRapier();
     const bodyRef = useRef<RapierRigidBody | null>(null);
     const brokenRef = useRef(false);
     const unregisterStrikeRef = useRef<(() => void) | null>(null);
     const [shards, setShards] = useState<readonly LiveShardState[] | null>(null);
+    const defaultDensity = buoyant ? 520 : 1450;
 
     usePlayBuoyancy(Boolean(buoyant && !fixed && !shards), () => bodyRef.current);
 
     const source = useMemo(() => {
         if (bundle) {
-            const extracted = extractFirstMeshGeometryAndColor(bundle.scene, color);
+            const extracted = extractBundleGeometryAndColor(bundle.scene, color);
             if (extracted) {
                 return {
                     geometry: extracted.geometry,
-                    hullVertices: extractHullVertices(extracted.geometry),
+                    hullVertices: extractConvexHullVertices(extracted.geometry),
                     color: extracted.color,
                 };
             }
@@ -183,12 +185,12 @@ function MountedBreakableJunk({
         const poly = buildSuikaPolyhedronData(
             {
                 tier: 4,
-                label: "Salvage Target",
+                label: "Salvage Boulder",
                 radiusM,
-                massKg,
+                massKg: massKg ?? 80,
                 color,
                 detail: 1,
-                irregularity: 0.2,
+                irregularity: 0.18,
             },
             seed * 131 + 7,
         );
@@ -227,7 +229,9 @@ function MountedBreakableJunk({
             const octants = shatterGeometryIntoOctants(source.geometry);
             if (octants.length === 0) return;
 
-            const perMass = Math.max(1.5, massKg / octants.length);
+            const resolvedMass =
+                massKg ?? (live && !fixed && live.mass() > 0 ? live.mass() : Math.max(24, (4 / 3) * Math.PI * radiusM ** 3 * defaultDensity));
+            const perMass = Math.max(1.5, resolvedMass / octants.length);
             const built: LiveShardState[] = octants.map((shard) => {
                 _fractureOffset
                     .set(shard.localOffset[0], shard.localOffset[1], shard.localOffset[2])
@@ -249,7 +253,7 @@ function MountedBreakableJunk({
             setShards(built);
             onBreak?.(built.length, [t.x, t.y, t.z]);
         },
-        [rapierWorld, position, fixed, source.geometry, massKg, burstSpeed, onBreak],
+        [rapierWorld, position, fixed, source.geometry, massKg, radiusM, defaultDensity, burstSpeed, onBreak],
     );
 
     const triggerFractureRef = useRef(triggerFracture);
@@ -299,11 +303,22 @@ function MountedBreakableJunk({
             if (brokenRef.current) return;
             const dt = rapierWorld.timestep > 0 ? rapierWorld.timestep : 1 / 60;
             const impulseNs = payload.totalForceMagnitude * dt;
-            if (impulseNs >= massKg * breakSpeed * 0.65) {
+            const selfBody = bodyRef.current;
+            const liveMass =
+                massKg ?? (selfBody && !fixed && isLiveRapierBody(rapierWorld, selfBody) && selfBody.mass() > 0 ? selfBody.mass() : 80);
+            if (impulseNs >= liveMass * breakSpeed * 0.65) {
                 triggerFracture();
             }
         },
-        [rapierWorld, massKg, breakSpeed, triggerFracture],
+        [rapierWorld, fixed, massKg, breakSpeed, triggerFracture],
+    );
+
+    const attachCameraMesh = useCallback(
+        (mesh: THREE.Mesh | null) => {
+            if (!fixed || !play) return;
+            return play.registerCameraCollider(mesh);
+        },
+        [fixed, play],
     );
 
     if (shards) {
@@ -329,9 +344,14 @@ function MountedBreakableJunk({
             onCollisionEnter={handleCollisionEnter}
             onContactForce={handleContactForce}
         >
-            <ConvexHullCollider args={[source.hullVertices]} mass={massKg} friction={0.76} restitution={0.18} />
-            <mesh geometry={source.geometry} castShadow receiveShadow>
-                <meshStandardMaterial color={source.color} roughness={0.8} metalness={0.2} flatShading />
+            <ConvexHullCollider
+                args={[source.hullVertices]}
+                {...(massKg !== undefined ? { mass: massKg } : { density: defaultDensity })}
+                friction={0.76}
+                restitution={0.18}
+            />
+            <mesh ref={attachCameraMesh} geometry={source.geometry} castShadow receiveShadow>
+                <meshStandardMaterial color={source.color} roughness={0.8} metalness={0.14} flatShading />
             </mesh>
         </RigidBody>
     );

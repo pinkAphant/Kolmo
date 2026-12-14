@@ -1,4 +1,4 @@
-# Kolmo — Repo Agent Guide (`@pinkaphant/kolmo@0.26.1`)
+# Kolmo — Repo Agent Guide (`@pinkaphant/kolmo@0.26.4`)
 
 Read [docs/getting-started/stack.mdx](./docs/getting-started/stack.mdx) before touching physics, vehicles, or another repo. `wheen`, `NoFog*`, `Clarity*`, `dream*`, and the archived `threejs-khr-*` standalone workbenches are sealed — all CAD and domain compilers live directly inside `Kolmo/src/`.
 
@@ -16,7 +16,7 @@ Read [docs/getting-started/stack.mdx](./docs/getting-started/stack.mdx) before t
 ## 3. Enforced Architecture Walls (`test/architecture.test.ts`)
 CI fails immediately if any change violates these 5 invariants:
 1. **Single CAD Kernel:** `src/cad/` is the sole `cad/` directory in the repository (inner `*/cad/` folders are banned).
-2. **Headless Purity:** `src/cad/`, `src/ecs/headless.ts`, `src/ecs/traits.ts`, `src/ecs/actions.ts`, and all 9 procedural kits (except `src/armory/optics.tsx`) must have zero runtime value imports from `react`, `koota/react`, `@react-three/*`, or `@dimforge/*`, and zero DOM globals (`document`, `window`, `HTMLCanvasElement`).
+2. **Headless Purity:** `src/cad/`, `src/ecs/headless.ts`, `src/ecs/traits.ts`, `src/ecs/actions.ts`, and all 9 procedural kits (excluding `src/water/react.ts`) must have zero runtime value imports from `react`, `koota/react`, `@react-three/*`, or `@dimforge/*`, and zero DOM globals (`document`, `window`, `HTMLCanvasElement`).
 3. **No Module Shadowing:** Never pair `src/<name>.ts` with `src/<name>/index.ts`.
 4. **Clean Templates & Tree:** Zero `.DS_Store`, zero `templates/*/package-lock.json`, and zero `templates/**/*.test.*`.
 5. **Tarball Budget:** `@pinkaphant/kolmo` must stay under `400` packed entries and `< 10 MB` unpacked.
@@ -30,18 +30,18 @@ npm test             # node --import tsx --test "test/**/*.test.ts" (includes ar
 npm run build        # vite build + tsc -p tsconfig.build.json
 npm run test:dist    # import every declared package.json subpath under Node
 npm run release:dry  # pack & budget-check @pinkaphant/kolmo, @pinkaphant/create-kolmo, and create-kolmo
-npm run site:build   # build the live hub + all 6 templates
+npm run site:build   # build the live hub + all 5 templates + FPS Vault & Wheel Lab
 ```
 
 ### How npm Releases & GitHub OIDC Trusted Publishing Work
-1. **Upstream `@khr3/*` First:** Because `npm ci` on GitHub Actions resolves strict `peerDependencies`, publish any updated `@khr3/core`, `@khr3/assets`, `@khr3/body`, `@khr3/c12`, `@khr3/roads`, `@khr3/world`, or `@pinkaphant/ecctrl` packages **first**, then update `Kolmo/package.json` + `package-lock.json` (`npm install`).
+1. **Upstream `@khr3/*` First:** Because `npm ci` on GitHub Actions resolves strict `peerDependencies`, publish any updated `@khr3/core`, `@khr3/assets`, `@khr3/c12`, `@khr3/roads`, or `@pinkaphant/ecctrl` packages **first**, then update `Kolmo/package.json` + `package-lock.json` (`npm install`).
 2. **Three Packages from One Repo:** [`scripts/publish-all.mjs`](./scripts/publish-all.mjs) packs, SHA-256/SHA-512 verifies, and publishes **three** npm packages at matching versions:
    - `@pinkaphant/kolmo` (root `package.json` engine + CLI + compilers)
    - `@pinkaphant/create-kolmo` (staged from `bin/` + `templates/`)
    - `create-kolmo` (unscoped `npx create-kolmo@latest` alias staged from `bin/` + `templates/`)
 3. **Why Plain `git push origin main` Only Runs CI:**
    - Pushing to `main` triggers [`.github/workflows/ci.yml`](./.github/workflows/ci.yml) (`npm ci`, `typecheck`, `build`, `test`, `release:dry`).
-   - Pushing a **`v*` git tag** (`git tag v0.26.1 && git push origin main --follow-tags`) or clicking **Run workflow** on GitHub triggers [`.github/workflows/publish.yml`](./.github/workflows/publish.yml).
+   - Pushing a **`v*` git tag** (`git tag v0.26.4 && git push origin main --follow-tags`) or clicking **Run workflow** on GitHub triggers [`.github/workflows/publish.yml`](./.github/workflows/publish.yml).
 4. **npm OIDC Trusted Publishing Setup (Zero `NPM_TOKEN` Secrets):**
    - `.github/workflows/publish.yml` runs with `permissions: { id-token: write, contents: read }` and `npm@latest`.
    - For passwordless OIDC to succeed on all 3 packages without an `NPM_TOKEN`, each of the 3 packages on `npmjs.com` (`@pinkaphant/kolmo`, `@pinkaphant/create-kolmo`, `create-kolmo`) must have **Trusted Publisher** configured in its npm Package Settings:

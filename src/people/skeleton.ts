@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { BODY_SOCKET_IDS, type BodySocketId } from "@khr3/body";
+import { BODY_SOCKET_IDS, type BodySocketId } from "./bodySi.ts";
 import type { KhrSocketPose } from "@khr3/core";
 import type { PersonAnthropometrics } from "./types.ts";
 
@@ -111,7 +111,7 @@ export function buildCanonicalSiHumanoidSkeleton(
 }
 
 /**
- * Stamps all canonical `@khr3/body` `BODY_SOCKET_IDS`, holster/sling mounts, and 10 `IK_*` palm/finger
+ * Stamps all canonical `BODY_SOCKET_IDS`, holster/sling mounts, and 10 `IK_*` palm/finger
  * anchors onto `root` / `bones` with exact `[1, 1, 1]` scale.
  */
 export function stampCanonicalPersonSockets(

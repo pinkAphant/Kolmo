@@ -1,9 +1,9 @@
 ---
 name: kolmo
-description: Build 3D driving, walking, space 6DOF, ocean, Suika, decal, shatter, person/wardrobe, diegetic screen, and Toolgun sandbox games with @pinkaphant/kolmo@^0.26.1, @khr3/core@^0.4.2, @pinkaphant/ecctrl@2.0.4-beta.19, and three@^0.184.0.
+description: Build 3D driving, walking, space 6DOF, ocean, Suika, decal, shatter, person/wardrobe, diegetic screen, and Toolgun sandbox games with @pinkaphant/kolmo@^0.26.4, @khr3/core@^0.4.3, @pinkaphant/ecctrl@2.0.4-beta.19, and three@^0.184.0.
 ---
 
-# `@pinkaphant/kolmo` Skill (`0.26.1`)
+# `@pinkaphant/kolmo` Skill (`0.26.4`)
 
 ## 2027 PMNDRS Frame-Loop Contract (`useRef` = C Pointer in `useFrame`)
 1. **React mounts the scene graph once. `useFrame` runs the simulation.**
@@ -23,8 +23,8 @@ description: Build 3D driving, walking, space 6DOF, ocean, Suika, decal, shatter
 - `<Actor position view="fps" | "tps" src modelUrl bundle />` — Stature-measured `Ecctrl` capsule (`ACTOR_RADIUS = 0.30`, `ACTOR_FLOAT_HEIGHT = 0.15`, `ACTOR_GROUND_CLEARANCE = 0.95`); `[E]` boards vehicles or actuates nearby jointed `<Prop>`s.
 - `<Vehicle id src bundle defaultPiloted={false} position rotation quaternion label buoyant headlights vehicleRef jointsRef />`
 - `<Prop src bundle position rotation quaternion fixed={false} buoyant={false} id />`
-- `<BreakableJunk position rotation linearVelocity radiusM={1.05} massKg={80} color seed src bundle breakSpeed={5.5} burstSpeed={3.4} fixed={false} buoyant={false} onBreak />` — Fractures into 8 volumetric convex-hull octants (`shatterGeometryIntoOctants`); `buoyant` floats both intact prop and fractured shards in `<Water>`.
-- `<SuikaCannon tiers={DEFAULT_SUIKA_TIERS} muzzleSpeed={26} maxBodies={48} maxSpawnTier={2} fireKey="KeyF" clickToFire={true} onMerge />` — Fires on click, `fireKey`, or mobile `FIRE` virtual button.
+- `<BreakableJunk position rotation linearVelocity radiusM={1.05} massKg color seed src bundle breakSpeed={5.5} burstSpeed={3.4} fixed={false} buoyant={false} onBreak />` — Geological boulder / destructible prop using native Rapier collider `density` (`1450 kg/m³` solid rock, `520 kg/m³` buoyant) that fractures into 8 volumetric convex-hull octants (`shatterGeometryIntoOctants`); `buoyant` floats both intact boulder and fractured shards in `<Water>`.
+- `<SuikaCannon tiers={DEFAULT_SUIKA_TIERS} muzzleSpeed={26} maxBodies={48} maxSpawnTier={2} fireKey="KeyF" clickToFire={true} onMerge />` — Fires on click, `fireKey`, or mobile `Fire` virtual button.
 - `<Firearm src bundle />` — Articulated `[1, 1, 1]` SI sidearm (`compileArmoryWeaponBundle("pistol")`) mounted on `Socket_Hand_R` (`[1]` Toolgun, `[2]` Firearm, `[0]` Holster).
 - `<DiegeticScreen bundle socketName="Socket_Screen" pixelDensity={256} />` — Anchors `@react-three/uikit` 1.x `<Container>` onto `Socket_Screen` (`screenSizeM: [widthM, heightM]`, `+0.0015 m` `+Z` offset) driven by `@preact/signals-core` signals.
 - `<Toolgun />` — Modes: `"spawn" | "c12" | "suika" | "shatter" | "decal" | "inspect"`. Defaults to `usePlay().actorRef` and procedural `[1,1,1]` SI emitter bundle with diegetic `Socket_Screen` deck readout.

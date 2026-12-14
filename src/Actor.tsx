@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type R
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { getStore, unpackEntity } from "koota";
-import { BODY_MOVE_TUNE, BODY_SI, bodyEyeOffsetY, bodyRestCenterY } from "@khr3/body";
+import { BODY_MOVE_TUNE, BODY_SI, bodyEyeOffsetY, bodyRestCenterY } from "./people/bodySi.ts";
 import { assertSceneIdentityWorldScale, isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
 import { useKhrGlb } from "@khr3/core/react";
 import { useRapier } from "@react-three/rapier";
@@ -72,7 +72,7 @@ export {
     type WeaponIkAnchorId,
 };
 
-/** Default SI 1.75 m standing capsule dimensions (`@khr3/body` `BODY_SI`: `2*0.50 + 2*0.30 + 0.15 = 1.75 m`, eye `1.62 m`). */
+/** Default SI 1.75 m standing capsule dimensions (`BODY_SI`: `2*0.50 + 2*0.30 + 0.15 = 1.75 m`, eye `1.62 m`). */
 export const ACTOR_HALF_HEIGHT = BODY_SI.capsuleHalfHeight;
 export const ACTOR_RADIUS = BODY_SI.capsuleRadius;
 export const ACTOR_FLOAT_HEIGHT = BODY_SI.floatHeight;

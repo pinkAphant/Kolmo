@@ -32,7 +32,7 @@ import {
   sampleChainPath,
   updateWeaponHandSockets,
   validateMeleeSiBounds,
-} from '../src/melee/index.ts';
+} from '../src/blades/index.ts';
 
 function computeChildWorldBox(node: THREE.Object3D): THREE.Box3 {
   node.updateMatrixWorld(true);

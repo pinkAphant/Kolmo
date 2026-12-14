@@ -557,8 +557,8 @@ function DerbyReferee({
       const focusStats = sim.stats[focusSlot]!;
       const score = Math.round(focusStats.knockouts * 100 + focusStats.panelsSevered * 25 + focusStats.offensiveImpulseNs * 0.01);
 
-      const statusTag = rivalKos === RIVAL_COUNT ? " · ARENA CHAMPION" : !sim.stats[0]!.alive ? " · RINGED OUT" : "";
-      const nextText = `PANELS ${intactPanels}/${DERBY_PANEL_ROLES.length} · KOs ${rivalKos}/${RIVAL_COUNT} · PTS ${score} · [E] EXIT/BOARD · [R] NEW BOUT${statusTag}`;
+      const statusTag = rivalKos === RIVAL_COUNT ? " · Champion" : !sim.stats[0]!.alive ? " · Ringed out" : "";
+      const nextText = `Panels ${intactPanels}/${DERBY_PANEL_ROLES.length} · KOs ${rivalKos}/${RIVAL_COUNT} · Pts ${score}${statusTag}`;
       if (nextText !== sim.lastHudText) {
         sim.lastHudText = nextText;
         hudNode.textContent = nextText;
@@ -614,8 +614,9 @@ export default function App() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = document.activeElement?.tagName;
-      if (tag === "INPUT" || tag === "BUTTON") return;
+      if (tag === "INPUT" || tag === "BUTTON" || tag === "TEXTAREA" || tag === "SELECT") return;
       if ((e.code === "KeyB" || (e.code === "KeyR" && e.shiftKey)) && !e.repeat) {
         startNewBout();
         return;
@@ -677,20 +678,20 @@ export default function App() {
       <div
         style={{
           position: "fixed",
-          top: "max(12px, env(safe-area-inset-top))",
+          top: "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px))",
           left: "50%",
           transform: "translateX(-50%)",
-          maxWidth: "calc(100vw - 140px)",
+          maxWidth: "calc(100vw - 24px)",
           zIndex: 110,
           display: "flex",
           alignItems: "center",
           gap: 6,
           padding: "4px 8px",
-          borderRadius: 4,
+          borderRadius: 6,
           border: "1px solid oklch(27% 0.010 265)",
           background: "oklch(16.5% 0.008 265 / 0.9)",
           color: "oklch(94% 0.008 85)",
-          font: '600 11px/1.3 "IBM Plex Mono", ui-monospace, monospace',
+          font: "600 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace",
           fontVariantNumeric: "tabular-nums",
           whiteSpace: "nowrap",
         }}
@@ -698,24 +699,24 @@ export default function App() {
         {stripHidden ? null : (
           <>
             <span ref={telemetryRef} style={{ color: "oklch(80% 0.165 78)", overflow: "hidden", textOverflow: "ellipsis" }}>
-              {`PANELS 6/6 · KOs 0/${RIVAL_COUNT}`}
+              {`Panels 6/6 · KOs 0/${RIVAL_COUNT}`}
             </span>
             <button
               type="button"
               onClick={startNewBout}
               style={{
                 minHeight: 24,
-                padding: "2px 7px",
-                borderRadius: 2,
+                padding: "2px 8px",
+                borderRadius: 4,
                 border: "1px solid oklch(27% 0.010 265)",
                 background: "oklch(21% 0.009 265)",
                 color: "oklch(94% 0.008 85)",
-                font: '600 10px/1.2 "IBM Plex Mono", ui-monospace, monospace',
+                font: "600 10.5px/1.2 ui-monospace, monospace",
                 fontVariantNumeric: "tabular-nums",
                 cursor: "pointer",
               }}
             >
-              NEW BOUT
+              New bout
             </button>
           </>
         )}
@@ -725,15 +726,15 @@ export default function App() {
           style={{
             minHeight: 24,
             padding: "2px 6px",
-            borderRadius: 2,
+            borderRadius: 4,
             border: "1px solid oklch(27% 0.010 265)",
             background: "transparent",
             color: "#94a3b8",
-            font: '700 10px/1.2 "IBM Plex Mono", ui-monospace, monospace',
+            font: "700 10.5px/1.2 ui-monospace, monospace",
             cursor: "pointer",
           }}
         >
-          {stripHidden ? "BOUT ▾" : "✕"}
+          {stripHidden ? "Bout ▾" : "✕"}
         </button>
       </div>
 

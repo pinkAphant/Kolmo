@@ -4,9 +4,9 @@ import { Canvas, extend, useFrame, useThree } from "@react-three/fiber";
 import { Bvh } from "@react-three/drei";
 import CameraControlsImpl from "camera-controls";
 import { Physics, useRapier } from "@react-three/rapier";
-import { disposeKhrBundle, resolvePhysicsStep, type JointRuntime, type KhrAssetBundle } from "@khr3/core";
+import { disposeKhrBundle, loadKhrGlb, resolvePhysicsStep, type JointRuntime, type KhrAssetBundle } from "@khr3/core";
 import { JointRegistryContext, assignRef } from "@khr3/core/react";
-import { BODY_SI, BODY_SOCKET_IDS, bodyEyeOffsetY, type BodySocketId } from "@khr3/body";
+import { BODY_SI, BODY_SOCKET_IDS, bodyEyeOffsetY, type BodySocketId } from "./people/bodySi.ts";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 import { type Entity, type World } from "koota";
@@ -22,6 +22,7 @@ import {
     type KolmoPerspectiveMode,
 } from "./ecs/index.ts";
 import { isDecalSurfaceEligible } from "./decals.ts";
+import { bakeGateAssetGlb } from "./gate.ts";
 import { ECCTRL_EXCLUDE_RAY_USERDATA } from "./shatter.ts";
 import { compileKolmogorovCarBundle } from "./cars/index.ts";
 import { loadVaultGlbBundle } from "./vault/index.ts";
@@ -349,6 +350,17 @@ function PerspectiveAndViewModelRig({
         if (prevPerspRef.current === session.perspective) return;
         prevPerspRef.current = session.perspective;
         applyPerspectiveDolly(camRef.current, session.perspective);
+        const rawCam = camRef.current as unknown as {
+            touches?: { one: number; two: number; three: number };
+        } | null;
+        if (rawCam?.touches) {
+            rawCam.touches.one = CameraControlsImpl.ACTION.TOUCH_ROTATE;
+            rawCam.touches.two =
+                session.perspective === "fps"
+                    ? CameraControlsImpl.ACTION.NONE
+                    : CameraControlsImpl.ACTION.TOUCH_DOLLY;
+            rawCam.touches.three = CameraControlsImpl.ACTION.NONE;
+        }
     }, [session.perspective, camRef]);
 
     useEffect(() => {
@@ -466,10 +478,11 @@ function PerspectiveAndViewModelRig({
     );
 }
 
-interface DroppedVehicleEntry {
+interface DroppedAssetEntry {
     readonly key: string;
     readonly id: string;
     readonly label: string;
+    readonly kind: "vehicle" | "prop";
     readonly template: KhrAssetBundle;
     readonly position: [number, number, number];
     readonly rotation: [number, number, number];
@@ -478,18 +491,31 @@ interface DroppedVehicleEntry {
 const _dropFwd = new THREE.Vector3();
 const _dropQuat = new THREE.Quaternion();
 
+function detectCoarseMobileDevice(): boolean {
+    if (typeof window === "undefined") return false;
+    if (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0 && window.innerWidth < 1100) return true;
+    return typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches;
+}
+
 function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Element {
     const gl = useThree((s) => s.gl);
     const camera = useThree((s) => s.camera);
-    const [dropped, setDropped] = useState<readonly DroppedVehicleEntry[]>([]);
+    const [dropped, setDropped] = useState<readonly DroppedAssetEntry[]>([]);
     const serialRef = useRef(0);
 
     useEffect(() => {
         const spawnGlbFile = async (file: File): Promise<void> => {
             try {
                 const bytes = await file.arrayBuffer();
-                const { loadKhrGlb } = await import("@khr3/core");
-                const bundle = await loadKhrGlb(bytes);
+                const loaded = await loadKhrGlb(bytes).catch(() => null);
+                let bundle: KhrAssetBundle;
+                if (loaded && (loaded.bodies.length > 0 || loaded.wheels.length > 0 || loaded.propellers.length > 0)) {
+                    bundle = loaded;
+                } else {
+                    bundle = (await bakeGateAssetGlb(bytes, { kind: "prop" })).bundle;
+                }
+                const kind: "vehicle" | "prop" =
+                    bundle.wheels.length > 0 || bundle.propellers.length > 0 ? "vehicle" : "prop";
                 const actorEnt = world.queryFirst(ActorTrait);
                 const actor = actorEnt?.isAlive() ? actorEnt.get(ActorTrait)?.handle : null;
                 camera.getWorldDirection(_dropFwd);
@@ -501,16 +527,16 @@ function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Elem
                 }
                 const basePos = actor ? actor.currPos : camera.position;
                 const pos: [number, number, number] = [
-                    basePos.x + _dropFwd.x * 4.5,
+                    basePos.x + _dropFwd.x * (kind === "vehicle" ? 4.5 : 2.8),
                     basePos.y + 0.35,
-                    basePos.z + _dropFwd.z * 4.5,
+                    basePos.z + _dropFwd.z * (kind === "vehicle" ? 4.5 : 2.8),
                 ];
                 const rot: [number, number, number] = [0, Math.atan2(_dropFwd.x, _dropFwd.z), 0];
                 const n = ++serialRef.current;
                 const cleanName = file.name.replace(/\.[^.]+$/, "");
                 setDropped((prev) => [
                     ...prev,
-                    { key: `drop-${n}`, id: `drop-${n}`, label: cleanName, template: bundle, position: pos, rotation: rot },
+                    { key: `drop-${n}`, id: `drop-${n}`, label: cleanName, kind, template: bundle, position: pos, rotation: rot },
                 ]);
             } catch {
                 // Ignore invalid GLB drops.
@@ -520,7 +546,7 @@ function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Elem
         const openPicker = (): void => {
             const input = document.createElement("input");
             input.type = "file";
-            input.accept = ".glb,.gltf";
+            input.accept = ".glb,.gltf,model/gltf-binary";
             input.onchange = () => {
                 const file = input.files?.[0];
                 if (file) void spawnGlbFile(file);
@@ -529,6 +555,7 @@ function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Elem
         };
 
         const onKeyDown = (e: KeyboardEvent): void => {
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
             if (e.code === "KeyO" && !e.repeat && !typingTarget()) openPicker();
         };
         const onDragOver = (e: DragEvent): void => e.preventDefault();
@@ -550,9 +577,13 @@ function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Elem
 
     return (
         <>
-            {dropped.map((d) => (
-                <Vehicle key={d.key} id={d.id} label={d.label} bundle={d.template} position={d.position} rotation={d.rotation} />
-            ))}
+            {dropped.map((d) =>
+                d.kind === "vehicle" ? (
+                    <Vehicle key={d.key} id={d.id} label={d.label} bundle={d.template} position={d.position} rotation={d.rotation} />
+                ) : (
+                    <Prop key={d.key} id={d.id} bundle={d.template} position={d.position} rotation={d.rotation} />
+                ),
+            )}
         </>
     );
 }
@@ -678,9 +709,12 @@ export function Game({
     touchControls = "auto",
     disabledKeys,
     gl,
-    dpr = [1, 2],
+    dpr,
     children,
 }: GameProps): React.JSX.Element {
+    const isMobileGpu = useMemo(detectCoarseMobileDevice, []);
+    const resolvedDpr: React.ComponentProps<typeof Canvas>["dpr"] = dpr ?? (isMobileGpu ? [1, 1.5] : [1, 2]);
+    const shadowMapRes = isMobileGpu ? 1024 : 2048;
     const [activeSky, setActiveSky] = useState<KolmoSky>(skybox);
     const [actorOverrideBundle, setActorOverrideBundle] = useState<KhrAssetBundle | null>(null);
     const [bundleOverrides, setBundleOverrides] = useState<Readonly<Record<string, KhrAssetBundle>>>({});
@@ -731,6 +765,7 @@ export function Game({
 
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent): void => {
+            if (event.metaKey || event.ctrlKey || event.altKey) return;
             if (event.code === "KeyN" && !event.repeat && !typingTarget()) {
                 setActiveSky((prev) => SKY_ORDER[(SKY_ORDER.indexOf(prev) + 1) % SKY_ORDER.length]!);
             }
@@ -807,8 +842,8 @@ export function Game({
             <Canvas
                 gl={gl}
                 shadows={{ type: THREE.PCFShadowMap }}
-                dpr={dpr}
-                style={{ width: "100%", height: "100%", touchAction: "none" }}
+                dpr={resolvedDpr}
+                style={{ width: "100%", height: "100%", touchAction: "none", WebkitUserSelect: "none", userSelect: "none" }}
                 camera={{ fov: 70, near: 0.04, far: 4000, position: [0, 6, 14] }}
             >
                 <color attach="background" args={[sky.background]} />
@@ -819,7 +854,7 @@ export function Game({
                     position={[40, 60, 24]}
                     intensity={sky.sun}
                     castShadow
-                    shadow-mapSize={[2048, 2048]}
+                    shadow-mapSize={[shadowMapRes, shadowMapRes]}
                     shadow-bias={-0.0004}
                     shadow-camera-left={-96}
                     shadow-camera-right={96}

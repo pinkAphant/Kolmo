@@ -2,10 +2,22 @@
  * `@pinkaphant/kolmo/people` — Headless `[1, 1, 1]` SI humanoid character compiler, static `.glb` auto-rigger,
  * and multi-layer BVH wardrobe fitter.
  *
- * Pure Three.js + `three-mesh-bvh` + `@khr3/core` + `@khr3/body`.
+ * Pure Three.js + `three-mesh-bvh` + `@khr3/core`.
  * Zero React, R3F, DOM, Rapier, or frame-loop imports at module scope.
  */
 import * as THREE from "three";
+export {
+    BODY_MOVE_TUNE,
+    BODY_SI,
+    BODY_SOCKET_IDS,
+    bodyCameraDistance,
+    bodyEyeOffsetY,
+    bodyRestCenterY,
+    bodyStandingHeight,
+    type BodyPerspective,
+    type BodySiConstants,
+    type BodySocketId,
+} from "./bodySi.ts";
 import {
     assertSceneIdentityWorldScale,
     cloneKhrBundle,
@@ -237,7 +249,7 @@ function applyWardrobeInPlace(
 
 /**
  * Synchronously compiles a `[1, 1, 1]` SI playable character `KhrAssetBundle` with 55-bone VRM skeleton,
- * canonical `@khr3/body` + 10 `IK_*` finger sockets, 7 `Ecctrl` locomotion clips (+ `Driving_Loop`),
+ * canonical `BODY_SOCKET_IDS` + 10 `IK_*` finger sockets, 7 `Ecctrl` locomotion clips (+ `Driving_Loop`),
  * and optional multi-layer BVH-conformed wardrobe.
  */
 export function compilePersonBundle(

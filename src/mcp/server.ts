@@ -53,12 +53,12 @@ async function readLiveGameState(): Promise<Record<string, unknown> | null> {
 }
 
 export function createKolmoMcpServer(): McpServer {
-    const pkgPath = new URL("../../package.json", import.meta.url);
-    let pkgVersion = "0.26.3";
+    const pkgPath = new URL(/* @vite-ignore */ "../../package.json", import.meta.url);
+    let pkgVersion = "0.26.4";
     try {
         pkgVersion = (JSON.parse(readFileSync(fileURLToPath(pkgPath), "utf8")) as { version?: string }).version ?? pkgVersion;
     } catch {
-        const distPkgPath = new URL("../package.json", import.meta.url);
+        const distPkgPath = new URL(/* @vite-ignore */ "../package.json", import.meta.url);
         try {
             pkgVersion = (JSON.parse(readFileSync(fileURLToPath(distPkgPath), "utf8")) as { version?: string }).version ?? pkgVersion;
         } catch {

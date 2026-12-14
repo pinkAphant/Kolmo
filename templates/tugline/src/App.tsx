@@ -42,6 +42,7 @@ export function App({ game, helm }: { game: Game; helm: Helm }) {
                         gravity={[0, -GRAVITY, 0]}
                         cameraRig={false}
                         dropSpawn={false}
+                        touchControls={false}
                     >
                         <Scene key={snap.runId} sea={snap.sea} runId={snap.runId} game={game} helm={helm} />
                     </KolmoGame>

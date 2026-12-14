@@ -100,12 +100,12 @@ function RootApp() {
               height: "100%",
               display: "grid",
               placeItems: "center",
-              fontSize: 12,
-              letterSpacing: "0.12em",
+              fontSize: 13,
+              letterSpacing: "0.04em",
               color: "#94a3b8",
             }}
           >
-            LOADING {active.toUpperCase()}...
+            Loading {active}…
           </div>
         }
       >

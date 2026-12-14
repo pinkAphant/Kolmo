@@ -10,8 +10,8 @@
     --accent-gizmo: oklch(78% 0.135 205);
     --accent-valid: oklch(79% 0.15 158);
     --accent-alert: oklch(68% 0.19 28);
-    --font-sans: "Space Grotesk", system-ui, sans-serif;
-    --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+    --font-sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     color-scheme: dark;
 }
 
@@ -70,9 +70,9 @@ body,
 
 .topbar {
     position: absolute;
-    top: max(10px, env(safe-area-inset-top));
-    left: 12px;
-    right: 12px;
+    top: calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px));
+    left: max(12px, env(safe-area-inset-left));
+    right: max(12px, env(safe-area-inset-right));
     min-height: 36px;
     display: flex;
     flex-wrap: wrap;
@@ -168,7 +168,7 @@ body,
 
 .paused-banner {
     position: absolute;
-    top: 58px;
+    top: calc(max(56px, env(safe-area-inset-top) + 46px) + var(--kolmo-header-offset, 0px));
     left: 50%;
     translate: -50% 0;
     padding: 6px 12px;
@@ -209,7 +209,14 @@ body,
 .radar {
     position: absolute;
     right: max(12px, env(safe-area-inset-right));
-    bottom: max(12px, env(safe-area-inset-bottom));
+    top: calc(max(56px, env(safe-area-inset-top) + 46px) + var(--kolmo-header-offset, 0px));
+}
+
+@media (min-width: 768px) and (pointer: fine) {
+    .radar {
+        top: auto;
+        bottom: max(12px, env(safe-area-inset-bottom));
+    }
 }
 
 .warning {
@@ -232,11 +239,12 @@ body,
     position: absolute;
     left: 0;
     right: 0;
-    bottom: max(12px, env(safe-area-inset-bottom));
+    bottom: max(14px, env(safe-area-inset-bottom));
     display: flex;
     justify-content: space-between;
-    padding: 0 12px;
+    padding: 0 max(14px, env(safe-area-inset-right)) 0 max(14px, env(safe-area-inset-left));
     pointer-events: none;
+    z-index: 40;
 }
 
 .touch-side {
@@ -245,17 +253,18 @@ body,
 }
 
 .touch button {
-    min-width: 64px;
-    min-height: 52px;
-    padding: 0 12px;
+    min-width: 72px;
+    min-height: 54px;
+    padding: 0 14px;
     border: 1px solid var(--border-hairline);
-    border-radius: 3px;
+    border-radius: 8px;
     background: var(--surface-dock);
     color: var(--ink-primary);
-    font-size: 11px;
+    font-size: 12px;
     font-weight: 600;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.02em;
     touch-action: none;
+    -webkit-touch-callout: none;
 }
 
 .touch button:active {
@@ -270,9 +279,11 @@ body,
     top: 50%;
     translate: -50% -50%;
     width: min(92vw, 420px);
+    max-height: calc(100dvh - 24px - var(--kolmo-header-offset, 0px));
+    overflow-y: auto;
     padding: 16px;
     border: 1px solid var(--border-hairline);
-    border-radius: 3px;
+    border-radius: 6px;
     background: var(--surface-dock);
     pointer-events: auto;
 }

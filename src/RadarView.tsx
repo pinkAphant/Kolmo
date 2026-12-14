@@ -21,9 +21,10 @@ function detectCompactMobileScreen(): boolean {
     return window.innerWidth < 768 || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0 && window.innerHeight < 540);
 }
 
-export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }: RadarProps = {}): React.JSX.Element {
+export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }: RadarProps = {}): React.JSX.Element | null {
     const [collapsed, setCollapsed] = useState<boolean>(() => defaultCollapsed ?? detectCompactMobileScreen());
     const [compact, setCompact] = useState<boolean>(detectCompactMobileScreen);
+    const [hudHidden, setHudHidden] = useState<boolean>(false);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const labelRef = useRef<HTMLDivElement | null>(null);
     const radar = useMemo(() => new KolmoRadar(spec), []);
@@ -32,8 +33,13 @@ export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }
     useEffect(() => {
         if (typeof window === "undefined") return;
         const onResize = (): void => setCompact(detectCompactMobileScreen());
+        const onToggleHud = (): void => setHudHidden((h) => !h);
         window.addEventListener("resize", onResize);
-        return () => window.removeEventListener("resize", onResize);
+        window.addEventListener("kolmo:toggle-hud", onToggleHud);
+        return () => {
+            window.removeEventListener("resize", onResize);
+            window.removeEventListener("kolmo:toggle-hud", onToggleHud);
+        };
     }, []);
 
     useEffect(() => {
@@ -160,13 +166,15 @@ export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }
         return () => window.cancelAnimationFrame(frame);
     }, [radar, activeSize, world, collapsed]);
 
+    if (hudHidden) return null;
+
     return (
         <div
             style={{
                 position: "fixed",
                 right: compact ? "auto" : "max(12px, env(safe-area-inset-right))",
                 left: compact ? "max(12px, env(safe-area-inset-left))" : "auto",
-                top: compact ? "calc(max(12px, env(safe-area-inset-top)) + 54px)" : "auto",
+                top: compact ? "calc(max(12px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px) + 84px)" : "auto",
                 bottom: compact ? "auto" : "max(12px, env(safe-area-inset-bottom))",
                 zIndex: 125,
                 display: "flex",
@@ -174,6 +182,7 @@ export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }
                 alignItems: compact ? "flex-start" : "center",
                 gap: 4,
                 pointerEvents: "auto",
+                touchAction: "manipulation",
             }}
         >
             {collapsed ? (
@@ -181,17 +190,17 @@ export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }
                     type="button"
                     onClick={() => setCollapsed(false)}
                     style={{
-                        padding: "4px 8px",
-                        borderRadius: 4,
+                        minHeight: 30,
+                        padding: "4px 10px",
+                        borderRadius: 6,
                         border: "1px solid rgba(148, 163, 184, 0.35)",
-                        background: "rgba(10, 14, 20, 0.76)",
+                        background: "rgba(10, 14, 20, 0.78)",
                         color: "#38bdf8",
-                        font: "700 10px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace",
-                        letterSpacing: "0.05em",
+                        font: "650 11px/1.2 system-ui, -apple-system, sans-serif",
                         cursor: "pointer",
                     }}
                 >
-                    MAP ▾
+                    Map ▾
                 </button>
             ) : (
                 <>

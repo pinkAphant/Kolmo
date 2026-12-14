@@ -67,6 +67,18 @@ export { KOLMO_SINGLETON_DEDUPE, kolmoMcpBridgePlugin } from "./vite.ts";
 export { Game, type GameProps } from "./Game.tsx";
 export { TouchControls, type TouchControlsProps } from "./TouchControls.tsx";
 export {
+    BODY_MOVE_TUNE,
+    BODY_SI,
+    BODY_SOCKET_IDS,
+    bodyCameraDistance,
+    bodyEyeOffsetY,
+    bodyRestCenterY,
+    bodyStandingHeight,
+    type BodyPerspective,
+    type BodySiConstants,
+    type BodySocketId,
+} from "./people/bodySi.ts";
+export {
     ACTOR_FLOAT_HEIGHT,
     ACTOR_GROUND_CLEARANCE,
     ACTOR_HALF_HEIGHT,
@@ -139,6 +151,7 @@ export {
     SuikaCannon,
     SuikaMergeArbiter,
     buildSuikaPolyhedronData,
+    extractConvexHullVertices,
     getSuikaTierDefinition,
     type SuikaBodyEntry,
     type SuikaBodyProps,
@@ -146,7 +159,7 @@ export {
     type SuikaMergeEvent,
     type SuikaPolyhedronData,
     type SuikaTierDefinition,
-} from "./suika.tsx";
+} from "./Suika.tsx";
 export {
     CAR_RECIPE_PRESETS,
     GENE_WORD,

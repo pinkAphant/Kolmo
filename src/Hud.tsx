@@ -228,6 +228,7 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
             signals.hudDisplaySig.value = signals.hudDisplaySig.value === "none" ? "flex" : "none";
         };
         const onKey = (e: KeyboardEvent): void => {
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
             if (e.code === "KeyH" && !e.repeat && !typingTarget()) {
                 toggleHud();
             }
@@ -239,6 +240,24 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
             window.removeEventListener("kolmo:toggle-hud", toggleHud);
         };
     }, [signals]);
+
+    const [compactHud, setCompactHud] = React.useState<boolean>(() =>
+        typeof window !== "undefined" ? window.innerWidth < 768 || (navigator.maxTouchPoints > 0 && window.innerWidth < 1024) : false,
+    );
+    const [hasSiteHeader, setHasSiteHeader] = React.useState<boolean>(() =>
+        typeof document !== "undefined" ? Boolean(document.querySelector(".kolmo-mode-header")) : false,
+    );
+
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        const syncLayout = (): void => {
+            setCompactHud(window.innerWidth < 768 || (navigator.maxTouchPoints > 0 && window.innerWidth < 1024));
+            setHasSiteHeader(Boolean(document.querySelector(".kolmo-mode-header")));
+        };
+        syncLayout();
+        window.addEventListener("resize", syncLayout);
+        return () => window.removeEventListener("resize", syncLayout);
+    }, []);
 
     useFrame((_, rawDelta) => {
         lastDeltaRef.current = rawDelta;
@@ -253,44 +272,51 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
                 display={signals.hudDisplaySig}
                 flexDirection="column"
                 justifyContent="space-between"
-                padding={12}
+                paddingLeft={12}
+                paddingRight={12}
+                paddingBottom={12}
+                paddingTop={hasSiteHeader ? (compactHud ? 88 : 56) : 12}
                 pointerEvents="none"
             >
             <Container
                 alignSelf="flex-start"
                 flexDirection="column"
-                gap={4}
-                paddingX={12}
-                paddingY={8}
-                borderRadius={3}
+                gap={compactHud ? 2 : 4}
+                paddingX={compactHud ? 8 : 12}
+                paddingY={compactHud ? 5 : 8}
+                borderRadius={4}
                 borderWidth={1}
                 borderColor="rgba(148, 163, 184, 0.25)"
                 backgroundColor="rgba(18, 21, 28, 0.88)"
                 pointerEvents="none"
             >
-                <Container flexDirection="row" alignItems="center" gap={10}>
-                    <Container minWidth={112}>
-                        <Text fontSize={12} fontWeight="bold" color="#f59e0b">
+                <Container flexDirection="row" alignItems="center" gap={compactHud ? 6 : 10}>
+                    <Container minWidth={compactHud ? 72 : 112}>
+                        <Text fontSize={compactHud ? 10 : 12} fontWeight="bold" color="#f59e0b">
                             {signals.modeSig}
                         </Text>
                     </Container>
-                    <Container minWidth={88}>
-                        <Text fontSize={13} fontWeight="bold" color="#f3f4f6">
+                    <Container minWidth={compactHud ? 68 : 88}>
+                        <Text fontSize={compactHud ? 11 : 13} fontWeight="bold" color="#f3f4f6">
                             {signals.speedKmhSig}
                         </Text>
                     </Container>
-                    <Container minWidth={108}>
-                        <Text fontSize={11} color="#38bdf8">
-                            {signals.rpmGearSig}
-                        </Text>
-                    </Container>
+                    {!compactHud ? (
+                        <Container minWidth={108}>
+                            <Text fontSize={11} color="#38bdf8">
+                                {signals.rpmGearSig}
+                            </Text>
+                        </Container>
+                    ) : null}
                 </Container>
-                <Container width={328} height={3} backgroundColor="rgba(255, 255, 255, 0.10)" borderRadius={1}>
+                <Container width={compactHud ? 156 : 328} height={3} backgroundColor="rgba(255, 255, 255, 0.10)" borderRadius={1}>
                     <Container width={signals.barWidthSig} height={3} backgroundColor="#f59e0b" borderRadius={1} />
                 </Container>
-                <Text fontSize={10} color="#9ca3af">
-                    {signals.controlsSig}
-                </Text>
+                {!compactHud ? (
+                    <Text fontSize={10} color="#9ca3af">
+                        {signals.controlsSig}
+                    </Text>
+                ) : null}
             </Container>
 
             <Container
@@ -352,8 +378,8 @@ function DomSignalHud({ world, actorId }: { readonly world: World; readonly acto
                 ref={nodeRef}
                 style={{
                     position: "fixed",
-                    top: 12,
-                    left: 12,
+                    top: "calc(max(12px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px))",
+                    left: "max(12px, env(safe-area-inset-left))",
                     zIndex: 10,
                     padding: "7px 11px",
                     borderRadius: 4,

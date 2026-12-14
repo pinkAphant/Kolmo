@@ -17,7 +17,6 @@ export const KOLMO_SINGLETON_DEDUPE: string[] = [
     "@dimforge/rapier3d-compat",
     "@pinkaphant/ecctrl",
     "@khr3/core",
-    "@khr3/body",
     "koota",
     "zustand",
 ];

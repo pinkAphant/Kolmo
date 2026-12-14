@@ -48,18 +48,18 @@ function TouchControls({ helm }: { helm: Helm }) {
         <div className="touch">
             <div className="touch-side">
                 <button type="button" aria-label="Steer to port" {...set("steer", -1)}>
-                    PORT
+                    Port
                 </button>
                 <button type="button" aria-label="Steer to starboard" {...set("steer", 1)}>
-                    STBD
+                    Stbd
                 </button>
             </div>
             <div className="touch-side">
                 <button type="button" aria-label="Astern" {...set("throttle", -1)}>
-                    ASTERN
+                    Astern
                 </button>
                 <button type="button" aria-label="Ahead" {...set("throttle", 1)}>
-                    AHEAD
+                    Ahead
                 </button>
             </div>
         </div>
@@ -82,7 +82,7 @@ function SeaPicker({ game, snap }: { game: Game; snap: Snapshot }) {
                         <span className="sea-idx">0{idx + 1}</span>
                         <strong>{SEA_STATES[id].label}</strong>
                     </span>
-                    <span className="sea-meta">DRIFT {SEA_STATES[id].current.toFixed(2)} m/s</span>
+                    <span className="sea-meta">Drift {SEA_STATES[id].current.toFixed(2)} m/s</span>
                 </button>
             ))}
         </div>
@@ -98,21 +98,21 @@ function Title({ game, snap }: { game: Game; snap: Snapshot }) {
     return (
         <div className="panel title">
             <div className="panel-header">
-                <span className="spec-tag">01 // GERSTNER TOW LINE</span>
-                <span className="spec-tag">{SEA_STATES[snap.sea].label.toUpperCase()}</span>
+                <span className="spec-tag">01 // Gerstner Tow Line</span>
+                <span className="spec-tag">{SEA_STATES[snap.sea].label}</span>
             </div>
-            <h1>TUGLINE</h1>
+            <h1>Tugline</h1>
             <p className="tag">Sweep the 8-float tow line across drifting cargo crates before the 90 s clock expires.</p>
             <SeaPicker game={game} snap={snap} />
             <div className="best-row">
-                <span className="best-label">BEST ({SEA_STATES[snap.sea].label.toUpperCase()})</span>
+                <span className="best-label">Best ({SEA_STATES[snap.sea].label})</span>
                 <span className="best-val">{snap.best > 0 ? snap.best : "—"}</span>
             </div>
             <button type="button" className="go" onClick={start}>
-                LAUNCH ROUND [ENTER]
+                Launch round
             </button>
             <p className="keys">
-                <kbd>WASD</kbd> / <kbd>ARROWS</kbd> helm · <kbd>1–3</kbd> sea · <kbd>SPACE</kbd> pause · <kbd>R</kbd> restart
+                <kbd>WASD</kbd> / <kbd>Arrows</kbd> helm · <kbd>1–3</kbd> sea · <kbd>Space</kbd> pause · <kbd>R</kbd> restart
             </p>
         </div>
     );
@@ -127,21 +127,21 @@ function Result({ game, snap }: { game: Game; snap: Snapshot }) {
     return (
         <div className="panel result">
             <div className="panel-header">
-                <span className="spec-tag">ROUND COMPLETE</span>
-                <span className="spec-tag">{SEA_STATES[snap.sea].label.toUpperCase()}</span>
+                <span className="spec-tag">Round complete</span>
+                <span className="spec-tag">{SEA_STATES[snap.sea].label}</span>
             </div>
-            <h2>FINAL TALLY</h2>
+            <h2>Final tally</h2>
             <div className="big">{snap.score}</div>
-            {snap.newBest ? <p className="newbest">NEW SEA RECORD</p> : <p className="best">BEST: {snap.best}</p>}
+            {snap.newBest ? <p className="newbest">New sea record</p> : <p className="best">Best: {snap.best}</p>}
             <p className="stats">
-                {snap.hauled} HAULED · {snap.lost} DRIFTED OUT
+                {snap.hauled} hauled · {snap.lost} drifted out
             </p>
             <div className="row">
                 <button type="button" className="go" onClick={again}>
-                    SAIL AGAIN [ENTER]
+                    Sail again
                 </button>
                 <button type="button" className="secondary" onClick={() => game.toMenu()}>
-                    SEA SELECT
+                    Sea select
                 </button>
             </div>
         </div>
@@ -152,7 +152,20 @@ export function Hud({ game, helm }: { game: Game; helm: Helm }) {
     const snap = useSnapshot(game);
     useSounds(snap);
     const [muted, setMutedState] = useState(isMuted());
-    const [coarse] = useState(() => typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true);
+    const [coarse, setCoarse] = useState(
+        () =>
+            typeof window !== "undefined" &&
+            ((typeof navigator !== "undefined" && navigator.maxTouchPoints > 0) ||
+                window.matchMedia?.("(pointer: coarse)").matches === true ||
+                window.matchMedia?.("(hover: none)").matches === true),
+    );
+
+    useEffect(() => {
+        if (coarse || typeof window === "undefined") return;
+        const onTouch = () => setCoarse(true);
+        window.addEventListener("touchstart", onTouch, { once: true, passive: true });
+        return () => window.removeEventListener("touchstart", onTouch);
+    }, [coarse]);
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent): void => {
@@ -213,20 +226,20 @@ export function Hud({ game, helm }: { game: Game; helm: Helm }) {
         <div className="hud">
             <div className="topbar">
                 <div className="topbar-group">
-                    <span className="cell-label">TUGLINE</span>
+                    <span className="cell-label">Tugline</span>
                     <span className="divider" />
-                    <span className="cell-meta">{SEA_STATES[snap.sea].label.toUpperCase()}</span>
+                    <span className="cell-meta">{SEA_STATES[snap.sea].label}</span>
                     {playing ? (
                         <>
                             <span className="divider" />
-                            <span className="cell-label">SCORE</span>
+                            <span className="cell-label">Score</span>
                             <span className="cell-value">{String(snap.score).padStart(4, "0")}</span>
                             {snap.combo > 1 ? <span className="combo">×{snap.combo}</span> : null}
                             <span className="divider" />
                             <span className={snap.secondsLeft <= 10 ? "clock low" : "clock"}>{formatClock(snap.secondsLeft)}</span>
                             <span className="divider" />
                             <span className="cell-meta">
-                                HAULED {snap.hauled} · LOST {snap.lost}
+                                Hauled {snap.hauled} · Lost {snap.lost}
                             </span>
                         </>
                     ) : null}
@@ -235,7 +248,7 @@ export function Hud({ game, helm }: { game: Game; helm: Helm }) {
                     {playing ? (
                         <>
                             <button type="button" className="dock-btn" onClick={() => game.togglePause()}>
-                                {snap.paused ? "RESUME [SPACE]" : "PAUSE [SPACE]"}
+                                {snap.paused ? "Resume" : "Pause"}
                             </button>
                             <button
                                 type="button"
@@ -245,7 +258,7 @@ export function Hud({ game, helm }: { game: Game; helm: Helm }) {
                                     game.restart(snap.sea);
                                 }}
                             >
-                                RESTART [R]
+                                Restart
                             </button>
                         </>
                     ) : null}
@@ -258,12 +271,12 @@ export function Hud({ game, helm }: { game: Game; helm: Helm }) {
                             setMutedState(!muted);
                         }}
                     >
-                        {muted ? "SFX MUTED" : "SFX ON"}
+                        {muted ? "Sound off" : "Sound on"}
                     </button>
                 </div>
             </div>
 
-            {playing && snap.paused ? <div className="paused-banner">PAUSED · PRESS SPACE TO RESUME</div> : null}
+            {playing && snap.paused ? <div className="paused-banner">Paused</div> : null}
 
             {playing && snap.lastHaul !== null ? (
                 <div className="toast" key={snap.lastHaul.id}>

@@ -15,10 +15,10 @@ import {
     parseGlbJson,
     type KhrAssetBundle,
 } from "@khr3/core";
-import { compileArmoryWeaponBundle } from "../src/armory/index.ts";
+import { compileArmoryWeaponBundle } from "../src/firearms/index.ts";
 import { actorHalfHeightForStature } from "../src/Actor.tsx";
 import { bakeGateAssetGlb } from "../src/gate.ts";
-import { DEFAULT_SUIKA_TIERS, SuikaMergeArbiter, buildSuikaPolyhedronData } from "../src/suika.tsx";
+import { DEFAULT_SUIKA_TIERS, SuikaMergeArbiter, buildSuikaPolyhedronData } from "../src/Suika.tsx";
 import { shatterGeometryIntoOctants, splitGlbSheetToBundles } from "../src/shatter.ts";
 import { KolmoDecalPool } from "../src/decals.ts";
 import {
@@ -361,7 +361,7 @@ test("512x512 HD ordered-Bayer-dithered textures enforce exact THREE.NearestFilt
         vehEnt.destroy();
     }
 
-    // Real articulated src/armory/ pistol compiles [1, 1, 1] SI bundle with Socket_Hand_R, Socket_Muzzle, and prismatic Slide
+    // Real articulated src/firearms/ pistol compiles [1, 1, 1] SI bundle with Socket_Hand_R, Socket_Muzzle, and prismatic Slide
     const pistolBundle = compileArmoryWeaponBundle("pistol");
     assertSceneIdentityWorldScale(pistolBundle.scene);
     assert.ok(pistolBundle.socketPoses.Socket_Hand_R);
@@ -495,7 +495,7 @@ test("built-in npx kolmo CLI scaffolds all 6 templates + lonedrive alias directl
             ).version;
             assert.equal(pkg.name, `app-${tpl}`);
             assert.equal(pkg.dependencies["@pinkaphant/kolmo"], `^${rootVersion}`);
-            assert.equal(pkg.dependencies["@khr3/core"], "^0.4.2");
+            assert.equal(pkg.dependencies["@khr3/core"], "^0.4.3");
             assert.ok(fs.existsSync(path.join(target, ".mcp.json")));
             const appSrc = fs.readFileSync(path.join(target, "src/App.tsx"), "utf8");
             assert.match(appSrc, /<(?:Kolmo)?Game\b/, `${tpl}: every built-in template must mount @pinkaphant/kolmo <Game>`);

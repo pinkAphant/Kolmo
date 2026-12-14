@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as THREE from "three";
-import { BODY_SOCKET_IDS } from "@khr3/body";
 import {
     assertSceneIdentityWorldScale,
     ensureHeadlessFileReader,
@@ -12,6 +11,7 @@ import {
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { bakeGateAssetGlb } from "../src/gate.ts";
 import {
+    BODY_SOCKET_IDS,
     ECCTRL_LOCOMOTION_CLIP_NAMES,
     PERSON_IK_FINGER_SOCKET_IDS,
     autoRigCharacterBundle,

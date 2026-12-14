@@ -55,7 +55,7 @@ import {
     type LaminatedGlassUniforms,
     type ShatterShard,
 } from "./shatter.ts";
-import { DEFAULT_SUIKA_TIERS, SuikaBody, SuikaMergeArbiter, type SuikaMergeEvent } from "./suika.tsx";
+import { DEFAULT_SUIKA_TIERS, SuikaBody, SuikaMergeArbiter, type SuikaMergeEvent } from "./Suika.tsx";
 import { compileKolmogorovCarBundle } from "./cars/compiler.ts";
 import {
     C12_MODULE_METRES,
@@ -1570,11 +1570,11 @@ export function Toolgun({
     stateRef.current = { mode, armedAsset, c12Piece, yawStep, suikaTier, studioOpen };
 
     const hudLabel = useMemo(() => {
-        if (mode === "spawn") return armedAsset?.name ?? "SPAWN";
-        if (mode === "wheel") return "WHEEL ZAP";
+        if (mode === "spawn") return armedAsset?.name ?? "Spawn";
+        if (mode === "wheel") return "Wheel Rig";
         if (mode === "c12") return `C12:${c12Piece}`;
         if (mode === "suika") return `Suika:T${suikaTier}`;
-        return mode.toUpperCase();
+        return mode.charAt(0).toUpperCase() + mode.slice(1);
     }, [mode, armedAsset, c12Piece, suikaTier]);
 
     const c12IndexRef = useRef(createPlacementIndex());
@@ -1743,7 +1743,7 @@ export function Toolgun({
     }, [selectedTire, resolveEntityBaseBundle, commitEntityBundle]);
 
     useEffect(() => {
-        const fireToolgun = (shiftKey = false): void => {
+        const fireToolgun = (shiftKey = false, tapNdc?: { x: number; y: number }): void => {
             const st = stateRef.current;
             if (!slotActiveRef.current || !readEnabled(enabledRef.current) || st.studioOpen || typingTarget()) return;
 
@@ -1818,9 +1818,15 @@ export function Toolgun({
             }
 
             // Raycast scene meshes for `wheel`, `decal`, `shatter`, or `inspect`
-            camera.getWorldPosition(_aimOrigin);
-            camera.getWorldDirection(_aimDir).normalize();
-            _raycaster.set(_aimOrigin, _aimDir);
+            if (tapNdc) {
+                _raycaster.setFromCamera(new THREE.Vector2(tapNdc.x, tapNdc.y), camera);
+                _aimOrigin.copy(_raycaster.ray.origin);
+                _aimDir.copy(_raycaster.ray.direction);
+            } else {
+                camera.getWorldPosition(_aimOrigin);
+                camera.getWorldDirection(_aimDir).normalize();
+                _raycaster.set(_aimOrigin, _aimDir);
+            }
             _raycaster.far = 48;
             const hits = _raycaster.intersectObjects(scene.children, true);
             for (let hi = 0; hi < hits.length; hi++) {
@@ -2108,18 +2114,26 @@ export function Toolgun({
             }
         };
 
+        const toggleStudioFromEvent = (): void => {
+            setStudioOpen((prev) => {
+                const next = !prev;
+                if (next && typeof document !== "undefined") {
+                    document.exitPointerLock?.();
+                }
+                return next;
+            });
+        };
+        const rotateFromEvent = (): void => {
+            setYawStep((s) => (s + 1) % 12);
+        };
+
         const onKey = (event: KeyboardEvent): void => {
             if (!readEnabled(enabledRef.current) && !stateRef.current.studioOpen) return;
+            if (event.metaKey || event.ctrlKey || event.altKey) return;
             if (event.code === "Tab") {
                 if (typingTarget() && !stateRef.current.studioOpen) return;
                 event.preventDefault();
-                setStudioOpen((prev) => {
-                    const next = !prev;
-                    if (next && typeof document !== "undefined") {
-                        document.exitPointerLock?.();
-                    }
-                    return next;
-                });
+                toggleStudioFromEvent();
                 return;
             }
             if (stateRef.current.studioOpen || typingTarget()) return;
@@ -2146,8 +2160,15 @@ export function Toolgun({
                 setYawStep((s) => (s + 1) % 12);
             }
         };
-        const onPointer = (event: PointerEvent): void => {
+        let touchTapStart: { id: number; x: number; y: number; ts: number } | null = null;
+        const onPointerDown = (event: PointerEvent): void => {
             if (!slotActiveRef.current || !readEnabled(enabledRef.current) || stateRef.current.studioOpen) return;
+            if (event.pointerType === "touch") {
+                if (stateRef.current.mode === "wheel" && session.mode === "foot") {
+                    touchTapStart = { id: event.pointerId, x: event.clientX, y: event.clientY, ts: performance.now() };
+                }
+                return;
+            }
             if (event.button === 2) {
                 fireToolgun(event.shiftKey);
             } else if (
@@ -2157,18 +2178,56 @@ export function Toolgun({
                 document.pointerLockElement === gl.domElement
             ) {
                 fireToolgun(event.shiftKey);
+            } else if (event.button === 0 && session.mode === "foot" && stateRef.current.mode === "wheel") {
+                const rect = gl.domElement.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0) {
+                    const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+                    const ndcY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+                    fireToolgun(event.shiftKey, { x: ndcX, y: ndcY });
+                }
             }
         };
+        const onPointerUp = (event: PointerEvent): void => {
+            if (!touchTapStart || event.pointerId !== touchTapStart.id) return;
+            const start = touchTapStart;
+            touchTapStart = null;
+            if (!slotActiveRef.current || !readEnabled(enabledRef.current) || stateRef.current.studioOpen) return;
+            if (stateRef.current.mode !== "wheel" || session.mode !== "foot") return;
+            const moved = Math.hypot(event.clientX - start.x, event.clientY - start.y);
+            if (moved <= 14 && performance.now() - start.ts <= 360) {
+                const rect = gl.domElement.getBoundingClientRect();
+                if (rect.width > 0 && rect.height > 0) {
+                    const ndcX = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+                    const ndcY = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+                    fireToolgun(false, { x: ndcX, y: ndcY });
+                }
+            }
+        };
+        let prevTouchFireBtn = Boolean(useButtonStore.getState().buttons.fire);
+        const unsubTouchFire = useButtonStore.subscribe((st) => {
+            const next = Boolean(st.buttons.fire);
+            if (next && !prevTouchFireBtn && session.mode === "foot") {
+                fireToolgun(false);
+            }
+            prevTouchFireBtn = next;
+        });
         const onContext = (event: MouseEvent): void => {
             if (!readEnabled(enabledRef.current) && !stateRef.current.studioOpen) return;
             event.preventDefault();
         };
         window.addEventListener("keydown", onKey);
-        gl.domElement.addEventListener("pointerdown", onPointer);
+        window.addEventListener("kolmo:toggle-studio", toggleStudioFromEvent);
+        window.addEventListener("kolmo:toolgun-rotate", rotateFromEvent);
+        gl.domElement.addEventListener("pointerdown", onPointerDown);
+        gl.domElement.addEventListener("pointerup", onPointerUp);
         gl.domElement.addEventListener("contextmenu", onContext);
         return () => {
+            unsubTouchFire();
             window.removeEventListener("keydown", onKey);
-            gl.domElement.removeEventListener("pointerdown", onPointer);
+            window.removeEventListener("kolmo:toggle-studio", toggleStudioFromEvent);
+            window.removeEventListener("kolmo:toolgun-rotate", rotateFromEvent);
+            gl.domElement.removeEventListener("pointerdown", onPointerDown);
+            gl.domElement.removeEventListener("pointerup", onPointerUp);
             gl.domElement.removeEventListener("contextmenu", onContext);
         };
     }, [
@@ -2327,10 +2386,14 @@ export function Toolgun({
                     position={item.position}
                     quaternion={item.quaternion}
                     linearVelocity={item.linearVelocity}
-                    mass={Math.max(0.4, item.shard.volumeApproxM3 * 350)}
                     userData={ECCTRL_EXCLUDE_RAY_USERDATA}
                 >
-                    <ConvexHullCollider args={[item.shard.hullVertices]} friction={0.68} restitution={0.18} />
+                    <ConvexHullCollider
+                        args={[item.shard.hullVertices]}
+                        density={1200}
+                        friction={0.68}
+                        restitution={0.18}
+                    />
                     <mesh
                         geometry={item.shard.geometry}
                         material={item.material}

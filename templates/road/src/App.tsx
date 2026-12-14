@@ -194,10 +194,7 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos }: SpeedwayRefere
   }
 
   useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== "KeyR" || e.repeat) return;
-      const tag = document.activeElement?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    const resetCar = () => {
       const actorEnt = world.queryFirst(ActorTrait);
       const piloted = actorEnt && actorEnt.isAlive() ? actorEnt.targetFor(PilotLink) : undefined;
       let targetVeh = piloted && piloted.isAlive() ? piloted : undefined;
@@ -234,8 +231,20 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos }: SpeedwayRefere
         lapTimeSignal.value = "00.0s";
       });
     };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "KeyR" || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      resetCar();
+    };
+    const onResetEvent = () => resetCar();
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    window.addEventListener("kolmo:road-reset", onResetEvent);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("kolmo:road-reset", onResetEvent);
+    };
   }, [world, rapierWorld, grid]);
 
   useFrame((_, rawDt) => {
@@ -392,7 +401,7 @@ function SpeedwayTimingStrip() {
     return effect(() => {
       if (!lineRef.current) return;
       lineRef.current.textContent =
-        `POS ${posSignal.value}/4 · LAP ${lapSignal.value} · ${lapTimeSignal.value} · BEST ${bestLapSignal.value} · PEAK ${peakKmhSignal.value} · JUNK ${smashedSignal.value}`;
+        `Pos ${posSignal.value}/4 · Lap ${lapSignal.value} · ${lapTimeSignal.value} · Best ${bestLapSignal.value} · Peak ${peakKmhSignal.value} · Boulders ${smashedSignal.value}`;
     });
   }, [hidden]);
 
@@ -400,39 +409,62 @@ function SpeedwayTimingStrip() {
     <div
       style={{
         position: "fixed",
-        top: "max(12px, env(safe-area-inset-top))",
+        top: "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px))",
         left: "50%",
         transform: "translateX(-50%)",
-        maxWidth: "calc(100vw - 140px)",
+        maxWidth: "calc(100vw - 24px)",
         zIndex: 110,
         display: "flex",
         alignItems: "center",
         gap: 6,
         padding: "4px 8px",
-        background: "rgba(9, 11, 15, 0.84)",
+        background: "rgba(9, 11, 15, 0.88)",
         border: "1px solid rgba(148, 163, 184, 0.28)",
-        borderRadius: 4,
+        borderRadius: 6,
         color: "#e2e8f0",
         font: "600 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace",
         fontVariantNumeric: "tabular-nums",
         overflow: "hidden",
       }}
     >
-      {hidden ? null : <span ref={lineRef} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} />}
+      {hidden ? null : (
+        <>
+          <span ref={lineRef} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} />
+          <button
+            type="button"
+            onClick={() => window.dispatchEvent(new CustomEvent("kolmo:road-reset"))}
+            style={{
+              minHeight: 24,
+              padding: "2px 8px",
+              border: "1px solid rgba(148, 163, 184, 0.3)",
+              borderRadius: 4,
+              background: "rgba(30, 41, 59, 0.8)",
+              color: "#f8fafc",
+              font: "600 10.5px/1.2 ui-monospace, monospace",
+              cursor: "pointer",
+              flexShrink: 0,
+            }}
+          >
+            Reset
+          </button>
+        </>
+      )}
       <button
         type="button"
         onClick={() => setHidden((h) => !h)}
         style={{
-          padding: "1px 5px",
+          minHeight: 24,
+          padding: "2px 6px",
           border: "1px solid rgba(148, 163, 184, 0.3)",
-          borderRadius: 3,
+          borderRadius: 4,
           background: "transparent",
           color: "#94a3b8",
-          font: "700 10px/1.2 ui-monospace, monospace",
+          font: "700 10.5px/1.2 ui-monospace, monospace",
           cursor: "pointer",
+          flexShrink: 0,
         }}
       >
-        {hidden ? "RACE ▾" : "✕"}
+        {hidden ? "Race ▾" : "✕"}
       </button>
     </div>
   );
@@ -474,12 +506,14 @@ export default function App() {
       const side = idx % 2 === 0 ? 1 : -1;
       const sx = sample.left?.[0] ?? 1;
       const sz = sample.left?.[2] ?? 0;
+      const bx = sample.pos[0] + sx * side * 5.2;
+      const bz = sample.pos[2] + sz * side * 5.2;
       return {
         id: `chicane-${idx}`,
         position: [
-          sample.pos[0] + sx * side * 3.8,
-          sample.pos[1] + 0.9,
-          sample.pos[2] + sz * side * 3.8,
+          bx,
+          graded(bx, bz) + 0.74,
+          bz,
         ] as [number, number, number],
         seed: 101 + idx * 17,
       };
@@ -571,8 +605,7 @@ export default function App() {
             id={crate.id}
             position={crate.position}
             radiusM={0.85}
-            massKg={36}
-            color="#d97706"
+            color="#a8a29e"
             seed={crate.seed}
             onBreak={() => {
               smashedSignal.value += 1;

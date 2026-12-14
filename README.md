@@ -1,13 +1,13 @@
-# `@pinkaphant/kolmo` (`0.26.1`)
+# `@pinkaphant/kolmo` (`0.26.4`)
 
-**Live Hub (all 6 playable templates + KHR workbenches, mobile + desktop):** https://kolmo.optimuspi.workers.dev/
+**Live Hub (all 5 playable templates + FPS Vault & Wheel Lab, mobile + desktop):** https://kolmo.optimuspi.workers.dev/
 
-`[1, 1, 1]` SI Koota ECS pilot/vehicle 3D physics game engine, frame-1 zero-GLB procedural cars & 6DOF spacecraft (`<Vehicle defaultPiloted />`), built-in `@pinkaphant/ecctrl/input` multi-touch mobile controls (`touchControls="auto"`), drag-and-drop `.glb` auto-rigger (`dropSpawn`), 10-identical-cars frozen-mesh Ecctrl curve race, 1-tag `<SuikaCannon />` + `<BreakableJunk buoyant />`, 20-byte dyadic vehicle damage, BVH barycentric decals, 2-stage Voronoi glass fracture, `[Tab]` `<ToolgunStudio>` Asset Gate, live `@khr3/assets` R2 vault client, 6 `npx` game templates, `@react-three/uikit` + `@preact/signals-core` HUD, W3C WebMCP + MCP App Studio, and Khronos glTF 2.0 replay.
+`[1, 1, 1]` SI Koota ECS pilot/vehicle 3D physics game engine, frame-1 zero-GLB procedural cars & 6DOF spacecraft (`<Vehicle defaultPiloted />`), built-in `@pinkaphant/ecctrl/input` multi-touch mobile controls (`touchControls="auto"`), drag-and-drop `.glb` auto-rigger (`dropSpawn`), 1-tag `<SuikaCannon />` + `<BreakableJunk buoyant />`, 20-byte dyadic vehicle damage, BVH barycentric decals, 2-stage Voronoi glass fracture, `[Tab]` `<ToolgunStudio>` Asset Gate, live `@khr3/assets` R2 vault client, 5 `npx` game templates, `@react-three/uikit` + `@preact/signals-core` HUD, W3C WebMCP + MCP App Studio, and Khronos glTF 2.0 replay.
 
 ## Architecture: One Engine, 8 Headless `[1, 1, 1]` SI CAD Compilers
 
 - **8 Headless `[1, 1, 1]` SI Domain Compilers** (`./cars`, `./aircraft`, `./watercraft`, `./buildings`, `./firearms`, `./blades`, `./people`, `./screens`, built on `./cad`) each author pure `[1, 1, 1]` SI `KHR_physics_rigid_bodies` `.glb` assets and synchronous `KhrAssetBundle`s in Node, CLI, WebMCP, and the browser with zero React/DOM/Rapier imports.
-- **`@pinkaphant/kolmo` is the game engine** that plays all of them together under one flat PMNDRS runtime (`R3F` + `Rapier` `<Physics paused timeStep="vary">` + `@pinkaphant/ecctrl@2.0.4-beta.19` + `@khr3/core@^0.4.2` + `koota` flat SoA + `zustand` + `@preact/signals-core` -> `@react-three/uikit` 1.x).
+- **`@pinkaphant/kolmo` is the game engine** that plays all of them together under one flat PMNDRS runtime (`R3F` + `Rapier` `<Physics paused timeStep="vary">` + `@pinkaphant/ecctrl@2.0.4-beta.19` + `@khr3/core@^0.4.3` + `koota` flat SoA + `zustand` + `@preact/signals-core` -> `@react-three/uikit` 1.x).
 
 ## Idiomatic PMNDRS Frame Loop (`useRef` = C Pointer in `useFrame`)
 
@@ -27,13 +27,12 @@ cd my-game
 npm run dev
 ```
 
-All 6 templates live in [`./templates/`](./templates/) and are playable live at https://kolmo.optimuspi.workers.dev/:
-- [`road`](./templates/road) (default) — Mile High Speedway driving sandbox, BoxCar 3D Evolution, C12 paddock with Rapier revolute-hinged doors, UIKit HUD, `[Tab]` `<ToolgunStudio>`, and MCP Studio.
-- [`longline`](./templates/longline) — Endless `+Z` desert highway chunk streamer (`--template lonedrive` alias) — frame-1 driver's seat (`KHR-GT380`), roadside swap cars, C12 stops, procedural `<Toolgun />`.
+All 5 templates live in [`./templates/`](./templates/) and are playable live at https://kolmo.optimuspi.workers.dev/:
+- [`road`](./templates/road) (default) — Mile High Speedway driving sandbox, C12 paddock with Rapier revolute-hinged doors, UIKit HUD, `[Tab]` `<ToolgunStudio>`, and MCP Studio.
+- [`longline`](./templates/longline) — Endless `+Z` desert highway chunk streamer (`--template lonedrive` alias) — frame-1 driver's seat, roadside swap cars, C12 stops, procedural `<Toolgun />`.
 - [`tugline`](./templates/tugline) — Gerstner ocean tugboat & 8-float tow-line arcade on `<Game>` + `<Water>`.
-- [`dust`](./templates/dust) — Coastal island, buoyant scrap hatchback (`defaultPiloted`), C12 coastal outpost, and buoyant `<BreakableJunk buoyant />` surf salvage.
+- [`dust`](./templates/dust) — Coastal island, buoyant scrap vehicle (`defaultPiloted`), C12 coastal outpost, and buoyant `<BreakableJunk buoyant />` surf salvage.
 - [`demolition`](./templates/demolition) — `128 m` sunken bowl KHR destructible panel demolition derby with `6DOF` rocket boosters (`waterConfig: { airThrustScale: 1 }`).
-- [`evolution`](./templates/evolution) — **10-Identical-Cars Frozen-Mesh Ecctrl Curve Race** (`KEEP WINNING TUNE`) + 8-car `uint32` BoxCar 3D KHR Evolution climb/mogul gauntlet + `.glb` exporter.
 
 ## Quickstart (`src/App.tsx`)
 

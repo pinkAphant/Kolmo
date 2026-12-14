@@ -1,7 +1,7 @@
 export {
   compileArmoryWeaponBundle,
   type ArmorySupportedArchetypeId,
-} from "./compileWeaponBundle.ts";
+} from "./compiler.ts";
 
 export {
   buildAmmoLodChain,

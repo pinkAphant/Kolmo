@@ -1,7 +1,7 @@
 {
   "name": "@pinkaphant/kolmo",
-  "version": "0.26.3",
-  "description": "Minimal Koota ECS pilot/vehicle 3D physics game engine, 6 built-in npx game templates, live R2 asset vault + BoxCar 3D evolution, Sandbox Toolgun Studio + [1,1,1] SI Asset Gate, Suika/Shatter/Decals, UIKit signal HUD, WebMCP + MCP App studio, and Khronos glTF 2.0 scene replay.",
+  "version": "0.26.4",
+  "description": "Minimal Koota ECS pilot/vehicle 3D physics game engine, 5 built-in npx game templates, live R2 asset vault + BoxCar 3D evolution, Sandbox Toolgun Studio + [1,1,1] SI Asset Gate, Suika/Shatter/Decals, UIKit signal HUD, WebMCP + MCP App studio, and Khronos glTF 2.0 scene replay.",
   "license": "MIT",
   "type": "module",
   "engines": {
@@ -29,7 +29,7 @@
       "import": "./dist/authoring.js"
     },
     "./blades": {
-      "types": "./dist/melee/index.d.ts",
+      "types": "./dist/blades/index.d.ts",
       "import": "./dist/blades.js"
     },
     "./buildings": {
@@ -57,7 +57,7 @@
       "import": "./dist/ecs-headless.js"
     },
     "./firearms": {
-      "types": "./dist/armory/index.d.ts",
+      "types": "./dist/firearms/index.d.ts",
       "import": "./dist/firearms.js"
     },
     "./gate": {
@@ -97,7 +97,7 @@
       "import": "./dist/shatter.js"
     },
     "./suika": {
-      "types": "./dist/suika.d.ts",
+      "types": "./dist/Suika.d.ts",
       "import": "./dist/suika.js"
     },
     "./tsl": {
@@ -121,7 +121,7 @@
       "import": "./dist/water.js"
     },
     "./water/react": {
-      "types": "./dist/water-react.d.ts",
+      "types": "./dist/water/react.d.ts",
       "import": "./dist/water-react.js"
     },
     "./watercraft": {
@@ -147,7 +147,6 @@
     "access": "public"
   },
   "dependencies": {
-    "@khr3/body": "0.2.1",
     "@khr3/c12": "^0.4.2",
     "@khr3/roads": "^0.1.4",
     "@modelcontextprotocol/ext-apps": "^2.0.4",
