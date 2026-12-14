@@ -977,6 +977,10 @@ export function ensureVehicleHeadlights(bundle: KhrAssetBundle): THREE.SpotLight
     });
 
     if (existing.length > 0) {
+        const spotWorld = new THREE.Vector3();
+        const targetWorld = new THREE.Vector3();
+        const localNegZ = new THREE.Vector3(0, 0, -1);
+        const forwardAim = new THREE.Vector3(0, -0.52, 18.0).normalize();
         for (let i = 0; i < existing.length; i++) {
             const spot = existing[i]!;
             let inScene = false;
@@ -989,23 +993,45 @@ export function ensureVehicleHeadlights(bundle: KhrAssetBundle): THREE.SpotLight
                 cur = cur.parent;
             }
             if (!inScene) {
-                spot.target.position.set(spot.position.x, spot.position.y - 0.15, spot.position.z + 4.0);
-                bundle.scene.add(spot.target);
-            } else if (spot.target.position.z < spot.position.z && spot.target.parent === bundle.scene) {
-                spot.target.position.set(spot.position.x, spot.position.y - 0.15, spot.position.z + 4.0);
-            } else if (spot.target.parent === spot && spot.target.position.z < 0) {
-                spot.target.position.set(0, -0.15, 4.0);
+                spot.quaternion.setFromUnitVectors(localNegZ, forwardAim);
+                spot.target.position.set(0, 0, -1);
+                spot.add(spot.target);
+            } else {
+                bundle.scene.updateMatrixWorld(true);
+                spot.getWorldPosition(spotWorld);
+                spot.target.getWorldPosition(targetWorld);
+                if (targetWorld.z < spotWorld.z) {
+                    if (spot.target.parent === spot) {
+                        spot.quaternion.setFromUnitVectors(localNegZ, forwardAim);
+                        spot.target.position.set(0, 0, -1);
+                    } else {
+                        spot.target.position.set(spot.position.x, spot.position.y - 0.52, spot.position.z + 18.0);
+                    }
+                }
             }
-            spot.intensity = Math.max(spot.intensity, 520);
-            spot.distance = Math.max(spot.distance || 0, 68);
-            spot.decay = 1.35;
-            spot.penumbra = Math.max(spot.penumbra, 0.28);
+            spot.intensity = Math.max(spot.intensity, 680);
+            spot.distance = Math.max(spot.distance || 0, 85);
+            if (!(spot.decay > 0)) spot.decay = 2;
+            spot.penumbra = Math.max(spot.penumbra, 0.32);
         }
+        bundle.scene.updateMatrixWorld(true);
         return existing;
     }
 
-    const socketL = bundle.socketPoses?.Socket_Headlight_L?.position ?? bundle.sockets?.Socket_Headlight_L;
-    const socketR = bundle.socketPoses?.Socket_Headlight_R?.position ?? bundle.sockets?.Socket_Headlight_R;
+    const socketL =
+        bundle.socketPoses?.Socket_Headlight_L?.position ??
+        bundle.socketPoses?.Socket_Headlight_FL?.position ??
+        bundle.sockets?.Socket_Headlight_L ??
+        bundle.sockets?.Socket_Headlight_FL ??
+        bundle.sockets?.Headlight_FL ??
+        bundle.sockets?.Headlight_L;
+    const socketR =
+        bundle.socketPoses?.Socket_Headlight_R?.position ??
+        bundle.socketPoses?.Socket_Headlight_FR?.position ??
+        bundle.sockets?.Socket_Headlight_R ??
+        bundle.sockets?.Socket_Headlight_FR ??
+        bundle.sockets?.Headlight_FR ??
+        bundle.sockets?.Headlight_R;
 
     let posL: THREE.Vector3 | null = socketL ? new THREE.Vector3(socketL[0], socketL[1], socketL[2]) : null;
     let posR: THREE.Vector3 | null = socketR ? new THREE.Vector3(socketR[0], socketR[1], socketR[2]) : null;
@@ -1023,18 +1049,67 @@ export function ensureVehicleHeadlights(bundle: KhrAssetBundle): THREE.SpotLight
     }
 
     const makeLamp = (name: string, pos: THREE.Vector3): THREE.SpotLight => {
-        const spot = new THREE.SpotLight(0xfff6e5, 520, 68, 0.58, 0.28, 1.35);
+        const spot = new THREE.SpotLight(0xfff6e5, 860, 92, 0.58, 0.36, 1.35);
         spot.name = name;
         spot.userData.__kolmoRuntimeHeadlight = true;
         spot.position.copy(pos);
         spot.target.name = `${name}_Target`;
-        spot.target.position.set(pos.x, pos.y - 0.15, pos.z + 4.0);
+        spot.target.position.set(pos.x, pos.y - 0.52, pos.z + 18.0);
         bundle.scene.add(spot.target);
         bundle.scene.add(spot);
         return spot;
     };
 
     return [makeLamp("Kolmo_Headlight_L", posL), makeLamp("Kolmo_Headlight_R", posR)];
+}
+
+function collectVehicleHeadlightLensMaterials(bundle: KhrAssetBundle): THREE.MeshStandardMaterial[] {
+    const clonedBySource = new Map<THREE.MeshStandardMaterial, THREE.MeshStandardMaterial>();
+    const out: THREE.MeshStandardMaterial[] = [];
+    bundle.scene.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh) || !obj.material) return;
+        const taggedMesh = obj.userData?.kolmoHeadlightLens === true;
+        if (Array.isArray(obj.material)) {
+            let replaced = false;
+            const nextMats = obj.material.map((m) => {
+                if (
+                    m instanceof THREE.MeshStandardMaterial &&
+                    (taggedMesh || m.name === "Mat_Headlight")
+                ) {
+                    let cloned = clonedBySource.get(m);
+                    if (!cloned) {
+                        cloned = m.clone();
+                        cloned.userData = {
+                            ...cloned.userData,
+                            __kolmoBaseEmissiveIntensity: cloned.emissiveIntensity > 0 ? cloned.emissiveIntensity : 1.6,
+                        };
+                        clonedBySource.set(m, cloned);
+                        out.push(cloned);
+                    }
+                    replaced = true;
+                    return cloned;
+                }
+                return m;
+            });
+            if (replaced) obj.material = nextMats;
+            return;
+        }
+        const m = obj.material;
+        if (m instanceof THREE.MeshStandardMaterial && (taggedMesh || m.name === "Mat_Headlight")) {
+            let cloned = clonedBySource.get(m);
+            if (!cloned) {
+                cloned = m.clone();
+                cloned.userData = {
+                    ...cloned.userData,
+                    __kolmoBaseEmissiveIntensity: cloned.emissiveIntensity > 0 ? cloned.emissiveIntensity : 1.6,
+                };
+                clonedBySource.set(m, cloned);
+                out.push(cloned);
+            }
+            obj.material = cloned;
+        }
+    });
+    return out;
 }
 
 export const VEHICLE_SPAWN_DAMAGE_GRACE_S = 1.15;
@@ -1165,10 +1240,25 @@ function computeChassisMassProps(bodies: readonly KhrBodySpec[]): ChassisMassSum
     };
 }
 
-function buildChassisColliders(
-    bodies: readonly KhrBodySpec[],
-): Array<{ key: string; spec: KhrColliderSpec; density: number }> {
-    const out: Array<{ key: string; spec: KhrColliderSpec; density: number }> = [];
+interface BuiltChassisCollider {
+    readonly key: string;
+    readonly spec: KhrColliderSpec;
+    readonly mass: number;
+    readonly density: number;
+}
+
+function isVolumetricColliderShape(shape: KhrColliderSpec["shape"]): boolean {
+    return (
+        shape.type === "box" ||
+        shape.type === "sphere" ||
+        shape.type === "cylinder" ||
+        shape.type === "capsule" ||
+        shape.type === "convexHull"
+    );
+}
+
+function buildChassisColliders(bodies: readonly KhrBodySpec[]): BuiltChassisCollider[] {
+    const out: BuiltChassisCollider[] = [];
     const one = new THREE.Vector3(1, 1, 1);
     const pos = new THREE.Vector3();
     const quat = new THREE.Quaternion();
@@ -1177,6 +1267,26 @@ function buildChassisColliders(
     for (const b of bodies) {
         if (b.joint !== null || (b.isKinematic && b.hasExplicitMotion)) continue;
         const bodyMat = bodyPoseMatrix(b);
+        const isFloorPanAt: boolean[] = [];
+        let panCount = 0;
+        let upperVolCount = 0;
+        for (let idx = 0; idx < b.colliders.length; idx++) {
+            const c = b.colliders[idx]!;
+            const volumetric = isVolumetricColliderShape(c.shape);
+            const isPan =
+                volumetric &&
+                c.shape.type === "convexHull" &&
+                (c.shape.meshNodeName === "chassis_pan" || c.shape.meshNodeName === "chassis");
+            isFloorPanAt.push(isPan);
+            if (isPan) panCount++;
+            else if (volumetric) upperVolCount++;
+        }
+
+        const totalVolCount = panCount + upperVolCount;
+        const bodyMass = !b.isKinematic && b.mass > 0 ? b.mass : 0;
+        const panShare = panCount > 0 && upperVolCount > 0 ? 0.58 : panCount > 0 ? 1.0 : 0.0;
+        const upperShare = panCount > 0 && upperVolCount > 0 ? 0.42 : upperVolCount > 0 ? 1.0 : 0.0;
+
         for (let idx = 0; idx < b.colliders.length; idx++) {
             const c = b.colliders[idx]!;
             const colMat = new THREE.Matrix4().compose(
@@ -1186,12 +1296,20 @@ function buildChassisColliders(
             );
             bodyMat.clone().multiply(colMat).decompose(pos, quat, scl);
             quat.normalize();
-            const isFloorPan =
-                (c.shape.type === "convexHull" || c.shape.type === "trimesh") &&
-                (c.shape.meshNodeName === "chassis_pan" || c.shape.meshNodeName === "chassis");
-            const density = b.isKinematic ? 0 : isFloorPan ? 2400 : 200;
+            const volumetric = isVolumetricColliderShape(c.shape);
+            const isPan = isFloorPanAt[idx]!;
+            let mass = 0;
+            let density = 0;
+            if (!b.isKinematic) {
+                if (volumetric && bodyMass > 0 && totalVolCount > 0) {
+                    mass = isPan ? (bodyMass * panShare) / panCount : (bodyMass * upperShare) / upperVolCount;
+                } else {
+                    density = 200;
+                }
+            }
             out.push({
                 key: `${b.nodeName}:${idx}`,
+                mass,
                 density,
                 spec: {
                     ...c,
@@ -1207,12 +1325,17 @@ function buildChassisColliders(
     return out;
 }
 
-function renderStockRapierCollider(key: string, c: KhrColliderSpec, density: number): React.JSX.Element {
+function renderStockRapierCollider(
+    key: string,
+    c: KhrColliderSpec,
+    mass: number,
+    density: number,
+): React.JSX.Element {
     const cg = c.collisionGroups;
     const common = {
         position: c.localPosition,
         quaternion: c.localQuaternion,
-        ...(density > 0 ? { density } : {}),
+        ...(mass > 0 ? { mass } : density > 0 ? { density } : {}),
         ...(c.friction !== undefined ? { friction: c.friction } : {}),
         ...(c.restitution !== undefined ? { restitution: c.restitution } : {}),
         ...(c.frictionCombine !== undefined ? { frictionCombineRule: COMBINE_RULES[c.frictionCombine] } : {}),
@@ -1375,9 +1498,10 @@ function StockEcctrlVehicle({
     const collidersList = useMemo(() => buildChassisColliders(bundle.bodies), [bundle.bodies]);
     const vehicleUserData = useMemo(() => mergeVehiclePanelUserData(ecctrlRest.userData), [ecctrlRest.userData]);
 
+    const sprungMassKg = bundle.totalDynamicMass > chassis.mass ? bundle.totalDynamicMass : chassis.mass;
     const solvedWheels = useMemo(
-        () => solveWheelLoads(bundle.wheels, chassis.mass, undefined, 0.7, refGrav),
-        [bundle.wheels, chassis.mass, refGrav],
+        () => solveWheelLoads(bundle.wheels, sprungMassKg, bundle.centerOfMass, 0.7, refGrav),
+        [bundle.wheels, sprungMassKg, bundle.centerOfMass, refGrav],
     );
     const rotorOrigins = useMemo(
         () =>
@@ -1493,7 +1617,9 @@ function StockEcctrlVehicle({
             >
                 <BundleSceneHost bundle={bundle} owner="EcctrlVehicle" />
                 {children}
-                {collidersList.map(({ key, spec, density }) => renderStockRapierCollider(key, spec, density))}
+                {collidersList.map(({ key, spec, mass, density }) =>
+                    renderStockRapierCollider(key, spec, mass, density),
+                )}
                 {solvedWheels.map(({ tag, cornerMassKg, springK, dampingC, mountPos }) => {
                     const wheelVol = Math.max(Math.PI * tag.radius * tag.radius * tag.width, 1e-6);
                     const wheelModelDensity = tag.wheelDensity ?? (UNSPRUNG_CORNER_RATIO * cornerMassKg) / wheelVol;
@@ -1637,6 +1763,7 @@ function MountedVehicle({
         preserveNearestTextures(bundle.scene, false);
         return ensureVehicleHeadlights(bundle);
     }, [bundle]);
+    const lensMaterials = useMemo(() => collectVehicleHeadlightLensMaterials(bundle), [bundle]);
     useStrictModeDispose(lights, (list) => {
         for (let i = 0; i < list.length; i++) {
             const spot = list[i]!;
@@ -1645,6 +1772,11 @@ function MountedVehicle({
                 spot.parent?.remove(spot);
                 spot.dispose();
             }
+        }
+    });
+    useStrictModeDispose(lensMaterials, (mats) => {
+        for (let i = 0; i < mats.length; i++) {
+            mats[i]!.dispose();
         }
     });
     const clonedGeos = useMemo(() => cloneDeformableVehicleGeometries(bundle), [bundle]);
@@ -1665,6 +1797,7 @@ function MountedVehicle({
         jointsRef,
         rapierWorld,
         lights,
+        lensMaterials,
         headlightsOn: headlights,
         defaultPiloted,
     });

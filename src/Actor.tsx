@@ -530,6 +530,11 @@ function MountedActor({
 
     const activeActionRef = useRef<THREE.AnimationAction | null>(null);
 
+    useStrictModeDispose(animRig, (rig) => {
+        rig.mixer.stopAllAction();
+        if (bundle) rig.mixer.uncacheRoot(bundle.scene);
+    });
+
     useEffect(() => {
         if (!animRig) return;
         const initial = sessionModeRef.current !== "foot" ? (animRig.drivingAction ?? animRig.stateMap.IDLE) : animRig.stateMap.IDLE;
@@ -540,9 +545,8 @@ function MountedActor({
         return () => {
             activeActionRef.current = null;
             animRig.mixer.stopAllAction();
-            if (bundle) animRig.mixer.uncacheRoot(bundle.scene);
         };
-    }, [animRig, bundle]);
+    }, [animRig]);
 
     useEffect(() => {
         if (!animRig) return;

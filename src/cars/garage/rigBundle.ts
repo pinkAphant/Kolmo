@@ -15,6 +15,7 @@ import {
 } from '@khr3/core';
 import type { CarConfigType } from '@pinkaphant/ecctrl/vehicle';
 import { buildEcctrlVehicleTune, isSharedCachedTexture } from '../../cad/index.ts';
+import { W16_QUAD_TURBO_TORQUE_CURVE, STREET_DRIFT_COUNTERSTEER_CURVE } from '../curves.ts';
 import type { BuiltVehicleRig } from './vehicleBuilder.ts';
 
 const SOCKET_PREFIX_RE = /^(?:socket|ik)_(.+)$/i;
@@ -49,7 +50,13 @@ function normalizeJointAxis(axis: readonly [number, number, number]): {
 }
 
 function buildCarTune(rig: BuiltVehicleRig): Partial<CarConfigType> | undefined {
-  const base = rig.wheels.length > 0 ? buildEcctrlVehicleTune(rig.engineHp) : undefined;
+  const base =
+    rig.wheels.length > 0
+      ? buildEcctrlVehicleTune(rig.engineHp, {
+          engineTorqueCurveData: W16_QUAD_TURBO_TORQUE_CURVE,
+          steerAngleCurveData: STREET_DRIFT_COUNTERSTEER_CURVE,
+        })
+      : undefined;
   return base || rig.carConfig ? { ...base, ...rig.carConfig } : undefined;
 }
 
@@ -59,6 +66,11 @@ export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): Kh
     const geoMap = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
     const matMap = new Map<THREE.Material, THREE.Material>();
     scene.traverse((obj) => {
+      if ((obj as THREE.SpotLight).isSpotLight === true) {
+        const spot = obj as THREE.SpotLight;
+        const childTarget = spot.children.find((c) => c.position.z === -1 && c.position.x === 0);
+        if (childTarget) spot.target = childTarget;
+      }
       if (!(obj instanceof THREE.Mesh)) return;
       let geoHit = geoMap.get(obj.geometry);
       if (!geoHit) {

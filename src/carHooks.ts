@@ -21,13 +21,11 @@ export function useKolmogorovCarBundle(
     options?: CompileKolmogorovCarOptions,
 ): KhrAssetBundle {
     const armorScale = options?.armorScale;
-    const massKgOverride = options?.massKgOverride;
     const engineHpOverride = options?.engineHpOverride;
     const maxRpmOverride = options?.maxRpmOverride;
     const label = options?.label;
     const hasOptions =
         armorScale !== undefined ||
-        massKgOverride !== undefined ||
         engineHpOverride !== undefined ||
         maxRpmOverride !== undefined ||
         label !== undefined;
@@ -38,14 +36,13 @@ export function useKolmogorovCarBundle(
                 hasOptions
                     ? {
                           armorScale,
-                          massKgOverride,
                           engineHpOverride,
                           maxRpmOverride,
                           label,
                       }
                     : undefined,
             ),
-        [gene, hasOptions, armorScale, massKgOverride, engineHpOverride, maxRpmOverride, label],
+        [gene, hasOptions, armorScale, engineHpOverride, maxRpmOverride, label],
     );
     useStrictModeDispose(bundle, disposeTemplateKhrBundle);
     return bundle;
@@ -61,13 +58,11 @@ export function useKolmogorovRecipeBundle(
 ): KhrAssetBundle {
     const recipeKey = typeof recipe === "string" ? recipe : JSON.stringify(recipe);
     const armorScale = options?.armorScale;
-    const massKgOverride = options?.massKgOverride;
     const engineHpOverride = options?.engineHpOverride;
     const maxRpmOverride = options?.maxRpmOverride;
     const label = options?.label;
     const hasOptions =
         armorScale !== undefined ||
-        massKgOverride !== undefined ||
         engineHpOverride !== undefined ||
         maxRpmOverride !== undefined ||
         label !== undefined;
@@ -78,7 +73,6 @@ export function useKolmogorovRecipeBundle(
                 hasOptions
                     ? {
                           armorScale,
-                          massKgOverride,
                           engineHpOverride,
                           maxRpmOverride,
                           label,
@@ -86,7 +80,7 @@ export function useKolmogorovRecipeBundle(
                     : undefined,
             ),
         // eslint-disable-next-line react-hooks/exhaustive-deps
-        [recipeKey, hasOptions, armorScale, massKgOverride, engineHpOverride, maxRpmOverride, label],
+        [recipeKey, hasOptions, armorScale, engineHpOverride, maxRpmOverride, label],
     );
     useStrictModeDispose(bundle, disposeTemplateKhrBundle);
     return bundle;

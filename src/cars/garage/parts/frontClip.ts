@@ -342,7 +342,9 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
 
   for (const s of [-1, 1] as const) {
     const side = s > 0 ? 'fl' : 'fr';
+    const sideShort = s > 0 ? 'L' : 'R';
     const hx = s * hlCenterX;
+    const beamY = grilleMidY + grilleH * 0.18;
     const pod = new THREE.Group();
     pod.name = `headlight_${side}`;
     const bezel = loftSections(
@@ -353,11 +355,32 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
       flatShading,
     );
     bezel.position.x = hx;
+    const beamLens = filletedPlate(
+      `hl_beam_${side}`,
+      [hlSpanW * 0.8, grilleH * 0.38, lensT],
+      [hx, beamY, zFront + lensT * 0.5 + 0.002],
+      mats.headlight,
+      0.25,
+      flatShading,
+    );
+    beamLens.userData.kolmoHeadlightLens = true;
+    const spot = new THREE.SpotLight(0xfff6e5, 1400, 95, 0.58, 0.36, 2);
+    spot.name = `Headlight_Spot_${side.toUpperCase()}`;
+    spot.position.set(hx, beamY, zFront + lensT + 0.035);
+    spot.quaternion.setFromUnitVectors(
+      new THREE.Vector3(0, 0, -1),
+      new THREE.Vector3(0, -0.52, 18.0).normalize(),
+    );
+    spot.target.name = `Headlight_Target_${side.toUpperCase()}`;
+    spot.target.position.set(0, 0, -1);
+    spot.add(spot.target);
     pod.add(
       bezel,
-      filletedPlate(`hl_beam_${side}`, [hlSpanW * 0.8, grilleH * 0.38, lensT], [hx, grilleMidY + grilleH * 0.18, zFront + lensT * 0.5 + 0.002], mats.headlight, 0.25, flatShading),
+      beamLens,
       filletedPlate(`hl_amber_${side}`, [hlSpanW * 0.8, grilleH * 0.22, lensT], [hx, grilleMidY - grilleH * 0.22, zFront + lensT * 0.5 + 0.002], mats.amber, 0.25, flatShading),
-      makeSocket(`Socket_Headlight_${side.toUpperCase()}`, [hx, grilleMidY, zFront + lensT]),
+      spot,
+      makeSocket(`Socket_Headlight_${side.toUpperCase()}`, [hx, beamY, zFront + lensT]),
+      makeSocket(`Socket_Headlight_${sideShort}`, [hx, beamY, zFront + lensT]),
     );
     chassisGroup.add(pod);
     registerPart(`headlight_${side}`, pod, 2.5, [hx, grilleMidY, zFront]);

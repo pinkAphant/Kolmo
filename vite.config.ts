@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import { KOLMO_SINGLETON_DEDUPE } from "./src/vite.ts";
+import { KOLMO_SINGLETON_DEDUPE, kolmoMcpBridgePlugin } from "./src/vite.ts";
 
 const rootDir = import.meta.dirname;
 
@@ -34,7 +34,7 @@ function resolveVendorChunk(id: string): string | undefined {
 export default defineConfig({
   base: "/",
   publicDir: false,
-  plugins: [react(), cloudflare()],
+  plugins: [react(), kolmoMcpBridgePlugin(), cloudflare()],
   resolve: {
     alias: {
       "@pinkaphant/kolmo/aircraft": resolve(rootDir, "src/aircraft/index.ts"),

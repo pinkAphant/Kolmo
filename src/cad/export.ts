@@ -435,17 +435,6 @@ export function buildEcctrlVehicleTune(
     maxSteerAngle: Math.round((Math.PI / 5.5) * 1000) / 1000,
     reverseTorqueScale: 1,
     reverseRPMScale: 0.45,
-    // Realistic automotive torque plateau up to shiftUpRPM (0.86) with clean redline roll-off at 1.0
-    engineTorqueCurveData: {
-      points: [
-        { x: 0, y: 0.78, r_out: 0 },
-        { x: 0.25, y: 1.0, r_in: 0, r_out: 0 },
-        { x: 0.72, y: 0.92, r_in: 0, r_out: 0 },
-        { x: 0.88, y: 0.72, r_in: 0, r_out: 0 },
-        { x: 1.0, y: 0.0, r_in: 0 },
-      ],
-      samples: 50,
-    },
     ...overrides,
   };
 }

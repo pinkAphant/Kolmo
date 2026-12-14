@@ -22,6 +22,7 @@ import {
 } from "./traits.ts";
 
 const EMPTY_LIGHTS: readonly THREE.SpotLight[] = Object.freeze([]);
+const EMPTY_LENS_MATERIALS: readonly THREE.MeshStandardMaterial[] = Object.freeze([]);
 const DEFAULT_ASSEMBLY_POSITION: readonly [number, number, number] = Object.freeze([0, 0, 0]);
 
 export interface EntityRefHandle<T> {
@@ -118,6 +119,7 @@ export interface UseVehicleEntityOptions {
     readonly jointsRef: RefObject<KhrVehicleJointsHandle | null>;
     readonly rapierWorld?: RAPIER.World | null;
     readonly lights?: readonly THREE.SpotLight[];
+    readonly lensMaterials?: readonly THREE.MeshStandardMaterial[];
     readonly headlightsOn?: boolean;
     readonly defaultPiloted?: boolean;
     readonly enterRadius?: number;
@@ -131,6 +133,7 @@ export function useVehicleEntity({
     jointsRef,
     rapierWorld = null,
     lights = EMPTY_LIGHTS,
+    lensMaterials = EMPTY_LENS_MATERIALS,
     headlightsOn = true,
     defaultPiloted = false,
     enterRadius = 3.8,
@@ -160,6 +163,7 @@ export function useVehicleEntity({
                 isFlight: sockets.isFlight,
                 enterRadius,
                 lights,
+                lensMaterials,
                 headlightsOn,
                 defaultPiloted,
                 autoBoarded: false,
@@ -206,6 +210,7 @@ export function useVehicleEntity({
                 data.isFlight = sockets.isFlight;
                 data.enterRadius = enterRadius;
                 data.lights = lights;
+                data.lensMaterials = lensMaterials;
                 if (headlightsPropChanged) {
                     data.headlightsOn = headlightsOn;
                 }
@@ -224,7 +229,15 @@ export function useVehicleEntity({
         for (let i = 0; i < lights.length; i++) {
             lights[i]!.visible = effectiveHeadlights;
         }
-    }, [label, bundle, sockets, vehicleRef, jointsRef, lights, headlightsOn, defaultPiloted, enterRadius]);
+        for (let i = 0; i < lensMaterials.length; i++) {
+            const mat = lensMaterials[i]!;
+            const onIntensity =
+                typeof mat.userData?.__kolmoBaseEmissiveIntensity === "number"
+                    ? mat.userData.__kolmoBaseEmissiveIntensity
+                    : 1.6;
+            mat.emissiveIntensity = effectiveHeadlights ? onIntensity : 0;
+        }
+    }, [label, bundle, sockets, vehicleRef, jointsRef, lights, lensMaterials, headlightsOn, defaultPiloted, enterRadius]);
 
     const attachRef = useCallback((handle: EcctrlVehicleHandle | null) => {
         pendingHandleRef.current = handle;

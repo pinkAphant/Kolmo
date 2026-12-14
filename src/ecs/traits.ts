@@ -64,6 +64,7 @@ export interface VehicleTraitData {
     isFlight: boolean;
     enterRadius: number;
     lights?: readonly THREE.SpotLight[];
+    lensMaterials?: readonly THREE.MeshStandardMaterial[];
     headlightsOn?: boolean;
     defaultPiloted?: boolean;
     autoBoarded?: boolean;
@@ -180,6 +181,7 @@ export const VehicleTrait = trait(
         isFlight: false,
         enterRadius: 3.8,
         lights: [],
+        lensMaterials: [],
         headlightsOn: true,
         defaultPiloted: false,
         autoBoarded: false,

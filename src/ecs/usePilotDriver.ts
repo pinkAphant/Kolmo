@@ -458,14 +458,17 @@ export function syncPostStepRigPose({
         cam.setUp(smoothedCamUp);
     }
 
+    const camTarget = (cam as unknown as { _target?: THREE.Vector3 })._target;
+    const targetChanged = !camTarget || camTarget.distanceToSquared(_targetPos) > 1e-6;
     cam.moveTo(_targetPos.x, _targetPos.y, _targetPos.z, false);
 
     const camExt = cam as EcctrlCameraControlsHandle & { stepPostPhysics?: (d: number) => boolean };
-    if (!paused) {
+    if (!paused || targetChanged) {
+        const camDt = !paused ? delta : Math.max(delta, 1 / 60);
         if (typeof camExt.stepPostPhysics === "function") {
-            camExt.stepPostPhysics(delta);
+            camExt.stepPostPhysics(camDt);
         } else if (typeof cam.update === "function") {
-            cam.update(delta);
+            cam.update(camDt);
         }
     }
 
@@ -606,9 +609,38 @@ export function usePilotDriver({
                 const vHandle = vData?.handle;
                 if (vHandle) {
                     if (vData.isFlight) {
-                        vHandle.setMovement(
-                            buildFlightVehicleInput({ keys, buttons: btnState, joyL, joyR, gamepad: gp }, _flightInput),
+                        const flightCmd = buildFlightVehicleInput(
+                            { keys, buttons: btnState, joyL, joyR, gamepad: gp },
+                            _flightInput,
                         );
+                        vHandle.setMovement(flightCmd);
+                        const jh = vData.jointsHandle;
+                        if (jh && jh.hasJoints) {
+                            const pitchCmd = clampUnit(
+                                (flightCmd.pitchBackward ? 1 : 0) -
+                                    (flightCmd.pitchForward ? 1 : 0) -
+                                    (flightCmd.joystickR?.y ?? 0),
+                            );
+                            const rollCmd = clampUnit(
+                                (flightCmd.rollRight ? 1 : 0) -
+                                    (flightCmd.rollLeft ? 1 : 0) +
+                                    (flightCmd.joystickR?.x ?? 0),
+                            );
+                            const flapL = jh.getJointRuntime("flap_l");
+                            if (flapL && !flapL.detached && flapL.limits) {
+                                const rawL = clampUnit(pitchCmd * 0.7 + rollCmd * 0.7) * 0.48;
+                                flapL.applyTarget(
+                                    Math.max(flapL.limits[0], Math.min(flapL.limits[1], rawL)),
+                                );
+                            }
+                            const flapR = jh.getJointRuntime("flap_r");
+                            if (flapR && !flapR.detached && flapR.limits) {
+                                const rawR = clampUnit(pitchCmd * 0.7 - rollCmd * 0.7) * 0.48;
+                                flapR.applyTarget(
+                                    Math.max(flapR.limits[0], Math.min(flapR.limits[1], rawR)),
+                                );
+                            }
+                        }
                     } else {
                         vHandle.setMovement(
                             buildCarVehicleInput({ keys, buttons: btnState, joyL, joyR, gamepad: gp }, _carInput),

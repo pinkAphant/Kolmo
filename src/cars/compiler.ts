@@ -37,6 +37,7 @@ import {
     type VehicleArchetypeId,
     type VehicleLoadout,
 } from "./garage/vehicleSpecs.ts";
+import { resolveArchetypeDynamicsPreset } from "./curves.ts";
 
 export {
     CAR_RECIPE_PRESETS,
@@ -79,9 +80,7 @@ export type DerbyPanelRole = (typeof DERBY_PANEL_ROLES)[number];
 export interface CompileKolmogorovCarOptions {
     /** Multiplier on breakaway latch & sever impulse thresholds (`default: 1.0`; use `0.65` for extra-explosive derby). */
     readonly armorScale?: number;
-    /** Optional mass override in kg (e.g., from one of the 86 tagged R2 cars). */
-    readonly massKgOverride?: number;
-    /** Optional horsepower override (e.g., from one of the 86 tagged R2 cars). */
+    /** Optional horsepower override. */
     readonly engineHpOverride?: number;
     /** Optional max RPM override. */
     readonly maxRpmOverride?: number;
@@ -90,29 +89,6 @@ export interface CompileKolmogorovCarOptions {
 }
 
 const REAR_GATE_ALIASES = new Set(["tailgate", "trunk", "liftgate"]);
-
-const _wpScratch = new THREE.Vector3();
-const _wqScratch = new THREE.Quaternion();
-const _comBodyScratch = new THREE.Vector3();
-const _comWorldScratch = new THREE.Vector3();
-
-function recomputeBundleMassAndCom(bundle: KhrAssetBundle): void {
-    let totalDynamicMass = 0;
-    _comWorldScratch.set(0, 0, 0);
-    for (const b of bundle.bodies) {
-        if (b.isKinematic) continue;
-        totalDynamicMass += b.mass;
-        _wpScratch.fromArray(b.localPosition);
-        _wqScratch.fromArray(b.localQuaternion);
-        _comBodyScratch.fromArray(b.centerOfMass).applyQuaternion(_wqScratch).add(_wpScratch);
-        _comWorldScratch.addScaledVector(_comBodyScratch, b.mass);
-    }
-    if (totalDynamicMass > 0) {
-        _comWorldScratch.divideScalar(totalDynamicMass);
-    }
-    bundle.totalDynamicMass = totalDynamicMass;
-    bundle.centerOfMass = [_comWorldScratch.x, _comWorldScratch.y, _comWorldScratch.z];
-}
 
 function finalizeGarageCarBundle(
     bundle: KhrAssetBundle,
@@ -162,33 +138,6 @@ function finalizeGarageCarBundle(
         }
     }
 
-    // Optional mass override (updates chassis mass, CoM, and wheel suspension loads)
-    let massChanged = false;
-    if (options.massKgOverride && options.massKgOverride > 200) {
-        const chassisBody = bundle.bodies.find((b) => b.joint === null);
-        if (chassisBody) {
-            let otherMass = 0;
-            for (const b of bundle.bodies) {
-                if (b !== chassisBody && !b.isKinematic) otherMass += b.mass;
-            }
-            const nextChassisMass = Math.max(250, options.massKgOverride - otherMass);
-            chassisBody.mass = nextChassisMass;
-            recomputeBundleMassAndCom(bundle);
-            massChanged = true;
-        }
-    }
-
-    if (massChanged && bundle.wheels.length > 0) {
-        const solved = solveWheelLoads(bundle.wheels, bundle.totalDynamicMass, bundle.centerOfMass);
-        const r2 = (n: number): number => Math.round(n * 100) / 100;
-        bundle.wheels = solved.map(({ tag, cornerMassKg, springK, dampingC }) => ({
-            ...tag,
-            springK: r2(springK),
-            dampingC: r2(dampingC),
-            ...(tag.brake ? { maxBrakeTorque: r2(cornerMassKg * 9.81 * tag.radius) } : {}),
-        }));
-    }
-
     // Stock @pinkaphant/ecctrl drivetrain & RPM scaling
     const frontWeight = loadout.drivetrain === "fwd" ? 1.0 : loadout.drivetrain === "rwd" ? 0.0 : 0.5;
     const rearWeight = loadout.drivetrain === "rwd" ? 1.0 : loadout.drivetrain === "fwd" ? 0.0 : 0.5;
@@ -196,11 +145,18 @@ function finalizeGarageCarBundle(
         bundle.wheels.length > 0
             ? bundle.wheels.reduce((acc, w) => acc + w.position[2], 0) / bundle.wheels.length
             : 0;
+    const dynamics = resolveArchetypeDynamicsPreset(loadout.archetype);
     for (const w of bundle.wheels) {
         const isFront = w.steer || w.position[2] >= meanZ;
         const driveWeight = isFront ? frontWeight : rearWeight;
         w.drive = driveWeight > 0;
         w.driveTorqueWeight = driveWeight;
+        w.tireGripFactor ??= dynamics.tirePreset.tireGripFactor;
+        w.latFrictionEllipseScale ??= dynamics.tirePreset.latFrictionEllipseScale;
+        w.relaxLngRate ??= dynamics.tirePreset.relaxLngRate;
+        w.relaxLatRate ??= dynamics.tirePreset.relaxLatRate;
+        w.lngSlipRatioCurveData ??= dynamics.tirePreset.lngSlipRatioCurveData;
+        w.latSlipRatioCurveData ??= dynamics.tirePreset.latSlipRatioCurveData;
     }
 
     const engineMaxRPM = options.maxRpmOverride ?? bundle.tune?.engineMaxRPM ?? 6500;
@@ -218,6 +174,8 @@ function finalizeGarageCarBundle(
         gearRatios: bundle.tune?.gearRatios ?? [3.55, 2.26, 1.58, 1.18, 0.92],
         finalDriveRatio: bundle.tune?.finalDriveRatio ?? 3.7,
         transmissionMode: "auto",
+        engineTorqueCurveData: dynamics.engineTorqueCurveData,
+        steerAngleCurveData: dynamics.steerAngleCurveData,
     };
 
     // Ensure bit-31 / thruster vehicles carry 6DOF flightTune and CoM-aligned propeller Y
@@ -228,9 +186,6 @@ function finalizeGarageCarBundle(
                 const dy = comY - prop.position[1];
                 prop.position[1] = comY;
                 prop.object.position.y += dy;
-            }
-            if (massChanged) {
-                prop.maxThrust = Math.round(bundle.totalDynamicMass * 6.2);
             }
         }
         if (!bundle.flightTune) {
@@ -271,9 +226,15 @@ function finalizeGarageCarBundle(
     }
 
     const hlLeftPos: [number, number, number] | undefined =
-        bundle.sockets.Socket_Headlight_L ?? bundle.sockets.Headlight_FL;
+        bundle.sockets.Socket_Headlight_L ??
+        bundle.sockets.Socket_Headlight_FL ??
+        bundle.sockets.Headlight_FL ??
+        bundle.sockets.Headlight_L;
     const hlRightPos: [number, number, number] | undefined =
-        bundle.sockets.Socket_Headlight_R ?? bundle.sockets.Headlight_FR;
+        bundle.sockets.Socket_Headlight_R ??
+        bundle.sockets.Socket_Headlight_FR ??
+        bundle.sockets.Headlight_FR ??
+        bundle.sockets.Headlight_R;
 
     const ensureSocket = (name: string, pos: [number, number, number]): void => {
         bundle.sockets[name] = [pos[0], pos[1], pos[2]];

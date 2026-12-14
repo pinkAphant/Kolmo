@@ -335,6 +335,17 @@ export function kolmoActions(world: World): KolmoActionsHandle {
                 lights[i]!.visible = on;
             }
         }
+        const lensMaterials = vData.lensMaterials;
+        if (lensMaterials) {
+            for (let i = 0; i < lensMaterials.length; i++) {
+                const mat = lensMaterials[i]!;
+                const onIntensity =
+                    typeof mat.userData?.__kolmoBaseEmissiveIntensity === "number"
+                        ? mat.userData.__kolmoBaseEmissiveIntensity
+                        : 1.6;
+                mat.emissiveIntensity = on ? onIntensity : 0;
+            }
+        }
         return true;
     };
 
