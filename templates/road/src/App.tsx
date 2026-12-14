@@ -237,6 +237,8 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos, racing }: Speedw
       if (e.code !== "KeyR" || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const actorEnt = world.queryFirst(ActorTrait);
+      if (!actorEnt || !actorEnt.isAlive() || !actorEnt.targetFor(PilotLink)) return;
       resetCar();
     };
     const onResetEvent = () => resetCar();

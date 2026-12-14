@@ -1,5 +1,6 @@
-import { useFrame } from "@react-three/fiber";
-import { useRef } from "react";
+import { useFrame, useThree } from "@react-three/fiber";
+import { useCallback, useEffect, useRef } from "react";
+import { usePlay } from "@pinkaphant/kolmo";
 import * as THREE from "three";
 import { useRound } from "./round-context.js";
 
@@ -13,17 +14,20 @@ function angleDelta(from: number, to: number): number {
 
 /**
  * The camera: behind the boat and turning after its heading while a round is on, circling it on the title and result
- * screens. It reads the boat's interpolated pose, so it does not stutter between physics steps.
+ * screens. Runs post-physics via `play.afterCameraRef` so it reads the freshly stepped boat pose before `gl.render`.
  */
 export function CameraRig() {
     const { registry, game } = useRound();
+    const play = usePlay();
+    const { camera } = useThree();
     const s = useRef({ ready: false, heading: 0, orbit: 0, look: new THREE.Vector3() });
     const tmp = useRef({ pos: new THREE.Vector3(), quat: new THREE.Quaternion(), fwd: new THREE.Vector3(), want: new THREE.Vector3(), lookAt: new THREE.Vector3() });
+    const dtRef = useRef(1 / 60);
 
-    useFrame(({ camera }, delta) => {
+    const stepCamera = useCallback(() => {
         const boat = registry.boatObject;
         if (boat === null) return;
-        const dt = Math.min(delta, 0.1);
+        const dt = dtRef.current;
         const st = s.current;
         const { pos, quat, fwd, want, lookAt } = tmp.current;
         boat.updateWorldMatrix(true, false);
@@ -56,6 +60,22 @@ export function CameraRig() {
             st.look.lerp(lookAt, 1 - Math.exp(-CHASE.follow * dt));
         }
         camera.lookAt(st.look);
+    }, [camera, game, registry]);
+
+    useEffect(() => {
+        const callbacks = play.afterCameraRef?.current;
+        if (!callbacks) return;
+        callbacks.add(stepCamera);
+        return () => {
+            callbacks.delete(stepCamera);
+        };
+    }, [play.afterCameraRef, stepCamera]);
+
+    useFrame((_, delta) => {
+        dtRef.current = Math.min(delta, 0.1);
+        if (!play.afterCameraRef?.current) {
+            stepCamera();
+        }
     });
     return null;
 }

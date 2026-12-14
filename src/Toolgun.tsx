@@ -1364,9 +1364,15 @@ function FloatingTirePopover3D({
         [bundle, wheel],
     );
 
-    useFrame((state) => {
+    const play = usePlay();
+    const { camera } = useThree();
+    const wheelRef = useRef(wheel);
+    wheelRef.current = wheel;
+
+    const syncBillboard = useCallback(() => {
         const g = anchorRef.current;
-        if (!g || !wheel) return;
+        const w = wheelRef.current;
+        if (!g || !w) return;
         let foundPose = false;
         const vehs = world.query(vehicleSimQuery);
         for (let i = 0; i < vehs.length; i++) {
@@ -1382,20 +1388,35 @@ function FloatingTirePopover3D({
         }
         if (!foundPose) return;
 
-        const outSign = wheel.position[0] >= 0 ? 1 : -1;
+        const outSign = w.position[0] >= 0 ? 1 : -1;
         _tireLocalOffset
             .set(
-                wheel.position[0] + outSign * (wheel.width * 0.5 + 0.14),
-                wheel.position[1] + wheel.radius + 0.34,
-                wheel.position[2],
+                w.position[0] + outSign * (w.width * 0.5 + 0.14),
+                w.position[1] + w.radius + 0.34,
+                w.position[2],
             )
             .applyQuaternion(_tireCardQuat);
         g.position.copy(_tireCardPos).add(_tireLocalOffset);
 
-        state.camera.getWorldPosition(_tireCamPos);
+        camera.getWorldPosition(_tireCamPos);
         _tireLookMat.lookAt(_tireCamPos, g.position, _UP_Y);
         g.quaternion.setFromRotationMatrix(_tireLookMat);
         g.scale.set(1, 1, 1);
+    }, [camera, selection.entityId, world]);
+
+    useEffect(() => {
+        const callbacks = play.afterCameraRef?.current;
+        if (!callbacks) return;
+        callbacks.add(syncBillboard);
+        return () => {
+            callbacks.delete(syncBillboard);
+        };
+    }, [play.afterCameraRef, syncBillboard]);
+
+    useFrame(() => {
+        if (!play.afterCameraRef?.current) {
+            syncBillboard();
+        }
     });
 
     if (!wheel) return null;

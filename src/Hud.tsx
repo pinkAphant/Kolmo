@@ -154,8 +154,6 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
         };
     }, []);
 
-    const play = useContext(PlayContext);
-
     const flushHudSignals = (rawDelta: number): void => {
         const dt = Math.min(Math.max(rawDelta, 0), 0.1);
         const live = readPilotTelemetry(world, scratch, actorId);
@@ -227,19 +225,6 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
 
     const flushRef = useRef(flushHudSignals);
     flushRef.current = flushHudSignals;
-    const lastDeltaRef = useRef(1 / 60);
-
-    useEffect(() => {
-        const callbacks = play?.afterCameraRef?.current;
-        if (!callbacks) return;
-        const onPostStep = (): void => {
-            flushRef.current(lastDeltaRef.current);
-        };
-        callbacks.add(onPostStep);
-        return () => {
-            callbacks.delete(onPostStep);
-        };
-    }, [play?.afterCameraRef]);
 
     useEffect(() => {
         let userHidden = false;
@@ -287,7 +272,6 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
     // Flush signals at priority -1 (strictly BEFORE @react-three/uikit's priority 0 root.update())
     // so UIKit lays out and batches the current frame's values before KolmoPostPhysicsStage renders at priority 1.
     useFrame((_, rawDelta) => {
-        lastDeltaRef.current = rawDelta;
         flushRef.current(rawDelta);
     }, -1);
 
