@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { act, create } from "@react-three/test-renderer";
 import { useFrame, useThree } from "@react-three/fiber";
 import { CuboidCollider, RigidBody, useRapier } from "@react-three/rapier";
-import type RAPIER from "@dimforge/rapier3d-compat";
+import RAPIER from "@dimforge/rapier3d-compat";
 import { disposeKhrBundle } from "@khr3/core";
 import { PhysicsWorld } from "@khr3/core/react";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
@@ -244,16 +244,20 @@ test("walk -> click-to-look -> board -> drive -> exit integration on garage CAD 
     }
 
     let renderer: Awaited<ReturnType<typeof create>> | undefined;
+    const harnessTree = React.createElement(Harness);
     try {
+        await RAPIER.init();
         await act(async () => {
-            renderer = await create(React.createElement(Harness));
+            renderer = await create(harnessTree);
         });
         assert.ok(renderer);
 
+        const mountStarted = performance.now();
         let ready = false;
-        for (let i = 0; i < 120 && !ready; i++) {
+        for (let i = 0; i < 500 && !ready && performance.now() - mountStarted < 5000; i++) {
             await act(async () => {
                 await new Promise<void>((r) => setImmediate(r));
+                await renderer!.update(harnessTree);
                 await renderer!.advanceFrames(1, DT);
             });
             ready = Boolean(actorRef.current?.body && vehicleRef.current?.wheelsInfo.size === 4 && camStubRef.current);

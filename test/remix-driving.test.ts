@@ -3,6 +3,7 @@ import { test } from "node:test";
 import React, { createRef } from "react";
 import { act, create } from "@react-three/test-renderer";
 import { CuboidCollider, RigidBody } from "@react-three/rapier";
+import RAPIER from "@dimforge/rapier3d-compat";
 import { disposeKhrBundle } from "@khr3/core";
 import { PhysicsWorld } from "@khr3/core/react";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
@@ -38,19 +39,18 @@ test("a remixed hunter-green extended-cab truck drives forward on the production
 
     let renderer: Awaited<ReturnType<typeof create>> | undefined;
     try {
+        await RAPIER.init();
         await act(async () => {
             renderer = await create(tree);
         });
         assert.ok(renderer);
 
+        const mountStarted = performance.now();
         let ready = false;
-        for (let attempt = 0; attempt < 300 && !ready; attempt += 1) {
+        for (let attempt = 0; attempt < 500 && !ready && performance.now() - mountStarted < 5000; attempt += 1) {
             await act(async () => {
-                if (attempt % 20 === 19) {
-                    await new Promise<void>((resolve) => setTimeout(resolve, 5));
-                } else {
-                    await new Promise<void>((resolve) => setImmediate(resolve));
-                }
+                await new Promise<void>((resolve) => setImmediate(resolve));
+                await renderer!.update(tree);
                 await renderer!.advanceFrames(1, DT);
             });
             ready = vehicleRef.current?.wheelsInfo.size === 4;
