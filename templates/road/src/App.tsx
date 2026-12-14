@@ -144,13 +144,14 @@ interface SpeedwayRefereeProps {
   readonly grid: readonly GridSlotSpec[];
   readonly vehicleRefs: React.RefObject<Array<EcctrlVehicleHandle | null>>;
   readonly halfwayPos: readonly [number, number, number];
+  readonly racing: boolean;
 }
 
 /**
  * 2027 PMNDRS frame loop: `useRef` scratch pointers read in `useFrame`, zero `useState`,
  * `@preact/signals-core` batched updates, AI spline pursuit rivals, and imperative `resetVehicle` on `[R]`.
  */
-function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos }: SpeedwayRefereeProps) {
+function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos, racing }: SpeedwayRefereeProps) {
   const world = useWorld();
   const { world: rapierWorld } = useRapier();
   const scratch = useRef<PilotLiveTelemetry>({
@@ -283,7 +284,20 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos }: SpeedwayRefere
       prog.totalProgress = prog.lap * roadLen + proj.s;
 
       if (i > 0 && slot.id !== pilotedId) {
-        if (race.holdUntilMs === 0) race.holdUntilMs = performance.now() + 1600;
+        if (!racing) {
+          race.holdUntilMs = 0;
+          race.joyL.x = 0;
+          race.joyL.y = 0;
+          race.aiCmd.forward = false;
+          race.aiCmd.backward = false;
+          race.aiCmd.steerLeft = false;
+          race.aiCmd.steerRight = false;
+          race.aiCmd.brake = true;
+          race.aiCmd.joystickL = race.joyL;
+          vh.setMovement(race.aiCmd);
+          continue;
+        }
+        if (race.holdUntilMs === 0) race.holdUntilMs = performance.now() + 800;
         if (performance.now() < race.holdUntilMs) {
           race.joyL.x = 0;
           race.joyL.y = 0;
@@ -394,51 +408,57 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos }: SpeedwayRefere
   return null;
 }
 
-function SpeedwayTimingStrip() {
-  const [hidden, setHidden] = useState(false);
+function SpeedwayTimingStrip({
+  racing,
+  onToggleRacing,
+}: {
+  readonly racing: boolean;
+  readonly onToggleRacing: () => void;
+}) {
   const lineRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
+    if (!racing) return;
     return effect(() => {
       if (!lineRef.current) return;
       lineRef.current.textContent =
-        `Pos ${posSignal.value}/4 · Lap ${lapSignal.value} · ${lapTimeSignal.value} · Best ${bestLapSignal.value} · Peak ${peakKmhSignal.value} · Boulders ${smashedSignal.value}`;
+        `P${posSignal.value}/4 · L${lapSignal.value} · ${lapTimeSignal.value}`;
     });
-  }, [hidden]);
+  }, [racing]);
 
   return (
     <div
+      data-kolmo-hud="true"
       style={{
         position: "fixed",
-        top: "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px))",
-        left: "50%",
-        transform: "translateX(-50%)",
+        top: "calc(max(10px, env(safe-area-inset-top)) + 48px)",
+        right: "max(10px, env(safe-area-inset-right))",
         maxWidth: "calc(100vw - 24px)",
         zIndex: 110,
         display: "flex",
         alignItems: "center",
         gap: 6,
         padding: "4px 8px",
-        background: "rgba(9, 11, 15, 0.88)",
-        border: "1px solid rgba(148, 163, 184, 0.28)",
-        borderRadius: 6,
+        background: "rgba(11, 15, 23, 0.54)",
+        border: "1px solid rgba(255, 255, 255, 0.18)",
+        borderRadius: 8,
         color: "#e2e8f0",
         font: "600 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace",
         fontVariantNumeric: "tabular-nums",
         overflow: "hidden",
       }}
     >
-      {hidden ? null : (
+      {racing ? (
         <>
           <span ref={lineRef} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} />
           <button
             type="button"
             onClick={() => window.dispatchEvent(new CustomEvent("kolmo:road-reset"))}
             style={{
-              minHeight: 24,
+              minHeight: 26,
               padding: "2px 8px",
-              border: "1px solid rgba(148, 163, 184, 0.3)",
-              borderRadius: 4,
-              background: "rgba(30, 41, 59, 0.8)",
+              border: "1px solid rgba(255, 255, 255, 0.22)",
+              borderRadius: 6,
+              background: "rgba(30, 41, 59, 0.65)",
               color: "#f8fafc",
               font: "600 10.5px/1.2 ui-monospace, monospace",
               cursor: "pointer",
@@ -448,23 +468,23 @@ function SpeedwayTimingStrip() {
             Reset
           </button>
         </>
-      )}
+      ) : null}
       <button
         type="button"
-        onClick={() => setHidden((h) => !h)}
+        onClick={onToggleRacing}
         style={{
-          minHeight: 24,
-          padding: "2px 6px",
-          border: "1px solid rgba(148, 163, 184, 0.3)",
-          borderRadius: 4,
+          minHeight: 26,
+          padding: "2px 8px",
+          border: racing ? "1px solid rgba(248, 113, 113, 0.45)" : "1px solid rgba(251, 191, 36, 0.45)",
+          borderRadius: 6,
           background: "transparent",
-          color: "#94a3b8",
-          font: "700 10.5px/1.2 ui-monospace, monospace",
+          color: racing ? "#fca5a5" : "#fcd34d",
+          font: "650 10.5px/1.2 system-ui, -apple-system, sans-serif",
           cursor: "pointer",
           flexShrink: 0,
         }}
       >
-        {hidden ? "Race ▾" : "✕"}
+        {racing ? "Stop Race" : "Race"}
       </button>
     </div>
   );
@@ -472,6 +492,7 @@ function SpeedwayTimingStrip() {
 
 export default function App() {
   const actorRef = useRef<EcctrlHandle>(null);
+  const [racing, setRacing] = useState(false);
   const starterCar = useKolmogorovRecipeBundle("group-b-rally");
   const rivalCar1 = useKolmogorovRecipeBundle("drift-coupe");
   const rivalCar2 = useKolmogorovCarBundle(3 * GENE_WORD + 0x4e81c2b9);
@@ -590,7 +611,6 @@ export default function App() {
             id={slot.id}
             label={slot.label}
             bundle={bundles[idx]!}
-            defaultPiloted={idx === 0}
             position={slot.pose.position}
             quaternion={slot.pose.quaternion}
             headlights={idx === 0}
@@ -617,12 +637,13 @@ export default function App() {
           grid={grid}
           vehicleRefs={vehicleRefs}
           halfwayPos={world.halfwayPos}
+          racing={racing}
         />
         <Firearm />
         <Toolgun actorRef={actorRef} />
         <Hud actorId="pilot" />
       </Game>
-      <SpeedwayTimingStrip />
+      <SpeedwayTimingStrip racing={racing} onToggleRacing={() => setRacing((r) => !r)} />
       <Radar spec={world.radarSpec} />
     </>
   );

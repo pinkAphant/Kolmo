@@ -28,6 +28,14 @@ function detectTouchCapable(): boolean {
     return false;
 }
 
+function readMenuOpen(): boolean {
+    return typeof document !== "undefined" && document.documentElement.dataset.kolmoMenuOpen === "true";
+}
+
+function detectWideDesktopBar(): boolean {
+    return typeof window !== "undefined" && window.innerWidth >= 820;
+}
+
 const FONT_STACK = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 
 const NO_CALLOUT_STYLE: React.CSSProperties = {
@@ -40,23 +48,23 @@ const NO_CALLOUT_STYLE: React.CSSProperties = {
 
 const JOY_BASE_STYLE: React.CSSProperties = {
     ...NO_CALLOUT_STYLE,
-    width: "112px",
-    height: "112px",
-    background: "rgba(10, 14, 20, 0.56)",
-    border: "1.5px solid rgba(148, 163, 184, 0.42)",
-    boxShadow: "inset 0 0 0 1px rgba(245, 158, 11, 0.14)",
+    width: "100px",
+    height: "100px",
+    background: "rgba(10, 15, 23, 0.30)",
+    border: "1.5px solid rgba(255, 255, 255, 0.22)",
+    boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.05)",
 };
 
 const JOY_KNOB_STYLE: React.CSSProperties = {
     ...NO_CALLOUT_STYLE,
-    width: "52px",
-    height: "52px",
-    background: "rgba(241, 245, 249, 0.9)",
-    border: "2px solid #f59e0b",
-    boxShadow: "0 2px 10px rgba(0, 0, 0, 0.45)",
+    width: "44px",
+    height: "44px",
+    background: "rgba(248, 250, 252, 0.76)",
+    border: "1.5px solid rgba(255, 255, 255, 0.92)",
+    boxShadow: "0 2px 10px rgba(0, 0, 0, 0.35)",
 };
 
-function makeBtnWrapper(
+function makeRoundWrapper(
     size: number,
     rightExpr: string,
     bottomExpr: string,
@@ -70,57 +78,249 @@ function makeBtnWrapper(
         width: `${size}px`,
         height: `${size}px`,
         zIndex: 130,
-        background: accent ? "rgba(245, 158, 11, 0.24)" : "rgba(10, 14, 20, 0.64)",
-        border: accent ? "1.5px solid rgba(245, 158, 11, 0.9)" : "1.5px solid rgba(148, 163, 184, 0.42)",
+        background: accent ? "rgba(245, 158, 11, 0.22)" : "rgba(10, 15, 23, 0.40)",
+        border: accent ? "1.5px solid rgba(251, 191, 36, 0.82)" : "1.25px solid rgba(255, 255, 255, 0.24)",
         borderRadius: "50%",
-        boxShadow: "0 2px 10px rgba(0, 0, 0, 0.4)",
+        boxShadow: "0 2px 10px rgba(0, 0, 0, 0.28)",
     };
 }
 
-function makeBtnCap(size: number, accent = false): React.CSSProperties {
-    const inner = Math.max(32, size - 10);
+function makeRoundCap(size: number, accent = false): React.CSSProperties {
+    const inner = Math.max(32, size - 8);
     return {
         ...NO_CALLOUT_STYLE,
+        display: "grid",
+        placeItems: "center",
         width: `${inner}px`,
         height: `${inner}px`,
-        background: accent ? "rgba(245, 158, 11, 0.92)" : "rgba(18, 24, 34, 0.9)",
-        color: accent ? "#0b0f14" : "#f1f5f9",
+        background: accent ? "rgba(245, 158, 11, 0.34)" : "rgba(15, 23, 36, 0.44)",
+        color: accent ? "#fef3c7" : "#f8fafc",
         fontFamily: FONT_STACK,
-        fontSize: size >= 58 ? "12px" : "11px",
-        fontWeight: 650,
-        letterSpacing: "0.01em",
         borderRadius: "50%",
     };
 }
 
-function makePillWrapper(topExpr: string, rightExpr: string, widthPx = 56): React.CSSProperties {
+function makePedalWrapper(
+    width: number,
+    height: number,
+    rightExpr: string,
+    bottomExpr: string,
+    accent = false,
+): React.CSSProperties {
+    return {
+        ...NO_CALLOUT_STYLE,
+        position: "fixed",
+        right: rightExpr,
+        bottom: bottomExpr,
+        width: `${width}px`,
+        height: `${height}px`,
+        zIndex: 130,
+        background: accent ? "rgba(245, 158, 11, 0.20)" : "rgba(10, 15, 23, 0.44)",
+        border: accent ? "1.5px solid rgba(251, 191, 36, 0.78)" : "1.25px solid rgba(255, 255, 255, 0.24)",
+        borderRadius: "13px",
+        boxShadow: "0 3px 12px rgba(0, 0, 0, 0.30)",
+    };
+}
+
+function makePedalCap(width: number, height: number, accent = false): React.CSSProperties {
+    return {
+        ...NO_CALLOUT_STYLE,
+        display: "grid",
+        placeItems: "center",
+        width: `${width - 6}px`,
+        height: `${height - 6}px`,
+        background: accent ? "rgba(245, 158, 11, 0.26)" : "rgba(15, 23, 36, 0.46)",
+        color: accent ? "#fef3c7" : "#f8fafc",
+        fontFamily: FONT_STACK,
+        borderRadius: "10px",
+    };
+}
+
+function makeUtilityWrapper(topExpr: string, rightOffsetPx: number): React.CSSProperties {
     return {
         ...NO_CALLOUT_STYLE,
         position: "fixed",
         top: topExpr,
-        right: rightExpr,
-        width: `${widthPx}px`,
-        height: "36px",
-        zIndex: 130,
-        background: "rgba(10, 14, 20, 0.74)",
-        border: "1px solid rgba(148, 163, 184, 0.4)",
-        borderRadius: "6px",
+        right: `calc(max(10px, env(safe-area-inset-right)) + ${rightOffsetPx}px)`,
+        width: "40px",
+        height: "40px",
+        zIndex: 135,
+        display: "grid",
+        placeItems: "center",
+        padding: 0,
+        background: "rgba(11, 15, 23, 0.48)",
+        border: "1px solid rgba(255, 255, 255, 0.20)",
+        borderRadius: "10px",
+        color: "#f1f5f9",
+        cursor: "pointer",
+        boxShadow: "0 2px 10px rgba(0, 0, 0, 0.24)",
     };
 }
 
-const PILL_CAP_STYLE: React.CSSProperties = {
+const UTILITY_CAP_STYLE: React.CSSProperties = {
     ...NO_CALLOUT_STYLE,
+    display: "grid",
+    placeItems: "center",
     width: "100%",
-    height: "32px",
+    height: "100%",
     background: "transparent",
-    color: "#e2e8f0",
-    fontFamily: FONT_STACK,
-    fontSize: "11px",
-    fontWeight: 650,
-    borderRadius: "5px",
+    color: "#f1f5f9",
+    borderRadius: "9px",
 };
 
-const TOP_ANCHOR = "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px))";
+const DESKTOP_TOP_ANCHOR = "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px))";
+const MOBILE_TOP_ANCHOR = "max(10px, env(safe-area-inset-top))";
+
+/* Crisp minimal vector HUD glyphs */
+const IconEye = ({ off = false }: { readonly off?: boolean }) => (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12Z" />
+        <circle cx="12" cy="12" r="2.8" />
+        {off ? <path d="M4 20L20 4" /> : null}
+    </svg>
+);
+
+const IconCamera = ({ fps }: { readonly fps: boolean }) => (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {fps ? (
+            <>
+                <circle cx="12" cy="8" r="3.5" />
+                <path d="M5.5 20a6.5 6.5 0 0 1 13 0" />
+            </>
+        ) : (
+            <>
+                <circle cx="12" cy="12" r="3.5" />
+                <path d="M12 3v3M12 18v3M3 12h3M18 12h3" />
+            </>
+        )}
+    </svg>
+);
+
+const IconStudioCube = () => (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#7dd3fc" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 2.5 20 7v10l-8 4.5L4 17V7l8-4.5Z" />
+        <path d="M12 21.5V12M20 7l-8 5-8-5" />
+    </svg>
+);
+
+const IconHeldSlot = ({ slot }: { readonly slot: "toolgun" | "firearm" | "none" }) => {
+    if (slot === "toolgun") {
+        return (
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fcd34d" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2-2 2.6-2.6Z" />
+            </svg>
+        );
+    }
+    if (slot === "firearm") {
+        return (
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#f87171" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="7" />
+                <circle cx="12" cy="12" r="1.5" fill="currentColor" />
+                <path d="M12 2v3M12 19v3M2 12h3M19 12h3" />
+            </svg>
+        );
+    }
+    return (
+        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M18 11V6a1.5 1.5 0 0 0-3 0v4M15 10V4.5a1.5 1.5 0 0 0-3 0V10M12 10V5.5a1.5 1.5 0 0 0-3 0V12l-2.1-1.6a1.5 1.5 0 0 0-2.1 2.1l4.4 5.5A5 5 0 0 0 13.1 20H15a4 4 0 0 0 4-4v-5a1.5 1.5 0 0 0-1-1.4" />
+        </svg>
+    );
+};
+
+const IconRotate = () => (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
+        <path d="M21 3v5h-5" />
+    </svg>
+);
+
+const IconHeadlights = () => (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M11 6C6.5 6 4 9 4 12s2.5 6 7 6V6Z" />
+        <path d="M15 8h6M15 12h6M15 16h6" />
+    </svg>
+);
+
+const IconFlipCar = () => (
+    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M4 15a8 8 0 0 1 15-3" />
+        <path d="M20 7v5h-5" />
+        <rect x="6" y="16" width="12" height="4" rx="1.5" />
+    </svg>
+);
+
+const IconFireTarget = () => (
+    <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="6.5" />
+        <circle cx="12" cy="12" r="1.8" fill="currentColor" />
+        <path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3" />
+    </svg>
+);
+
+const IconJump = () => (
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="m7 12 5-5 5 5" />
+        <path d="M12 7v9" />
+        <path d="M6 20h12" />
+    </svg>
+);
+
+const IconSprint = () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="m6 17 5-5-5-5" />
+        <path d="m13 17 5-5-5-5" />
+    </svg>
+);
+
+const IconSteerWheel = () => (
+    <svg width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <circle cx="12" cy="12" r="8.5" />
+        <circle cx="12" cy="12" r="2.2" />
+        <path d="M4 11h5.8M14.2 11H20M12 14.2V20" />
+    </svg>
+);
+
+const IconInteract = () => (
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M12 4v16M4 12h16" />
+    </svg>
+);
+
+const IconGasPedal = () => (
+    <svg width="24" height="44" viewBox="0 0 24 44" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="m7 11 5-5 5 5" />
+        <rect x="5" y="16" width="14" height="22" rx="3" />
+        <path d="M8.5 22h7M8.5 27h7M8.5 32h7" strokeOpacity="0.65" />
+    </svg>
+);
+
+const IconBrakePedal = () => (
+    <svg width="26" height="22" viewBox="0 0 28 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <rect x="3" y="5" width="22" height="14" rx="3" />
+        <path d="M8 9.5v5M12 9.5v5M16 9.5v5M20 9.5v5" strokeOpacity="0.65" />
+    </svg>
+);
+
+const IconReverse = () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="m7 10 5 5 5-5" />
+        <path d="m7 15 5 5 5-5" strokeOpacity="0.6" />
+    </svg>
+);
+
+const IconBoost = () => (
+    <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M13 2 4.5 13.5h6.5L10 22l9.5-11.5H13L13 2Z" />
+    </svg>
+);
+
+const IconExitVehicle = () => (
+    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M10 4H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h5" />
+        <path d="M14 16l5-4-5-4" />
+        <path d="M9 12h10" />
+    </svg>
+);
 
 /**
  * Multi-touch iOS / iPadOS / Android controls backed directly by `@pinkaphant/ecctrl/input` (`Joystick` + `VirtualButton`).
@@ -135,6 +335,8 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
     const toolgun = useTrait(world, ToolgunTrait);
     const [touchDetected, setTouchDetected] = useState<boolean>(() => (mode === "auto" ? detectTouchCapable() : mode));
     const [controlsHidden, setControlsHidden] = useState<boolean>(false);
+    const [menuOpen, setMenuOpen] = useState<boolean>(readMenuOpen);
+    const [wideDesktop, setWideDesktop] = useState<boolean>(detectWideDesktopBar);
 
     useEffect(() => {
         if (mode !== "auto") {
@@ -147,8 +349,23 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
         return () => window.removeEventListener("touchstart", onFirstTouch);
     }, [mode]);
 
-    const visible = mode === true || (mode === "auto" && touchDetected);
+    useEffect(() => {
+        const syncMenu = (): void => setMenuOpen(readMenuOpen());
+        const syncWidth = (): void => setWideDesktop(detectWideDesktopBar());
+        syncMenu();
+        syncWidth();
+        window.addEventListener("kolmo:menu-state", syncMenu);
+        window.addEventListener("resize", syncWidth);
+        return () => {
+            window.removeEventListener("kolmo:menu-state", syncMenu);
+            window.removeEventListener("resize", syncWidth);
+        };
+    }, []);
+
+    const visible = (mode === true || (mode === "auto" && touchDetected)) && !menuOpen;
     if (!visible) return null;
+
+    const topAnchor = wideDesktop ? DESKTOP_TOP_ANCHOR : MOBILE_TOP_ANCHOR;
 
     const handleAimDrag = (dx: number, dy: number): void => {
         const cam = play?.camRef.current as unknown as {
@@ -168,30 +385,15 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
         return (
             <button
                 type="button"
+                data-kolmo-hud="true"
+                aria-label="Show HUD"
                 onClick={() => {
                     setControlsHidden(false);
                     window.dispatchEvent(new CustomEvent("kolmo:toggle-hud"));
                 }}
-                style={{
-                    ...NO_CALLOUT_STYLE,
-                    position: "fixed",
-                    top: TOP_ANCHOR,
-                    right: "max(12px, env(safe-area-inset-right))",
-                    minWidth: 52,
-                    height: 36,
-                    padding: "0 12px",
-                    zIndex: 135,
-                    background: "rgba(10, 14, 20, 0.78)",
-                    border: "1px solid rgba(148, 163, 184, 0.42)",
-                    borderRadius: 6,
-                    color: "#e2e8f0",
-                    fontFamily: FONT_STACK,
-                    fontSize: 11,
-                    fontWeight: 650,
-                    cursor: "pointer",
-                }}
+                style={makeUtilityWrapper(topAnchor, 0)}
             >
-                UI ▾
+                <IconEye />
             </button>
         );
     }
@@ -200,230 +402,194 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
     const isFlight = session.mode === "flight";
     const nearVehicle = !inVehicle && Boolean(session.nearVehicleLabel);
     const activeSlot = handheld?.active ?? "toolgun";
-    const slotLabel = activeSlot === "toolgun" ? "Tool" : activeSlot === "firearm" ? "Gun" : "Hands";
     const showRotatePill = !inVehicle && activeSlot === "toolgun" && Boolean(toolgun?.armedName);
+    const hasHandheld = world.has(HandheldSlotTrait);
+
+    // Top-right single-row icon strip (40x40 squircles with 6px spacing -> 46px stride)
+    let rightSlot = 0;
+    const nextRightOffset = (): number => {
+        const off = rightSlot * 46;
+        rightSlot += 1;
+        return off;
+    };
+
+    const hideOffset = nextRightOffset();
+    const viewOffset = nextRightOffset();
+    const lightsOffset = inVehicle ? nextRightOffset() : -1;
+    const flipOffset = inVehicle && !isFlight ? nextRightOffset() : -1;
+    const slotOffset = !inVehicle && hasHandheld ? nextRightOffset() : -1;
+    const studioOffset = !inVehicle ? nextRightOffset() : -1;
+    const rotateOffset = showRotatePill ? nextRightOffset() : -1;
 
     return (
-        <>
+        <div data-kolmo-hud="true">
+            {/* Top-right single-row translucent utility icons */}
             <button
                 type="button"
-                aria-label="Hide UI"
+                aria-label="Hide HUD"
                 onClick={() => {
                     setControlsHidden(true);
                     window.dispatchEvent(new CustomEvent("kolmo:toggle-hud"));
                 }}
-                style={{
-                    ...NO_CALLOUT_STYLE,
-                    position: "fixed",
-                    top: `calc(${TOP_ANCHOR} + 42px)`,
-                    right: "max(12px, env(safe-area-inset-right))",
-                    width: 56,
-                    height: 34,
-                    zIndex: 135,
-                    background: "rgba(10, 14, 20, 0.72)",
-                    border: "1px solid rgba(148, 163, 184, 0.36)",
-                    borderRadius: 6,
-                    color: "#cbd5e1",
-                    fontFamily: FONT_STACK,
-                    fontSize: 11,
-                    fontWeight: 600,
-                    cursor: "pointer",
-                }}
+                style={makeUtilityWrapper(topAnchor, hideOffset)}
             >
-                Hide
+                <IconEye off />
             </button>
-            {!inVehicle ? (
-                <>
-                    <button
-                        type="button"
-                        aria-label="Open Studio"
-                        onClick={() => window.dispatchEvent(new CustomEvent("kolmo:toggle-studio"))}
-                        style={{
-                            ...NO_CALLOUT_STYLE,
-                            position: "fixed",
-                            top: TOP_ANCHOR,
-                            right: "calc(max(12px, env(safe-area-inset-right)) + 62px)",
-                            height: 36,
-                            padding: "0 12px",
-                            zIndex: 135,
-                            background: "rgba(14, 116, 144, 0.34)",
-                            border: "1px solid rgba(56, 189, 248, 0.78)",
-                            borderRadius: 6,
-                            color: "#e0f2fe",
-                            fontFamily: FONT_STACK,
-                            fontSize: 11,
-                            fontWeight: 650,
-                            cursor: "pointer",
-                        }}
-                    >
-                        Studio
-                    </button>
-                    {world.has(HandheldSlotTrait) ? (
-                        <button
-                            type="button"
-                            aria-label="Switch held item"
-                            onClick={cycleHandheld}
-                            style={{
-                                ...NO_CALLOUT_STYLE,
-                                position: "fixed",
-                                top: `calc(${TOP_ANCHOR} + 42px)`,
-                                right: "calc(max(12px, env(safe-area-inset-right)) + 62px)",
-                                minWidth: 62,
-                                height: 34,
-                                padding: "0 10px",
-                                zIndex: 135,
-                                background: "rgba(10, 14, 20, 0.76)",
-                                border: "1px solid rgba(245, 158, 11, 0.55)",
-                                borderRadius: 6,
-                                color: "#fde68a",
-                                fontFamily: FONT_STACK,
-                                fontSize: 11,
-                                fontWeight: 650,
-                                cursor: "pointer",
-                            }}
-                        >
-                            {slotLabel}
-                        </button>
-                    ) : null}
-                    {showRotatePill ? (
-                        <button
-                            type="button"
-                            aria-label="Rotate placement 30 degrees"
-                            onClick={() => window.dispatchEvent(new CustomEvent("kolmo:toolgun-rotate"))}
-                            style={{
-                                ...NO_CALLOUT_STYLE,
-                                position: "fixed",
-                                top: `calc(${TOP_ANCHOR} + 82px)`,
-                                right: "max(12px, env(safe-area-inset-right))",
-                                width: 56,
-                                height: 34,
-                                zIndex: 135,
-                                background: "rgba(10, 14, 20, 0.74)",
-                                border: "1px solid rgba(148, 163, 184, 0.38)",
-                                borderRadius: 6,
-                                color: "#e2e8f0",
-                                fontFamily: FONT_STACK,
-                                fontSize: 11,
-                                fontWeight: 600,
-                                cursor: "pointer",
-                            }}
-                        >
-                            +30°
-                        </button>
-                    ) : null}
-                </>
+
+            <VirtualButton
+                id="view"
+                aria-label="Toggle camera perspective"
+                label={<IconCamera fps={session.perspective === "fps"} />}
+                buttonWrapperStyle={makeUtilityWrapper(topAnchor, viewOffset)}
+                buttonCapStyle={UTILITY_CAP_STYLE}
+            />
+
+            {inVehicle && lightsOffset >= 0 ? (
+                <VirtualButton
+                    id="lights"
+                    aria-label="Toggle headlights"
+                    label={<IconHeadlights />}
+                    buttonWrapperStyle={makeUtilityWrapper(topAnchor, lightsOffset)}
+                    buttonCapStyle={UTILITY_CAP_STYLE}
+                />
             ) : null}
+
+            {inVehicle && !isFlight && flipOffset >= 0 ? (
+                <VirtualButton
+                    id="flip"
+                    aria-label="Flip vehicle upright"
+                    label={<IconFlipCar />}
+                    buttonWrapperStyle={makeUtilityWrapper(topAnchor, flipOffset)}
+                    buttonCapStyle={UTILITY_CAP_STYLE}
+                />
+            ) : null}
+
+            {!inVehicle && hasHandheld && slotOffset >= 0 ? (
+                <button
+                    type="button"
+                    aria-label="Switch held tool"
+                    onClick={cycleHandheld}
+                    style={makeUtilityWrapper(topAnchor, slotOffset)}
+                >
+                    <IconHeldSlot slot={activeSlot} />
+                </button>
+            ) : null}
+
+            {!inVehicle && studioOffset >= 0 ? (
+                <button
+                    type="button"
+                    aria-label="Open Toolgun Studio"
+                    onClick={() => window.dispatchEvent(new CustomEvent("kolmo:toggle-studio"))}
+                    style={{
+                        ...makeUtilityWrapper(topAnchor, studioOffset),
+                        borderColor: "rgba(125, 211, 252, 0.45)",
+                    }}
+                >
+                    <IconStudioCube />
+                </button>
+            ) : null}
+
+            {showRotatePill && rotateOffset >= 0 ? (
+                <button
+                    type="button"
+                    aria-label="Rotate placement 30 degrees"
+                    onClick={() => window.dispatchEvent(new CustomEvent("kolmo:toolgun-rotate"))}
+                    style={makeUtilityWrapper(topAnchor, rotateOffset)}
+                >
+                    <IconRotate />
+                </button>
+            ) : null}
+
+            {/* Bottom-left floating thumb joystick (sprint-locks upward on foot; horizontal steer in car) */}
             <Joystick
                 id="left"
-                joystickMaxRadius={50}
+                floating
+                axis={inVehicle && !isFlight ? "x" : "both"}
+                sprintLockRatio={!inVehicle ? 1.35 : undefined}
+                joystickMaxRadius={44}
                 joystickWrapperStyle={{
                     ...NO_CALLOUT_STYLE,
                     position: "fixed",
-                    left: "max(10px, env(safe-area-inset-left))",
-                    bottom: "max(10px, env(safe-area-inset-bottom))",
-                    width: "156px",
-                    height: "156px",
+                    left: "max(12px, env(safe-area-inset-left))",
+                    bottom: "max(14px, env(safe-area-inset-bottom))",
+                    width: "136px",
+                    height: "136px",
                     zIndex: 130,
                 }}
                 joystickBaseStyle={JOY_BASE_STYLE}
                 joystickKnobStyle={JOY_KNOB_STYLE}
             />
 
-            {/* Top-right compact camera / headlights / flip pills */}
-            <VirtualButton
-                id="view"
-                label={session.perspective === "fps" ? "3P" : "1P"}
-                buttonWrapperStyle={makePillWrapper(TOP_ANCHOR, "max(12px, env(safe-area-inset-right))", 56)}
-                buttonCapStyle={PILL_CAP_STYLE}
-            />
-            {inVehicle ? (
-                <>
-                    <VirtualButton
-                        id="lights"
-                        label="Lights"
-                        buttonWrapperStyle={makePillWrapper(
-                            TOP_ANCHOR,
-                            "calc(max(12px, env(safe-area-inset-right)) + 62px)",
-                            58,
-                        )}
-                        buttonCapStyle={PILL_CAP_STYLE}
-                    />
-                    {!isFlight ? (
-                        <VirtualButton
-                            id="flip"
-                            label="Flip"
-                            buttonWrapperStyle={makePillWrapper(
-                                TOP_ANCHOR,
-                                "calc(max(12px, env(safe-area-inset-right)) + 126px)",
-                                54,
-                            )}
-                            buttonCapStyle={PILL_CAP_STYLE}
-                        />
-                    ) : null}
-                </>
-            ) : null}
-
-            {/* Bottom-right mode-adaptive thumb cluster */}
+            {/* Bottom-right mode-adaptive thumb arc / vehicle pedals */}
             {!inVehicle ? (
                 <>
-                    <VirtualButton
-                        id="jump"
-                        label="Jump"
-                        buttonWrapperStyle={makeBtnWrapper(
-                            64,
-                            "calc(max(14px, env(safe-area-inset-right)) + 4px)",
-                            "calc(max(14px, env(safe-area-inset-bottom)) + 6px)",
-                            false,
-                        )}
-                        buttonCapStyle={makeBtnCap(64, false)}
-                    />
+                    {/* Primary thumb rest: Fire / Use Toolgun with simultaneous drag-aim */}
                     <VirtualButton
                         id="fire"
-                        label="Fire"
+                        aria-label="Use tool or fire"
+                        label={<IconFireTarget />}
                         onDragDelta={handleAimDrag}
-                        buttonWrapperStyle={makeBtnWrapper(
+                        buttonWrapperStyle={makeRoundWrapper(
                             62,
-                            "calc(max(14px, env(safe-area-inset-right)) + 78px)",
-                            "calc(max(14px, env(safe-area-inset-bottom)) + 14px)",
-                            true,
+                            "calc(max(14px, env(safe-area-inset-right)) + 4px)",
+                            "calc(max(14px, env(safe-area-inset-bottom)) + 6px)",
+                            activeSlot !== "none",
                         )}
-                        buttonCapStyle={makeBtnCap(62, true)}
+                        buttonCapStyle={makeRoundCap(62, activeSlot !== "none")}
                     />
+                    {/* 0 deg arc left of primary: Jump */}
                     <VirtualButton
-                        id="run"
-                        label="Sprint"
-                        buttonWrapperStyle={makeBtnWrapper(
-                            54,
-                            "calc(max(14px, env(safe-area-inset-right)) + 8px)",
-                            "calc(max(14px, env(safe-area-inset-bottom)) + 82px)",
+                        id="jump"
+                        aria-label="Jump"
+                        label={<IconJump />}
+                        buttonWrapperStyle={makeRoundWrapper(
+                            50,
+                            "calc(max(14px, env(safe-area-inset-right)) + 78px)",
+                            "calc(max(14px, env(safe-area-inset-bottom)) + 2px)",
                             false,
                         )}
-                        buttonCapStyle={makeBtnCap(54, false)}
+                        buttonCapStyle={makeRoundCap(50, false)}
                     />
+                    {/* 45 deg diagonal satellite: Sprint */}
+                    <VirtualButton
+                        id="run"
+                        aria-label="Sprint"
+                        label={<IconSprint />}
+                        buttonWrapperStyle={makeRoundWrapper(
+                            44,
+                            "calc(max(14px, env(safe-area-inset-right)) + 68px)",
+                            "calc(max(14px, env(safe-area-inset-bottom)) + 64px)",
+                            false,
+                        )}
+                        buttonCapStyle={makeRoundCap(44, false)}
+                    />
+                    {/* 90 deg arc above primary: Board Vehicle / Interact */}
                     <VirtualButton
                         id="interact"
-                        label={nearVehicle ? "Drive" : "Use"}
-                        buttonWrapperStyle={makeBtnWrapper(
-                            56,
-                            "calc(max(14px, env(safe-area-inset-right)) + 74px)",
-                            "calc(max(14px, env(safe-area-inset-bottom)) + 86px)",
+                        aria-label={nearVehicle ? "Enter vehicle" : "Interact"}
+                        label={nearVehicle ? <IconSteerWheel /> : <IconInteract />}
+                        buttonWrapperStyle={makeRoundWrapper(
+                            50,
+                            "calc(max(14px, env(safe-area-inset-right)) + 4px)",
+                            "calc(max(14px, env(safe-area-inset-bottom)) + 80px)",
                             nearVehicle,
                         )}
-                        buttonCapStyle={makeBtnCap(56, nearVehicle)}
+                        buttonCapStyle={makeRoundCap(50, nearVehicle)}
                     />
                 </>
             ) : isFlight ? (
                 <>
                     <Joystick
                         id="right"
-                        joystickMaxRadius={50}
+                        floating
+                        joystickMaxRadius={44}
                         joystickWrapperStyle={{
                             ...NO_CALLOUT_STYLE,
                             position: "fixed",
-                            right: "max(10px, env(safe-area-inset-right))",
-                            bottom: "max(10px, env(safe-area-inset-bottom))",
-                            width: "156px",
-                            height: "156px",
+                            right: "max(12px, env(safe-area-inset-right))",
+                            bottom: "max(14px, env(safe-area-inset-bottom))",
+                            width: "136px",
+                            height: "136px",
                             zIndex: 130,
                         }}
                         joystickBaseStyle={JOY_BASE_STYLE}
@@ -431,117 +597,133 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
                     />
                     <VirtualButton
                         id="jump"
-                        label="Climb"
-                        buttonWrapperStyle={makeBtnWrapper(
-                            52,
-                            "calc(max(14px, env(safe-area-inset-right)) + 8px)",
-                            "calc(max(14px, env(safe-area-inset-bottom)) + 170px)",
+                        aria-label="Climb"
+                        label={<IconJump />}
+                        buttonWrapperStyle={makeRoundWrapper(
+                            48,
+                            "calc(max(14px, env(safe-area-inset-right)) + 4px)",
+                            "calc(max(14px, env(safe-area-inset-bottom)) + 152px)",
                             true,
                         )}
-                        buttonCapStyle={makeBtnCap(52, true)}
+                        buttonCapStyle={makeRoundCap(48, true)}
                     />
                     <VirtualButton
                         id="brake"
-                        label="Drop"
-                        buttonWrapperStyle={makeBtnWrapper(
-                            52,
-                            "calc(max(14px, env(safe-area-inset-right)) + 68px)",
-                            "calc(max(14px, env(safe-area-inset-bottom)) + 170px)",
+                        aria-label="Descend"
+                        label={<IconReverse />}
+                        buttonWrapperStyle={makeRoundWrapper(
+                            48,
+                            "calc(max(14px, env(safe-area-inset-right)) + 60px)",
+                            "calc(max(14px, env(safe-area-inset-bottom)) + 152px)",
                             false,
                         )}
-                        buttonCapStyle={makeBtnCap(52, false)}
+                        buttonCapStyle={makeRoundCap(48, false)}
                     />
                     <VirtualButton
                         id="interact"
-                        label="Exit"
-                        buttonWrapperStyle={makeBtnWrapper(
-                            48,
-                            "calc(max(14px, env(safe-area-inset-right)) + 128px)",
-                            "calc(max(14px, env(safe-area-inset-bottom)) + 172px)",
+                        aria-label="Exit aircraft"
+                        label={<IconExitVehicle />}
+                        buttonWrapperStyle={makeRoundWrapper(
+                            44,
+                            "calc(max(14px, env(safe-area-inset-right)) + 114px)",
+                            "calc(max(14px, env(safe-area-inset-bottom)) + 154px)",
                             false,
                         )}
-                        buttonCapStyle={makeBtnCap(48, false)}
+                        buttonCapStyle={makeRoundCap(44, false)}
                     />
                 </>
             ) : (
                 <>
-                    {/* Placed cleanly above the 156x156 left steering joystick so zero hit areas overlap */}
-                    <VirtualButton
-                        id="fire"
-                        label="Fire"
-                        onDragDelta={handleAimDrag}
-                        buttonWrapperStyle={{
-                            ...NO_CALLOUT_STYLE,
-                            position: "fixed",
-                            left: "calc(max(12px, env(safe-area-inset-left)) + 8px)",
-                            bottom: "calc(max(12px, env(safe-area-inset-bottom)) + 168px)",
-                            width: "56px",
-                            height: "56px",
-                            zIndex: 130,
-                            background: "rgba(245, 158, 11, 0.24)",
-                            border: "1.5px solid rgba(245, 158, 11, 0.9)",
-                            borderRadius: "50%",
-                            boxShadow: "0 2px 10px rgba(0, 0, 0, 0.4)",
-                        }}
-                        buttonCapStyle={makeBtnCap(56, true)}
-                    />
+                    {/* Compact drive-by aim/fire satellite above left steering stick when firearm armed */}
+                    {hasHandheld && activeSlot === "firearm" ? (
+                        <VirtualButton
+                            id="fire"
+                            aria-label="Fire weapon"
+                            label={<IconFireTarget />}
+                            onDragDelta={handleAimDrag}
+                            buttonWrapperStyle={{
+                                ...NO_CALLOUT_STYLE,
+                                position: "fixed",
+                                left: "calc(max(12px, env(safe-area-inset-left)) + 8px)",
+                                bottom: "calc(max(14px, env(safe-area-inset-bottom)) + 148px)",
+                                width: "48px",
+                                height: "48px",
+                                zIndex: 130,
+                                background: "rgba(245, 158, 11, 0.22)",
+                                border: "1.5px solid rgba(251, 191, 36, 0.82)",
+                                borderRadius: "50%",
+                                boxShadow: "0 2px 10px rgba(0, 0, 0, 0.30)",
+                            }}
+                            buttonCapStyle={makeRoundCap(48, true)}
+                        />
+                    ) : null}
+
+                    {/* Realistic automotive pedal cluster (total right footprint: 136px — zero center clutter) */}
                     <VirtualButton
                         id="forward"
-                        label="Gas"
-                        buttonWrapperStyle={makeBtnWrapper(
-                            68,
-                            "calc(max(14px, env(safe-area-inset-right)) + 4px)",
-                            "calc(max(14px, env(safe-area-inset-bottom)) + 8px)",
+                        aria-label="Accelerator"
+                        label={<IconGasPedal />}
+                        buttonWrapperStyle={makePedalWrapper(
+                            52,
+                            88,
+                            "calc(max(14px, env(safe-area-inset-right)) + 2px)",
+                            "calc(max(14px, env(safe-area-inset-bottom)) + 4px)",
                             true,
                         )}
-                        buttonCapStyle={makeBtnCap(68, true)}
-                    />
-                    <VirtualButton
-                        id="backward"
-                        label="Rev"
-                        buttonWrapperStyle={makeBtnWrapper(
-                            56,
-                            "calc(max(14px, env(safe-area-inset-right)) + 82px)",
-                            "calc(max(14px, env(safe-area-inset-bottom)) + 10px)",
-                            false,
-                        )}
-                        buttonCapStyle={makeBtnCap(56, false)}
+                        buttonCapStyle={makePedalCap(52, 88, true)}
                     />
                     <VirtualButton
                         id="brake"
-                        label="Brake"
-                        buttonWrapperStyle={makeBtnWrapper(
-                            54,
-                            "calc(max(14px, env(safe-area-inset-right)) + 146px)",
-                            "calc(max(14px, env(safe-area-inset-bottom)) + 12px)",
+                        aria-label="Brake"
+                        label={<IconBrakePedal />}
+                        buttonWrapperStyle={makePedalWrapper(
+                            60,
+                            50,
+                            "calc(max(14px, env(safe-area-inset-right)) + 64px)",
+                            "calc(max(14px, env(safe-area-inset-bottom)) + 4px)",
                             false,
                         )}
-                        buttonCapStyle={makeBtnCap(54, false)}
+                        buttonCapStyle={makePedalCap(60, 50, false)}
+                    />
+                    <VirtualButton
+                        id="backward"
+                        aria-label="Reverse"
+                        label={<IconReverse />}
+                        buttonWrapperStyle={makePedalWrapper(
+                            60,
+                            38,
+                            "calc(max(14px, env(safe-area-inset-right)) + 64px)",
+                            "calc(max(14px, env(safe-area-inset-bottom)) + 62px)",
+                            false,
+                        )}
+                        buttonCapStyle={makePedalCap(60, 38, false)}
                     />
                     <VirtualButton
                         id="run"
-                        label="Boost"
-                        buttonWrapperStyle={makeBtnWrapper(
-                            54,
-                            "calc(max(14px, env(safe-area-inset-right)) + 10px)",
-                            "calc(max(14px, env(safe-area-inset-bottom)) + 86px)",
+                        aria-label="Boost"
+                        label={<IconBoost />}
+                        buttonWrapperStyle={makeRoundWrapper(
+                            46,
+                            "calc(max(14px, env(safe-area-inset-right)) + 5px)",
+                            "calc(max(14px, env(safe-area-inset-bottom)) + 102px)",
                             false,
                         )}
-                        buttonCapStyle={makeBtnCap(54, false)}
+                        buttonCapStyle={makeRoundCap(46, false)}
                     />
                     <VirtualButton
                         id="interact"
-                        label="Exit"
-                        buttonWrapperStyle={makeBtnWrapper(
-                            50,
-                            "calc(max(14px, env(safe-area-inset-right)) + 76px)",
-                            "calc(max(14px, env(safe-area-inset-bottom)) + 86px)",
+                        aria-label="Exit vehicle"
+                        label={<IconExitVehicle />}
+                        buttonWrapperStyle={makeRoundWrapper(
+                            44,
+                            "calc(max(14px, env(safe-area-inset-right)) + 68px)",
+                            "calc(max(14px, env(safe-area-inset-bottom)) + 110px)",
                             false,
                         )}
-                        buttonCapStyle={makeBtnCap(50, false)}
+                        buttonCapStyle={makeRoundCap(44, false)}
                     />
                 </>
             )}
-        </>
+        </div>
     );
 }

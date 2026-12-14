@@ -1051,6 +1051,7 @@ export default function ToolgunStudio({
 
     return (
         <div
+            data-kolmo-hud="true"
             style={S_BACKDROP}
             onClick={(e) => {
                 if (e.target === e.currentTarget) {

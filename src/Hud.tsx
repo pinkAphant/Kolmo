@@ -224,9 +224,18 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
     }, [play?.afterCameraRef]);
 
     useEffect(() => {
-        const toggleHud = (): void => {
-            signals.hudDisplaySig.value = signals.hudDisplaySig.value === "none" ? "flex" : "none";
+        let userHidden = false;
+        const applyVisibility = (): void => {
+            const menuOpen =
+                typeof document !== "undefined" && document.documentElement.dataset.kolmoMenuOpen === "true";
+            signals.hudDisplaySig.value = userHidden || menuOpen ? "none" : "flex";
         };
+        applyVisibility();
+        const toggleHud = (): void => {
+            userHidden = !userHidden;
+            applyVisibility();
+        };
+        const onMenuState = (): void => applyVisibility();
         const onKey = (e: KeyboardEvent): void => {
             if (e.metaKey || e.ctrlKey || e.altKey) return;
             if (e.code === "KeyH" && !e.repeat && !typingTarget()) {
@@ -235,9 +244,11 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
         };
         window.addEventListener("keydown", onKey);
         window.addEventListener("kolmo:toggle-hud", toggleHud);
+        window.addEventListener("kolmo:menu-state", onMenuState);
         return () => {
             window.removeEventListener("keydown", onKey);
             window.removeEventListener("kolmo:toggle-hud", toggleHud);
+            window.removeEventListener("kolmo:menu-state", onMenuState);
         };
     }, [signals]);
 
@@ -275,7 +286,7 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
                 paddingLeft={12}
                 paddingRight={12}
                 paddingBottom={12}
-                paddingTop={hasSiteHeader ? (compactHud ? 88 : 56) : 12}
+                paddingTop={hasSiteHeader ? 54 : 12}
                 pointerEvents="none"
             >
             <Container
@@ -376,6 +387,7 @@ function DomSignalHud({ world, actorId }: { readonly world: World; readonly acto
         <>
             <div
                 ref={nodeRef}
+                data-kolmo-hud="true"
                 style={{
                     position: "fixed",
                     top: "calc(max(12px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px))",
@@ -394,6 +406,7 @@ function DomSignalHud({ world, actorId }: { readonly world: World; readonly acto
             />
             <div
                 ref={xhairRef}
+                data-kolmo-hud="true"
                 style={{
                     position: "fixed",
                     left: "50%",

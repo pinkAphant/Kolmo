@@ -95,3 +95,21 @@ test("mobile UX gate 4: geological boulder shaping produces oblate seated facets
     assert.equal(junkSrc.includes("function extractHullVertices"), false, "BreakableJunk must reuse shared extractConvexHullVertices");
     assert.match(junkSrc, /density:\s*defaultDensity/, "BreakableJunk must assign physical Rapier collider density by default");
 });
+
+test("mobile UX gate 5: Rust main menu enforces hard modal HUD separation, floating sprint-lock Joystick, SVG icons, and on-foot Sandbox agency", () => {
+    const mainSrc = fs.readFileSync(path.join(REPO_ROOT, "site/src/main.tsx"), "utf8");
+    const cssSrc = fs.readFileSync(path.join(REPO_ROOT, "site/src/launcher.css"), "utf8");
+    const touchSrc = fs.readFileSync(path.join(REPO_ROOT, "src/TouchControls.tsx"), "utf8");
+    const hudSrc = fs.readFileSync(path.join(REPO_ROOT, "src/Hud.tsx"), "utf8");
+    const radarSrc = fs.readFileSync(path.join(REPO_ROOT, "src/RadarView.tsx"), "utf8");
+    const roadSrc = fs.readFileSync(path.join(REPO_ROOT, "templates/road/src/App.tsx"), "utf8");
+
+    assert.match(mainSrc, /kolmo:menu-state/, "site/src/main.tsx must broadcast kolmo:menu-state");
+    assert.match(cssSrc, /data-menu-open="true"\]\s*\[data-kolmo-hud\]/, "launcher.css must hide [data-kolmo-hud] layers while menu is open");
+    assert.match(touchSrc, /kolmo:menu-state/, "TouchControls must unmount while main/pause menu is open");
+    assert.match(touchSrc, /sprintLockRatio/, "TouchControls left Joystick must enable PUBG upward sprintLockRatio");
+    assert.match(touchSrc, /<svg\b/, "TouchControls must render crisp vector SVG HUD icons");
+    assert.match(hudSrc, /kolmo:menu-state/, "UiKitHud must hide inside WebGL Canvas while main/pause menu is open");
+    assert.match(radarSrc, /kolmo:menu-state/, "Radar must hide while main/pause menu is open");
+    assert.equal(roadSrc.includes("defaultPiloted"), false, "Proving Ground must spawn on foot with full Sandbox agency instead of force-piloting a race car");
+});

@@ -98,6 +98,7 @@ const GP_DPAD_UP = 1 << 12;
 export interface PilotStick2D {
     readonly x: number;
     readonly y: number;
+    readonly locked?: boolean;
 }
 
 export interface PilotInputSources {
@@ -190,7 +191,7 @@ export function buildFootMovementInput(
     out.backward = Boolean(keys.backward);
     out.leftward = Boolean(keys.leftward);
     out.rightward = Boolean(keys.rightward);
-    out.run = Boolean(keys.run || buttons?.run || (gpDown & (GP_LS | GP_EAST)) !== 0);
+    out.run = Boolean(keys.run || buttons?.run || joyL?.locked || (gpDown & (GP_LS | GP_EAST)) !== 0);
     out.jump = Boolean(keys.jump || buttons?.jump || (gpDown & GP_SOUTH) !== 0);
     if (!out.joystick) out.joystick = { x: 0, y: 0 };
     out.joystick.x = clampUnit((joyL?.x ?? 0) + (gp?.leftStick.x ?? 0));

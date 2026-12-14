@@ -8,7 +8,9 @@ export interface KolmoModeHeaderProps {
 }
 
 /**
- * Unified, zero-blur top navigation shell shared across all live Kolmo experiences.
+ * Gameplay menu trigger & desktop world switcher.
+ * On phones (`< 768px`), collapses to a single compact top-left menu pill (`☰ KOLMO`)
+ * so the top-center and top-right remain 100% clear for gameplay sightlines and touch icons.
  */
 export function KolmoModeHeader({
   activeView,
@@ -34,35 +36,39 @@ export function KolmoModeHeader({
           aria-label="Open Kolmo Menu"
           className="kolmo-pill-brand"
         >
-          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <svg width="15" height="15" viewBox="0 0 20 20" fill="none" aria-hidden="true">
             <path
-              d="M4 5h4v5.5L13.5 5H19l-6.4 6.7L19.5 19h-5.3l-4.7-5.3L8 15.2V19H4V5Z"
-              fill="currentColor"
+              d="M3 5.25h14M3 10h10M3 14.75h14"
+              stroke="currentColor"
+              strokeWidth="1.9"
+              strokeLinecap="round"
             />
           </svg>
-          <span>KOLMO</span>
+          <span>Kolmo</span>
         </button>
 
-        <span aria-hidden="true" className="kolmo-pill-sep" />
+        <span aria-hidden="true" className="kolmo-pill-sep kolmo-header-tabs-desktop" />
 
-        {SITE_MODES.map((m) => {
-          const active = activeView === m.id;
-          return (
-            <button
-              key={m.id}
-              type="button"
-              tabIndex={-1}
-              aria-current={active ? "page" : undefined}
-              onClick={(e) => {
-                e.currentTarget.blur();
-                if (!active) onSelectView(m.id);
-              }}
-              className="kolmo-pill-tab"
-            >
-              {m.shortLabel}
-            </button>
-          );
-        })}
+        <div className="kolmo-header-tabs-desktop">
+          {SITE_MODES.map((m) => {
+            const active = activeView === m.id;
+            return (
+              <button
+                key={m.id}
+                type="button"
+                tabIndex={-1}
+                aria-current={active ? "page" : undefined}
+                onClick={(e) => {
+                  e.currentTarget.blur();
+                  if (!active) onSelectView(m.id);
+                }}
+                className="kolmo-pill-tab"
+              >
+                {m.shortLabel}
+              </button>
+            );
+          })}
+        </div>
       </nav>
     </div>
   );

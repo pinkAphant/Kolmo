@@ -81,6 +81,7 @@ export default function FpsArena() {
         </group>
       </Game>
       <aside
+        data-kolmo-hud="true"
         style={{
           position: "absolute",
           top: "calc(max(12px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px))",
@@ -102,6 +103,7 @@ export default function FpsArena() {
         </div>
       </aside>
       <span
+        data-kolmo-hud="true"
         aria-hidden
         style={{
           position: "absolute",
@@ -118,6 +120,7 @@ export default function FpsArena() {
       />
       {won && (
         <button
+          data-kolmo-hud="true"
           autoFocus
           type="button"
           style={{

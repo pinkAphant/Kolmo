@@ -676,11 +676,11 @@ export default function App() {
       </Game>
 
       <div
+        data-kolmo-hud="true"
         style={{
           position: "fixed",
-          top: "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px))",
-          left: "50%",
-          transform: "translateX(-50%)",
+          top: "calc(max(10px, env(safe-area-inset-top)) + 48px)",
+          right: "max(10px, env(safe-area-inset-right))",
           maxWidth: "calc(100vw - 24px)",
           zIndex: 110,
           display: "flex",

@@ -336,32 +336,36 @@ function PerspectiveAndViewModelRig({
         prevAzimuth: 0,
     });
 
-    const attachCamRef = useCallback(
-        (handle: EcctrlCameraControlsHandle | null) => {
-            camRef.current = handle;
-            if (handle && prevPerspRef.current === null) {
-                applyPerspectiveDolly(handle, session.perspective);
-            }
-        },
-        [camRef, session.perspective],
-    );
-
-    useEffect(() => {
-        if (prevPerspRef.current === session.perspective) return;
-        prevPerspRef.current = session.perspective;
-        applyPerspectiveDolly(camRef.current, session.perspective);
-        const rawCam = camRef.current as unknown as {
+    const syncCameraPerspective = useCallback((handle: EcctrlCameraControlsHandle | null, perspective: KolmoPerspectiveMode) => {
+        applyPerspectiveDolly(handle, perspective);
+        const rawCam = handle as unknown as {
             touches?: { one: number; two: number; three: number };
         } | null;
         if (rawCam?.touches) {
             rawCam.touches.one = CameraControlsImpl.ACTION.TOUCH_ROTATE;
             rawCam.touches.two =
-                session.perspective === "fps"
+                perspective === "fps"
                     ? CameraControlsImpl.ACTION.NONE
                     : CameraControlsImpl.ACTION.TOUCH_DOLLY;
             rawCam.touches.three = CameraControlsImpl.ACTION.NONE;
         }
-    }, [session.perspective, camRef]);
+    }, []);
+
+    const attachCamRef = useCallback(
+        (handle: EcctrlCameraControlsHandle | null) => {
+            camRef.current = handle;
+            if (handle) {
+                syncCameraPerspective(handle, session.perspective);
+            }
+        },
+        [camRef, session.perspective, syncCameraPerspective],
+    );
+
+    useEffect(() => {
+        if (prevPerspRef.current === session.perspective) return;
+        prevPerspRef.current = session.perspective;
+        syncCameraPerspective(camRef.current, session.perspective);
+    }, [session.perspective, camRef, syncCameraPerspective]);
 
     useEffect(() => {
         const canvas = gl.domElement;

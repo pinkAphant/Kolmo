@@ -25,6 +25,9 @@ export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }
     const [collapsed, setCollapsed] = useState<boolean>(() => defaultCollapsed ?? detectCompactMobileScreen());
     const [compact, setCompact] = useState<boolean>(detectCompactMobileScreen);
     const [hudHidden, setHudHidden] = useState<boolean>(false);
+    const [menuOpen, setMenuOpen] = useState<boolean>(() =>
+        typeof document !== "undefined" ? document.documentElement.dataset.kolmoMenuOpen === "true" : false,
+    );
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const labelRef = useRef<HTMLDivElement | null>(null);
     const radar = useMemo(() => new KolmoRadar(spec), []);
@@ -34,11 +37,16 @@ export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }
         if (typeof window === "undefined") return;
         const onResize = (): void => setCompact(detectCompactMobileScreen());
         const onToggleHud = (): void => setHudHidden((h) => !h);
+        const onMenuState = (): void =>
+            setMenuOpen(document.documentElement.dataset.kolmoMenuOpen === "true");
+        onMenuState();
         window.addEventListener("resize", onResize);
         window.addEventListener("kolmo:toggle-hud", onToggleHud);
+        window.addEventListener("kolmo:menu-state", onMenuState);
         return () => {
             window.removeEventListener("resize", onResize);
             window.removeEventListener("kolmo:toggle-hud", onToggleHud);
+            window.removeEventListener("kolmo:menu-state", onMenuState);
         };
     }, []);
 
@@ -166,15 +174,16 @@ export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }
         return () => window.cancelAnimationFrame(frame);
     }, [radar, activeSize, world, collapsed]);
 
-    if (hudHidden) return null;
+    if (hudHidden || menuOpen) return null;
 
     return (
         <div
+            data-kolmo-hud="true"
             style={{
                 position: "fixed",
                 right: compact ? "auto" : "max(12px, env(safe-area-inset-right))",
                 left: compact ? "max(12px, env(safe-area-inset-left))" : "auto",
-                top: compact ? "calc(max(12px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px) + 84px)" : "auto",
+                top: compact ? "calc(max(12px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px) + 46px)" : "auto",
                 bottom: compact ? "auto" : "max(12px, env(safe-area-inset-bottom))",
                 zIndex: 125,
                 display: "flex",

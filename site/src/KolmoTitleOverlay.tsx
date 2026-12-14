@@ -10,9 +10,9 @@ export interface KolmoTitleOverlayProps {
 }
 
 /**
- * Asymmetric left-third Title & Mode Launcher overlay positioned over calm negative space
- * above the live 3D showcase. Uses a crisp dark gradient scrim (zero backdrop-blur)
- * so WebGL frames stay crisp and responsive.
+ * Rust-style asymmetric left-rail main menu over the live 3D diorama.
+ * Fits `100dvh` with zero vertical scroll across portrait phones, tablets, and desktop,
+ * while keeping the live 3D scene completely free of gameplay HUD overlays underneath.
  */
 export function KolmoTitleOverlay({
   open,
@@ -52,12 +52,12 @@ export function KolmoTitleOverlay({
     <div
       role="dialog"
       aria-modal="true"
-      aria-label="Kolmo Launcher"
+      aria-label="Kolmo Main Menu"
       className="kolmo-launcher-scrim"
     >
       <div className="kolmo-launcher-topbar">
         <span className="kolmo-launcher-kicker">
-          3D Physics Engine · Vehicles · C12 Architecture · Worlds
+          Physics Sandbox · KHR Vehicles · C12 Worlds
         </span>
         {isPauseMenu && (
           <button
@@ -65,7 +65,7 @@ export function KolmoTitleOverlay({
             onClick={() => onStart(activeView)}
             className="kolmo-resume-btn"
           >
-            Resume [Esc]
+            Resume
           </button>
         )}
       </div>
@@ -76,7 +76,7 @@ export function KolmoTitleOverlay({
             viewBox="0 0 360 72"
             className="kolmo-launcher-logo"
             role="img"
-            aria-label="KOLMO"
+            aria-label="Kolmo"
           >
             <polygon
               points="4,10 48,10 60,36 48,62 4,62 16,36"
@@ -106,8 +106,8 @@ export function KolmoTitleOverlay({
 
         <div
           role="radiogroup"
-          aria-label="Choose experience"
-          className="kolmo-mode-grid"
+          aria-label="Select world"
+          className="kolmo-mode-rail"
         >
           {SITE_MODES.map((m) => {
             const selected = activeView === m.id;
@@ -118,15 +118,11 @@ export function KolmoTitleOverlay({
                 role="radio"
                 aria-checked={selected}
                 onClick={() => onSelectView(m.id)}
-                className="kolmo-mode-card"
+                onDoubleClick={() => onStart(m.id)}
+                className="kolmo-rail-item"
               >
-                <span className="kolmo-mode-card-title">
-                  <span>{m.label}</span>
-                  {selected && (
-                    <span className="kolmo-mode-selected-tag">Active</span>
-                  )}
-                </span>
-                <span className="kolmo-mode-card-desc">{m.tagline}</span>
+                <span className="kolmo-rail-label">{m.label}</span>
+                <span className="kolmo-rail-badge">{m.badge}</span>
               </button>
             );
           })}
@@ -142,15 +138,15 @@ export function KolmoTitleOverlay({
             }}
             className="kolmo-primary-cta"
           >
-            {isPauseMenu ? `Continue · ${activeMeta.label}` : activeMeta.primaryCta}
+            {isPauseMenu ? `Continue · ${activeMeta.shortLabel}` : activeMeta.primaryCta}
           </button>
 
           <a href="./wheel-lab.html" className="kolmo-secondary-cta">
-            Open Wheel Lab
+            Wheel Lab
           </a>
         </div>
 
-        <div className="kolmo-cli-strip">
+        <div className="kolmo-cli-strip kolmo-desktop-only">
           <code>{activeMeta.cliCmd}</code>
           <button
             type="button"
@@ -166,7 +162,7 @@ export function KolmoTitleOverlay({
       </div>
 
       <div className="kolmo-launcher-footer">
-        <span>{activeMeta.controlsHint}</span>
+        <span className="kolmo-desktop-only">{activeMeta.controlsHint}</span>
         <span className="kolmo-footer-links">
           <a href="https://github.com/pinkAphant/Kolmo" target="_blank" rel="noreferrer">
             GitHub ↗
