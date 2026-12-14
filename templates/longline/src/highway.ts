@@ -30,10 +30,10 @@ const CONTROL_STEP_Z = 72;
 const STOP_PERIOD_SECTORS = 3; // 864 m between roadside fuel/salvage stops
 
 const SWAP_VEHICLES = [
-  { id: "sedan-4d", label: "4-Door Sedan", gene: 3 * GENE_WORD + 0x3e91a4c2, tuneByte: 0x42 },
-  { id: "ext-pickup", label: "Crew Cab Pickup", gene: 2 * GENE_WORD + 0xbfa4d5ac, tuneByte: 0x55 },
-  { id: "suv-4d", label: "Trail 4-Door SUV", gene: 5 * GENE_WORD + 0x7c2d8f11, tuneByte: 0x8a },
-  { id: "minivan-van", label: "Service Minivan", gene: 4 * GENE_WORD + 0x5281c404, tuneByte: 0x24 },
+  { id: "sedan-4d", label: "4-Door Sedan", gene: 3 * GENE_WORD + 0x3e91a4c2 },
+  { id: "ext-pickup", label: "Crew Cab Pickup", gene: 2 * GENE_WORD + 0xbfa4d5ac },
+  { id: "suv-4d", label: "Trail 4-Door SUV", gene: 5 * GENE_WORD + 0x7c2d8f11 },
+  { id: "minivan-van", label: "Service Minivan", gene: 4 * GENE_WORD + 0x5281c404 },
 ] as const;
 
 export interface HighwayStopSpec {
@@ -44,7 +44,6 @@ export interface HighwayStopSpec {
     readonly id: string;
     readonly label: string;
     readonly gene: number;
-    readonly tuneByte: number;
     readonly lowestTireY: number;
     readonly pose: SurfaceSpawnPose;
   };
@@ -235,7 +234,6 @@ export function buildActiveHighwayWindow(
         id: `swap-${cz}-${swapSpec.id}`,
         label: swapSpec.label,
         gene: swapSpec.gene,
-        tuneByte: swapSpec.tuneByte,
         lowestTireY: swapTireLowestY,
         pose: swapPose,
       },

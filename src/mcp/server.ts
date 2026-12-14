@@ -329,8 +329,6 @@ export function createKolmoMcpServer(): McpServer {
             const fallback = state ?? {
                 connected: false,
                 mode: "offline",
-                generation: localState.generation,
-                activeTuneByte: localState.tuneByte,
             };
             return {
                 content: [{ type: "text", text: JSON.stringify(fallback) }],

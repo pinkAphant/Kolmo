@@ -2,6 +2,7 @@ import { createQuery, createWorld, relation, trait, type Entity, type World } fr
 import type * as THREE from "three";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
+import type { KhrAssetBundle } from "@khr3/core";
 import type { KhrAssemblyHandle } from "@khr3/core/react";
 import type { KhrVehicleJointsHandle } from "@khr3/core/ecctrl";
 
@@ -55,6 +56,7 @@ export interface ActorTraitData {
 export interface VehicleTraitData {
     id: string;
     label: string;
+    bundle?: KhrAssetBundle;
     handle: EcctrlVehicleHandle | null;
     jointsHandle: KhrVehicleJointsHandle | null;
     seatOffset: readonly [number, number, number];
@@ -70,6 +72,7 @@ export interface VehicleTraitData {
 
 export interface AssemblyTraitData {
     id: string;
+    bundle?: KhrAssetBundle;
     rootBodyName: string;
     handle: KhrAssemblyHandle | null;
     fixed: boolean;

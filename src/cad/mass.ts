@@ -699,9 +699,36 @@ export function compositeMassProperties(
 export function computePrincipalInertiaDiagonal(
   massKg: number,
   extents: [number, number, number],
-  _shape: 'box' | 'cylinder' | 'capsule' = 'box',
+  shape: 'box' | 'cylinder' | 'capsule' = 'box',
 ): [number, number, number] {
   const [sx, sy, sz] = extents;
+  if (shape === 'cylinder') {
+    const r = Math.max(1e-4, Math.min(sx, sz) * 0.5);
+    const h = Math.max(0, sy);
+    const iy = 0.5 * massKg * r * r;
+    const ixz = (massKg / 12) * (3 * r * r + h * h);
+    return [
+      Number(Math.max(1e-6, ixz).toFixed(6)),
+      Number(Math.max(1e-6, iy).toFixed(6)),
+      Number(Math.max(1e-6, ixz).toFixed(6)),
+    ];
+  }
+  if (shape === 'capsule') {
+    const r = Math.max(1e-4, Math.min(sx, sz) * 0.5);
+    const h = Math.max(0, sy - 2 * r);
+    const cylVol = Math.PI * r * r * h;
+    const sphVol = (4 / 3) * Math.PI * r * r * r;
+    const totalVol = Math.max(1e-12, cylVol + sphVol);
+    const fc = cylVol / totalVol;
+    const fh = sphVol / totalVol;
+    const iy = massKg * (0.5 * fc * r * r + 0.4 * fh * r * r);
+    const ixz = massKg * (fc * ((h * h) / 12 + 0.25 * r * r) + fh * (0.4 * r * r + 0.25 * h * h + 0.375 * h * r));
+    return [
+      Number(Math.max(1e-6, ixz).toFixed(6)),
+      Number(Math.max(1e-6, iy).toFixed(6)),
+      Number(Math.max(1e-6, ixz).toFixed(6)),
+    ];
+  }
   const k = massKg / 12;
   return [
     Number(Math.max(1e-6, k * (sy * sy + sz * sz)).toFixed(6)),

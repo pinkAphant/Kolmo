@@ -56,6 +56,9 @@ export interface PlayContextValue {
     /** Allows `[Tab]` `<ToolgunStudio>` Asset Gate to swap the live `<Actor>` `.glb` bundle on the fly. */
     readonly actorOverrideBundle: KhrAssetBundle | null;
     readonly setActorOverrideBundle: (bundle: KhrAssetBundle | null) => void;
+    /** Live in-scene Toolgun wheel/chassis bundle overrides keyed by `<Vehicle id>` / `<Prop id>`. */
+    readonly bundleOverrides?: Readonly<Record<string, KhrAssetBundle>>;
+    readonly setBundleOverride?: (id: string, bundle: KhrAssetBundle) => void;
     /** Mounts `<ToolgunStudio>` in `Game.tsx`'s `react-dom` tree outside R3F's `<Canvas>` reconciler. */
     readonly setToolgunStudioProps: (props: ToolgunStudioProps | null) => void;
     readonly getViewModelSocket: (id: BodySocketId) => THREE.Group | null;

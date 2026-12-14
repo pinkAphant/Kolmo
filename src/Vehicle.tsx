@@ -584,8 +584,8 @@ function computeChassisMassProps(bodies: readonly KhrBodySpec[]): ChassisMassSum
     };
 }
 
-function buildChassisColliders(bodies: readonly KhrBodySpec[]): Array<{ key: string; spec: KhrColliderSpec; massKg: number }> {
-    const out: Array<{ key: string; spec: KhrColliderSpec; massKg: number }> = [];
+function buildChassisColliders(bodies: readonly KhrBodySpec[]): Array<{ key: string; spec: KhrColliderSpec; density: number }> {
+    const out: Array<{ key: string; spec: KhrColliderSpec; density: number }> = [];
     const one = new THREE.Vector3(1, 1, 1);
     const pos = new THREE.Vector3();
     const quat = new THREE.Quaternion();
@@ -594,7 +594,6 @@ function buildChassisColliders(bodies: readonly KhrBodySpec[]): Array<{ key: str
     for (const b of bodies) {
         if (b.joint !== null || (b.isKinematic && b.hasExplicitMotion)) continue;
         const bodyMat = bodyPoseMatrix(b);
-        const perColMass = !b.isKinematic && b.mass > 0 ? b.mass / Math.max(1, b.colliders.length) : 0;
         for (let idx = 0; idx < b.colliders.length; idx++) {
             const c = b.colliders[idx]!;
             const colMat = new THREE.Matrix4().compose(
@@ -604,9 +603,13 @@ function buildChassisColliders(bodies: readonly KhrBodySpec[]): Array<{ key: str
             );
             bodyMat.clone().multiply(colMat).decompose(pos, quat, scl);
             quat.normalize();
+            const isFloorPan =
+                (c.shape.type === "convexHull" || c.shape.type === "trimesh") &&
+                (c.shape.meshNodeName === "chassis_pan" || c.shape.meshNodeName === "chassis");
+            const density = b.isKinematic ? 0 : isFloorPan ? 2400 : 200;
             out.push({
                 key: `${b.nodeName}:${idx}`,
-                massKg: perColMass,
+                density,
                 spec: {
                     ...c,
                     localPosition: [pos.x, pos.y, pos.z],
@@ -621,12 +624,12 @@ function buildChassisColliders(bodies: readonly KhrBodySpec[]): Array<{ key: str
     return out;
 }
 
-function renderStockRapierCollider(key: string, c: KhrColliderSpec, massKg: number): React.JSX.Element {
+function renderStockRapierCollider(key: string, c: KhrColliderSpec, density: number): React.JSX.Element {
     const cg = c.collisionGroups;
     const common = {
         position: c.localPosition,
         quaternion: c.localQuaternion,
-        ...(massKg > 0 ? { mass: massKg } : { density: 0 }),
+        ...(density > 0 ? { density } : {}),
         ...(c.friction !== undefined ? { friction: c.friction } : {}),
         ...(c.restitution !== undefined ? { restitution: c.restitution } : {}),
         ...(c.frictionCombine !== undefined ? { frictionCombineRule: COMBINE_RULES[c.frictionCombine] } : {}),
@@ -694,12 +697,14 @@ function RotorVisualSlot({
     quaternion,
     scene,
     origin,
+    userData,
 }: {
     readonly object: THREE.Object3D;
     readonly center: readonly [number, number, number];
     readonly quaternion?: readonly [number, number, number, number];
     readonly scene: THREE.Object3D;
     readonly origin?: SubtreeOrigin;
+    readonly userData?: Record<string, unknown>;
 }): React.JSX.Element {
     const slotRef = useRef<THREE.Group | null>(null);
     useLayoutEffect(() => {
@@ -733,7 +738,7 @@ function RotorVisualSlot({
             restoreSubtreeOrigin(object, snap);
         };
     }, [object, center, quaternion, scene, origin]);
-    return <group ref={slotRef} />;
+    return <group ref={slotRef} userData={userData} />;
 }
 
 function StockEcctrlVehicle({
@@ -854,6 +859,13 @@ function StockEcctrlVehicle({
     const effGravScale = gravityScale ?? chassis.gravityFactor;
     const wheelEnable = enable && !staticZeroG;
 
+    useEffect(() => {
+        const body = innerRef.current?.body;
+        if (body && isLiveRapierBody(world, body)) {
+            body.wakeUp();
+        }
+    }, [bundle, world]);
+
     return (
         <>
             <EcctrlVehicle
@@ -873,7 +885,7 @@ function StockEcctrlVehicle({
             >
                 <BundleSceneHost bundle={bundle} owner="EcctrlVehicle" />
                 {children}
-                {collidersList.map(({ key, spec, massKg }) => renderStockRapierCollider(key, spec, massKg))}
+                {collidersList.map(({ key, spec, density }) => renderStockRapierCollider(key, spec, density))}
                 {solvedWheels.map(({ tag, cornerMassKg, springK, dampingC, mountPos }) => {
                     const wheelVol = Math.max(Math.PI * tag.radius * tag.radius * tag.width, 1e-6);
                     const wheelModelDensity = tag.wheelDensity ?? (UNSPRUNG_CORNER_RATIO * cornerMassKg) / wheelVol;
@@ -906,6 +918,7 @@ function StockEcctrlVehicle({
                             quaternion={tag.quaternion}
                             scene={bundle.scene}
                             origin={rotorOrigins.get(tag.object)}
+                            userData={{ kolmoVehicleId: ecctrlRest.name, kolmoWheelNodeName: tag.nodeName }}
                         />
                     );
                     if (!wheelEnable) {
@@ -987,15 +1000,6 @@ function StockEcctrlVehicle({
                 angularVelocity={effAngVel}
                 gravityScale={effGravScale}
                 userData={ecctrlRest.userData}
-                partRigidBodyProps={{
-                    ...(ecctrlRest.ccd !== undefined ? { ccd: ecctrlRest.ccd } : {}),
-                    ...(ecctrlRest.softCcdPrediction !== undefined ? { softCcdPrediction: ecctrlRest.softCcdPrediction } : {}),
-                    ...(ecctrlRest.canSleep !== undefined ? { canSleep: ecctrlRest.canSleep } : {}),
-                    ...(ecctrlRest.dominanceGroup !== undefined ? { dominanceGroup: ecctrlRest.dominanceGroup } : {}),
-                    ...(ecctrlRest.linearDamping !== undefined ? { linearDamping: ecctrlRest.linearDamping } : {}),
-                    ...(ecctrlRest.angularDamping !== undefined ? { angularDamping: ecctrlRest.angularDamping } : {}),
-                    ...(ecctrlRest.additionalSolverIterations !== undefined ? { additionalSolverIterations: ecctrlRest.additionalSolverIterations } : {}),
-                }}
                 jointsRef={assignJointsRef}
             />
         </>
@@ -1191,8 +1195,9 @@ function MountedVehicle({
     );
 
     return (
-        <group onClick={handleDoorClick}>
+        <group name={`KolmoEntity_vehicle_${id}`} userData={{ kolmoEntityKind: "vehicle", kolmoEntityId: id }} onClick={handleDoorClick}>
             <StockEcctrlVehicle
+                name={id}
                 bundle={bundle}
                 vehicleRef={handleVehicleRef}
                 jointsRef={handleJointsRef}
@@ -1238,9 +1243,11 @@ export function Vehicle(props: VehicleProps): React.JSX.Element {
         return <StockEcctrlVehicle {...rest} bundle={bundle} />;
     }
     const id = props.id ?? "vehicle";
-    if (props.bundle) {
-        const { bundle, src: _src, id: _id, ...rest } = props;
-        return <ClonedBundleVehicle {...rest} id={id} raw={bundle} />;
+    const override = play.bundleOverrides?.[id];
+    const effectiveBundle = override !== undefined ? override : props.bundle;
+    if (effectiveBundle) {
+        const { bundle: _b, src: _src, id: _id, ...rest } = props;
+        return <ClonedBundleVehicle {...rest} id={id} raw={effectiveBundle} />;
     }
     if (!props.src) {
         throw new Error(`Kolmo <Vehicle id="${id}"> requires either "src" or "bundle".`);

@@ -120,6 +120,7 @@ export function useVehicleEntity({
             VehicleTrait({
                 id,
                 label,
+                bundle,
                 handle: vehicleRef.current,
                 jointsHandle: jointsRef.current,
                 seatOffset: sockets.seatOffset,
@@ -156,6 +157,7 @@ export function useVehicleEntity({
         const data = ent.get(VehicleTrait);
         if (!data) return;
         data.label = label;
+        data.bundle = bundle;
         data.seatOffset = sockets.seatOffset;
         data.exitOffset = sockets.exitOffset;
         data.isFlight = sockets.isFlight;
@@ -165,7 +167,7 @@ export function useVehicleEntity({
         data.defaultPiloted = defaultPiloted;
         if (vehicleRef.current) data.handle = vehicleRef.current;
         if (jointsRef.current) data.jointsHandle = jointsRef.current;
-    }, [label, sockets, vehicleRef, jointsRef, lights, headlightsOn, defaultPiloted, enterRadius]);
+    }, [label, bundle, sockets, vehicleRef, jointsRef, lights, headlightsOn, defaultPiloted, enterRadius]);
 
     const attachRef = useCallback((handle: EcctrlVehicleHandle | null) => {
         const ent = entRef.current;
@@ -223,6 +225,7 @@ export interface UseAssemblyEntityOptions {
 
 export function useAssemblyEntity({
     id,
+    bundle,
     rootBodyName,
     assemblyRef,
     fixed = false,
@@ -235,6 +238,7 @@ export function useAssemblyEntity({
         const ent = world.spawn(
             AssemblyTrait({
                 id,
+                bundle,
                 rootBodyName,
                 handle: assemblyRef.current,
                 fixed,
@@ -255,6 +259,7 @@ export function useAssemblyEntity({
         if (!ent || !ent.isAlive()) return;
         const data = ent.get(AssemblyTrait);
         if (data) {
+            data.bundle = bundle;
             data.rootBodyName = rootBodyName;
             data.fixed = fixed;
             if (assemblyRef.current) data.handle = assemblyRef.current;
@@ -265,7 +270,7 @@ export function useAssemblyEntity({
                 ent.set(TransformTrait, { ...cur, x: position[0], y: position[1], z: position[2] });
             }
         }
-    }, [rootBodyName, assemblyRef, fixed, position[0], position[1], position[2]]);
+    }, [bundle, rootBodyName, assemblyRef, fixed, position[0], position[1], position[2]]);
 
     const attachRef = useCallback((handle: KhrAssemblyHandle | null) => {
         const ent = entRef.current;

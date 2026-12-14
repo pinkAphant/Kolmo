@@ -4,6 +4,7 @@ import { KhrAssembly, useKhrGlb, type KhrAssemblyHandle } from "@khr3/core/react
 import { useAssemblyEntity } from "./ecs/index.ts";
 import { preserveNearestTextures } from "./textures.ts";
 import { KolmoAssetBoundary, useClonedKhrBundle, usePlay, usePlayBuoyancy } from "./playContext.ts";
+import { Vehicle } from "./Vehicle.tsx";
 
 export interface PropProps {
     readonly src?: string;
@@ -55,15 +56,18 @@ function MountedProp({
         [asmEnt],
     );
 
+    const propId = id ?? rootBodyName;
     return (
-        <KhrAssembly
-            ref={handleAssemblyRef}
-            bundle={bundle}
-            position={position}
-            {...(rotation ? { rotation } : {})}
-            {...(quaternion ? { quaternion } : {})}
-            fixedRoot={fixed}
-        />
+        <group name={`KolmoEntity_prop_${propId}`} userData={{ kolmoEntityKind: "prop", kolmoEntityId: propId }}>
+            <KhrAssembly
+                ref={handleAssemblyRef}
+                bundle={bundle}
+                position={position}
+                {...(rotation ? { rotation } : {})}
+                {...(quaternion ? { quaternion } : {})}
+                fixedRoot={fixed}
+            />
+        </group>
     );
 }
 
@@ -79,10 +83,26 @@ function LoadedProp({ src, id, ...rest }: Omit<PropProps, "bundle"> & { readonly
 }
 
 export function Prop(props: PropProps): React.JSX.Element {
-    usePlay();
-    if (props.bundle) {
-        const { bundle, src: _src, ...rest } = props;
-        return <ClonedBundleProp {...rest} raw={bundle} />;
+    const play = usePlay();
+    const overrideKey = props.id ?? props.src;
+    const override = overrideKey ? play.bundleOverrides?.[overrideKey] : undefined;
+    const effectiveBundle = override !== undefined ? override : props.bundle;
+    if (effectiveBundle) {
+        const { bundle: _b, src: _src, fixed, ...rest } = props;
+        if (effectiveBundle.wheels.length > 0 || effectiveBundle.propellers.length > 0) {
+            return (
+                <Vehicle
+                    id={overrideKey ?? "prop-vehicle"}
+                    label={overrideKey ?? "Wheeled Prop"}
+                    bundle={effectiveBundle}
+                    position={props.position}
+                    rotation={props.rotation}
+                    quaternion={props.quaternion}
+                    buoyant={props.buoyant}
+                />
+            );
+        }
+        return <ClonedBundleProp {...rest} fixed={fixed} raw={effectiveBundle} />;
     }
     if (!props.src) {
         throw new Error(`Kolmo <Prop id="${props.id ?? ""}"> requires either "src" or "bundle".`);

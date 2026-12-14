@@ -8,6 +8,7 @@ import { PhysicsWorld } from "@khr3/core/react";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import { Vehicle } from "../src/Vehicle.tsx";
 import { compileKolmogorovCarBundle } from "../src/cars/index.ts";
+import { computeBundleLowestTireY } from "../src/world.ts";
 
 const DT = 1 / 120;
 const TICKS = 360;
@@ -143,6 +144,7 @@ function sampleRapierHeightfield(
 
 async function runLiveReplay(label: string): Promise<readonly FrameTrace[]> {
     const bundle = compileKolmogorovCarBundle(GENE);
+    const lowestTireY = computeBundleLowestTireY(bundle);
     const heights = sampleRapierHeightfield((_x, z) => terrainHeight(z), -10, -10, 20, 70, 140, 4);
     const vehicleRef = createRef<EcctrlVehicleHandle>();
     const terrainRef = createRef<RapierRigidBody>();
@@ -167,7 +169,7 @@ async function runLiveReplay(label: string): Promise<readonly FrameTrace[]> {
                 key: "vehicle",
                 bundle,
                 vehicleRef,
-                position: [0, 0.53, 0],
+                position: [0, -lowestTireY + 0.03, 0],
                 linearVelocity: [0, 0, 10],
                 canSleep: false,
             }),

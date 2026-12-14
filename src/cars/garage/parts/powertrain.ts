@@ -1,28 +1,45 @@
 import * as THREE from 'three';
 import {
-  boxPart,
   createCadMaterial,
-  finalizeGeometry,
   revolvePart,
   type Vec3,
 } from '../carSurface.ts';
 import {
-  buildCrownWheelMeta,
+  buildWheelMeta,
   type EcctrlPropellerMeta,
   type EcctrlWheelMeta,
 } from '../vehicleSpecs.ts';
-import { buildWheelPuckGroup } from '../../../cad/index.ts';
+import {
+  buildWheelPuckGroup,
+  makeChamferBox,
+  makeRing,
+  makeSweptTube,
+  makeTaperedStrut,
+} from '../../../cad/index.ts';
 import { r3, type VehicleBuildContext } from './buildContext.ts';
 
-/** Builds underhood radiator + engine (breakaway fixed joints) and underbody exhaust pipe(s). */
+function makeMesh(
+  name: string,
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  pos?: Vec3,
+): THREE.Mesh {
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.name = name;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  if (pos) mesh.position.set(pos[0], pos[1], pos[2]);
+  return mesh;
+}
+
+/** Builds underhood radiator + engine (part of the rigid chassis) and swept underbody exhaust pipe(s). */
 export function buildEngineAndExhaust(ctx: VehicleBuildContext): void {
   const {
-    spec, loadout, grid, mats, flatShading, chassisGroup, joints,
+    spec, loadout, grid, mats, flatShading, chassisGroup,
     floorT, wallT, fasciaDepth, grilleHalfW, registerPart, makeSocket,
   } = ctx;
   const { halfW, floorY, beltY, yNoseBelt, zFront, zCowl, zRear, xWellIn } = grid;
 
-  // Underhood radiator + engine
   const bayFloorY = floorY + floorT + 0.02;
   const hoodClearY = Math.max(bayFloorY + 0.16, Math.min(beltY, yNoseBelt) - wallT * 2);
   const radZ = zFront - fasciaDepth - 0.065;
@@ -31,28 +48,33 @@ export function buildEngineAndExhaust(ctx: VehicleBuildContext): void {
   const radY = bayFloorY + radH * 0.5;
   const radPos: Vec3 = [0, radY, radZ];
   chassisGroup.add(makeSocket('Socket_Radiator', radPos));
+
   const radGroup = new THREE.Group();
   radGroup.name = 'radiator';
   radGroup.position.set(radPos[0], radPos[1], radPos[2]);
+  const fanR = Math.max(0.05, Math.min(radW, radH) * 0.34);
   radGroup.add(
-    boxPart('radiator_core', [radW, Math.max(0.04, radH - 0.028), 0.04], [0, -0.014, 0], mats.panel('gearbox'), flatShading),
-    boxPart('radiator_tank_top', [radW * 1.02, 0.028, 0.052], [0, radH * 0.5 - 0.014, 0], mats.trim, flatShading),
-    boxPart('radiator_shroud', [radW * 0.72, radH * 0.78, 0.025], [0, 0, -0.032], mats.trim, flatShading),
+    makeMesh(
+      'radiator_core',
+      makeChamferBox([radW, Math.max(0.04, radH - 0.028), 0.04], 0.005, { flatShading }),
+      mats.panel('gearbox'),
+      [0, -0.014, 0],
+    ),
+    makeMesh(
+      'radiator_tank_top',
+      makeChamferBox([radW * 1.02, 0.028, 0.052], 0.005, { flatShading }),
+      mats.trim,
+      [0, radH * 0.5 - 0.014, 0],
+    ),
+    makeMesh(
+      'radiator_shroud',
+      makeRing(fanR, fanR * 0.78, 0.026, 12, { flatShading }),
+      mats.trim,
+      [0, -0.01, -0.032],
+    ),
   );
   chassisGroup.add(radGroup);
-  registerPart('radiator', radGroup, 14, radPos, true);
-  joints.push({
-    nodeName: 'radiator',
-    connectedNodeName: 'Chassis',
-    role: 'radiator',
-    kind: 'fixed',
-    axis: [0, 1, 0],
-    limits: [0, 0],
-    stiffness: 0,
-    damping: 0,
-    massKg: 14,
-    breakawayImpulseNs: 1450,
-  });
+  registerPart('radiator', radGroup, 14, radPos);
 
   const bayFrontZ = radZ - 0.08;
   const bayRearZ = zCowl + 0.06;
@@ -64,49 +86,52 @@ export function buildEngineAndExhaust(ctx: VehicleBuildContext): void {
   const engPos: Vec3 = [0, engY, engZ];
   const engMassKg = r3(Math.max(95, spec.engineHp * 0.48));
   chassisGroup.add(makeSocket('Socket_Engine', engPos));
+
   const engGroup = new THREE.Group();
   engGroup.name = 'engine';
   engGroup.position.set(engPos[0], engPos[1], engPos[2]);
+  const pulleyR = Math.max(0.035, Math.min(engW, engH) * 0.19);
   engGroup.add(
-    boxPart('engine_block', [engW, engH * 0.68, engLen], [0, -engH * 0.14, 0], mats.panel('engine'), flatShading),
-    boxPart('engine_plenum', [engW * 0.78, engH * 0.28, engLen * 0.86], [0, engH * 0.34, 0], mats.panel('gearbox'), flatShading),
-    boxPart('engine_pulley', [engW * 0.38, engH * 0.38, 0.03], [0, -engH * 0.08, engLen * 0.5 + 0.015], mats.trim, flatShading),
+    makeMesh(
+      'engine_block',
+      makeChamferBox([engW, engH * 0.68, engLen], 0.014, { flatShading }),
+      mats.panel('engine'),
+      [0, -engH * 0.14, 0],
+    ),
+    makeMesh(
+      'engine_plenum',
+      makeChamferBox([engW * 0.78, engH * 0.28, engLen * 0.86], 0.012, { flatShading }),
+      mats.panel('gearbox'),
+      [0, engH * 0.34, 0],
+    ),
+    makeMesh(
+      'engine_pulley',
+      makeTaperedStrut([0, -engH * 0.08, engLen * 0.5], [0, -engH * 0.08, engLen * 0.5 + 0.03], pulleyR, pulleyR * 0.94, 10, { flatShading }),
+      mats.trim,
+    ),
   );
   chassisGroup.add(engGroup);
-  registerPart('engine', engGroup, engMassKg, engPos, true);
-  joints.push({
-    nodeName: 'engine',
-    connectedNodeName: 'Chassis',
-    role: 'engine',
-    kind: 'fixed',
-    axis: [0, 1, 0],
-    limits: [0, 0],
-    stiffness: 0,
-    damping: 0,
-    massKg: engMassKg,
-    breakawayImpulseNs: 2600,
-  });
+  registerPart('engine', engGroup, engMassKg, engPos);
 
-  // Underbody Exhaust Pipe(s)
   const exhaustMat = mats.panel('exhaust');
   const exhaustStartZ = zCowl;
   const exhaustEndZ = zRear - 0.05;
-  const exhaustLen = Math.max(0.6, exhaustStartZ - exhaustEndZ);
   const exhaustMidZ = (exhaustStartZ + exhaustEndZ) * 0.5;
   const exhaustY = floorY - 0.03;
   for (const s of (loadout.dualExhaust ? [-1, 1] : [-1]) as (1 | -1)[]) {
     const eName = s > 0 ? 'exhaust_l' : 'exhaust_r';
     const exX = s * Math.min(halfW * 0.42, xWellIn - 0.08);
-    const pipe = new THREE.Mesh(
-      finalizeGeometry(new THREE.CylinderGeometry(0.026, 0.03, exhaustLen, 8), { flatShading, forceBoxUVs: true }),
-      exhaustMat,
+    const pipeGeo = makeSweptTube(
+      [
+        [0, 0.012, exhaustStartZ - exhaustMidZ],
+        [0, 0, 0],
+        [0, -0.004, exhaustEndZ - exhaustMidZ],
+      ],
+      0.028,
+      { tubularSegments: 8, radialSegments: 8, cad: { flatShading } },
     );
-    pipe.rotation.x = Math.PI / 2;
-    pipe.name = eName;
-    pipe.castShadow = true;
-    pipe.receiveShadow = true;
-    pipe.position.set(exX, exhaustY, exhaustMidZ);
-    pipe.add(makeSocket(`Socket_Exhaust_${s > 0 ? 'L' : 'R'}`, [0, -exhaustLen * 0.5, 0]));
+    const pipe = makeMesh(eName, pipeGeo, exhaustMat, [exX, exhaustY, exhaustMidZ]);
+    pipe.add(makeSocket(`Socket_Exhaust_${s > 0 ? 'L' : 'R'}`, [0, -0.004, exhaustEndZ - exhaustMidZ]));
     chassisGroup.add(pipe);
     registerPart(eName, pipe, 6, [exX, exhaustY, exhaustMidZ]);
   }
@@ -128,7 +153,7 @@ export function buildWheelsAndThrusters(
       loadout.drivetrain === 'awd' ||
       (loadout.drivetrain === 'fwd' && isFront) ||
       (loadout.drivetrain === 'rwd' && !isFront);
-    const torqueWeight = loadout.drivetrain === 'awd' ? (isFront ? 0.72 : 1.28) : 1;
+    const torqueWeight = loadout.drivetrain === 'awd' ? 0.5 : 1;
 
     for (const s of [1, -1] as const) {
       const tag = axlesZ.length === 2 ? `${isFront ? 'f' : 'r'}${s > 0 ? 'l' : 'r'}` : `a${a}_${s > 0 ? 'l' : 'r'}`;
@@ -139,18 +164,19 @@ export function buildWheelsAndThrusters(
       root.add(wheelGroup);
       partsByName.set(wName, wheelGroup);
 
-      wheels.push(buildCrownWheelMeta({
-        name: wName,
-        position: [wx, hubY, az],
-        radius: wheelR,
-        width: wheelW,
-        travel,
-        steer: isFront,
-        drive: isDrive,
-        brake: true,
-        driveTorqueWeight: torqueWeight,
-        tireGripFactor: 1.48,
-      }));
+      wheels.push(
+        buildWheelMeta({
+          name: wName,
+          position: [wx, hubY, az],
+          radius: wheelR,
+          width: wheelW,
+          travel,
+          steer: isFront,
+          drive: isDrive,
+          brake: true,
+          driveTorqueWeight: torqueWeight,
+        }),
+      );
     }
   }
 
@@ -166,9 +192,33 @@ export function buildWheelsAndThrusters(
       Math.max(ySill + 0.05, floorY + 0.17),
       beltY - 0.06,
     );
-    const propCoords: { name: string; pos: [number, number, number]; rot: [number, number, number]; invertTorque: boolean; thrust: number; idleSpin: number; boostMultiplier: number }[] = [
-      { name: 'thruster_boost_l', pos: [halfW * 0.42, boostY, zRear - 0.13], rot: [Math.PI / 2, 0, 0], invertTorque: false, thrust: loadout.thrusterThrustN, idleSpin: 0, boostMultiplier: 1.5 },
-      { name: 'thruster_boost_r', pos: [-halfW * 0.42, boostY, zRear - 0.13], rot: [Math.PI / 2, 0, 0], invertTorque: true, thrust: loadout.thrusterThrustN, idleSpin: 0, boostMultiplier: 1.5 },
+    const propCoords: {
+      name: string;
+      pos: [number, number, number];
+      rot: [number, number, number];
+      invertTorque: boolean;
+      thrust: number;
+      idleSpin: number;
+      boostMultiplier: number;
+    }[] = [
+      {
+        name: 'thruster_boost_l',
+        pos: [halfW * 0.42, boostY, zRear - 0.13],
+        rot: [Math.PI / 2, 0, 0],
+        invertTorque: false,
+        thrust: loadout.thrusterThrustN,
+        idleSpin: 0,
+        boostMultiplier: 1.5,
+      },
+      {
+        name: 'thruster_boost_r',
+        pos: [-halfW * 0.42, boostY, zRear - 0.13],
+        rot: [Math.PI / 2, 0, 0],
+        invertTorque: true,
+        thrust: loadout.thrusterThrustN,
+        idleSpin: 0,
+        boostMultiplier: 1.5,
+      },
     ];
 
     for (const tc of propCoords) {
@@ -188,8 +238,11 @@ export function buildWheelsAndThrusters(
         tMat,
         flatShading,
       );
-      tg.add(duct);
-      tg.add(boxPart(`${tc.name}_blade`, [0.54, 0.02, 0.08], [0, 0.19, 0], dashMat, flatShading));
+      tg.add(
+        duct,
+        makeMesh(`${tc.name}_vane_a`, makeChamferBox([0.22, 0.016, 0.045], 0.003, { flatShading }), dashMat, [0, 0.14, 0]),
+        makeMesh(`${tc.name}_vane_b`, makeChamferBox([0.045, 0.016, 0.22], 0.003, { flatShading }), dashMat, [0, 0.14, 0]),
+      );
       chassisGroup.add(tg);
       partsByName.set(tc.name, tg);
       thrusters.push({
@@ -200,6 +253,7 @@ export function buildWheelsAndThrusters(
         torqueRatio: 0,
         invertThrust: false,
         invertTorque: tc.invertTorque,
+        spinVisual: false,
         idleSpin: tc.idleSpin,
         boostMultiplier: tc.boostMultiplier,
       });

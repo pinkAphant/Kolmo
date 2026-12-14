@@ -136,8 +136,9 @@ export function validateLoadedHouseBundle(
       reasons.push(`Body "${actual.nodeName}" has non-finite transform or center of mass.`);
     }
     if (
-      !finiteTuple(actual.inertiaDiagonal) ||
-      actual.inertiaDiagonal.some((value) => value < 0 || (!actual.isKinematic && value <= 0))
+      actual.hasExplicitInertia &&
+      (!finiteTuple(actual.inertiaDiagonal) ||
+        actual.inertiaDiagonal.some((value) => value < 0 || (!actual.isKinematic && value <= 0)))
     ) {
       reasons.push(`Body "${actual.nodeName}" has invalid inertia.`);
     }

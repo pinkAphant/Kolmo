@@ -87,13 +87,12 @@ export function resolveVehicleSockets(bundle: KhrAssetBundle): ResolvedVehicleSo
             "Vehicle bundle is missing required driver exit socket (expected Socket_DriverExit or driverExit in bundle.socketPoses / bundle.sockets).",
         );
     }
-    const com = bundle.centerOfMass ?? [0, 0, 0];
     const isFlight =
         bundle.wheels.length === 0 &&
         Boolean(bundle.flightTune || bundle.droneTune || bundle.propellers.length > 0);
     return {
-        seatOffset: [seat[0] - com[0], seat[1] - com[1], seat[2] - com[2]],
-        exitOffset: [exit[0] - com[0], exit[1] - com[1], exit[2] - com[2]],
+        seatOffset: [seat[0], seat[1], seat[2]],
+        exitOffset: [exit[0], exit[1], exit[2]],
         isFlight,
     };
 }

@@ -1,54 +1,67 @@
+import { resolve } from "node:path";
+import { cloudflare } from "@cloudflare/vite-plugin";
+import react from "@vitejs/plugin-react";
 import { defineConfig } from "vite";
-import * as path from "node:path";
+
+const rootDir = import.meta.dirname;
 
 export default defineConfig({
+  base: "./",
   publicDir: false,
-  build: {
-    minify: false,
-    sourcemap: true,
-    target: "es2022",
-    emptyOutDir: true,
-    lib: {
-      formats: ["es"],
-      entry: {
-        index: "src/index.ts",
-        aircraft: "src/aircraft/index.ts",
-        authoring: "src/authoring/index.ts",
-        blades: "src/melee/index.ts",
-        buildings: "src/buildings/index.ts",
-        cad: "src/cad/index.ts",
-        cars: "src/cars/index.ts",
-        decals: "src/decals.ts",
-        ecs: "src/ecs/index.ts",
-        "ecs-headless": "src/ecs/headless.ts",
-        firearms: "src/armory/index.ts",
-        gate: "src/gate.ts",
-        mcp: "src/mcp/index.ts",
-        "mcp-server": "src/mcp/server.ts",
-        people: "src/people/index.ts",
-        radar: "src/radar.ts",
-        replay: "src/replay/index.ts",
-        remix: "src/remix.ts",
-        screens: "src/screens/index.ts",
-        shatter: "src/shatter.ts",
-        suika: "src/suika.tsx",
-        tsl: "src/tsl/index.ts",
-        vault: "src/vault/index.ts",
-        vehicleDamage: "src/vehicleDamage.ts",
-        vite: "src/vite.ts",
-        water: "src/water/index.ts",
-        "water-react": "src/water-react.ts",
-        watercraft: "src/watercraft/index.ts",
-        world: "src/world.ts",
-      },
-      fileName: (_format, entryName) => `${entryName}.js`,
+  plugins: [react(), cloudflare()],
+  resolve: {
+    alias: {
+      "@pinkaphant/kolmo/aircraft": resolve(rootDir, "src/aircraft/index.ts"),
+      "@pinkaphant/kolmo/blades": resolve(rootDir, "src/melee/index.ts"),
+      "@pinkaphant/kolmo/buildings": resolve(rootDir, "src/buildings/index.ts"),
+      "@pinkaphant/kolmo/cad": resolve(rootDir, "src/cad/index.ts"),
+      "@pinkaphant/kolmo/cars": resolve(rootDir, "src/cars/index.ts"),
+      "@pinkaphant/kolmo/decals": resolve(rootDir, "src/decals.ts"),
+      "@pinkaphant/kolmo/ecs": resolve(rootDir, "src/ecs/index.ts"),
+      "@pinkaphant/kolmo/firearms": resolve(rootDir, "src/armory/index.ts"),
+      "@pinkaphant/kolmo/gate": resolve(rootDir, "src/gate.ts"),
+      "@pinkaphant/kolmo/mcp": resolve(rootDir, "src/mcp/index.ts"),
+      "@pinkaphant/kolmo/people": resolve(rootDir, "src/people/index.ts"),
+      "@pinkaphant/kolmo/radar": resolve(rootDir, "src/radar.ts"),
+      "@pinkaphant/kolmo/replay": resolve(rootDir, "src/replay/index.ts"),
+      "@pinkaphant/kolmo/screens": resolve(rootDir, "src/screens/index.ts"),
+      "@pinkaphant/kolmo/shatter": resolve(rootDir, "src/shatter.ts"),
+      "@pinkaphant/kolmo/suika": resolve(rootDir, "src/suika.tsx"),
+      "@pinkaphant/kolmo/tsl": resolve(rootDir, "src/tsl/index.ts"),
+      "@pinkaphant/kolmo/vault": resolve(rootDir, "src/vault/index.ts"),
+      "@pinkaphant/kolmo/vehicle-damage": resolve(rootDir, "src/vehicleDamage.ts"),
+      "@pinkaphant/kolmo/water/react": resolve(rootDir, "src/water-react.ts"),
+      "@pinkaphant/kolmo/water": resolve(rootDir, "src/water/index.ts"),
+      "@pinkaphant/kolmo/watercraft": resolve(rootDir, "src/watercraft/index.ts"),
+      "@pinkaphant/kolmo/world": resolve(rootDir, "src/world.ts"),
+      "@pinkaphant/kolmo": resolve(rootDir, "src/index.ts"),
     },
-    rollupOptions: {
-      external: (id) =>
-        !id.startsWith(".") &&
-        !path.isAbsolute(id) &&
-        id !== "maath" &&
-        !id.startsWith("maath/"),
+    dedupe: [
+      "react",
+      "react-dom",
+      "three",
+      "@react-three/fiber",
+      "@react-three/drei",
+      "@react-three/rapier",
+      "@dimforge/rapier3d-compat",
+      "@pinkaphant/ecctrl",
+      "@khr3/core",
+      "koota",
+      "zustand",
+    ],
+  },
+  environments: {
+    client: {
+      build: {
+        target: "es2022",
+        chunkSizeWarningLimit: 5000,
+        rollupOptions: {
+          input: {
+            index: resolve(rootDir, "index.html"),
+            "wheel-lab": resolve(rootDir, "wheel-lab.html"),
+          },
+        },
+      },
     },
   },
 });

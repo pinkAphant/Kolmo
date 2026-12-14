@@ -167,16 +167,16 @@ function buildUnifiedChassisStructures(
     }
   }
 
-  const meshes: THREE.Mesh[] = [
-    quadShellPart(
-      'chassis_pan',
-      [...floorCenterFaces, ...floorSideFacesL, ...mirrorFacesX(floorSideFacesL)],
-      Math.max(0.01, floorT - 0.0015),
-      mat,
-      'chassis',
-      flatShading,
-    ),
-  ];
+  const chassisPanMesh = quadShellPart(
+    'chassis_pan',
+    [...floorCenterFaces, ...floorSideFacesL, ...mirrorFacesX(floorSideFacesL)],
+    Math.max(0.01, floorT - 0.0015),
+    mat,
+    'chassis',
+    flatShading,
+  );
+  chassisPanMesh.userData.hullPanel = 'chassis_pan';
+  const meshes: THREE.Mesh[] = [chassisPanMesh];
   if (archFacesL.length > 0) {
     meshes.push(
       quadShellPart(

@@ -27,19 +27,118 @@ import {
 import {
   DERBY_PANEL_ROLES,
   compileKolmogorovCarBundle,
-  computeDerbyFitness,
-  createDerbyAutopilotMemory,
   formatKolmogorovGene,
-  mulberry32,
-  stepDerbyAutopilot,
-  type AutopilotDriveCmd,
-  type DerbyAutopilotMemory,
-  type DerbyCarKinematics,
 } from "@pinkaphant/kolmo/cars";
 import { disposeKhrBundle, isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
 
 import type { KhrVehicleJointsHandle } from "@khr3/core/ecctrl";
 import type { EcctrlVehicleHandle, VehicleInput } from "@pinkaphant/ecctrl/vehicle";
+
+interface AutopilotDriveCmd {
+  forward: boolean;
+  backward: boolean;
+  steerLeft: boolean;
+  steerRight: boolean;
+  brake: boolean;
+  boost: boolean;
+}
+
+interface DerbyAutopilotMemory {
+  stuckTimer: number;
+  reverseTimer: number;
+  targetSlot: number;
+}
+
+interface DerbyCarKinematics {
+  slot: number;
+  alive: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vz: number;
+  fwdX: number;
+  fwdZ: number;
+  upY: number;
+  hasBoosters: boolean;
+}
+
+function nextDerbyRng(seed: number): () => number {
+  let s = seed >>> 0;
+  return () => {
+    s = (s + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function createDerbyAutopilotMemory(): DerbyAutopilotMemory {
+  return { stuckTimer: 0, reverseTimer: 0, targetSlot: -1 };
+}
+
+function stepDerbyAutopilot(
+  self: DerbyCarKinematics,
+  all: readonly DerbyCarKinematics[],
+  ringRadius: number,
+  dt: number,
+  mem: DerbyAutopilotMemory,
+  out: AutopilotDriveCmd,
+): AutopilotDriveCmd {
+  const speed = Math.hypot(self.vx, self.vz);
+  if (mem.reverseTimer > 0) {
+    mem.reverseTimer = Math.max(0, mem.reverseTimer - dt);
+    out.forward = false;
+    out.backward = true;
+    out.steerLeft = (self.slot & 1) === 0;
+    out.steerRight = !out.steerLeft;
+    out.brake = false;
+    out.boost = false;
+    return out;
+  }
+  if (speed < 1.1) {
+    mem.stuckTimer += dt;
+    if (mem.stuckTimer > 1.2) {
+      mem.stuckTimer = 0;
+      mem.reverseTimer = 0.75;
+    }
+  } else {
+    mem.stuckTimer = Math.max(0, mem.stuckTimer - dt * 0.5);
+  }
+
+  const distFromCenter = Math.hypot(self.x, self.z);
+  let targetX = 0;
+  let targetZ = 0;
+  let bestDist = Infinity;
+  if (distFromCenter < ringRadius * 0.78) {
+    for (let i = 0; i < all.length; i++) {
+      const cand = all[i]!;
+      if (cand.slot === self.slot || !cand.alive) continue;
+      const d = Math.hypot(cand.x - self.x, cand.z - self.z);
+      if (d < bestDist) {
+        bestDist = d;
+        targetX = cand.x + cand.vx * 0.25;
+        targetZ = cand.z + cand.vz * 0.25;
+      }
+    }
+  }
+
+  const toX = targetX - self.x;
+  const toZ = targetZ - self.z;
+  const toLen = Math.hypot(toX, toZ) || 1;
+  const dirX = toX / toLen;
+  const dirZ = toZ / toLen;
+  const cross = self.fwdX * dirZ - self.fwdZ * dirX;
+  const dot = self.fwdX * dirX + self.fwdZ * dirZ;
+
+  out.forward = true;
+  out.backward = false;
+  out.steerLeft = cross < -0.08;
+  out.steerRight = cross > 0.08;
+  out.brake = distFromCenter > ringRadius * 0.86 && dot < 0;
+  out.boost = self.hasBoosters && dot > 0.82 && bestDist < 18 && distFromCenter < ringRadius * 0.72;
+  return out;
+}
 
 const ARENA_SIZE = 128;
 const ARENA_SEGMENTS = 128;
@@ -80,7 +179,7 @@ interface BoutSlotSpec {
 }
 
 function createBoutLineup(boutId: number): BoutSlotSpec[] {
-  const rng = mulberry32(0xde4b1000 ^ Math.imul(boutId + 1, 0x9e3779b9));
+  const rng = nextDerbyRng(0xde4b1000 ^ Math.imul(boutId + 1, 0x9e3779b9));
   const spawnRingR = 30;
   const slots: BoutSlotSpec[] = [];
 
@@ -456,20 +555,10 @@ function DerbyReferee({
         if (!sim.stats[i]!.alive) rivalKos += 1;
       }
       const focusStats = sim.stats[focusSlot]!;
-      const fit = computeDerbyFitness({
-        offensiveImpulseNs: focusStats.offensiveImpulseNs,
-        knockouts: focusStats.knockouts,
-        panelsSevered: focusStats.panelsSevered,
-        eliminationOrder: focusStats.alive ? TOTAL_CARS - 1 : focusStats.eliminationOrder,
-        popSize: TOTAL_CARS,
-        ownPanelsIntactRatio: intactPanels / DERBY_PANEL_ROLES.length,
-        ownWheelsFunctionalRatio: 1,
-        passiveSpinRad: focusStats.passiveSpinRad,
-        perimeterCampSeconds: focusStats.perimeterCampSeconds,
-      });
+      const score = Math.round(focusStats.knockouts * 100 + focusStats.panelsSevered * 25 + focusStats.offensiveImpulseNs * 0.01);
 
       const statusTag = rivalKos === RIVAL_COUNT ? " · ARENA CHAMPION" : !sim.stats[0]!.alive ? " · RINGED OUT" : "";
-      const nextText = `PANELS ${intactPanels}/${DERBY_PANEL_ROLES.length} · KOs ${rivalKos}/${RIVAL_COUNT} · FIT ${fit.toFixed(1)} · [E] EXIT/BOARD · [R] NEW BOUT${statusTag}`;
+      const nextText = `PANELS ${intactPanels}/${DERBY_PANEL_ROLES.length} · KOs ${rivalKos}/${RIVAL_COUNT} · PTS ${score} · [E] EXIT/BOARD · [R] NEW BOUT${statusTag}`;
       if (nextText !== sim.lastHudText) {
         sim.lastHudText = nextText;
         hudNode.textContent = nextText;

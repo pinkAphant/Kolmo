@@ -4,8 +4,6 @@ export {
     type KolmoMcpToolDefinition,
     type KolmoSceneStateSnapshot,
     type KolmoWebMcpDiagnostics,
-    type McpCurveTuneState,
-    type McpEvolutionState,
     type McpPlacedC12Module,
     type McpSpawnedGeneCar,
     type McpSpawnedVaultAsset,

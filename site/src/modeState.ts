@@ -1,4 +1,4 @@
-export type TemplateId = "road" | "longline" | "dust" | "tugline" | "demolition" | "evolution" | "fps";
+export type TemplateId = "road" | "longline" | "dust" | "tugline" | "demolition" | "fps";
 
 export interface KolmoSiteModeMeta {
   readonly id: TemplateId;
@@ -46,15 +46,6 @@ export const SITE_MODES: readonly KolmoSiteModeMeta[] = [
     primaryCta: "Launch Boat",
     controlsHint: "WASD Helm & Throttle · Shift Boost · Space Brake · Esc Menu",
     cliCmd: "npx create-kolmo@latest my-tug -t tugline",
-  },
-  {
-    id: "evolution",
-    label: "Evolution Arena",
-    shortLabel: "Evolution",
-    tagline: "10-copy Ecctrl CurveLUT track evolution & 4-byte uint32 vehicle tournament breeder",
-    primaryCta: "Watch Evolution",
-    controlsHint: "Breed Next Gen · Mutate CurveLUT · Export Winner .glb · Esc Menu",
-    cliCmd: "npx create-kolmo@latest my-evo -t evolution",
   },
   {
     id: "demolition",

@@ -328,6 +328,7 @@ export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): Kh
       torqueRatio: thruster.torqueRatio,
       invertThrust: thruster.invertThrust,
       invertTorque: thruster.invertTorque,
+      ...(thruster.spinVisual !== undefined ? { spinVisual: thruster.spinVisual } : {}),
       ...(thruster.boostMultiplier !== undefined ? { boostMultiplier: thruster.boostMultiplier } : {}),
       ...(thruster.idleSpin !== undefined ? { idleSpin: thruster.idleSpin } : {}),
       ...(thruster.parentJointNode !== undefined ? { parentJointNode: thruster.parentJointNode } : {}),

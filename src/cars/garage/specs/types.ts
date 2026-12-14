@@ -132,6 +132,7 @@ export interface EcctrlPropellerMeta {
   torqueRatio: number;
   invertThrust: boolean;
   invertTorque: boolean;
+  spinVisual?: boolean;
   boostMultiplier?: number;
   idleSpin?: number;
   parentJointNode?: string;
@@ -236,8 +237,6 @@ export function buildWheelMeta(
     travel,
   };
 }
-
-export const buildCrownWheelMeta = buildWheelMeta;
 
 /** Root-local Y of the lowest ShapeCastWheel contact patch (hub Y minus radius). */
 export function wheelContactPlaneY(wheels: readonly EcctrlWheelMeta[]): number {

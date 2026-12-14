@@ -84,7 +84,7 @@ function assertCleanPackage(packed) {
   if (packed.unpackedSize > budget.unpacked) throw new Error(`${packed.name} has ${packed.unpackedSize} unpacked bytes`);
   for (const file of packed.files) {
     const normalized = file.path.split(path.sep).join("/");
-    if (/(?:^|\/)(?:node_modules|\.git|\.cache|\.vite|\.wrangler|coverage)(?:\/|$)/.test(normalized)) {
+    if (/(?:^|\/)(?:node_modules|\.git|\.cache|\.vite|\.cloudflare|\.wrangler|coverage)(?:\/|$)/.test(normalized)) {
       throw new Error(`${packed.name} contains excluded path ${normalized}`);
     }
     if (/^templates\/.*\/dist(?:\/|$)/.test(normalized)) {

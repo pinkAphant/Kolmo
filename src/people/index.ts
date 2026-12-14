@@ -387,8 +387,12 @@ export async function exportPersonBundleToKhrGlb(bundle: KhrAssetBundle): Promis
                                 isKinematic: false,
                                 mass: body.mass,
                                 centerOfMass: [...body.centerOfMass],
-                                inertiaDiagonal: [...body.inertiaDiagonal],
-                                inertiaOrientation: [...body.inertiaOrientation],
+                                ...(body.inertiaDiagonal.every((v) => v > 0)
+                                    ? {
+                                          inertiaDiagonal: [...body.inertiaDiagonal],
+                                          inertiaOrientation: [...body.inertiaOrientation],
+                                      }
+                                    : {}),
                             },
                         },
                     };

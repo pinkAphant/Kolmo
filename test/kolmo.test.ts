@@ -9,7 +9,6 @@ import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import {
     KhrValidationError,
     assertSceneIdentityWorldScale,
-    computeShapeInertia,
     disposeKhrBundle,
     ensureHeadlessFileReader,
     loadKhrGlb,
@@ -22,7 +21,14 @@ import { bakeGateAssetGlb } from "../src/gate.ts";
 import { DEFAULT_SUIKA_TIERS, SuikaMergeArbiter, buildSuikaPolyhedronData } from "../src/suika.tsx";
 import { shatterGeometryIntoOctants, splitGlbSheetToBundles } from "../src/shatter.ts";
 import { KolmoDecalPool } from "../src/decals.ts";
-import { attachWheelToBundle, compileKolmogorovToolgunBundle, computeToolgunSnapPose } from "../src/Toolgun.tsx";
+import {
+    attachWheelToBundle,
+    compileKolmogorovToolgunBundle,
+    computeToolgunSnapPose,
+    findMirroredWheelMate,
+    popWheelFromBundle,
+    updateWheelOnBundle,
+} from "../src/Toolgun.tsx";
 import { exportKhrBundleToGlb } from "../src/cars/compiler.ts";
 import {
     DERBY_PANEL_ROLES,
@@ -573,7 +579,7 @@ test("installKolmoWebMcp gates /__kolmo_mcp bridge on DEV/enableDevBridge and ex
         assert.equal(mcpProd.diagnostics.isSecureContext, true);
         assert.equal(mcpProd.diagnostics.webMcpHostAvailable, true);
         assert.equal(mcpProd.diagnostics.devBridgeActive, false);
-        assert.equal(mcpProd.diagnostics.registeredTools.length, 10);
+        assert.equal(mcpProd.diagnostics.registeredTools.length, 8);
         assert.equal(esUrls.length, 0, "EventSource must not connect when dev bridge is inactive");
         assert.equal(fetchUrls.filter((u) => u.includes("/__kolmo_mcp")).length, 0);
 
@@ -712,6 +718,8 @@ test("Wheel Toolgun zaps 17 OMI_vehicle_wheel tires onto a wooden tree log and r
 
     const logMassKg = 680;
     const logShape = { type: "box" as const, size: [0.68, 0.68, 4.8] as [number, number, number] };
+    const [sx, sy, sz] = logShape.size;
+    const kInertia = logMassKg / 12;
     let current: KhrAssetBundle = {
         scene: logScene,
         bodies: [
@@ -724,7 +732,7 @@ test("Wheel Toolgun zaps 17 OMI_vehicle_wheel tires onto a wooden tree log and r
                 hasExplicitInertiaOrientation: false,
                 mass: logMassKg,
                 centerOfMass: [0, 0, 0],
-                inertiaDiagonal: computeShapeInertia(logShape, logMassKg),
+                inertiaDiagonal: [kInertia * (sy * sy + sz * sz), kInertia * (sx * sx + sz * sz), kInertia * (sx * sx + sy * sy)],
                 inertiaOrientation: [0, 0, 0, 1],
                 localPosition: [0, 0, 0],
                 localQuaternion: [0, 0, 0, 1],
@@ -751,18 +759,44 @@ test("Wheel Toolgun zaps 17 OMI_vehicle_wheel tires onto a wooden tree log and r
         centerOfMass: [0, 0, 0],
     };
 
-    for (let i = 0; i < 17; i++) {
-        const side = i % 2 === 0 ? 1 : -1;
-        const z = -2.1 + (i / 16) * 4.2;
-        const next = attachWheelToBundle(current, [side * 0.34, -0.1, z], [side, 0, 0]);
+    // 8 mirrored ±X axle zaps (16 wheels) + 1 centerline nose wheel (|x| <= 0.12 m) = 17 tires!
+    for (let i = 0; i < 8; i++) {
+        const z = -2.0 + (i / 7) * 3.6;
+        const next = attachWheelToBundle(current, [0.34, -0.1, z], [1, 0, 0]);
+        disposeKhrBundle(current);
+        current = next;
+    }
+    {
+        const next = attachWheelToBundle(current, [0.0, -0.1, 2.2], [0, 0, 1]);
         disposeKhrBundle(current);
         current = next;
     }
 
+    // Enable rear-axle counter-steering (REV STEER / steerInvert) on the rearmost mirrored pair
+    {
+        const rearWheel = current.wheels[0]!;
+        assert.ok(findMirroredWheelMate(current.wheels, rearWheel.nodeName), "expected ±X mirrored axle mate");
+        const tuned = updateWheelOnBundle(current, rearWheel.nodeName, {
+            steer: true,
+            steerInvert: true,
+            radius: 0.42,
+        });
+        disposeKhrBundle(current);
+        current = tuned;
+    }
+
     let loaded: KhrAssetBundle | undefined;
+    let popped: KhrAssetBundle | undefined;
     try {
         assert.equal(current.wheels.length, 17);
-        assert.ok(current.sockets.seat_driver, "17-wheel wooden log auto-acquires a driver boarding socket");
+        assert.equal(current.wheels[0]?.steer, true);
+        assert.equal(current.wheels[0]?.steerInvert, true);
+        assert.equal(current.wheels[1]?.steerInvert, true);
+        assert.equal(current.wheels[0]?.radius, 0.42);
+        assert.equal(current.wheels[1]?.radius, 0.42);
+        assert.ok(current.sockets.Socket_DriverSeat, "17-wheel wooden log auto-acquires Socket_DriverSeat");
+        assert.ok(current.sockets.Socket_DriverExit, "17-wheel wooden log auto-acquires Socket_DriverExit");
+        assert.doesNotThrow(() => resolveVehicleSockets(current));
         const expectedSpringK = (logMassKg / 17) * 9.81 / (0.35 * 0.32);
         for (const w of current.wheels) {
             assert.ok(Math.abs((w.springK ?? 0) - expectedSpringK) < 1, `equal M/17 Hooke springK on ${w.nodeName}`);
@@ -770,14 +804,24 @@ test("Wheel Toolgun zaps 17 OMI_vehicle_wheel tires onto a wooden tree log and r
 
         const glb = await exportKhrBundleToGlb(current);
         const ab = glb.buffer.slice(glb.byteOffset, glb.byteOffset + glb.byteLength) as ArrayBuffer;
-        const rawJsonText = JSON.stringify(parseGlbJson(ab).json);
+        const rawJsonText = JSON.stringify(parseGlbJson(ab));
         assert.equal(rawJsonText.includes("ecctrlWheel"), false, "GLB must contain zero made-up ecctrlWheel extras");
         assert.equal(rawJsonText.includes("ecctrlPropeller"), false, "GLB must contain zero made-up ecctrlPropeller extras");
         assert.equal(rawJsonText.includes("OMI_vehicle_wheel"), true, "GLB must carry standard OMI_vehicle_wheel");
+        assert.equal(rawJsonText.includes('"currentSteeringRatio":-1'), true, "REV STEER encodes OMI_vehicle_wheel.currentSteeringRatio = -1");
 
         loaded = await loadKhrGlb(glb);
         assert.equal(loaded.wheels.length, 17);
+        const loadedRear = loaded.wheels.filter((w) => w.steerInvert === true);
+        assert.equal(loadedRear.length, 2, "round-trip GLB decodes steerInvert on both rear counter-steered wheels");
+
+        // Popping one wheel of a mirrored pair pops both ±X mates (17 -> 15) and rebalances M/15 springs
+        popped = popWheelFromBundle(current, current.wheels[0]!.nodeName);
+        assert.equal(popped.wheels.length, 15);
+        const expectedPoppedSpringK = (logMassKg / 15) * 9.81 / (0.35 * 0.32);
+        assert.ok(Math.abs((popped.wheels[0]!.springK ?? 0) - expectedPoppedSpringK) < 1);
     } finally {
+        if (popped) disposeKhrBundle(popped);
         if (loaded) disposeKhrBundle(loaded);
         disposeKhrBundle(current);
     }

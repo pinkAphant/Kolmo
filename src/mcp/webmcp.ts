@@ -66,7 +66,7 @@ function actorAheadPose(world: World): [number, number, number] {
     return [3.5, 0.8, 4.5];
 }
 
-export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set) => ({
+export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set, get) => ({
     spawnedVaultAssets: [],
     spawnedGeneCars: [],
     placedC12Modules: [],

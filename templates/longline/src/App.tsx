@@ -245,11 +245,11 @@ export default function App() {
     };
   }, []);
 
-  const getSwapBundle = (gene: number, tuneByte: number): KhrAssetBundle => {
-    const key = `${gene}:${tuneByte & 0xff}`;
+  const getSwapBundle = (gene: number): KhrAssetBundle => {
+    const key = `${gene}`;
     let existing = swapBundlesRef.current.get(key);
     if (!existing) {
-      existing = compileKolmogorovCarBundle(gene, { tuneByte });
+      existing = compileKolmogorovCarBundle(gene);
       swapBundlesRef.current.set(key, existing);
     }
     return existing;
@@ -297,7 +297,7 @@ export default function App() {
             <Vehicle
               id={stop.swapVehicle.id}
               label={stop.swapVehicle.label}
-              bundle={getSwapBundle(stop.swapVehicle.gene, stop.swapVehicle.tuneByte)}
+              bundle={getSwapBundle(stop.swapVehicle.gene)}
               position={stop.swapVehicle.pose.position}
               quaternion={stop.swapVehicle.pose.quaternion}
             />

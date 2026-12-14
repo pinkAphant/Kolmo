@@ -30,7 +30,14 @@ import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import { useButtonStore } from "@pinkaphant/ecctrl/input";
 import { type World } from "koota";
 import { useTrait } from "koota/react";
-import { usePilotSession, useWorld } from "./ecs/index.ts";
+import {
+    AssemblyTrait,
+    VehicleTrait,
+    assemblySimQuery,
+    usePilotSession,
+    useWorld,
+    vehicleSimQuery,
+} from "./ecs/index.ts";
 import { ACTOR_GROUND_CLEARANCE } from "./Actor.tsx";
 import { Vehicle } from "./Vehicle.tsx";
 import { Prop } from "./Prop.tsx";
@@ -79,12 +86,125 @@ export interface AttachWheelToBundleOptions {
     readonly drive?: boolean;
     readonly brake?: boolean;
     readonly steer?: boolean;
+    readonly steerInvert?: boolean;
     readonly maxSteeringAngle?: number;
+    /** Mirror across `X = 0` when `|hitLocalPoint[0]| > 0.12 m` so one zap welds a symmetric left/right axle pair (`default: true`). */
+    readonly mirrorX?: boolean;
+}
+
+export interface UpdateWheelOnBundlePatch {
+    readonly drive?: boolean;
+    readonly steer?: boolean;
+    readonly steerInvert?: boolean;
+    readonly brake?: boolean;
+    readonly radius?: number;
+    readonly width?: number;
+    readonly travel?: number;
+    readonly maxSteeringAngle?: number;
+}
+
+export interface UpdateWheelOnBundleOptions {
+    /** Apply the same edit to the mirrored `±X` axle mate if present (`default: true`). */
+    readonly mirrorX?: boolean;
+}
+
+export const WHEEL_MIRROR_CENTERLINE_M = 0.12;
+
+export function findMirroredWheelMate(
+    wheels: readonly EcctrlWheelTag[],
+    targetName: string,
+    tolM = 0.08,
+): EcctrlWheelTag | null {
+    const target = wheels.find((w) => w.nodeName === targetName);
+    if (!target || Math.abs(target.position[0]) <= WHEEL_MIRROR_CENTERLINE_M * 0.5) return null;
+    const wantX = -target.position[0];
+    let best: EcctrlWheelTag | null = null;
+    let bestDist = Infinity;
+    for (let i = 0; i < wheels.length; i++) {
+        const cand = wheels[i]!;
+        if (cand.nodeName === targetName) continue;
+        const dx = Math.abs(cand.position[0] - wantX);
+        const dy = Math.abs(cand.position[1] - target.position[1]);
+        const dz = Math.abs(cand.position[2] - target.position[2]);
+        if (dx <= tolM && dy <= tolM && dz <= tolM) {
+            const d = dx + dy + dz;
+            if (d < bestDist) {
+                bestDist = d;
+                best = cand;
+            }
+        }
+    }
+    return best;
+}
+
+function rebalanceSolvedBundleWheels(bundle: KhrAssetBundle, rawWheels: readonly EcctrlWheelTag[]): void {
+    bundle.wheels.length = 0;
+    if (rawWheels.length === 0) return;
+    const massKg = bundle.totalDynamicMass > 1 ? bundle.totalDynamicMass : 400;
+    const stripped = rawWheels.map((w) => ({ ...w, springK: undefined, dampingC: undefined }));
+    const solved = solveWheelLoads(stripped, massKg, bundle.centerOfMass);
+    for (const sw of solved) {
+        bundle.wheels.push({
+            ...sw.tag,
+            springK: Math.round(sw.springK * 100) / 100,
+            dampingC: Math.round(sw.dampingC * 100) / 100,
+            maxBrakeTorque: Math.round(sw.cornerMassKg * 9.81 * sw.tag.radius),
+        });
+    }
+}
+
+function ensureDriverBoardingSockets(bundle: KhrAssetBundle, refRadius: number): void {
+    const hasSeat =
+        Boolean(bundle.socketPoses?.Socket_DriverSeat) ||
+        Boolean(bundle.sockets.Socket_DriverSeat) ||
+        Boolean(bundle.sockets.driverSeat) ||
+        Boolean(bundle.sockets.Hips_Driver) ||
+        Boolean(bundle.sockets.IK_Hips_Driver);
+    const hasExit =
+        Boolean(bundle.socketPoses?.Socket_DriverExit) ||
+        Boolean(bundle.sockets.Socket_DriverExit) ||
+        Boolean(bundle.sockets.driverExit);
+
+    const seatPos: [number, number, number] = [
+        Math.round(bundle.centerOfMass[0] * 1000) / 1000,
+        Math.round((bundle.centerOfMass[1] + refRadius + 0.35) * 1000) / 1000,
+        Math.round(bundle.centerOfMass[2] * 1000) / 1000,
+    ];
+    if (!hasSeat) {
+        bundle.sockets.Socket_DriverSeat = seatPos;
+        bundle.socketPoses.Socket_DriverSeat = {
+            name: "Socket_DriverSeat",
+            position: seatPos,
+            quaternion: [0, 0, 0, 1],
+            parentPartName: null,
+        };
+    }
+    if (!bundle.sockets.seat_driver && !bundle.sockets.seat) {
+        bundle.sockets.seat_driver = seatPos;
+    }
+    if (!hasExit) {
+        bundle.scene.updateMatrixWorld(true);
+        const box = new THREE.Box3().setFromObject(bundle.scene);
+        const halfX = box.isEmpty() ? 0.8 : Math.max(0.55, (box.max.x - box.min.x) * 0.5);
+        const exitPos: [number, number, number] = [
+            Math.round((bundle.centerOfMass[0] + halfX + 0.65) * 1000) / 1000,
+            seatPos[1],
+            seatPos[2],
+        ];
+        bundle.sockets.Socket_DriverExit = exitPos;
+        bundle.socketPoses.Socket_DriverExit = {
+            name: "Socket_DriverExit",
+            position: exitPos,
+            quaternion: [0, 0, 0, 1],
+            parentPartName: null,
+        };
+    }
 }
 
 /**
  * Clones any `KhrAssetBundle` (wooden log, bathtub, crate, or vehicle), welds a real CAD wheel puck
- * + `OMI_vehicle_wheel` tag at `(hitLocalPoint, hitLocalNormal)` in bundle-root coordinates, and
+ * (and its symmetric `±X` axle mate by default when `|hitLocalPoint[0]| > 0.12 m`) + `OMI_vehicle_wheel` tag
+ * in bundle-root coordinates, ensures boarding sockets (`Socket_DriverSeat` / `Socket_DriverExit`), and
  * rebalances equal `M / N` Hooke slinky stiffness across all `N` attached wheels (`1..17..N`).
  */
 export function attachWheelToBundle(
@@ -97,73 +217,170 @@ export function attachWheelToBundle(
     const radius = Math.max(0.12, options.radius ?? 0.36);
     const width = Math.max(0.08, options.width ?? 0.24);
     const travel = Math.max(0.12, options.travel ?? 0.32);
+    const mirrorX = options.mirrorX ?? Math.abs(hitLocalPoint[0]) > WHEEL_MIRROR_CENTERLINE_M;
 
     const nx = hitLocalNormal[0];
     const nz = hitLocalNormal[2];
     const horizLen = Math.hypot(nx, nz);
-    const sideSign: 1 | -1 = Math.abs(nx) >= 0.15 ? (nx >= 0 ? 1 : -1) : hitLocalPoint[0] >= 0 ? 1 : -1;
-    const outX = horizLen > 0.15 ? nx / horizLen : sideSign;
+    const primarySide: 1 | -1 = Math.abs(nx) >= 0.15 ? (nx >= 0 ? 1 : -1) : hitLocalPoint[0] >= 0 ? 1 : -1;
+    const outX = horizLen > 0.15 ? nx / horizLen : primarySide;
     const outZ = horizLen > 0.15 ? nz / horizLen : 0;
 
-    const hubPos: [number, number, number] = [
+    const primaryHubPos: [number, number, number] = [
         Math.round((hitLocalPoint[0] + outX * (width * 0.5)) * 1000) / 1000,
         Math.round(hitLocalPoint[1] * 1000) / 1000,
         Math.round((hitLocalPoint[2] + outZ * (width * 0.5)) * 1000) / 1000,
     ];
 
-    const idx = next.wheels.length;
-    let nodeName = `wheel_zap_${idx}`;
-    while (next.scene.getObjectByName(nodeName)) {
-        nodeName = `${nodeName}_x`;
-    }
-
-    const wheelGroup = buildWheelPuckGroup(
-        { radius, width, sides: 12, rimRatio: 0.56, cullInnerBackface: false, preset: "beadlock" },
-        sideSign,
-        nodeName,
-        true,
-    );
-    wheelGroup.position.set(hubPos[0], hubPos[1], hubPos[2]);
-    next.scene.add(wheelGroup);
-    next.scene.updateMatrixWorld(true);
-
-    const steer = options.steer ?? hubPos[2] > next.centerOfMass[2] + 0.15;
+    const steer = options.steer ?? primaryHubPos[2] > next.centerOfMass[2] + 0.15;
+    const steerInvert = steer ? Boolean(options.steerInvert) : false;
     const drive = options.drive ?? true;
     const brake = options.brake ?? true;
     const maxSteeringAngle = steer ? (options.maxSteeringAngle ?? 0.52) : undefined;
 
-    const rawWheels: EcctrlWheelTag[] = [
-        ...next.wheels.map((w) => ({ ...w, springK: undefined, dampingC: undefined })),
-        {
+    const hubSpecs: Array<{ pos: [number, number, number]; side: 1 | -1; suffix: string }> =
+        mirrorX && Math.abs(primaryHubPos[0]) > WHEEL_MIRROR_CENTERLINE_M * 0.5
+            ? [
+                  { pos: primaryHubPos, side: primaryHubPos[0] >= 0 ? 1 : -1, suffix: primaryHubPos[0] >= 0 ? "l" : "r" },
+                  {
+                      pos: [-primaryHubPos[0], primaryHubPos[1], primaryHubPos[2]],
+                      side: primaryHubPos[0] >= 0 ? -1 : 1,
+                      suffix: primaryHubPos[0] >= 0 ? "r" : "l",
+                  },
+              ]
+            : [{ pos: primaryHubPos, side: primarySide, suffix: "" }];
+
+    const addedTags: EcctrlWheelTag[] = [];
+    const baseIdx = next.wheels.length;
+    for (let i = 0; i < hubSpecs.length; i++) {
+        const spec = hubSpecs[i]!;
+        let nodeName = spec.suffix ? `wheel_zap_${baseIdx}_${spec.suffix}` : `wheel_zap_${baseIdx + i}`;
+        while (next.scene.getObjectByName(nodeName)) {
+            nodeName = `${nodeName}_x`;
+        }
+        const wheelGroup = buildWheelPuckGroup(
+            { radius, width, sides: 12, rimRatio: 0.56, cullInnerBackface: false, preset: "beadlock" },
+            spec.side,
+            nodeName,
+            true,
+        );
+        wheelGroup.position.set(spec.pos[0], spec.pos[1], spec.pos[2]);
+        next.scene.add(wheelGroup);
+        addedTags.push({
             nodeName,
             object: wheelGroup,
-            position: hubPos,
+            position: spec.pos,
             quaternion: [0, 0, 0, 1],
             radius,
             width,
             steer,
+            ...(steerInvert ? { steerInvert: true } : {}),
             drive,
             brake,
             travel,
             ...(maxSteeringAngle !== undefined ? { maxSteeringAngle } : {}),
-        },
-    ];
-
-    const massKg = next.totalDynamicMass > 1 ? next.totalDynamicMass : 400;
-    const solved = solveWheelLoads(rawWheels, massKg, next.centerOfMass);
-    next.wheels.length = 0;
-    for (const sw of solved) {
-        next.wheels.push({
-            ...sw.tag,
-            springK: Math.round(sw.springK * 100) / 100,
-            dampingC: Math.round(sw.dampingC * 100) / 100,
-            maxBrakeTorque: Math.round(sw.cornerMassKg * 9.81 * sw.tag.radius),
         });
     }
+    next.scene.updateMatrixWorld(true);
 
-    if (!next.sockets.seat_driver && !next.sockets.seat) {
-        next.sockets.seat_driver = [0, Math.round((next.centerOfMass[1] + radius) * 1000) / 1000, 0];
+    rebalanceSolvedBundleWheels(next, [...next.wheels, ...addedTags]);
+    ensureDriverBoardingSockets(next, radius);
+    return next;
+}
+
+/**
+ * Updates `drive`, `steer`, `steerInvert`, `brake`, `radius`, `width`, or `travel` on an existing wheel
+ * (and its mirrored `±X` axle mate when `options.mirrorX !== false`), rebuilding resized CAD wheel pucks
+ * and rebalancing `M / N` Hooke slinkies.
+ */
+export function updateWheelOnBundle(
+    sourceBundle: KhrAssetBundle,
+    wheelNodeName: string,
+    patch: UpdateWheelOnBundlePatch,
+    options: UpdateWheelOnBundleOptions = {},
+): KhrAssetBundle {
+    const next = cloneKhrBundle(sourceBundle);
+    const mirror = options.mirrorX ?? true;
+    const mate = mirror ? findMirroredWheelMate(next.wheels, wheelNodeName) : null;
+    const targetNames = new Set<string>([wheelNodeName]);
+    if (mate) targetNames.add(mate.nodeName);
+
+    const updatedRaw: EcctrlWheelTag[] = next.wheels.map((w) => {
+        if (!targetNames.has(w.nodeName)) return w;
+        const radius = Math.max(0.12, Math.min(1.4, patch.radius ?? w.radius));
+        const width = Math.max(0.08, Math.min(0.85, patch.width ?? w.width));
+        const travel = Math.max(0.12, Math.min(1.1, patch.travel ?? w.travel));
+        const steer = patch.steer ?? w.steer;
+        const steerInvert = steer ? Boolean(patch.steerInvert ?? w.steerInvert) : false;
+        const drive = patch.drive ?? w.drive;
+        const brake = patch.brake ?? w.brake;
+        const maxSteeringAngle = steer ? (patch.maxSteeringAngle ?? w.maxSteeringAngle ?? 0.52) : undefined;
+
+        let obj = w.object;
+        if (Math.abs(radius - w.radius) > 1e-4 || Math.abs(width - w.width) > 1e-4) {
+            const sideSign: 1 | -1 = w.position[0] >= 0 ? 1 : -1;
+            const rebuilt = buildWheelPuckGroup(
+                { radius, width, sides: 12, rimRatio: 0.56, cullInnerBackface: false, preset: "beadlock" },
+                sideSign,
+                w.nodeName,
+                true,
+            );
+            rebuilt.position.copy(w.object.position);
+            rebuilt.quaternion.copy(w.object.quaternion);
+            const parent = w.object.parent ?? next.scene;
+            parent.remove(w.object);
+            parent.add(rebuilt);
+            obj = rebuilt;
+        }
+
+        const { steerInvert: _prevInv, maxSteeringAngle: _prevMaxSteer, ...rest } = w;
+        return {
+            ...rest,
+            object: obj,
+            radius,
+            width,
+            travel,
+            steer,
+            ...(steerInvert ? { steerInvert: true } : {}),
+            drive,
+            brake,
+            ...(maxSteeringAngle !== undefined ? { maxSteeringAngle } : {}),
+        };
+    });
+
+    next.scene.updateMatrixWorld(true);
+    rebalanceSolvedBundleWheels(next, updatedRaw);
+    return next;
+}
+
+/**
+ * Pops `wheelNodeName` (and its mirrored `±X` axle mate when `options.mirrorX !== false`) off `sourceBundle`,
+ * removing its visual node and rebalancing `M / N` Hooke slinkies across the remaining tires.
+ */
+export function popWheelFromBundle(
+    sourceBundle: KhrAssetBundle,
+    wheelNodeName: string,
+    options: UpdateWheelOnBundleOptions = {},
+): KhrAssetBundle {
+    const next = cloneKhrBundle(sourceBundle);
+    const mirror = options.mirrorX ?? true;
+    const mate = mirror ? findMirroredWheelMate(next.wheels, wheelNodeName) : null;
+    const removeNames = new Set<string>([wheelNodeName]);
+    if (mate) removeNames.add(mate.nodeName);
+
+    const remaining: EcctrlWheelTag[] = [];
+    for (let i = 0; i < next.wheels.length; i++) {
+        const w = next.wheels[i]!;
+        if (removeNames.has(w.nodeName)) {
+            if (w.object.parent) w.object.parent.remove(w.object);
+            const byName = next.scene.getObjectByName(w.nodeName);
+            if (byName?.parent) byName.parent.remove(byName);
+        } else {
+            remaining.push(w);
+        }
     }
+    next.scene.updateMatrixWorld(true);
+    rebalanceSolvedBundleWheels(next, remaining);
     return next;
 }
 
@@ -1063,6 +1280,224 @@ export interface ToolgunProps {
 
 const NOOP_RAYCAST = (): null => null;
 
+export interface SelectedLiveTire {
+    readonly targetSource: "spawn" | "override";
+    readonly entityId: string;
+    readonly wheelNodeName: string;
+}
+
+const _tireCardPos = new THREE.Vector3();
+const _tireCardQuat = new THREE.Quaternion();
+const _tireLocalOffset = new THREE.Vector3();
+const _tireCamPos = new THREE.Vector3();
+const _tireLookMat = new THREE.Matrix4();
+const _UP_Y = new THREE.Vector3(0, 1, 0);
+
+function TirePillButton({
+    label,
+    active,
+    accentColor = "#38bdf8",
+    danger = false,
+    onSelect,
+}: {
+    readonly label: string;
+    readonly active?: boolean;
+    readonly accentColor?: string;
+    readonly danger?: boolean;
+    readonly onSelect: () => void;
+}): React.JSX.Element {
+    const bg = danger ? "#450a0a" : active ? "#0c4a6e" : "#0f172a";
+    const border = danger ? "#ef4444" : active ? accentColor : "#334155";
+    const textCol = danger ? "#fca5a5" : active ? "#f0f9ff" : "#94a3b8";
+    return (
+        <Container
+            paddingX={8}
+            paddingY={5}
+            borderRadius={5}
+            borderWidth={1.5}
+            borderColor={border}
+            backgroundColor={bg}
+            cursor="pointer"
+            pointerEvents="auto"
+            hover={{ backgroundColor: danger ? "#7f1d1d" : active ? "#075985" : "#1e293b" }}
+            onClick={(e) => {
+                e.stopPropagation?.();
+                onSelect();
+            }}
+            onPointerDown={(e) => {
+                e.stopPropagation?.();
+            }}
+        >
+            <Text fontSize={10} fontWeight="bold" color={textCol}>
+                {label}
+            </Text>
+        </Container>
+    );
+}
+
+function FloatingTirePopover3D({
+    world,
+    selection,
+    bundle,
+    mirrorX,
+    onToggleMirrorX,
+    onPatchWheel,
+    onPopWheel,
+    onClose,
+}: {
+    readonly world: World;
+    readonly selection: SelectedLiveTire;
+    readonly bundle: KhrAssetBundle;
+    readonly mirrorX: boolean;
+    readonly onToggleMirrorX: () => void;
+    readonly onPatchWheel: (patch: UpdateWheelOnBundlePatch) => void;
+    readonly onPopWheel: () => void;
+    readonly onClose: () => void;
+}): React.JSX.Element | null {
+    const anchorRef = useRef<THREE.Group | null>(null);
+    const wheel = useMemo(
+        () => bundle.wheels.find((w) => w.nodeName === selection.wheelNodeName) ?? null,
+        [bundle, selection.wheelNodeName],
+    );
+    const mate = useMemo(
+        () => (wheel ? findMirroredWheelMate(bundle.wheels, wheel.nodeName) : null),
+        [bundle, wheel],
+    );
+
+    useFrame((state) => {
+        const g = anchorRef.current;
+        if (!g || !wheel) return;
+        let foundPose = false;
+        const vehs = world.query(vehicleSimQuery);
+        for (let i = 0; i < vehs.length; i++) {
+            const vd = vehs[i]!.get(VehicleTrait);
+            if (vd?.id === selection.entityId && vd.handle?.body) {
+                const t = vd.handle.body.translation();
+                const r = vd.handle.body.rotation();
+                _tireCardPos.set(t.x, t.y, t.z);
+                _tireCardQuat.set(r.x, r.y, r.z, r.w);
+                foundPose = true;
+                break;
+            }
+        }
+        if (!foundPose) return;
+
+        const outSign = wheel.position[0] >= 0 ? 1 : -1;
+        _tireLocalOffset
+            .set(
+                wheel.position[0] + outSign * (wheel.width * 0.5 + 0.14),
+                wheel.position[1] + wheel.radius + 0.34,
+                wheel.position[2],
+            )
+            .applyQuaternion(_tireCardQuat);
+        g.position.copy(_tireCardPos).add(_tireLocalOffset);
+
+        state.camera.getWorldPosition(_tireCamPos);
+        _tireLookMat.lookAt(_tireCamPos, g.position, _UP_Y);
+        g.quaternion.setFromRotationMatrix(_tireLookMat);
+        g.scale.set(1, 1, 1);
+    });
+
+    if (!wheel) return null;
+
+    const rCm = Math.round(wheel.radius * 100);
+    const title = mate && mirrorX ? `${wheel.nodeName} ⇄ ${mate.nodeName}` : wheel.nodeName;
+
+    return (
+        <group ref={anchorRef} name="Kolmo_FloatingTirePopover" userData={ECCTRL_EXCLUDE_RAY_USERDATA}>
+            <Container
+                pixelSize={0.0022}
+                anchorX="center"
+                anchorY="bottom"
+                flexDirection="column"
+                gap={6}
+                padding={10}
+                borderRadius={8}
+                borderWidth={2}
+                borderColor="#38bdf8"
+                backgroundColor="#090f1c"
+                opacity={0.95}
+                pointerEvents="auto"
+                onClick={(e) => e.stopPropagation?.()}
+                onPointerDown={(e) => e.stopPropagation?.()}
+            >
+                <Container flexDirection="row" justifyContent="space-between" alignItems="center" gap={12}>
+                    <Text fontSize={11} fontWeight="bold" color="#38bdf8">
+                        {`${title} (${rCm} cm)`}
+                    </Text>
+                    <TirePillButton label="×" onSelect={onClose} />
+                </Container>
+
+                <Container flexDirection="row" gap={5} alignItems="center">
+                    <TirePillButton
+                        label="Drive"
+                        active={wheel.drive}
+                        onSelect={() => onPatchWheel({ drive: !wheel.drive })}
+                    />
+                    <TirePillButton
+                        label="Steer"
+                        active={wheel.steer}
+                        onSelect={() =>
+                            onPatchWheel({
+                                steer: !wheel.steer,
+                                ...(!wheel.steer ? {} : { steerInvert: false }),
+                            })
+                        }
+                    />
+                    <TirePillButton
+                        label="Rev steer"
+                        active={Boolean(wheel.steer && wheel.steerInvert)}
+                        accentColor="#f472b6"
+                        onSelect={() =>
+                            onPatchWheel({
+                                steer: true,
+                                steerInvert: !(wheel.steer && wheel.steerInvert),
+                            })
+                        }
+                    />
+                    <TirePillButton
+                        label="Brake"
+                        active={wheel.brake}
+                        onSelect={() => onPatchWheel({ brake: !wheel.brake })}
+                    />
+                </Container>
+
+                <Container flexDirection="row" justifyContent="space-between" alignItems="center" gap={5}>
+                    <Container flexDirection="row" gap={5} alignItems="center">
+                        <TirePillButton
+                            label={mirrorX ? "Mirror ±X" : "Single"}
+                            active={mirrorX}
+                            accentColor="#a78bfa"
+                            onSelect={onToggleMirrorX}
+                        />
+                        <TirePillButton
+                            label="−"
+                            onSelect={() =>
+                                onPatchWheel({
+                                    radius: Math.round(Math.max(0.14, wheel.radius - 0.05) * 100) / 100,
+                                    width: Math.round(Math.max(0.1, wheel.width - 0.03) * 100) / 100,
+                                    travel: Math.round(Math.max(0.14, wheel.travel - 0.03) * 100) / 100,
+                                })
+                            }
+                        />
+                        <TirePillButton
+                            label="+"
+                            onSelect={() =>
+                                onPatchWheel({
+                                    radius: Math.round(Math.min(1.2, wheel.radius + 0.05) * 100) / 100,
+                                    width: Math.round(Math.min(0.75, wheel.width + 0.03) * 100) / 100,
+                                    travel: Math.round(Math.min(0.95, wheel.travel + 0.03) * 100) / 100,
+                                })
+                            }
+                        />
+                    </Container>
+                    <TirePillButton label="Pop" danger onSelect={onPopWheel} />
+                </Container>
+            </Container>
+        </group>
+    );
+}
+
 export function Toolgun({
     src,
     bundle: initialHeldBundle,
@@ -1094,6 +1529,12 @@ export function Toolgun({
     const [spawned, setSpawned] = useState<readonly SpawnedAsset[]>([]);
     const [placedC12, setPlacedC12] = useState<readonly PlacedC12Item[]>([]);
     const [shards, setShards] = useState<readonly ActiveShardItem[]>([]);
+    const [selectedTire, setSelectedTire] = useState<SelectedLiveTire | null>(null);
+    const [wheelMirrorX, setWheelMirrorX] = useState(true);
+    const wheelMirrorXRef = useRef(wheelMirrorX);
+    wheelMirrorXRef.current = wheelMirrorX;
+    const spawnedRef = useRef(spawned);
+    spawnedRef.current = spawned;
 
     const suikaStore = useMemo(() => new SuikaItemStore(), []);
     const suikaItems = useSyncExternalStore(suikaStore.subscribe, suikaStore.getSnapshot);
@@ -1151,6 +1592,7 @@ export function Toolgun({
 
     const clearWorldSpawns = useCallback(() => {
         setSpawned([]);
+        setSelectedTire(null);
         setPlacedC12([]);
         c12IndexRef.current = createPlacementIndex();
         suikaStore.clear();
@@ -1208,8 +1650,100 @@ export function Toolgun({
         };
     }, [world, hudLabel, enabled, slotActive]);
 
+    const resolveEntityBaseBundle = useCallback(
+        (targetSource: "spawn" | "override", entityId: string): KhrAssetBundle | null => {
+            if (targetSource === "spawn") {
+                const sp = spawnedRef.current.find((it) => it.key === entityId);
+                if (sp?.asset.bundle) return sp.asset.bundle;
+            } else {
+                const ov = play.bundleOverrides?.[entityId];
+                if (ov) return ov;
+            }
+            const vehs = world.query(vehicleSimQuery);
+            for (let i = 0; i < vehs.length; i++) {
+                const vd = vehs[i]!.get(VehicleTrait);
+                if (vd?.id === entityId && vd.bundle) return vd.bundle;
+            }
+            const asms = world.query(assemblySimQuery);
+            for (let i = 0; i < asms.length; i++) {
+                const ad = asms[i]!.get(AssemblyTrait);
+                if (ad?.id === entityId && ad.bundle) return ad.bundle;
+            }
+            return null;
+        },
+        [play.bundleOverrides, world],
+    );
+
+    const commitEntityBundle = useCallback(
+        (
+            targetSource: "spawn" | "override",
+            entityId: string,
+            nextBundle: KhrAssetBundle,
+            livePose?: { pos: [number, number, number]; quat: [number, number, number, number] },
+        ): void => {
+            if (targetSource === "spawn") {
+                setSpawned((prev) =>
+                    prev.map((item) => {
+                        if (item.key !== entityId) return item;
+                        const nextKind: "vehicle" | "prop" =
+                            nextBundle.wheels.length > 0 || nextBundle.propellers.length > 0 ? "vehicle" : "prop";
+                        return {
+                            ...item,
+                            ...(livePose ? { position: livePose.pos, quaternion: livePose.quat } : {}),
+                            asset: {
+                                ...item.asset,
+                                kind: nextKind,
+                                fixed: false,
+                                bundle: nextBundle,
+                            },
+                        };
+                    }),
+                );
+            } else {
+                play.setBundleOverride?.(entityId, nextBundle);
+            }
+        },
+        [play],
+    );
+
+    const selectedTireBundle = useMemo(() => {
+        if (!selectedTire) return null;
+        if (selectedTire.targetSource === "spawn") {
+            const sp = spawned.find((it) => it.key === selectedTire.entityId);
+            if (sp?.asset.bundle) return sp.asset.bundle;
+        } else {
+            const ov = play.bundleOverrides?.[selectedTire.entityId];
+            if (ov) return ov;
+        }
+        return resolveEntityBaseBundle(selectedTire.targetSource, selectedTire.entityId);
+    }, [selectedTire, spawned, play.bundleOverrides, resolveEntityBaseBundle]);
+
+    const handlePatchSelectedTire = useCallback(
+        (patch: UpdateWheelOnBundlePatch) => {
+            if (!selectedTire) return;
+            const curBundle = resolveEntityBaseBundle(selectedTire.targetSource, selectedTire.entityId);
+            if (!curBundle) return;
+            const nextBundle = updateWheelOnBundle(curBundle, selectedTire.wheelNodeName, patch, {
+                mirrorX: wheelMirrorXRef.current,
+            });
+            commitEntityBundle(selectedTire.targetSource, selectedTire.entityId, nextBundle);
+        },
+        [selectedTire, resolveEntityBaseBundle, commitEntityBundle],
+    );
+
+    const handlePopSelectedTire = useCallback(() => {
+        if (!selectedTire) return;
+        const curBundle = resolveEntityBaseBundle(selectedTire.targetSource, selectedTire.entityId);
+        if (!curBundle) return;
+        const nextBundle = popWheelFromBundle(curBundle, selectedTire.wheelNodeName, {
+            mirrorX: wheelMirrorXRef.current,
+        });
+        commitEntityBundle(selectedTire.targetSource, selectedTire.entityId, nextBundle);
+        setSelectedTire(null);
+    }, [selectedTire, resolveEntityBaseBundle, commitEntityBundle]);
+
     useEffect(() => {
-        const fireToolgun = (): void => {
+        const fireToolgun = (shiftKey = false): void => {
             const st = stateRef.current;
             if (!slotActiveRef.current || !readEnabled(enabledRef.current) || st.studioOpen || typingTarget()) return;
 
@@ -1283,12 +1817,19 @@ export function Toolgun({
                 return;
             }
 
-            // Raycast scene meshes for `decal`, `shatter`, or `inspect`
+            // Raycast scene meshes for `wheel`, `decal`, `shatter`, or `inspect`
             camera.getWorldPosition(_aimOrigin);
             camera.getWorldDirection(_aimDir).normalize();
             _raycaster.set(_aimOrigin, _aimDir);
             _raycaster.far = 48;
             const hits = _raycaster.intersectObjects(scene.children, true);
+            for (let hi = 0; hi < hits.length; hi++) {
+                let anc: THREE.Object3D | null = hits[hi]!.object;
+                while (anc) {
+                    if (anc.name === "Kolmo_FloatingTirePopover") return;
+                    anc = anc.parent;
+                }
+            }
             const hit = hits.find((h) => {
                 const m = h.object as THREE.Mesh;
                 if (!m.isMesh || m.name === "Kolmo_GhostSnapPreview" || m.name.startsWith("Kolmo_Decal_")) return false;
@@ -1296,60 +1837,132 @@ export function Toolgun({
                 if ((m.userData as { ecctrl?: { excludeRay?: boolean } } | undefined)?.ecctrl?.excludeRay) return false;
                 return true;
             });
-            if (!hit) return;
+            if (!hit) {
+                if (st.mode === "wheel") setSelectedTire(null);
+                return;
+            }
             const hitMesh = hit.object as THREE.Mesh;
 
             if (st.mode === "wheel") {
                 if (play.cameraColliderMeshes.includes(hitMesh)) return;
                 let cur: THREE.Object3D | null = hitMesh;
                 let spawnKey: string | null = null;
-                let spawnRoot: THREE.Object3D | null = null;
+                let entityId: string | null = null;
+                let hitWheelNodeName: string | null = null;
                 while (cur) {
+                    const ud = cur.userData as
+                        | {
+                              kolmoWheelNodeName?: string;
+                              kolmoVehicleId?: string;
+                              kolmoEntityId?: string;
+                          }
+                        | undefined;
+                    if (!hitWheelNodeName && typeof ud?.kolmoWheelNodeName === "string") {
+                        hitWheelNodeName = ud.kolmoWheelNodeName;
+                    }
+                    if (!entityId && typeof ud?.kolmoEntityId === "string") {
+                        entityId = ud.kolmoEntityId;
+                    }
                     if (cur.name.startsWith("KolmoSpawn_")) {
                         spawnKey = cur.name.slice("KolmoSpawn_".length);
-                        spawnRoot = cur;
                         break;
                     }
                     cur = cur.parent;
                 }
-                if (!spawnKey || !spawnRoot) return;
+                const targetId = spawnKey ?? entityId;
+                if (!targetId) return;
+                const targetSource: "spawn" | "override" = spawnKey ? "spawn" : "override";
+                const baseBundle = resolveEntityBaseBundle(targetSource, targetId);
+                if (!baseBundle) return;
+
+                if (!hitWheelNodeName) {
+                    const wheelNameSet = new Set(baseBundle.wheels.map((w) => w.nodeName));
+                    let wAnc: THREE.Object3D | null = hitMesh;
+                    while (wAnc) {
+                        if (wheelNameSet.has(wAnc.name)) {
+                            hitWheelNodeName = wAnc.name;
+                            break;
+                        }
+                        wAnc = wAnc.parent;
+                    }
+                }
+
+                let livePose: { pos: [number, number, number]; quat: [number, number, number, number] } | undefined;
+                const vehs = world.query(vehicleSimQuery);
+                for (let i = 0; i < vehs.length; i++) {
+                    const vd = vehs[i]!.get(VehicleTrait);
+                    if (vd?.id === targetId && vd.handle?.body && isLiveRapierBody(rapierWorld, vd.handle.body)) {
+                        const t = vd.handle.body.translation();
+                        const r = vd.handle.body.rotation();
+                        livePose = { pos: [t.x, t.y, t.z], quat: [r.x, r.y, r.z, r.w] };
+                        break;
+                    }
+                }
+                if (!livePose) {
+                    const asms = world.query(assemblySimQuery);
+                    for (let i = 0; i < asms.length; i++) {
+                        const ad = asms[i]!.get(AssemblyTrait);
+                        const rb = ad?.id === targetId ? ad.handle?.getBody(ad.rootBodyName) : null;
+                        if (rb && isLiveRapierBody(rapierWorld, rb)) {
+                            const t = rb.translation();
+                            const r = rb.rotation();
+                            livePose = { pos: [t.x, t.y, t.z], quat: [r.x, r.y, r.z, r.w] };
+                            break;
+                        }
+                    }
+                }
+
+                if (hitWheelNodeName) {
+                    if (shiftKey) {
+                        const popped = popWheelFromBundle(baseBundle, hitWheelNodeName, {
+                            mirrorX: wheelMirrorXRef.current,
+                        });
+                        commitEntityBundle(targetSource, targetId, popped, livePose);
+                        setSelectedTire((prev) =>
+                            prev && prev.entityId === targetId && prev.wheelNodeName === hitWheelNodeName ? null : prev,
+                        );
+                    } else {
+                        if (typeof document !== "undefined" && document.pointerLockElement) {
+                            play.camRef.current?.unlockPointer?.();
+                            document.exitPointerLock?.();
+                        }
+                        setSelectedTire({ targetSource, entityId: targetId, wheelNodeName: hitWheelNodeName });
+                    }
+                    return;
+                }
+
                 if (hit.face) {
                     _normalMatrix.getNormalMatrix(hitMesh.matrixWorld);
                     _worldNormal.copy(hit.face.normal).applyMatrix3(_normalMatrix).normalize();
                 } else {
                     _worldNormal.copy(_aimDir).negate();
                 }
-                const bodyRoot = spawnRoot.children[0] ?? spawnRoot;
-                bodyRoot.updateWorldMatrix(true, false);
-                const worldPos = new THREE.Vector3();
-                const worldQuat = new THREE.Quaternion();
-                bodyRoot.getWorldPosition(worldPos);
-                bodyRoot.getWorldQuaternion(worldQuat);
+
+                const worldPos = livePose
+                    ? new THREE.Vector3(livePose.pos[0], livePose.pos[1], livePose.pos[2])
+                    : hitMesh.getWorldPosition(new THREE.Vector3());
+                const worldQuat = livePose
+                    ? new THREE.Quaternion(livePose.quat[0], livePose.quat[1], livePose.quat[2], livePose.quat[3])
+                    : hitMesh.getWorldQuaternion(new THREE.Quaternion());
                 const invQuat = worldQuat.clone().invert();
                 const localHit = hit.point.clone().sub(worldPos).applyQuaternion(invQuat);
                 const localNorm = _worldNormal.clone().applyQuaternion(invQuat).normalize();
 
-                setSpawned((prev) =>
-                    prev.map((item) => {
-                        if (item.key !== spawnKey || !item.asset.bundle) return item;
-                        const nextBundle = attachWheelToBundle(
-                            item.asset.bundle,
-                            [localHit.x, localHit.y, localHit.z],
-                            [localNorm.x, localNorm.y, localNorm.z],
-                        );
-                        return {
-                            ...item,
-                            position: [worldPos.x, worldPos.y, worldPos.z],
-                            quaternion: [worldQuat.x, worldQuat.y, worldQuat.z, worldQuat.w],
-                            asset: {
-                                ...item.asset,
-                                kind: "vehicle",
-                                fixed: false,
-                                bundle: nextBundle,
-                            },
-                        };
-                    }),
+                const nextBundle = attachWheelToBundle(
+                    baseBundle,
+                    [localHit.x, localHit.y, localHit.z],
+                    [localNorm.x, localNorm.y, localNorm.z],
+                    { mirrorX: wheelMirrorXRef.current },
                 );
+                commitEntityBundle(targetSource, targetId, nextBundle, livePose);
+                const newestWheel = nextBundle.wheels[nextBundle.wheels.length - 1];
+                if (newestWheel) {
+                    setSelectedTire({
+                        targetSource,
+                        entityId: targetId,
+                        wheelNodeName: nextBundle.wheels[baseBundle.wheels.length]?.nodeName ?? newestWheel.nodeName,
+                    });
+                }
                 return;
             }
 
@@ -1526,7 +2139,9 @@ export function Toolgun({
             }
             if (!slotActiveRef.current) return;
             if (event.code === "KeyT" && !event.repeat) {
-                fireToolgun();
+                fireToolgun(event.shiftKey);
+            } else if ((event.code === "Backspace" || event.code === "Delete") && !event.repeat && stateRef.current.mode === "wheel") {
+                handlePopSelectedTire();
             } else if (event.code === "KeyR" && !event.repeat && session.mode === "foot") {
                 setYawStep((s) => (s + 1) % 12);
             }
@@ -1534,14 +2149,14 @@ export function Toolgun({
         const onPointer = (event: PointerEvent): void => {
             if (!slotActiveRef.current || !readEnabled(enabledRef.current) || stateRef.current.studioOpen) return;
             if (event.button === 2) {
-                fireToolgun();
+                fireToolgun(event.shiftKey);
             } else if (
                 event.button === 0 &&
                 session.mode === "foot" &&
                 typeof document !== "undefined" &&
                 document.pointerLockElement === gl.domElement
             ) {
-                fireToolgun();
+                fireToolgun(event.shiftKey);
             }
         };
         const onContext = (event: MouseEvent): void => {
@@ -1556,7 +2171,23 @@ export function Toolgun({
             gl.domElement.removeEventListener("pointerdown", onPointer);
             gl.domElement.removeEventListener("contextmenu", onContext);
         };
-    }, [actorRef, gl, camera, scene, rapier, rapierWorld, decalPool, play.cameraColliderMeshes, session.mode, suikaStore]);
+    }, [
+        actorRef,
+        gl,
+        camera,
+        scene,
+        rapier,
+        rapierWorld,
+        decalPool,
+        play.cameraColliderMeshes,
+        play.camRef,
+        session.mode,
+        suikaStore,
+        world,
+        resolveEntityBaseBundle,
+        commitEntityBundle,
+        handlePopSelectedTire,
+    ]);
 
     const closeStudio = useCallback(() => setStudioOpen(false), []);
 
@@ -1632,6 +2263,19 @@ export function Toolgun({
                 <KolmoAssetBoundary>
                     <SrcHeldToolgun src={src} actorRef={actorRef} enabled={effectiveHeldEnabled} />
                 </KolmoAssetBoundary>
+            ) : null}
+
+            {selectedTire && selectedTireBundle && mode === "wheel" && session.mode === "foot" ? (
+                <FloatingTirePopover3D
+                    world={world}
+                    selection={selectedTire}
+                    bundle={selectedTireBundle}
+                    mirrorX={wheelMirrorX}
+                    onToggleMirrorX={() => setWheelMirrorX((m) => !m)}
+                    onPatchWheel={handlePatchSelectedTire}
+                    onPopWheel={handlePopSelectedTire}
+                    onClose={() => setSelectedTire(null)}
+                />
             ) : null}
 
             {spawned.map((item) => (

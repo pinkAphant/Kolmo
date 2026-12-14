@@ -466,6 +466,7 @@ export interface VehicleWheelInput {
   radius: number;
   width: number;
   steer: boolean;
+  steerInvert?: boolean;
   drive: boolean;
   brake: boolean;
   travel: number;
@@ -663,6 +664,7 @@ export function buildKhrSpecsForVehicle(opts: BuildVehicleKhrSpecsOptions): KhrE
         width: wheel.width,
         steering: wheel.steer,
         propulsion: wheel.drive,
+        ...(wheel.steer && wheel.steerInvert ? { currentSteeringRatio: -1 } : {}),
         suspensionTravel: wheel.travel,
         suspensionStiffness: sk,
         suspensionDampingCompression: dampC,

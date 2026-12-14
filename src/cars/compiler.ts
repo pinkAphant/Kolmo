@@ -203,10 +203,11 @@ function finalizeGarageCarBundle(
     }
 
     const engineMaxRPM = options.maxRpmOverride ?? bundle.tune?.engineMaxRPM ?? 6500;
+    const minMassScaledHp = Math.round((bundle.totalDynamicMass / 1000) * 520);
     const engineHorsepower =
         options.engineHpOverride && options.engineHpOverride > 60
             ? Math.round(options.engineHpOverride)
-            : bundle.tune?.engineHorsepower ?? Math.round((bundle.totalDynamicMass / 1000) * 210);
+            : Math.max(bundle.tune?.engineHorsepower ?? 0, minMassScaledHp);
     bundle.tune = {
         ...bundle.tune,
         engineHorsepower,
@@ -432,8 +433,12 @@ export async function exportKhrBundleToGlb(bundle: KhrAssetBundle): Promise<Uint
                     isKinematic: false,
                     mass: b.mass,
                     centerOfMass: b.centerOfMass,
-                    inertiaDiagonal: b.inertiaDiagonal,
-                    inertiaOrientation: b.inertiaOrientation,
+                    ...(b.inertiaDiagonal.every((v) => v > 0)
+                        ? {
+                              inertiaDiagonal: b.inertiaDiagonal,
+                              inertiaOrientation: b.inertiaOrientation,
+                          }
+                        : {}),
                 },
                 extras: { role: b.role ?? "chassis" },
             });
@@ -471,8 +476,12 @@ export async function exportKhrBundleToGlb(bundle: KhrAssetBundle): Promise<Uint
                     isKinematic: false,
                     mass: b.mass,
                     centerOfMass: b.centerOfMass,
-                    inertiaDiagonal: b.inertiaDiagonal,
-                    inertiaOrientation: b.inertiaOrientation,
+                    ...(b.inertiaDiagonal.every((v) => v > 0)
+                        ? {
+                              inertiaDiagonal: b.inertiaDiagonal,
+                              inertiaOrientation: b.inertiaOrientation,
+                          }
+                        : {}),
                 },
                 ...(firstCol && firstCol.shape.type === "box" && !useChildColNode
                     ? {
@@ -519,6 +528,7 @@ export async function exportKhrBundleToGlb(bundle: KhrAssetBundle): Promise<Uint
                 width: w.width,
                 steering: w.steer,
                 propulsion: w.drive,
+                ...(w.steer && w.steerInvert ? { currentSteeringRatio: -1 } : {}),
                 maxSteeringAngle: w.maxSteeringAngle,
                 suspensionStiffness: w.springK,
                 suspensionDampingCompression: w.dampingC,

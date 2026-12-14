@@ -16,7 +16,6 @@ const TEMPLATE_APPS: Record<TemplateId, React.LazyExoticComponent<React.Componen
   dust: lazy(() => import("../../templates/dust/src/App.tsx")),
   tugline: lazy(() => import("../../templates/tugline/src/App.tsx")),
   demolition: lazy(() => import("../../templates/demolition/src/App.tsx")),
-  evolution: lazy(() => import("../../templates/evolution/src/App.tsx")),
 };
 
 function RootApp() {

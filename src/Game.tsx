@@ -683,7 +683,12 @@ export function Game({
 }: GameProps): React.JSX.Element {
     const [activeSky, setActiveSky] = useState<KolmoSky>(skybox);
     const [actorOverrideBundle, setActorOverrideBundle] = useState<KhrAssetBundle | null>(null);
+    const [bundleOverrides, setBundleOverrides] = useState<Readonly<Record<string, KhrAssetBundle>>>({});
     const [toolgunStudioProps, setToolgunStudioProps] = useState<ToolgunStudioProps | null>(null);
+
+    const setBundleOverride = useCallback((id: string, nextBundle: KhrAssetBundle) => {
+        setBundleOverrides((prev) => ({ ...prev, [id]: nextBundle }));
+    }, []);
     const sky = SKY_PALETTE[activeSky];
     const actorRef = useRef<EcctrlHandle | null>(null);
     const camRef = useRef<EcctrlCameraControlsHandle | null>(null);
@@ -773,6 +778,8 @@ export function Game({
             overlayHostRef,
             actorOverrideBundle,
             setActorOverrideBundle,
+            bundleOverrides,
+            setBundleOverride,
             setToolgunStudioProps,
             getViewModelSocket: (id: BodySocketId) => socketGroups[id] ?? null,
             triggerWeaponRecoil: () => {
@@ -780,7 +787,16 @@ export function Game({
                 recoilRef.current.velPitch += 1.35;
             },
         }),
-        [getFilteredKeys, cameraRig, cameraColliderMeshes, registerCameraCollider, actorOverrideBundle, socketGroups],
+        [
+            getFilteredKeys,
+            cameraRig,
+            cameraColliderMeshes,
+            registerCameraCollider,
+            actorOverrideBundle,
+            bundleOverrides,
+            setBundleOverride,
+            socketGroups,
+        ],
     );
 
     const jointRegistry = useMemo(() => new Set<JointRuntime>(), []);
