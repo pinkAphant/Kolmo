@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useMemo, useRef } from "react";
 import { useFrame } from "@react-three/fiber";
 import { Container, Fullscreen, Text } from "@react-three/uikit";
-import { batch, signal } from "@preact/signals-core";
+import { batch, computed, signal } from "@preact/signals-core";
 import { damp } from "maath/easing";
 import { type World } from "koota";
 import {
@@ -125,8 +125,24 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
         gear: -1,
         lights: -1,
     });
-    const signals = useMemo(
-        () => ({
+    const signals = useMemo(() => {
+        const isCompact = signal<boolean>(
+            typeof window !== "undefined"
+                ? window.innerWidth < 768 || (navigator.maxTouchPoints > 0 && window.innerWidth < 1024)
+                : false,
+        );
+        return {
+            isCompact,
+            cardGapSig: computed(() => (isCompact.value ? 3 : 4)),
+            cardPadXSig: computed(() => (isCompact.value ? 10 : 14)),
+            cardPadYSig: computed(() => (isCompact.value ? 5 : 8)),
+            rowGapSig: computed(() => (isCompact.value ? 6 : 10)),
+            modeMinWSig: computed(() => (isCompact.value ? 72 : 112)),
+            modeFontSig: computed(() => (isCompact.value ? 10 : 12)),
+            speedMinWSig: computed(() => (isCompact.value ? 68 : 88)),
+            speedFontSig: computed(() => (isCompact.value ? 11 : 13)),
+            barTrackWSig: computed(() => (isCompact.value ? 156 : 328)),
+            desktopOnlyDisplaySig: computed<"flex" | "none">(() => (isCompact.value ? "none" : "flex")),
             modeSig: signal("FPS FOOT"),
             speedKmhSig: signal("0.0 KM/H"),
             rpmGearSig: signal("ON FOOT"),
@@ -135,9 +151,8 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
             crosshairOpacitySig: signal(1),
             hudDisplaySig: signal<"flex" | "none">("flex"),
             speedCardDisplaySig: signal<"flex" | "none">("none"),
-        }),
-        [],
-    );
+        };
+    }, []);
 
     const play = useContext(PlayContext);
 
@@ -255,39 +270,26 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
         };
     }, [signals]);
 
-    const [compactHud, setCompactHud] = React.useState<boolean>(() =>
-        typeof window !== "undefined" ? window.innerWidth < 768 || (navigator.maxTouchPoints > 0 && window.innerWidth < 1024) : false,
-    );
-    const [hasSiteHeader, setHasSiteHeader] = React.useState<boolean>(() =>
-        typeof document !== "undefined" ? Boolean(document.querySelector(".kolmo-mode-header")) : false,
-    );
-
     useEffect(() => {
         if (typeof window === "undefined") return;
-        const syncLayout = (): void => {
-            setCompactHud(window.innerWidth < 768 || (navigator.maxTouchPoints > 0 && window.innerWidth < 1024));
-            setHasSiteHeader(
-                Boolean(document.querySelector(".kolmo-mode-header")) ||
-                    document.documentElement.style.getPropertyValue("--kolmo-header-offset") === "44px",
-            );
+        const syncCompact = (): void => {
+            const next =
+                window.innerWidth < 768 || (navigator.maxTouchPoints > 0 && window.innerWidth < 1024);
+            if (signals.isCompact.value !== next) {
+                signals.isCompact.value = next;
+            }
         };
-        syncLayout();
-        const raf = window.requestAnimationFrame(syncLayout);
-        window.addEventListener("resize", syncLayout);
-        window.addEventListener("kolmo:menu-state", syncLayout);
-        return () => {
-            window.cancelAnimationFrame(raf);
-            window.removeEventListener("resize", syncLayout);
-            window.removeEventListener("kolmo:menu-state", syncLayout);
-        };
-    }, []);
+        syncCompact();
+        window.addEventListener("resize", syncCompact);
+        return () => window.removeEventListener("resize", syncCompact);
+    }, [signals]);
 
+    // Flush signals at priority -1 (strictly BEFORE @react-three/uikit's priority 0 root.update())
+    // so UIKit lays out and batches the current frame's values before KolmoPostPhysicsStage renders at priority 1.
     useFrame((_, rawDelta) => {
         lastDeltaRef.current = rawDelta;
-        if (!play?.afterCameraRef?.current) {
-            flushRef.current(rawDelta);
-        }
-    });
+        flushRef.current(rawDelta);
+    }, -1);
 
     return (
         <group name="Kolmo_UiKitHud" userData={ECCTRL_EXCLUDE_RAY_USERDATA}>
@@ -307,42 +309,40 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
                 alignSelf="center"
                 flexDirection="column"
                 alignItems="center"
-                gap={compactHud ? 3 : 4}
-                paddingX={compactHud ? 10 : 14}
-                paddingY={compactHud ? 5 : 8}
+                gap={signals.cardGapSig}
+                paddingX={signals.cardPadXSig}
+                paddingY={signals.cardPadYSig}
                 borderRadius={8}
                 borderWidth={1}
                 borderColor="rgba(255, 255, 255, 0.18)"
                 backgroundColor="rgba(11, 15, 23, 0.52)"
                 pointerEvents="none"
             >
-                <Container flexDirection="row" alignItems="center" gap={compactHud ? 6 : 10}>
-                    <Container minWidth={compactHud ? 72 : 112}>
-                        <Text fontSize={compactHud ? 10 : 12} fontWeight="bold" color="#f59e0b">
+                <Container flexDirection="row" alignItems="center" gap={signals.rowGapSig}>
+                    <Container minWidth={signals.modeMinWSig}>
+                        <Text fontSize={signals.modeFontSig} fontWeight="bold" color="#f59e0b">
                             {signals.modeSig}
                         </Text>
                     </Container>
-                    <Container minWidth={compactHud ? 68 : 88}>
-                        <Text fontSize={compactHud ? 11 : 13} fontWeight="bold" color="#f3f4f6">
+                    <Container minWidth={signals.speedMinWSig}>
+                        <Text fontSize={signals.speedFontSig} fontWeight="bold" color="#f3f4f6">
                             {signals.speedKmhSig}
                         </Text>
                     </Container>
-                    {!compactHud ? (
-                        <Container minWidth={108}>
-                            <Text fontSize={11} color="#38bdf8">
-                                {signals.rpmGearSig}
-                            </Text>
-                        </Container>
-                    ) : null}
+                    <Container display={signals.desktopOnlyDisplaySig} minWidth={108}>
+                        <Text fontSize={11} color="#38bdf8">
+                            {signals.rpmGearSig}
+                        </Text>
+                    </Container>
                 </Container>
-                <Container width={compactHud ? 156 : 328} height={3} backgroundColor="rgba(255, 255, 255, 0.10)" borderRadius={1}>
+                <Container width={signals.barTrackWSig} height={3} backgroundColor="rgba(255, 255, 255, 0.10)" borderRadius={1}>
                     <Container width={signals.barWidthSig} height={3} backgroundColor="#f59e0b" borderRadius={1} />
                 </Container>
-                {!compactHud ? (
+                <Container display={signals.desktopOnlyDisplaySig}>
                     <Text fontSize={10} color="#9ca3af">
                         {signals.controlsSig}
                     </Text>
-                ) : null}
+                </Container>
             </Container>
 
             <Container
