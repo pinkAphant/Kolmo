@@ -1,0 +1,320 @@
+.kolmo-launcher-scrim {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow-y: auto;
+  padding: max(28px, env(safe-area-inset-top)) 24px max(28px, env(safe-area-inset-bottom));
+  background: linear-gradient(
+    95deg,
+    rgba(7, 11, 19, 0.94) 0%,
+    rgba(7, 11, 19, 0.80) 44%,
+    rgba(7, 11, 19, 0.30) 74%,
+    rgba(7, 11, 19, 0.08) 100%
+  );
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+@media (min-width: 640px) {
+  .kolmo-launcher-scrim {
+    padding: 40px 48px;
+  }
+}
+
+.kolmo-launcher-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.kolmo-launcher-kicker {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11px;
+  letter-spacing: 0.22em;
+  color: #94a3b8;
+}
+
+.kolmo-resume-btn {
+  cursor: pointer;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 22, 35, 0.92);
+  padding: 6px 14px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e2e8f0;
+  transition: border-color 120ms ease, color 120ms ease;
+}
+
+.kolmo-resume-btn:hover {
+  border-color: rgba(255, 255, 255, 0.34);
+  color: #ffffff;
+}
+
+.kolmo-launcher-column {
+  margin: auto 0;
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  max-width: 540px;
+  padding: 20px 0;
+}
+
+.kolmo-launcher-lockup {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.kolmo-launcher-logo {
+  height: 58px;
+  width: auto;
+  max-width: 330px;
+}
+
+.kolmo-launcher-tagline {
+  margin: 0;
+  max-width: 480px;
+  font-size: 14.5px;
+  line-height: 1.55;
+  color: #cbd5e1;
+}
+
+.kolmo-mode-grid {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 8px;
+}
+
+@media (min-width: 560px) {
+  .kolmo-mode-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.kolmo-mode-card {
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(12, 17, 27, 0.84);
+  padding: 11px 15px;
+  text-align: left;
+  color: #cbd5e1;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.kolmo-mode-card:hover {
+  border-color: rgba(255, 255, 255, 0.28);
+  background: rgba(18, 25, 39, 0.92);
+  color: #ffffff;
+}
+
+.kolmo-mode-card[aria-checked="true"] {
+  border-color: rgba(251, 191, 36, 0.85);
+  background: rgba(20, 28, 43, 0.96);
+  color: #ffffff;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.kolmo-mode-card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.kolmo-mode-selected-tag {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  color: #fcd34d;
+}
+
+.kolmo-mode-card-desc {
+  font-size: 11.5px;
+  line-height: 1.38;
+  color: #94a3b8;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.kolmo-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding-top: 2px;
+}
+
+.kolmo-primary-cta {
+  cursor: pointer;
+  border: none;
+  border-radius: 12px;
+  background: #fbbf24;
+  padding: 12px 26px;
+  font-size: 13.5px;
+  font-weight: 750;
+  letter-spacing: 0.02em;
+  color: #020617;
+  box-shadow: 0 8px 24px rgba(245, 158, 11, 0.32);
+  transition: background 120ms ease, transform 80ms ease;
+}
+
+.kolmo-primary-cta:hover {
+  background: #fcd34d;
+}
+
+.kolmo-primary-cta:active {
+  transform: scale(0.985);
+}
+
+.kolmo-secondary-cta {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(14, 21, 34, 0.88);
+  padding: 11px 18px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e2e8f0;
+  transition: border-color 120ms ease, background 120ms ease, color 120ms ease;
+}
+
+.kolmo-secondary-cta:hover {
+  border-color: rgba(255, 255, 255, 0.32);
+  background: rgba(22, 32, 51, 0.95);
+  color: #ffffff;
+}
+
+.kolmo-cli-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.10);
+  background: rgba(9, 13, 22, 0.88);
+  padding: 8px 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: #fcd34d;
+  overflow-x: auto;
+}
+
+.kolmo-launcher-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 11.5px;
+  color: #94a3b8;
+}
+
+.kolmo-footer-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+}
+
+.kolmo-footer-links a:hover {
+  color: #f8fafc;
+}
+
+/* Unified zero-blur top mode switcher pill */
+.kolmo-mode-header {
+  pointer-events: none;
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: max(10px, env(safe-area-inset-top));
+  z-index: 150;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  padding: 0 12px;
+  font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.kolmo-mode-pill {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  overflow-x: auto;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(11, 15, 23, 0.92);
+  padding: 4px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.42);
+}
+
+.kolmo-pill-brand {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  padding: 6px 10px;
+  font-size: 11.5px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  color: #fcd34d;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.kolmo-pill-brand:hover {
+  background: rgba(255, 255, 255, 0.10);
+  color: #fde68a;
+}
+
+.kolmo-pill-sep {
+  width: 1px;
+  height: 16px;
+  margin: 0 2px;
+  background: rgba(255, 255, 255, 0.14);
+  flex-shrink: 0;
+}
+
+.kolmo-pill-tab {
+  cursor: pointer;
+  white-space: nowrap;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  padding: 5px 10px;
+  font-size: 11.5px;
+  font-weight: 550;
+  color: #cbd5e1;
+  transition: background 120ms ease, color 120ms ease;
+}
+
+.kolmo-pill-tab:hover {
+  background: rgba(255, 255, 255, 0.10);
+  color: #ffffff;
+}
+
+.kolmo-pill-tab[aria-current="page"] {
+  background: #ffffff;
+  font-weight: 650;
+  color: #020617;
+}

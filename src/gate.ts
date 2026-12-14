@@ -1,0 +1,756 @@
+import * as THREE from "three";
+import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
+import {
+    attachStandardGltfDecoders,
+    ensureHeadlessFileReader,
+    exportKhrGlb,
+    loadKhrGlb,
+    type KhrAssetBundle,
+    type KhrExportNodeSpec,
+} from "@khr3/core";
+import { autoRigCharacterBundle, exportPersonBundleToKhrGlb } from "./people/index.ts";
+import { splitGlbSheetToBundles, type SplitGlbItem } from "./shatter.ts";
+import { preserveNearestTextures } from "./textures.ts";
+import { attachScreenSocketNode, stampScreenApertureSocket } from "./screens/index.ts";
+
+export interface SiExtentRange {
+    readonly min: number;
+    readonly max: number;
+}
+
+export interface SiGateOptions {
+    readonly bake?: boolean;
+    readonly groundAndCenter?: boolean;
+    readonly flattenHierarchy?: boolean;
+}
+
+export interface SiGateResult {
+    readonly valid: boolean;
+    readonly sizeM: [number, number, number];
+    readonly scaleApplied: number;
+    readonly issues: string[];
+}
+
+function extractRigidMatrix4(worldOld: THREE.Matrix4): THREE.Matrix4 {
+    const e = worldOld.elements;
+    const c0 = new THREE.Vector3(e[0], e[1], e[2]);
+    const c1 = new THREE.Vector3(e[4], e[5], e[6]);
+    const c2 = new THREE.Vector3(e[8], e[9], e[10]);
+    if (c0.dot(new THREE.Vector3().crossVectors(c1, c2)) < 0) c0.negate();
+    const e0 = c0.lengthSq() > 1e-18 ? c0.clone().normalize() : new THREE.Vector3(1, 0, 0);
+    const u1 = c1.clone().addScaledVector(e0, -c1.dot(e0));
+    const e1 =
+        u1.lengthSq() > 1e-18
+            ? u1.normalize()
+            : (Math.abs(e0.x) < 0.9 ? new THREE.Vector3(1, 0, 0) : new THREE.Vector3(0, 1, 0))
+                  .addScaledVector(e0, -(Math.abs(e0.x) < 0.9 ? e0.x : e0.y))
+                  .normalize();
+    const e2 = new THREE.Vector3().crossVectors(e0, e1).normalize();
+    return new THREE.Matrix4().makeBasis(e0, e1, e2).setPosition(e[12], e[13], e[14]);
+}
+
+function bakeMatrixIntoGeometry(
+    mesh: THREE.Mesh,
+    matrix: THREE.Matrix4,
+    clonedMap: Map<THREE.Mesh, THREE.BufferGeometry>,
+): void {
+    if (!mesh.geometry) return;
+    let geo = clonedMap.get(mesh);
+    if (!geo) {
+        geo = mesh.geometry.clone();
+        clonedMap.set(mesh, geo);
+    }
+    mesh.geometry = geo;
+    const pos = geo.getAttribute("position");
+    if (pos) {
+        const v = new THREE.Vector3();
+        for (let i = 0; i < pos.count; i++) {
+            v.fromBufferAttribute(pos, i).applyMatrix4(matrix);
+            pos.setXYZ(i, v.x, v.y, v.z);
+        }
+        pos.needsUpdate = true;
+    }
+    const nrm = geo.getAttribute("normal");
+    if (nrm) {
+        const nMat = new THREE.Matrix3().getNormalMatrix(matrix);
+        const n = new THREE.Vector3();
+        for (let i = 0; i < nrm.count; i++) {
+            n.fromBufferAttribute(nrm, i).applyMatrix3(nMat);
+            if (n.lengthSq() > 1e-12) n.normalize();
+            nrm.setXYZ(i, n.x, n.y, n.z);
+        }
+        nrm.needsUpdate = true;
+    }
+    if (!(mesh as THREE.SkinnedMesh).isSkinnedMesh) {
+        geo.computeBoundingBox();
+        geo.computeBoundingSphere();
+    }
+}
+
+/**
+ * Self-contained `[1, 1, 1]` SI scene inspector and transform baker (`+Y` up, `+Z` forward, `minY = 0`).
+ * Preserves `SkinnedMesh` bind matrices, bone hierarchies, and child pivots while normalizing every
+ * `Object3D.scale` to exact `[1, 1, 1]`.
+ */
+export function inspectAndNormalizeSiAsset(
+    root: THREE.Object3D,
+    expectedExtentM: SiExtentRange = { min: 0.01, max: 2000 },
+    options: SiGateOptions = {},
+): SiGateResult {
+    const issues: string[] = [];
+    root.updateMatrixWorld(true);
+    const initBox = new THREE.Box3().setFromObject(root);
+    if (initBox.isEmpty() || !Number.isFinite(initBox.min.x)) {
+        return { valid: false, sizeM: [0, 0, 0], scaleApplied: 1, issues: ["empty bounding box"] };
+    }
+
+    let scaleApplied = 1;
+    if (options.bake) {
+        const invParent = root.parent ? root.parent.matrixWorld.clone().invert() : new THREE.Matrix4();
+        const clonedMap = new Map<THREE.Mesh, THREE.BufferGeometry>();
+        const ws = new THREE.Vector3();
+        const scales: number[] = [];
+        let hasArticulated = false;
+        root.traverse((n) => {
+            if (
+                (n as THREE.SkinnedMesh).isSkinnedMesh ||
+                (n as THREE.Bone).isBone ||
+                /^(?:socket|ik|seat)_/i.test(n.name)
+            ) {
+                hasArticulated = true;
+            }
+        });
+
+        if (options.flattenHierarchy && !hasArticulated) {
+            const mats = new Map<THREE.Mesh, THREE.Matrix4>();
+            root.traverse((n) => {
+                const m = n as THREE.Mesh;
+                if (m.isMesh && m.geometry) {
+                    m.getWorldScale(ws);
+                    scales.push((Math.abs(ws.x) + Math.abs(ws.y) + Math.abs(ws.z)) / 3);
+                    mats.set(m, invParent.clone().multiply(m.matrixWorld));
+                }
+            });
+            for (const [m, mat] of mats) bakeMatrixIntoGeometry(m, mat, clonedMap);
+            root.traverse((n) => {
+                n.position.set(0, 0, 0);
+                n.quaternion.set(0, 0, 0, 1);
+                n.scale.set(1, 1, 1);
+                n.updateMatrix();
+            });
+            root.updateMatrixWorld(true);
+        } else {
+            const oldBoneInv = new Map<THREE.Skeleton, THREE.Matrix4[]>();
+            const skinnedSnaps: Array<{
+                mesh: THREE.SkinnedMesh;
+                oldMeshWorld: THREE.Matrix4;
+                oldBind: THREE.Matrix4;
+                localBake: THREE.Matrix4;
+            }> = [];
+            const oldRel = new Map<THREE.Object3D, THREE.Matrix4>();
+            const newRel = new Map<THREE.Object3D, THREE.Matrix4>();
+
+            root.traverse((n) => {
+                const sm = n as THREE.SkinnedMesh;
+                if (sm.isSkinnedMesh && sm.skeleton && !oldBoneInv.has(sm.skeleton)) {
+                    oldBoneInv.set(sm.skeleton, sm.skeleton.boneInverses.map((m) => m.clone()));
+                }
+                const wOld = invParent.clone().multiply(n.matrixWorld);
+                oldRel.set(n, wOld);
+                newRel.set(n, n === root ? new THREE.Matrix4() : extractRigidMatrix4(wOld));
+                if (((n as THREE.Mesh).isMesh && (n as THREE.Mesh).geometry) || (n as THREE.Bone).isBone) {
+                    n.getWorldScale(ws);
+                    scales.push((Math.abs(ws.x) + Math.abs(ws.y) + Math.abs(ws.z)) / 3);
+                }
+            });
+
+            const walk = (n: THREE.Object3D): void => {
+                const oldWorld = n.matrixWorld.clone();
+                if (n === root) {
+                    n.position.set(0, 0, 0);
+                    n.quaternion.set(0, 0, 0, 1);
+                    n.scale.set(1, 1, 1);
+                    n.updateMatrix();
+                } else {
+                    const pRigid = newRel.get(n.parent!) ?? new THREE.Matrix4();
+                    const localRigid = pRigid.clone().invert().multiply(newRel.get(n)!);
+                    localRigid.decompose(n.position, n.quaternion, ws);
+                    n.quaternion.normalize();
+                    n.scale.set(1, 1, 1);
+                    n.updateMatrix();
+                }
+                const m = n as THREE.Mesh;
+                if (m.isMesh && m.geometry) {
+                    const localBake = newRel.get(n)!.clone().invert().multiply(oldRel.get(n)!);
+                    bakeMatrixIntoGeometry(m, localBake, clonedMap);
+                    if ((m as THREE.SkinnedMesh).isSkinnedMesh) {
+                        skinnedSnaps.push({
+                            mesh: m as THREE.SkinnedMesh,
+                            oldMeshWorld: oldWorld,
+                            oldBind: (m as THREE.SkinnedMesh).bindMatrix.clone(),
+                            localBake,
+                        });
+                    }
+                }
+                for (const c of n.children) walk(c);
+            };
+            walk(root);
+            root.updateMatrixWorld(true);
+
+            const syncSkins = (tWorld: THREE.Matrix4): void => {
+                const done = new Set<THREE.Skeleton>();
+                const one = new THREE.Vector3(1, 1, 1);
+                const p = new THREE.Vector3();
+                const q = new THREE.Quaternion();
+                const s = new THREE.Vector3();
+                for (const snap of skinnedSnaps) {
+                    const skel = snap.mesh.skeleton;
+                    if (skel && !done.has(skel)) {
+                        done.add(skel);
+                        const orig = oldBoneInv.get(skel)!;
+                        for (let j = 0; j < skel.boneInverses.length; j++) {
+                            const rigid = extractRigidMatrix4(orig[j]!.clone().invert().premultiply(tWorld));
+                            rigid.decompose(p, q, s);
+                            rigid.compose(p, q.normalize(), one);
+                            skel.boneInverses[j]!.copy(rigid).invert();
+                        }
+                    }
+                    const sInv = snap.localBake.clone().invert();
+                    const tBind =
+                        snap.mesh.bindMode === THREE.AttachedBindMode
+                            ? tWorld.clone().multiply(snap.oldMeshWorld).multiply(snap.oldBind.clone().invert())
+                            : tWorld.clone();
+                    snap.mesh.bindMatrix.copy(tBind).multiply(snap.oldBind).multiply(sInv);
+                    snap.mesh.bindMatrixInverse.copy(snap.mesh.bindMatrix).invert();
+                }
+            };
+            syncSkins(new THREE.Matrix4());
+
+            if (options.groundAndCenter ?? true) {
+                const b = new THREE.Box3().setFromObject(root);
+                if (!b.isEmpty() && Number.isFinite(b.min.x)) {
+                    const cx = 0.5 * (b.min.x + b.max.x);
+                    const cz = 0.5 * (b.min.z + b.max.z);
+                    const minY = b.min.y;
+                    if ((root as THREE.Mesh).isMesh && root.children.length === 0) {
+                        bakeMatrixIntoGeometry(root as THREE.Mesh, new THREE.Matrix4().makeTranslation(-cx, -minY, -cz), clonedMap);
+                    } else {
+                        for (const c of root.children) {
+                            c.position.x -= cx;
+                            c.position.y -= minY;
+                            c.position.z -= cz;
+                            c.updateMatrix();
+                        }
+                    }
+                    root.updateMatrixWorld(true);
+                    syncSkins(new THREE.Matrix4().makeTranslation(-cx, -minY, -cz));
+                }
+            }
+        }
+
+        if ( (options.groundAndCenter ?? true) && options.flattenHierarchy && !hasArticulated) {
+            const b = new THREE.Box3().setFromObject(root);
+            if (!b.isEmpty() && Number.isFinite(b.min.x)) {
+                const off = new THREE.Matrix4().makeTranslation(
+                    -0.5 * (b.min.x + b.max.x),
+                    -b.min.y,
+                    -0.5 * (b.min.z + b.max.z),
+                );
+                const seen = new Set<THREE.BufferGeometry>();
+                root.traverse((n) => {
+                    const m = n as THREE.Mesh;
+                    if (m.isMesh && m.geometry && !seen.has(m.geometry)) {
+                        seen.add(m.geometry);
+                        m.geometry.applyMatrix4(off);
+                        m.geometry.computeBoundingBox();
+                        m.geometry.computeBoundingSphere();
+                    }
+                });
+                root.updateMatrixWorld(true);
+            }
+        }
+        scaleApplied = scales.length > 0 ? scales.reduce((a, b) => a + b, 0) / scales.length : 1;
+    }
+
+    const finalBox = new THREE.Box3().setFromObject(root);
+    const sz = finalBox.isEmpty() ? new THREE.Vector3() : finalBox.getSize(new THREE.Vector3());
+    const sizeM: [number, number, number] = [sz.x, sz.y, sz.z];
+    const maxExt = Math.max(sizeM[0], sizeM[1], sizeM[2]);
+    if (maxExt < expectedExtentM.min || maxExt > expectedExtentM.max) {
+        issues.push(`extent ${maxExt.toFixed(4)}m outside [${expectedExtentM.min}, ${expectedExtentM.max}]m`);
+    }
+    const wsCheck = new THREE.Vector3();
+    root.traverse((n) => {
+        if (Math.abs(n.scale.x - 1) > 1e-4 || Math.abs(n.scale.y - 1) > 1e-4 || Math.abs(n.scale.z - 1) > 1e-4) {
+            issues.push(`non-unit local scale on "${n.name || "unnamed"}"`);
+            return;
+        }
+        n.getWorldScale(wsCheck);
+        if (Math.abs(wsCheck.x - 1) > 1e-4 || Math.abs(wsCheck.y - 1) > 1e-4 || Math.abs(wsCheck.z - 1) > 1e-4) {
+            issues.push(`non-unit world scale on "${n.name || "unnamed"}"`);
+        }
+    });
+    return { valid: issues.length === 0, sizeM, scaleApplied, issues };
+}
+
+export function validateSiScene(
+    root: THREE.Object3D,
+    expectedExtentM: SiExtentRange = { min: 0, max: Number.MAX_VALUE },
+): SiGateResult {
+    return inspectAndNormalizeSiAsset(root, expectedExtentM, { bake: false });
+}
+
+export type GateAssetKind = "character" | "vehicle" | "handheld" | "building" | "prop" | "junk";
+export type GateSizeAxis = "span" | "x" | "y" | "z";
+
+export interface GateBakeConfig {
+    readonly kind: GateAssetKind;
+    /** Euler orientation degrees (`[rx, ry, rz]`) applied so the baked asset stands `+Y` up and faces `+Z` forward. */
+    readonly rotDeg?: readonly [number, number, number];
+    /** Reference dimension (`"span"` = longest axis, `"x"` = width, `"y"` = height, `"z"` = length). */
+    readonly sizeAxis?: GateSizeAxis;
+    /** Target dimension along `sizeAxis` in SI metres (`1.0 = 1 m`), baked to `[1, 1, 1]` scale. */
+    readonly targetMetres?: number;
+    /** Optional mass override in kg for `vehicle`, `handheld`, or `prop`. */
+    readonly massKg?: number;
+    /** Optional horsepower override for `vehicle` (`default: 240`). */
+    readonly engineHorsepower?: number;
+    /** When true, runs direction-aware BVH `stampScreenApertureSocket(bodyNode, { assetKind: kind })` onto the baked asset. */
+    readonly stampScreen?: boolean;
+    /** Optional explicit `Socket_Screen` override (e.g. from interactive click-to-stamp in `<ToolgunStudio>`). */
+    readonly screenSocketOverride?: {
+        readonly position: readonly [number, number, number];
+        readonly quaternion: readonly [number, number, number, number];
+        readonly screenSizeM: readonly [number, number];
+    };
+}
+
+export const DEFAULT_GATE_TARGETS: Readonly<
+    Record<GateAssetKind, { readonly sizeAxis: GateSizeAxis; readonly targetMetres: number }>
+> = Object.freeze({
+    character: { sizeAxis: "y", targetMetres: 1.75 },
+    vehicle: { sizeAxis: "z", targetMetres: 4.4 },
+    handheld: { sizeAxis: "z", targetMetres: 0.42 },
+    building: { sizeAxis: "span", targetMetres: 8.0 },
+    prop: { sizeAxis: "span", targetMetres: 1.0 },
+    junk: { sizeAxis: "span", targetMetres: 1.2 },
+});
+
+export interface RawGatePreview {
+    readonly scene: THREE.Group;
+    readonly animations: readonly THREE.AnimationClip[];
+    readonly rawSizeM: [number, number, number];
+    readonly rawMinY: number;
+    readonly meshCount: number;
+    readonly triangleCount: number;
+    readonly boneCount: number;
+}
+
+export interface GateBakeResult {
+    readonly kind: GateAssetKind;
+    readonly glb: ArrayBuffer;
+    readonly bundle: KhrAssetBundle;
+    readonly sizeM: [number, number, number];
+    readonly scaleApplied: number;
+    readonly splitItems?: readonly SplitGlbItem[];
+}
+
+function toArrayBuffer(input: ArrayBuffer | Uint8Array): ArrayBuffer {
+    return input instanceof Uint8Array
+        ? (input.buffer.slice(input.byteOffset, input.byteOffset + input.byteLength) as ArrayBuffer)
+        : input;
+}
+
+function createGateGltfLoader(): GLTFLoader {
+    const loader = new GLTFLoader();
+    attachStandardGltfDecoders(loader);
+    const headless = typeof document === "undefined" && (typeof createImageBitmap === "undefined" || typeof self === "undefined");
+    if (headless) {
+        loader.register((parser: GLTFParser) => ({
+            name: "kolmo_gate_headless_tex",
+            loadTexture(textureIndex: number): Promise<THREE.Texture> {
+                const tex = new THREE.Texture();
+                tex.flipY = false;
+                parser.associations.set(tex, { textures: textureIndex } as never);
+                return Promise.resolve(tex);
+            },
+        }));
+    }
+    return loader;
+}
+
+async function exportBinaryGlb(root: THREE.Object3D, animations: readonly THREE.AnimationClip[] = []): Promise<ArrayBuffer> {
+    ensureHeadlessFileReader();
+    const exporter = new GLTFExporter();
+    const raw = await exporter.parseAsync(root, {
+        binary: true,
+        animations: [...animations],
+    });
+    if (!(raw instanceof ArrayBuffer)) {
+        throw new Error("GLTFExporter did not return binary ArrayBuffer");
+    }
+    return raw;
+}
+
+function scaleAnimationTranslationTracks(
+    clips: readonly THREE.AnimationClip[],
+    scaleFactor: number,
+): THREE.AnimationClip[] {
+    if (Math.abs(scaleFactor - 1) <= 1e-6) {
+        return clips.map((c) => c.clone());
+    }
+    return clips.map((clip) => {
+        const cloned = clip.clone();
+        for (const track of cloned.tracks) {
+            if (track.name.endsWith(".position")) {
+                const vals = track.values;
+                for (let i = 0; i < vals.length; i++) {
+                    vals[i] = vals[i]! * scaleFactor;
+                }
+            }
+        }
+        return cloned;
+    });
+}
+
+function measureAxisSpan(size: THREE.Vector3, axis: GateSizeAxis): number {
+    switch (axis) {
+        case "x":
+            return size.x;
+        case "y":
+            return size.y;
+        case "z":
+            return size.z;
+        case "span":
+        default:
+            return Math.max(size.x, size.y, size.z);
+    }
+}
+
+/**
+ * Parses any `.glb` (Draco + Meshopt supported) for live `[1, 1, 1]` SI Asset Gate inspection before baking.
+ */
+export async function loadRawGatePreview(input: ArrayBuffer | Uint8Array): Promise<RawGatePreview> {
+    ensureHeadlessFileReader();
+    const ab = toArrayBuffer(input);
+    const gltf = await createGateGltfLoader().parseAsync(ab, "");
+    preserveNearestTextures(gltf.scene, false);
+    gltf.scene.updateMatrixWorld(true);
+
+    const box = new THREE.Box3().setFromObject(gltf.scene);
+    const size = box.isEmpty() ? new THREE.Vector3(1, 1, 1) : box.getSize(new THREE.Vector3());
+    let meshCount = 0;
+    let triangleCount = 0;
+    let boneCount = 0;
+
+    gltf.scene.traverse((obj) => {
+        if ((obj as THREE.Bone).isBone) boneCount += 1;
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh && mesh.geometry) {
+            meshCount += 1;
+            const idx = mesh.geometry.index;
+            const pos = mesh.geometry.getAttribute("position");
+            triangleCount += idx ? Math.floor(idx.count / 3) : pos ? Math.floor(pos.count / 3) : 0;
+        }
+    });
+
+    const r3 = (n: number): number => Math.round(n * 1000) / 1000;
+    return {
+        scene: gltf.scene,
+        animations: gltf.animations ?? [],
+        rawSizeM: [r3(size.x), r3(size.y), r3(size.z)],
+        rawMinY: box.isEmpty() ? 0 : r3(box.min.y),
+        meshCount,
+        triangleCount,
+        boneCount,
+    };
+}
+
+/**
+ * Universal `[1, 1, 1]` SI Asset Gate:
+ * - Orients `+Y` up / `+Z` forward via `rotDeg`,
+ * - Scales the chosen `sizeAxis` to `targetMetres` and bakes every node in the hierarchy to exact `[1, 1, 1]` scale
+ *   with `minY = 0` and X/Z centered (`SkinnedMesh` bind matrices, sockets, and animations preserved),
+ * - Stamps KHR physics/socket metadata matching `kind` (`character | vehicle | handheld | building | prop | junk`),
+ * - Returns both the portable `.glb` `ArrayBuffer` (for download or `@khr3/assets` R2 upload) and a live `KhrAssetBundle`.
+ */
+export async function bakeGateAssetGlb(
+    input: ArrayBuffer | Uint8Array,
+    config: GateBakeConfig,
+): Promise<GateBakeResult> {
+    ensureHeadlessFileReader();
+    const ab = toArrayBuffer(input);
+    const defaults = DEFAULT_GATE_TARGETS[config.kind];
+    const sizeAxis = config.sizeAxis ?? defaults.sizeAxis;
+    const targetMetres = Math.max(0.02, config.targetMetres ?? defaults.targetMetres);
+    const rotDeg = config.rotDeg ?? [0, 0, 0];
+
+    const gltf = await createGateGltfLoader().parseAsync(ab, "");
+    preserveNearestTextures(gltf.scene, false);
+
+    // Apply user orientation on root before measuring oriented span and baking to [1, 1, 1]
+    if (rotDeg[0] !== 0 || rotDeg[1] !== 0 || rotDeg[2] !== 0) {
+        gltf.scene.rotation.set(
+            THREE.MathUtils.degToRad(rotDeg[0]),
+            THREE.MathUtils.degToRad(rotDeg[1]),
+            THREE.MathUtils.degToRad(rotDeg[2]),
+        );
+    }
+    gltf.scene.updateMatrixWorld(true);
+
+    const preBox = new THREE.Box3().setFromObject(gltf.scene);
+    if (preBox.isEmpty()) {
+        throw new Error("bakeGateAssetGlb: input .glb has no measurable geometry");
+    }
+    const preSize = preBox.getSize(new THREE.Vector3());
+    const currentSpan = Math.max(1e-5, measureAxisSpan(preSize, sizeAxis));
+    const scaleFactor = targetMetres / currentSpan;
+
+    gltf.scene.scale.multiplyScalar(scaleFactor);
+    const gate = inspectAndNormalizeSiAsset(
+        gltf.scene,
+        { min: 0.01, max: 2000 },
+        {
+            bake: true,
+            groundAndCenter: true,
+            flattenHierarchy: config.kind === "building" || config.kind === "prop" || config.kind === "junk",
+        },
+    );
+    const scaledClips = scaleAnimationTranslationTracks(gltf.animations ?? [], scaleFactor);
+
+    if (config.kind === "character") {
+        let boneCount = 0;
+        gltf.scene.traverse((obj) => {
+            if ((obj as THREE.Bone).isBone) boneCount += 1;
+        });
+        if (boneCount === 0) {
+            const rawDummyBundle: KhrAssetBundle = {
+                scene: gltf.scene,
+                bodies: [],
+                triggers: [],
+                wheels: [],
+                propellers: [],
+                sockets: {},
+                socketPoses: {},
+                totalDynamicMass: 0,
+                centerOfMass: [0, 0, 0],
+            };
+            const riggedBundle = autoRigCharacterBundle(rawDummyBundle, { heightM: gate.sizeM[1] });
+            const glb = await exportPersonBundleToKhrGlb(riggedBundle);
+            return {
+                kind: "character",
+                glb,
+                bundle: riggedBundle,
+                sizeM: gate.sizeM,
+                scaleApplied: gate.scaleApplied,
+            };
+        }
+        const glb = await exportBinaryGlb(gltf.scene, scaledClips);
+        const bundle = await loadKhrGlb(glb);
+        if (scaledClips.length > 0 && (!bundle.scene.animations || bundle.scene.animations.length === 0)) {
+            bundle.scene.animations = scaledClips;
+        }
+        return {
+            kind: "character",
+            glb,
+            bundle,
+            sizeM: gate.sizeM,
+            scaleApplied: gate.scaleApplied,
+        };
+    }
+
+    if (config.kind === "vehicle") {
+        const orientedGlb = await exportBinaryGlb(gltf.scene);
+        const bundle = await loadKhrGlb(orientedGlb);
+        bundle.scene.updateMatrixWorld(true);
+        const vBox = new THREE.Box3().setFromObject(bundle.scene);
+        const vSize = vBox.getSize(new THREE.Vector3());
+        return {
+            kind: "vehicle",
+            glb: orientedGlb,
+            bundle,
+            sizeM: [vSize.x, vSize.y, vSize.z],
+            scaleApplied: gate.scaleApplied,
+        };
+    }
+
+    if (config.kind === "junk") {
+        const normalizedGlb = await exportBinaryGlb(gltf.scene);
+        const splitItems = await splitGlbSheetToBundles(normalizedGlb, {
+            minSpanM: 0.08,
+            maxSpanM: Math.max(6.0, targetMetres * 1.5),
+        });
+        if (splitItems.length === 0) {
+            throw new Error("bakeGateAssetGlb(junk): sheet produced zero valid islands");
+        }
+        const first = splitItems[0]!;
+        return {
+            kind: "junk",
+            glb: first.glb,
+            bundle: first.bundle,
+            sizeM: first.sizeM,
+            scaleApplied: gate.scaleApplied,
+            splitItems,
+        };
+    }
+
+    // Wrap scene children inside a clean KHR root body node for `handheld`, `building`, or `prop`
+    const baseName = (gltf.scene.name || `Kolmo_${config.kind}`).replace(/[^a-zA-Z0-9_.-]/g, "_");
+    const root = new THREE.Group();
+    root.name = `${baseName}_Root`;
+    const bodyNode = new THREE.Group();
+    bodyNode.name = `${baseName}_Body`;
+    while (gltf.scene.children.length > 0) {
+        bodyNode.add(gltf.scene.children[0]!);
+    }
+    if ((gltf.scene as unknown as THREE.Mesh).isMesh) {
+        bodyNode.add(gltf.scene.clone());
+    }
+    root.add(bodyNode);
+
+    const meshNames: string[] = [];
+    bodyNode.traverse((n) => {
+        if ((n as THREE.Mesh).isMesh) {
+            n.name = `${baseName}_Mesh_${meshNames.length}`;
+            meshNames.push(n.name);
+        }
+    });
+
+    const sx = Math.max(0.04, gate.sizeM[0]);
+    const sy = Math.max(0.04, gate.sizeM[1]);
+    const sz = Math.max(0.04, gate.sizeM[2]);
+    const r3 = (n: number): number => Math.round(n * 1000) / 1000;
+
+    const applyOptionalScreenSocket = (targetSpecs: KhrExportNodeSpec[]): void => {
+        if (config.screenSocketOverride) {
+            const ov = config.screenSocketOverride;
+            const stamped = attachScreenSocketNode(
+                bodyNode,
+                ov.position,
+                ov.quaternion,
+                ov.screenSizeM,
+                "Socket_Screen",
+            );
+            targetSpecs.push({
+                nodeName: stamped.node.name,
+                extras: { ...(stamped.node.userData ?? {}), socketId: "Socket_Screen" },
+            });
+            return;
+        }
+        if (config.stampScreen) {
+            stampScreenApertureSocket(bodyNode, { assetKind: config.kind });
+            const sockNode = bodyNode.getObjectByName("Socket_Screen");
+            if (sockNode) {
+                targetSpecs.push({
+                    nodeName: sockNode.name,
+                    extras: { ...(sockNode.userData ?? {}), socketId: "Socket_Screen" },
+                });
+            }
+        }
+    };
+
+    if (config.kind === "handheld") {
+        let hasHandSocket = false;
+        let hasMuzzleSocket = false;
+        bodyNode.traverse((n) => {
+            if (/^(?:socket_hand_r|grip_primary)$/i.test(n.name)) hasHandSocket = true;
+            if (/^(?:socket_muzzle|muzzle)$/i.test(n.name)) hasMuzzleSocket = true;
+        });
+        const specs: KhrExportNodeSpec[] = [];
+        if (!hasHandSocket) {
+            const hand = new THREE.Object3D();
+            hand.name = "Socket_Hand_R";
+            hand.position.set(0, r3(sy * 0.35), r3(-sz * 0.12));
+            bodyNode.add(hand);
+            specs.push({ nodeName: "Socket_Hand_R", extras: { socketId: "grip_primary" } });
+        }
+        if (!hasMuzzleSocket) {
+            const muzzle = new THREE.Object3D();
+            muzzle.name = "Socket_Muzzle";
+            muzzle.position.set(0, r3(sy * 0.62), r3(sz * 0.5));
+            bodyNode.add(muzzle);
+            specs.push({ nodeName: "Socket_Muzzle", extras: { socketId: "muzzle" } });
+        }
+        const massKg = Math.max(0.25, config.massKg ?? 1.8);
+        const colNode = new THREE.Object3D();
+        colNode.name = `${root.name}_BoxCol`;
+        colNode.position.set(0, r3(sy * 0.5), 0);
+        bodyNode.add(colNode);
+        specs.push(
+            {
+                nodeName: bodyNode.name,
+                motion: {
+                    mass: massKg,
+                },
+            },
+            {
+                nodeName: colNode.name,
+                collider: {
+                    shape: { type: "box", size: [r3(sx), r3(sy), r3(sz)] },
+                    friction: 0.6,
+                    restitution: 0.12,
+                },
+            },
+        );
+        applyOptionalScreenSocket(specs);
+        const glb = await exportKhrGlb(root, specs);
+        const bundle = await loadKhrGlb(glb);
+        return { kind: "handheld", glb, bundle, sizeM: gate.sizeM, scaleApplied: gate.scaleApplied };
+    }
+
+    if (config.kind === "building") {
+        // Walkthrough static trimesh colliders on every mesh node (zero dynamic motion)
+        const specs: KhrExportNodeSpec[] = meshNames.map((meshNodeName) => ({
+            nodeName: meshNodeName,
+            collider: {
+                meshNodeName,
+                convexHull: false,
+                friction: 0.85,
+                restitution: 0.05,
+            },
+        }));
+        applyOptionalScreenSocket(specs);
+        const glb = await exportKhrGlb(root, specs);
+        const bundle = await loadKhrGlb(glb);
+        return { kind: "building", glb, bundle, sizeM: gate.sizeM, scaleApplied: gate.scaleApplied };
+    }
+
+    // `prop`: dynamic convex-hull KHR rigid body
+    const massKg = Math.max(0.5, config.massKg ?? Math.round(sx * sy * sz * 220 * 100) / 100);
+    const specs: KhrExportNodeSpec[] = [
+        {
+            nodeName: bodyNode.name,
+            motion: {
+                mass: massKg,
+            },
+            ...(meshNames[0] && meshNames.length === 1
+                ? {
+                      collider: {
+                          meshNodeName: meshNames[0],
+                          convexHull: true,
+                          friction: 0.68,
+                          restitution: 0.12,
+                      },
+                  }
+                : {}),
+        },
+    ];
+    if (meshNames.length > 1) {
+        for (const mn of meshNames) {
+            specs.push({
+                nodeName: mn,
+                collider: {
+                    meshNodeName: mn,
+                    convexHull: true,
+                    friction: 0.68,
+                    restitution: 0.12,
+                },
+            });
+        }
+    }
+    applyOptionalScreenSocket(specs);
+    const glb = await exportKhrGlb(root, specs);
+    const bundle = await loadKhrGlb(glb);
+    return { kind: "prop", glb, bundle, sizeM: gate.sizeM, scaleApplied: gate.scaleApplied };
+}

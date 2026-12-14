@@ -1,0 +1,16 @@
+**/node_modules/
+**/.git/
+**/.github/
+**/.cache/
+**/.vite/
+**/.wrangler/
+**/coverage/
+**/.DS_Store
+**/*.log
+**/*.local
+templates/**/dist/
+templates/**/package-lock.json
+templates/**/*.test.ts
+templates/**/*.test.tsx
+templates/**/.env
+templates/**/.env.*

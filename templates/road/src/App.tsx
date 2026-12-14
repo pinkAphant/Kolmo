@@ -1,0 +1,596 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import * as THREE from "three";
+import { useFrame } from "@react-three/fiber";
+import { useRapier } from "@react-three/rapier";
+import { batch, effect, signal } from "@preact/signals-core";
+import {
+  ACTOR_GROUND_CLEARANCE,
+  Actor,
+  ActorTrait,
+  BreakableJunk,
+  GENE_WORD,
+  Game,
+  Hud,
+  PilotLink,
+  Radar,
+  RoadRibbon,
+  Settlement,
+  Terrain,
+  Firearm,
+  Toolgun,
+  Vehicle,
+  VehicleTrait,
+  computeBundleLowestTireY,
+  computeSplineSpawnPose,
+  kolmoActions,
+  radarFootprintsFromBatches,
+  radarRoadFromSpline,
+  readPilotTelemetry,
+  settlementShoulderWidth,
+  heightWithHousePads,
+  housePadsFromBuildings,
+  useKolmogorovCarBundle,
+  useKolmogorovRecipeBundle,
+  useWorld,
+  type EcctrlHandle,
+  type EcctrlVehicleHandle,
+  type KolmoRoadLike,
+  type PilotLiveTelemetry,
+  type SurfaceSpawnPose,
+} from "@pinkaphant/kolmo";
+import { instanceBatches, planSettlement } from "@khr3/c12";
+import { makeTerrain, roadFromPoints, sampleRapierHeightfield, type V3 } from "@khr3/roads";
+import type { VehicleInput } from "@pinkaphant/ecctrl/vehicle";
+
+const posSignal = signal(1);
+const lapSignal = signal(1);
+const lapTimeSignal = signal("00.0s");
+const bestLapSignal = signal("--.-s");
+const peakKmhSignal = signal("0 km/h");
+const smashedSignal = signal(0);
+
+interface GridSlotSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly startS: number;
+  readonly laneOffset: number;
+  readonly pose: SurfaceSpawnPose;
+}
+
+interface CarRaceProgress {
+  s: number;
+  sampleIdx: number;
+  lap: number;
+  totalProgress: number;
+}
+
+function projectRoadArcS(
+  road: KolmoRoadLike,
+  x: number,
+  z: number,
+  prevIdx: number,
+): { s: number; sampleIdx: number } {
+  const samples = road.samples;
+  if (!samples || samples.length < 2) {
+    return { s: 0, sampleIdx: 0 };
+  }
+  const n = samples.length;
+  let bestIdx = 0;
+  let bestDistSq = Infinity;
+
+  if (prevIdx >= 0 && prevIdx < n) {
+    const windowRadius = 24;
+    for (let d = -windowRadius; d <= windowRadius; d++) {
+      const idx = (prevIdx + d + n) % n;
+      const p = samples[idx]!.pos;
+      const dx = p[0] - x;
+      const dz = p[2] - z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        bestIdx = idx;
+      }
+    }
+  }
+
+  if (bestDistSq > 256) {
+    bestDistSq = Infinity;
+    for (let idx = 0; idx < n; idx++) {
+      const p = samples[idx]!.pos;
+      const dx = p[0] - x;
+      const dz = p[2] - z;
+      const distSq = dx * dx + dz * dz;
+      if (distSq < bestDistSq) {
+        bestDistSq = distSq;
+        bestIdx = idx;
+      }
+    }
+  }
+
+  const cur = samples[bestIdx]!;
+  const nextIdx = (bestIdx + 1) % n;
+  const next = samples[nextIdx]!;
+  const sx = next.pos[0] - cur.pos[0];
+  const sz = next.pos[2] - cur.pos[2];
+  const segLenSq = sx * sx + sz * sz;
+  let s = cur.s ?? (bestIdx / (n - 1)) * road.length;
+  if (segLenSq > 1e-4) {
+    const t = Math.max(0, Math.min(1, ((x - cur.pos[0]) * sx + (z - cur.pos[2]) * sz) / segLenSq));
+    const sNext = next.s ?? (nextIdx / (n - 1)) * road.length;
+    const span = sNext >= s ? sNext - s : road.length - s + sNext;
+    s = (s + span * t) % road.length;
+  }
+  return { s, sampleIdx: bestIdx };
+}
+
+function buildMileHighSpeedway(): V3[] {
+  const pts: V3[] = [];
+  const rx = 148;
+  const rz = 216;
+  const steps = 40;
+  for (let i = 0; i <= steps; i++) {
+    const theta = (i / steps) * Math.PI * 2;
+    const chicane = Math.sin(theta * 2) * 14;
+    const x = Math.sin(theta) * (rx + chicane);
+    const z = Math.cos(theta) * rz;
+    const y = 3.2 + Math.sin(theta * 2 - 0.5) * 4.5 + Math.cos(theta) * 1.4;
+    pts.push([x, y, z]);
+  }
+  return pts;
+}
+
+interface SpeedwayRefereeProps {
+  readonly road: KolmoRoadLike;
+  readonly grid: readonly GridSlotSpec[];
+  readonly vehicleRefs: React.RefObject<Array<EcctrlVehicleHandle | null>>;
+  readonly halfwayPos: readonly [number, number, number];
+}
+
+/**
+ * 2027 PMNDRS frame loop: `useRef` scratch pointers read in `useFrame`, zero `useState`,
+ * `@preact/signals-core` batched updates, AI spline pursuit rivals, and imperative `resetVehicle` on `[R]`.
+ */
+function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos }: SpeedwayRefereeProps) {
+  const world = useWorld();
+  const { world: rapierWorld } = useRapier();
+  const scratch = useRef<PilotLiveTelemetry>({
+    mode: "foot",
+    vehicleLabel: "",
+    speedKmh: 0,
+    rpm: 0,
+    gear: 1,
+    throttle: 0,
+    slip: 0,
+    position: [0, 0, 0],
+    quaternion: [0, 0, 0, 1],
+    linearVelocity: [0, 0, 0],
+  });
+  const timerRef = useRef({ lapSec: 0, bestSec: Infinity, passedHalfway: false, peakKmh: 0 });
+  const raceRef = useRef<{
+    cars: CarRaceProgress[];
+    aiCmd: VehicleInput;
+    holdUntilMs: number;
+    joyL: { x: number; y: number };
+    quat: THREE.Quaternion;
+    fwd: THREE.Vector3;
+    right: THREE.Vector3;
+  } | null>(null);
+
+  if (raceRef.current === null) {
+    raceRef.current = {
+      cars: grid.map((slot) => ({
+        s: slot.startS,
+        sampleIdx: -1,
+        lap: 0,
+        totalProgress: slot.startS,
+      })),
+      aiCmd: {} as Parameters<import("@pinkaphant/ecctrl/vehicle").EcctrlVehicleHandle["setMovement"]>[0],
+      holdUntilMs: 0,
+      joyL: { x: 0, y: 0 },
+      quat: new THREE.Quaternion(),
+      fwd: new THREE.Vector3(),
+      right: new THREE.Vector3(),
+    };
+  }
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "KeyR" || e.repeat) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      const actorEnt = world.queryFirst(ActorTrait);
+      const piloted = actorEnt && actorEnt.isAlive() ? actorEnt.targetFor(PilotLink) : undefined;
+      let targetVeh = piloted && piloted.isAlive() ? piloted : undefined;
+      if (!targetVeh) {
+        for (const v of world.query(VehicleTrait)) {
+          if (v.get(VehicleTrait)?.id === "speedway-car") {
+            targetVeh = v;
+            break;
+          }
+        }
+      }
+      targetVeh = targetVeh ?? world.queryFirst(VehicleTrait);
+      if (!targetVeh) return;
+      const targetId = targetVeh.get(VehicleTrait)?.id ?? "speedway-car";
+      const slotIdx = Math.max(
+        0,
+        grid.findIndex((g) => g.id === targetId),
+      );
+      const slot = grid[slotIdx]!;
+      kolmoActions(world).resetVehicle(rapierWorld, targetVeh, slot.pose);
+      if (raceRef.current) {
+        raceRef.current.holdUntilMs = performance.now() + 1600;
+        const c = raceRef.current.cars[slotIdx];
+        if (c) {
+          c.s = slot.startS;
+          c.sampleIdx = -1;
+          c.lap = 0;
+          c.totalProgress = slot.startS;
+        }
+      }
+      timerRef.current.lapSec = 0;
+      timerRef.current.passedHalfway = false;
+      batch(() => {
+        lapTimeSignal.value = "00.0s";
+      });
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [world, rapierWorld, grid]);
+
+  useFrame((_, rawDt) => {
+    const dt = Math.min(Math.max(rawDt, 0), 0.1);
+    const tel = readPilotTelemetry(world, scratch.current);
+    const st = timerRef.current;
+    const race = raceRef.current;
+    if (!race) return;
+
+    const actorEnt = world.queryFirst(ActorTrait);
+    const pilotedEnt = actorEnt && actorEnt.isAlive() ? actorEnt.targetFor(PilotLink) : undefined;
+    const pilotedId = pilotedEnt && pilotedEnt.isAlive() ? (pilotedEnt.get(VehicleTrait)?.id ?? "") : "";
+    const roadLen = Math.max(1, road.length);
+
+    for (let i = 0; i < grid.length; i++) {
+      const slot = grid[i]!;
+      const vh = vehicleRefs.current[i];
+      const prog = race.cars[i]!;
+      if (!vh) continue;
+
+      const hasCurrPose =
+        vh.currQuat.lengthSq() > 0.5 && (vh.currPos.x !== 0 || vh.currPos.y !== 0 || vh.currPos.z !== 0);
+      const body = vh.body;
+      const pos = hasCurrPose ? vh.currPos : body?.translation();
+      const rot = hasCurrPose ? vh.currQuat : body?.rotation();
+      if (!pos || !rot) continue;
+
+      const proj = projectRoadArcS(road, pos.x, pos.z, prog.sampleIdx);
+      prog.sampleIdx = proj.sampleIdx;
+      if (prog.s > roadLen * 0.75 && proj.s < roadLen * 0.25) {
+        prog.lap += 1;
+      } else if (prog.s < roadLen * 0.25 && proj.s > roadLen * 0.75) {
+        prog.lap -= 1;
+      }
+      prog.s = proj.s;
+      prog.totalProgress = prog.lap * roadLen + proj.s;
+
+      if (i > 0 && slot.id !== pilotedId) {
+        if (race.holdUntilMs === 0) race.holdUntilMs = performance.now() + 1600;
+        if (performance.now() < race.holdUntilMs) {
+          race.joyL.x = 0;
+          race.joyL.y = 0;
+          race.aiCmd.forward = false;
+          race.aiCmd.backward = false;
+          race.aiCmd.steerLeft = false;
+          race.aiCmd.steerRight = false;
+          race.aiCmd.brake = true;
+          race.aiCmd.joystickL = race.joyL;
+          vh.setMovement(race.aiCmd);
+          continue;
+        }
+        const lookS = (proj.s + 18) % roadLen;
+        const target = road.at(lookS);
+        const lx = target.left?.[0] ?? target.tangent[2];
+        const lz = target.left?.[2] ?? -target.tangent[0];
+        const aimWorldX = target.pos[0] + lx * slot.laneOffset;
+        const aimWorldZ = target.pos[2] + lz * slot.laneOffset;
+        const dx = aimWorldX - pos.x;
+        const dz = aimWorldZ - pos.z;
+        const len = Math.hypot(dx, dz) || 1;
+        const aimX = dx / len;
+        const aimZ = dz / len;
+
+        race.quat.set(rot.x, rot.y, rot.z, rot.w);
+        race.fwd.set(0, 0, 1).applyQuaternion(race.quat);
+        race.right.set(-1, 0, 0).applyQuaternion(race.quat);
+
+        const steerErr = race.right.x * aimX + race.right.z * aimZ;
+        const steerX = Math.max(-1, Math.min(1, steerErr * 2.4));
+
+        const tNear = road.at((proj.s + 8) % roadLen).tangent;
+        const tFar = road.at((proj.s + 28) % roadLen).tangent;
+        const curveDot = tNear[0] * tFar[0] + tNear[2] * tFar[2];
+        const alignDot = race.fwd.x * aimX + race.fwd.z * aimZ;
+        const lv = vh.currLinVel.lengthSq() > 1e-4 ? vh.currLinVel : body?.linvel();
+        const speedMs = lv ? Math.hypot(lv.x, lv.z) : 0;
+        const pace = i === 1 ? 0.96 : i === 2 ? 0.92 : 0.88;
+        const slowCorner = (curveDot < 0.90 && speedMs > 20) || (alignDot < 0.84 && speedMs > 16);
+
+        race.joyL.x = steerX;
+        race.joyL.y = slowCorner ? 0.28 : pace;
+        race.aiCmd.forward = !slowCorner;
+        race.aiCmd.backward = false;
+        race.aiCmd.steerLeft = steerX < -0.10;
+        race.aiCmd.steerRight = steerX > 0.10;
+        race.aiCmd.brake = slowCorner && speedMs > 25;
+        race.aiCmd.joystickL = race.joyL;
+        vh.setMovement(race.aiCmd);
+      }
+    }
+
+    let focusIdx = 0;
+    for (let i = 0; i < grid.length; i++) {
+      if (grid[i]!.id === pilotedId) {
+        focusIdx = i;
+        break;
+      }
+    }
+    const focusProgress = race.cars[focusIdx]!.totalProgress;
+    let standing = 1;
+    for (let i = 0; i < grid.length; i++) {
+      if (i !== focusIdx && race.cars[i]!.totalProgress > focusProgress) {
+        standing += 1;
+      }
+    }
+
+    if (tel.mode !== "foot") {
+      st.lapSec += dt;
+      if (tel.speedKmh > st.peakKmh) st.peakKmh = tel.speedKmh;
+    }
+
+    const dxHalf = tel.position[0] - halfwayPos[0];
+    const dzHalf = tel.position[2] - halfwayPos[2];
+    if (!st.passedHalfway && dxHalf * dxHalf + dzHalf * dzHalf < 28 * 28) {
+      st.passedHalfway = true;
+    }
+
+    const startPos = grid[focusIdx]!.pose.position;
+    const dxStart = tel.position[0] - startPos[0];
+    const dzStart = tel.position[2] - startPos[2];
+    if (st.passedHalfway && st.lapSec > 5 && dxStart * dxStart + dzStart * dzStart < 22 * 22) {
+      if (st.lapSec < st.bestSec) st.bestSec = st.lapSec;
+      const finishedBest = `${st.bestSec.toFixed(1)}s`;
+      st.lapSec = 0;
+      st.passedHalfway = false;
+      batch(() => {
+        lapSignal.value += 1;
+        bestLapSignal.value = finishedBest;
+      });
+    }
+
+    const nextTime = `${st.lapSec.toFixed(1).padStart(4, "0")}s`;
+    const nextPeak = `${Math.round(st.peakKmh)} km/h`;
+    if (
+      posSignal.value !== standing ||
+      lapTimeSignal.value !== nextTime ||
+      peakKmhSignal.value !== nextPeak
+    ) {
+      batch(() => {
+        posSignal.value = standing;
+        lapTimeSignal.value = nextTime;
+        peakKmhSignal.value = nextPeak;
+      });
+    }
+  });
+
+  return null;
+}
+
+function SpeedwayTimingStrip() {
+  const [hidden, setHidden] = useState(false);
+  const lineRef = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    return effect(() => {
+      if (!lineRef.current) return;
+      lineRef.current.textContent =
+        `POS ${posSignal.value}/4 · LAP ${lapSignal.value} · ${lapTimeSignal.value} · BEST ${bestLapSignal.value} · PEAK ${peakKmhSignal.value} · JUNK ${smashedSignal.value}`;
+    });
+  }, [hidden]);
+
+  return (
+    <div
+      style={{
+        position: "fixed",
+        top: "max(12px, env(safe-area-inset-top))",
+        left: "50%",
+        transform: "translateX(-50%)",
+        maxWidth: "calc(100vw - 140px)",
+        zIndex: 110,
+        display: "flex",
+        alignItems: "center",
+        gap: 6,
+        padding: "4px 8px",
+        background: "rgba(9, 11, 15, 0.84)",
+        border: "1px solid rgba(148, 163, 184, 0.28)",
+        borderRadius: 4,
+        color: "#e2e8f0",
+        font: "600 11px/1.3 ui-monospace, SFMono-Regular, Menlo, monospace",
+        fontVariantNumeric: "tabular-nums",
+        overflow: "hidden",
+      }}
+    >
+      {hidden ? null : <span ref={lineRef} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} />}
+      <button
+        type="button"
+        onClick={() => setHidden((h) => !h)}
+        style={{
+          padding: "1px 5px",
+          border: "1px solid rgba(148, 163, 184, 0.3)",
+          borderRadius: 3,
+          background: "transparent",
+          color: "#94a3b8",
+          font: "700 10px/1.2 ui-monospace, monospace",
+          cursor: "pointer",
+        }}
+      >
+        {hidden ? "RACE ▾" : "✕"}
+      </button>
+    </div>
+  );
+}
+
+export default function App() {
+  const actorRef = useRef<EcctrlHandle>(null);
+  const starterCar = useKolmogorovRecipeBundle("group-b-rally");
+  const rivalCar1 = useKolmogorovRecipeBundle("drift-coupe", { tuneByte: 0x3b });
+  const rivalCar2 = useKolmogorovCarBundle(3 * GENE_WORD + 0x4e81c2b9, { tuneByte: 0x74 });
+  const rivalCar3 = useKolmogorovRecipeBundle("baja-trophy", { tuneByte: 0xc2 });
+  const vehicleRefs = useRef<Array<EcctrlVehicleHandle | null>>([null, null, null, null]);
+
+  const world = useMemo(() => {
+    const builtRoad = roadFromPoints(buildMileHighSpeedway(), 6.5, 2.0);
+    const settlement = planSettlement(builtRoad, "town", 42, { centerS: 120, setback: 3 });
+    const c12Batches = instanceBatches(settlement.pieces);
+    const shoulder = settlementShoulderWidth("town", 3);
+    const land = makeTerrain(42, builtRoad, {
+      amplitude: 14,
+      noise: { wavelength: 160, octaves: 4, gain: 0.5, lacunarity: 2 },
+      maxSlope: 0.52,
+      minShoulder: shoulder,
+      verge: 5,
+    });
+    const graded = heightWithHousePads(
+      (x, z) => land.height(x, z),
+      housePadsFromBuildings(settlement.buildings),
+      { maxSlope: 0.52, road: builtRoad },
+    );
+    const hf = sampleRapierHeightfield({ ...land, height: graded }, [-288, 0, -288], 576, 160);
+    const s0 = builtRoad.at(56);
+    const sHalf = builtRoad.at(builtRoad.length * 0.5);
+    const lx = s0.left?.[0] ?? 1;
+    const lz = s0.left?.[2] ?? 0;
+
+    const chicaneCrates = [60, 140, 240, 340, 440, 540].map((s, idx) => {
+      const sample = builtRoad.at(s % builtRoad.length);
+      const side = idx % 2 === 0 ? 1 : -1;
+      const sx = sample.left?.[0] ?? 1;
+      const sz = sample.left?.[2] ?? 0;
+      return {
+        id: `chicane-${idx}`,
+        position: [
+          sample.pos[0] + sx * side * 3.8,
+          sample.pos[1] + 0.9,
+          sample.pos[2] + sz * side * 3.8,
+        ] as [number, number, number],
+        seed: 101 + idx * 17,
+      };
+    });
+
+    const radarSpec = {
+      range: 144,
+      headingUp: true,
+      roads: [radarRoadFromSpline(builtRoad, { id: "mile-high-speedway", maxStep: 8 })],
+      footprints: radarFootprintsFromBatches(c12Batches),
+    };
+
+    return {
+      road: builtRoad,
+      heights: hf,
+      batches: c12Batches,
+      radarSpec,
+      halfwayPos: [sHalf.pos[0], sHalf.pos[1], sHalf.pos[2]] as [number, number, number],
+      chicaneCrates,
+      actorPos: [
+        s0.pos[0] + lx * 4.4,
+        s0.pos[1] + ACTOR_GROUND_CLEARANCE,
+        s0.pos[2] + lz * 4.4,
+      ] as [number, number, number],
+    };
+  }, []);
+
+  const grid = useMemo<GridSlotSpec[]>(() => {
+    const road = world.road;
+    return [
+      {
+        id: "speedway-car",
+        label: "Group B Rally",
+        startS: 56,
+        laneOffset: -2.6,
+        pose: computeSplineSpawnPose(road, 56, -2.6, computeBundleLowestTireY(starterCar), 0.03),
+      },
+      {
+        id: "rival-1",
+        label: "86 Touge Coupe",
+        startS: 36,
+        laneOffset: 2.6,
+        pose: computeSplineSpawnPose(road, 36, 2.6, computeBundleLowestTireY(rivalCar1), 0.03),
+      },
+      {
+        id: "rival-2",
+        label: "4-Door Sedan",
+        startS: 16,
+        laneOffset: -2.6,
+        pose: computeSplineSpawnPose(road, 16, -2.6, computeBundleLowestTireY(rivalCar2), 0.03),
+      },
+      {
+        id: "rival-3",
+        label: "Baja Trophy Pickup",
+        startS: 4,
+        laneOffset: 2.6,
+        pose: computeSplineSpawnPose(road, 4, 2.6, computeBundleLowestTireY(rivalCar3), 0.03),
+      },
+    ];
+  }, [world.road, starterCar, rivalCar1, rivalCar2, rivalCar3]);
+
+  const bundles = [starterCar, rivalCar1, rivalCar2, rivalCar3] as const;
+
+  return (
+    <>
+      <Game skybox="day" dropSpawn disabledKeys={{ flip: true }}>
+        <Terrain heights={world.heights} segments={160} size={[576, 576]} color="#4d5c3b" />
+        <RoadRibbon road={world.road} />
+        <Settlement batches={world.batches} />
+        <Actor ref={actorRef} position={world.actorPos} view="tps" />
+        {grid.map((slot, idx) => (
+          <Vehicle
+            key={slot.id}
+            id={slot.id}
+            label={slot.label}
+            bundle={bundles[idx]!}
+            defaultPiloted={idx === 0}
+            position={slot.pose.position}
+            quaternion={slot.pose.quaternion}
+            headlights={idx === 0}
+            vehicleRef={(h) => {
+              vehicleRefs.current[idx] = h;
+            }}
+          />
+        ))}
+        {world.chicaneCrates.map((crate) => (
+          <BreakableJunk
+            key={crate.id}
+            id={crate.id}
+            position={crate.position}
+            radiusM={0.85}
+            massKg={36}
+            color="#d97706"
+            seed={crate.seed}
+            onBreak={() => {
+              smashedSignal.value += 1;
+            }}
+          />
+        ))}
+        <SpeedwayReferee
+          road={world.road}
+          grid={grid}
+          vehicleRefs={vehicleRefs}
+          halfwayPos={world.halfwayPos}
+        />
+        <Firearm />
+        <Toolgun actorRef={actorRef} />
+        <Hud actorId="pilot" />
+      </Game>
+      <SpeedwayTimingStrip />
+      <Radar spec={world.radarSpec} />
+    </>
+  );
+}
