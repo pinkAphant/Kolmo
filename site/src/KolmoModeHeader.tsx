@@ -77,6 +77,19 @@ export function KolmoModeHeader({
           tabIndex={-1}
           onClick={(e) => {
             e.currentTarget.blur();
+            window.dispatchEvent(new CustomEvent("kolmo:toggle-studio", { detail: { tab: "catalog" } }));
+          }}
+          aria-label="Open Studio & Compilers"
+          className="kolmo-pill-tab"
+        >
+          Studio
+        </button>
+
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={(e) => {
+            e.currentTarget.blur();
             window.dispatchEvent(new CustomEvent("kolmo:open-gate"));
           }}
           aria-label="Open Asset Importer Gate"

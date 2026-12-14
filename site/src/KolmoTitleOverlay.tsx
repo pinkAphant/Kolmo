@@ -57,7 +57,7 @@ export function KolmoTitleOverlay({
     >
       <div className="kolmo-launcher-topbar">
         <span className="kolmo-launcher-kicker">
-          Physics Sandbox · KHR Vehicles · C12 Worlds
+          3D Physics Game Engine · 8 KHR Compilers · Asset Gate
         </span>
         {isPauseMenu && (
           <button
@@ -146,6 +146,18 @@ export function KolmoTitleOverlay({
             onClick={(e) => {
               e.currentTarget.blur();
               onStart(activeView === "tugline" || activeView === "fps" ? "road" : activeView);
+              setTimeout(() => window.dispatchEvent(new CustomEvent("kolmo:toggle-studio", { detail: { tab: "catalog" } })), 250);
+            }}
+            className="kolmo-secondary-cta"
+          >
+            Studio &amp; Compilers
+          </button>
+
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onStart(activeView === "tugline" || activeView === "fps" ? "road" : activeView);
               setTimeout(() => window.dispatchEvent(new CustomEvent("kolmo:open-gate")), 250);
             }}
             className="kolmo-secondary-cta"
@@ -153,10 +165,6 @@ export function KolmoTitleOverlay({
           >
             Asset Gate (.glb)
           </button>
-
-          <a href="./wheel-lab.html" className="kolmo-secondary-cta">
-            Wheel Lab
-          </a>
         </div>
 
         <div className="kolmo-cli-strip kolmo-desktop-only">
@@ -177,6 +185,7 @@ export function KolmoTitleOverlay({
       <div className="kolmo-launcher-footer">
         <span className="kolmo-desktop-only">{activeMeta.controlsHint}</span>
         <span className="kolmo-footer-links">
+          <a href="./wheel-lab.html">Wheel Lab</a>
           <a href="https://github.com/pinkAphant/Kolmo" target="_blank" rel="noreferrer">
             GitHub ↗
           </a>
