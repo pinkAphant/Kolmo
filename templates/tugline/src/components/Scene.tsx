@@ -12,7 +12,6 @@ import { CameraRig } from "./CameraRig.js";
 import { Crates } from "./Crates.js";
 import { Longline } from "./Longline.js";
 import { Referee } from "./Referee.js";
-import { Sky } from "./Sky.js";
 import { RoundContext, type Round } from "./round-context.js";
 
 const OCEAN_SIZE = 320;
@@ -46,7 +45,6 @@ export function Scene({ sea: seaId, runId, game, helm }: SceneProps) {
 
     return (
         <RoundContext.Provider value={round}>
-            <Sky />
             <Water
                 size={[OCEAN_SIZE, OCEAN_SIZE]}
                 segments={OCEAN_SEGMENTS}

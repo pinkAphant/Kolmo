@@ -7,35 +7,19 @@ import { test } from "node:test";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 
-const KOLMO_DIST_PATHS = {
-  "@pinkaphant/kolmo": [path.join(ROOT, "dist/index.d.ts")],
-  "@pinkaphant/kolmo/aircraft": [path.join(ROOT, "dist/aircraft/index.d.ts")],
-  "@pinkaphant/kolmo/authoring": [path.join(ROOT, "dist/authoring/index.d.ts")],
-  "@pinkaphant/kolmo/blades": [path.join(ROOT, "dist/blades/index.d.ts")],
-  "@pinkaphant/kolmo/buildings": [path.join(ROOT, "dist/buildings/index.d.ts")],
-  "@pinkaphant/kolmo/cad": [path.join(ROOT, "dist/cad/index.d.ts")],
-  "@pinkaphant/kolmo/cars": [path.join(ROOT, "dist/cars/index.d.ts")],
-  "@pinkaphant/kolmo/decals": [path.join(ROOT, "dist/decals.d.ts")],
-  "@pinkaphant/kolmo/ecs": [path.join(ROOT, "dist/ecs/index.d.ts")],
-  "@pinkaphant/kolmo/firearms": [path.join(ROOT, "dist/firearms/index.d.ts")],
-  "@pinkaphant/kolmo/gate": [path.join(ROOT, "dist/gate.d.ts")],
-  "@pinkaphant/kolmo/mcp": [path.join(ROOT, "dist/mcp/index.d.ts")],
-  "@pinkaphant/kolmo/people": [path.join(ROOT, "dist/people/index.d.ts")],
-  "@pinkaphant/kolmo/radar": [path.join(ROOT, "dist/radar.d.ts")],
-  "@pinkaphant/kolmo/remix": [path.join(ROOT, "dist/remix.d.ts")],
-  "@pinkaphant/kolmo/replay": [path.join(ROOT, "dist/replay/index.d.ts")],
-  "@pinkaphant/kolmo/screens": [path.join(ROOT, "dist/screens/index.d.ts")],
-  "@pinkaphant/kolmo/shatter": [path.join(ROOT, "dist/shatter.d.ts")],
-  "@pinkaphant/kolmo/suika": [path.join(ROOT, "dist/Suika.d.ts")],
-  "@pinkaphant/kolmo/tsl": [path.join(ROOT, "dist/tsl/index.d.ts")],
-  "@pinkaphant/kolmo/vault": [path.join(ROOT, "dist/vault/index.d.ts")],
-  "@pinkaphant/kolmo/vehicle-damage": [path.join(ROOT, "dist/vehicleDamage.d.ts")],
-  "@pinkaphant/kolmo/vite": [path.join(ROOT, "dist/vite.d.ts")],
-  "@pinkaphant/kolmo/water": [path.join(ROOT, "dist/water/index.d.ts")],
-  "@pinkaphant/kolmo/water/react": [path.join(ROOT, "dist/water/react.d.ts")],
-  "@pinkaphant/kolmo/watercraft": [path.join(ROOT, "dist/watercraft/index.d.ts")],
-  "@pinkaphant/kolmo/world": [path.join(ROOT, "dist/world.d.ts")],
+const PKG = JSON.parse(fs.readFileSync(path.join(ROOT, "package.json"), "utf8")) as {
+  readonly name: string;
+  readonly exports: Record<string, { readonly types?: string } | string>;
 };
+
+const KOLMO_DIST_PATHS: Record<string, string[]> = Object.fromEntries(
+  Object.entries(PKG.exports)
+    .filter((entry): entry is [string, { readonly types: string }] => typeof entry[1] === "object" && Boolean(entry[1]?.types))
+    .map(([subpath, target]) => [
+      `${PKG.name}${subpath === "." ? "" : subpath.slice(1)}`,
+      [path.join(ROOT, target.types)],
+    ]),
+);
 
 function runTsc(tsconfigPath: string): void {
   const tscBin = path.join(ROOT, "node_modules", ".bin", "tsc");
@@ -52,8 +36,9 @@ test("README.md Quickstart 20-line starter compiles with 0 TypeScript errors aga
   const match = readme.match(/## Quickstart \(`src\/App\.tsx`\)\s+```tsx\n([\s\S]*?)```/);
   assert.ok(match && match[1], "README.md must contain a ```tsx Quickstart block");
 
-  const tmpDir = fs.mkdtempSync(path.join(ROOT, ".tmp-kolmo-readme-starter-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "kolmo-readme-starter-"));
   try {
+    fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(tmpDir, "node_modules"), "dir");
     const appPath = path.join(tmpDir, "App.tsx");
     fs.writeFileSync(appPath, match[1], "utf8");
 
@@ -70,6 +55,7 @@ test("README.md Quickstart 20-line starter compiles with 0 TypeScript errors aga
             strict: true,
             skipLibCheck: true,
             noEmit: true,
+            baseUrl: ROOT,
             paths: KOLMO_DIST_PATHS,
           },
           include: [appPath],
@@ -88,8 +74,9 @@ test("README.md Quickstart 20-line starter compiles with 0 TypeScript errors aga
 test("all 5 templates/*/tsconfig.json compile with 0 TypeScript errors against dist/", () => {
   assert.ok(fs.existsSync(path.join(ROOT, "dist/index.d.ts")), "dist/index.d.ts must exist (run npm run build)");
   const templates = ["road", "tugline", "longline", "dust", "demolition"] as const;
-  const tmpDir = fs.mkdtempSync(path.join(ROOT, ".tmp-kolmo-tpl-tsc-"));
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "kolmo-tpl-tsc-"));
   try {
+    fs.symlinkSync(path.join(ROOT, "node_modules"), path.join(tmpDir, "node_modules"), "dir");
     for (const tpl of templates) {
       const tplDir = path.join(ROOT, "templates", tpl);
       const cfgPath = path.join(tmpDir, `tsconfig.${tpl}.json`);

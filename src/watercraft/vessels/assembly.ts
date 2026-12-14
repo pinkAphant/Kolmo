@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import {
-  compositeMassProperties,
+  computeCompositeMass,
   finalizeCadGeometry,
   makeChamferBox,
   makeCleatGeometry,
@@ -21,7 +21,6 @@ import type {
   CollisionCell,
   DisplacementCell,
   HydroRudderSpec,
-  MassItem,
   PartActuation,
   PartRole,
   Socket,
@@ -301,7 +300,7 @@ export class VesselAssembly {
     this.box("nav-housing-port", portPos, housingSize, materials.trim, "hardware", 0.25, { collider: false });
     this.box(
       "nav-lens-port",
-      [portPos[0] - 0.018 * scale, portPos[1], portPos[2] + 0.01 * scale],
+      [portPos[0] + 0.018 * scale, portPos[1], portPos[2] + 0.01 * scale],
       lensSize,
       materials.lampPort,
       "glazing",
@@ -311,7 +310,7 @@ export class VesselAssembly {
     this.box("nav-housing-stbd", starboardPos, housingSize, materials.trim, "hardware", 0.25, { collider: false });
     this.box(
       "nav-lens-stbd",
-      [starboardPos[0] + 0.018 * scale, starboardPos[1], starboardPos[2] + 0.01 * scale],
+      [starboardPos[0] - 0.018 * scale, starboardPos[1], starboardPos[2] + 0.01 * scale],
       lensSize,
       materials.lampStarboard,
       "glazing",
@@ -374,12 +373,13 @@ export class VesselAssembly {
   }
 
   finish(): VesselRig {
-    const items: MassItem[] = this.parts.map((part) => ({
-      id: part.id,
-      massKg: part.massKg,
-      position: part.centerOfMass,
-      size: part.size,
-    }));
+    const massSummary = computeCompositeMass(
+      this.parts.map((part) => ({
+        name: part.id,
+        massKg: part.massKg,
+        center: [part.centerOfMass[0], part.centerOfMass[1], part.centerOfMass[2]] as [number, number, number],
+      })),
+    );
     const loadout = { ...this.loadout };
     const span = Math.max(1.4, Math.min(3.8, this.spec.dimensions.length * 0.22));
     for (const part of this.parts) {
@@ -398,7 +398,10 @@ export class VesselAssembly {
       collisionCells: this.collisionCells,
       walkSurfaces: this.walkSurfaces,
       anchors: snapAnchors(this.anchors),
-      mass: compositeMassProperties(items),
+      mass: {
+        massKg: massSummary.totalMassKg,
+        centerOfMass: massSummary.centerOfMass,
+      },
       loadout,
       loadoutKey: JSON.stringify(loadout),
       thrusters: this.thrusters,

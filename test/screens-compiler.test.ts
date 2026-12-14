@@ -72,9 +72,10 @@ test("@pinkaphant/kolmo/screens v2: all 12 archetypes pass [1,1,1] SI gate, auth
         for (const body of bundle.bodies) {
             assert.ok(body.mass > 0 && Number.isFinite(body.mass), `${archetype}/${body.nodeName}: invalid mass`);
             assert.ok(body.colliders.length >= 1, `${archetype}/${body.nodeName}: expected >= 1 collider`);
-            assert.ok(
-                body.inertiaDiagonal.every((v) => Number.isFinite(v) && v > 0),
-                `${archetype}/${body.nodeName}: invalid inertiaDiagonal`,
+            assert.equal(
+                body.hasExplicitInertia,
+                false,
+                `${archetype}/${body.nodeName}: must delegate inertia natively to Rapier`,
             );
         }
 

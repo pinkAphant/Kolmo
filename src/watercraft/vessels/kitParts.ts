@@ -1,12 +1,10 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
 import {
   buildCadHelmControls,
   buildCadPropellerGeometry,
   buildCadSeat,
   buildLoftedSolid,
   extrudeProfileGeometry as extrudeProfile,
-  finalizeCadGeometry,
   makeChamferBox,
   makeLathe,
   makeNacaFoil,
@@ -170,7 +168,7 @@ export function addKitBenchSeat(
     collider: true,
   });
   const rotY =
-    facing === "aft" ? Math.PI : facing === "port" ? -Math.PI * 0.5 : facing === "stbd" ? Math.PI * 0.5 : 0;
+    facing === "aft" ? Math.PI : facing === "port" ? Math.PI * 0.5 : facing === "stbd" ? -Math.PI * 0.5 : 0;
   const { group: benchGrp } = buildCadSeat({
     kind: "bench",
     name: idPrefix,
@@ -460,7 +458,7 @@ export function addKitHydroRudder(
   const side = Math.abs(pivot[0]) > 0.06 ? Math.sign(pivot[0]) : 0;
   const explode = opts.explodeOffset ?? [side * 0.36, -0.46, -0.68];
 
-  a.add(id, finalizeCadGeometry(blade), opts.material ?? m.lower, "propulsion", opts.massKg ?? 18, {
+  a.add(id, blade, opts.material ?? m.lower, "propulsion", opts.massKg ?? 18, {
     kitTag: "rudder",
     collider: false,
     position: pivot,
@@ -600,7 +598,7 @@ export function addKitOutboardMotor(
 
   const capGeo = makeChamferBox([0.31 * s, 0.06 * s, 0.37 * s], 0.014 * s);
   capGeo.translate(0, 0.69 * s, -0.04 * s);
-  a.add(`${power}-outboard-cap`, finalizeCadGeometry(capGeo), m.accent, "propulsion", perf ? 7 : 3.5, {
+  a.add(`${power}-outboard-cap`, capGeo, m.accent, "propulsion", perf ? 7 : 3.5, {
     kitTag: "propulsion",
     collider: false,
     position: pivot,
@@ -619,7 +617,7 @@ export function addKitOutboardMotor(
     chordSamples: 7,
   });
   legGeo.translate(0, 0.28 * s, -0.02 * s);
-  a.add(`${power}-outboard-leg`, finalizeCadGeometry(legGeo), m.anodized, "propulsion", perf ? 20 : 10, {
+  a.add(`${power}-outboard-leg`, legGeo, m.anodized, "propulsion", perf ? 20 : 10, {
     kitTag: "rudder",
     collider: false,
     position: pivot,
@@ -629,7 +627,7 @@ export function addKitOutboardMotor(
 
   const cavGeo = makeChamferBox([0.24 * s, 0.018, 0.32 * s], 0.004);
   cavGeo.translate(0, -propDrop + 0.13 * s, -0.1 * s);
-  a.add(`${power}-cavitation-plate`, finalizeCadGeometry(cavGeo), m.anodized, "propulsion", 2.0, {
+  a.add(`${power}-cavitation-plate`, cavGeo, m.anodized, "propulsion", 2.0, {
     kitTag: "propulsion",
     collider: false,
     position: pivot,
@@ -649,7 +647,7 @@ export function addKitOutboardMotor(
   );
   gearcase.rotateX(Math.PI / 2);
   gearcase.translate(0, -propDrop, -0.08 * s);
-  a.add(`${power}-gearcase-torpedo`, finalizeCadGeometry(gearcase), m.anodized, "propulsion", perf ? 10 : 5.5, {
+  a.add(`${power}-gearcase-torpedo`, gearcase, m.anodized, "propulsion", perf ? 10 : 5.5, {
     kitTag: "propulsion",
     collider: false,
     position: pivot,
@@ -667,7 +665,7 @@ export function addKitOutboardMotor(
     chordSamples: 6,
   });
   skegGeo.translate(0, -propDrop - 0.04 * s, -0.09 * s);
-  a.add(`${power}-skeg-fin`, finalizeCadGeometry(skegGeo), m.anodized, "propulsion", 1.8, {
+  a.add(`${power}-skeg-fin`, skegGeo, m.anodized, "propulsion", 1.8, {
     kitTag: "rudder",
     collider: false,
     position: pivot,
@@ -735,8 +733,8 @@ export function addKitHBitt(
   const postR = 0.058 * scale;
   a.strut(
     `bitt-post-port-${tag}`,
-    [cx - halfX, dy, cz],
-    [cx - halfX, dy + h, cz],
+    [cx + halfX, dy, cz],
+    [cx + halfX, dy + h, cz],
     postR,
     m.anodized,
     "hardware",
@@ -747,8 +745,8 @@ export function addKitHBitt(
   );
   a.strut(
     `bitt-post-stbd-${tag}`,
-    [cx + halfX, dy, cz],
-    [cx + halfX, dy + h, cz],
+    [cx - halfX, dy, cz],
+    [cx - halfX, dy + h, cz],
     postR,
     m.anodized,
     "hardware",
@@ -786,7 +784,7 @@ export function addKitTowingWinch(
   const cheekH = 0.72 * scale;
   for (const side of [-1, 1] as const) {
     a.box(
-      `${idPrefix}-cheek-${side < 0 ? "port" : "stbd"}`,
+      `${idPrefix}-cheek-${side > 0 ? "port" : "stbd"}`,
       [cx + side * cheekX, dy + cheekH * 0.5, cz],
       [0.11 * scale, cheekH, 0.66 * scale],
       m.anodized,

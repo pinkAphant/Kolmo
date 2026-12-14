@@ -1,33 +1,32 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { createWorld, type World } from "koota";
-import { WorldSessionTrait, type PilotLiveTelemetry } from "../src/ecs/index.ts";
+import { createWorld } from "koota";
+import { ActorTrait, PilotLink, VehicleTrait, WorldSessionTrait, type PilotLiveTelemetry } from "../src/ecs/index.ts";
 import { SkyTrait, ToolgunTrait } from "../src/playContext.ts";
+import {
+    formatHudStrings,
+    formatVehicleGearBadge,
+    quantizeTabularSpeedDigits,
+} from "../src/Hud.tsx";
 
-interface HudOutput {
-    modeLabel: string;
-    speedText: string;
-    rpmGearText: string;
-    controlsText: string;
-    showCrosshair: boolean;
-}
+type FormattedHudStrings = Parameters<typeof formatHudStrings>[4];
 
-test("formatHudStrings uses supplied telemetry and reuses caller-owned formatted output", async () => {
-    const hudModule = await import("../src/Hud.tsx");
-    const formatHudStrings = (
-        hudModule as unknown as {
-            formatHudStrings?: (
-                world: World,
-                live: PilotLiveTelemetry,
-                smoothSpeed: number,
-                smoothRpm: number,
-                out: HudOutput,
-            ) => HudOutput;
-        }
-    ).formatHudStrings;
-    assert.equal(typeof formatHudStrings, "function", "formatHudStrings should expose its real formatting behavior");
-
+test("formatHudStrings uses supplied telemetry and reuses caller-owned formatted output", () => {
     const world = createWorld(WorldSessionTrait, ToolgunTrait, SkyTrait);
+    const vehicle = world.spawn(
+        VehicleTrait({
+            id: "delta-1",
+            label: "Delta",
+            handle: null,
+            jointsHandle: null,
+            seatOffset: [0, 0.5, 0],
+            exitOffset: [-1.5, 0.5, 0],
+            isFlight: false,
+            enterRadius: 3.5,
+            headlightsOn: true,
+        }),
+    );
+    world.spawn(ActorTrait({ id: "driver", handle: null }), PilotLink(vehicle));
     world.set(WorldSessionTrait, { mode: "car", perspective: "tps" });
     world.set(ToolgunTrait, { armedName: "Rocket" });
     world.set(SkyTrait, { sky: "night" });
@@ -39,8 +38,11 @@ test("formatHudStrings uses supplied telemetry and reuses caller-owned formatted
         gear: 3,
         throttle: 0.75,
         slip: 0,
+        position: [0, 0, 0],
+        quaternion: [0, 0, 0, 1],
+        linearVelocity: [0, 0, 0],
     };
-    const out: HudOutput = {
+    const out: FormattedHudStrings = {
         modeLabel: "",
         speedText: "",
         rpmGearText: "",
@@ -55,7 +57,10 @@ test("formatHudStrings uses supplied telemetry and reuses caller-owned formatted
     assert.equal(first.rpmGearText, "4567 RPM / G3");
     assert.equal(first.controlsText, "[V] View / [N] night / [L] Lights:ON");
     assert.equal(first.showCrosshair, false);
-    assert.equal("throttlePct" in first, false);
+
+    vehicle.set(VehicleTrait, { ...vehicle.get(VehicleTrait)!, headlightsOn: false });
+    const lightsOff = formatHudStrings(world, live, 12.34, 4567, out);
+    assert.equal(lightsOff.controlsText, "[V] View / [N] night / [L] Lights:OFF");
 
     live.mode = "foot";
     live.vehicleLabel = "";
@@ -66,10 +71,10 @@ test("formatHudStrings uses supplied telemetry and reuses caller-owned formatted
     assert.equal(second.rpmGearText, "ON FOOT");
     assert.equal(second.controlsText, "[V] View / [N] night / [T/RMB] Rocket");
     assert.equal(second.showCrosshair, true);
+    world.destroy();
 });
 
-test("quantizeTabularSpeedDigits eliminates 60 Hz boundary chatter via Schmitt hysteresis and locks 3 fixed digit slots", async () => {
-    const { quantizeTabularSpeedDigits, formatVehicleGearBadge } = await import("../src/Hud.tsx");
+test("quantizeTabularSpeedDigits eliminates 60 Hz boundary chatter via Schmitt hysteresis and locks 3 fixed digit slots", () => {
 
     assert.deepEqual(quantizeTabularSpeedDigits(0.25, -1), {
         speedInt: 0,

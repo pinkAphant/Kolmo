@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Vec3, ShellFace } from './types.ts';
+import { faceNormal, type Vec3, type ShellFace } from './types.ts';
 import { ensureOutwardWinding } from './diagnostics.ts';
 
 export { ensureOutwardWinding };
@@ -50,41 +50,13 @@ export class SpatialVertexIndex {
   private readonly buckets = new Map<number, number[]>();
 
   intern(p: Vec3): number {
+    const existing = this.find(p);
+    if (existing !== undefined) return existing;
+
     const px = p[0], py = p[1], pz = p[2];
-    const gx = px * INV_CELL_SIZE;
-    const gy = py * INV_CELL_SIZE;
-    const gz = pz * INV_CELL_SIZE;
-    const cx = Math.floor(gx);
-    const cy = Math.floor(gy);
-    const cz = Math.floor(gz);
-
-    const margin = WELD_TOL_M * INV_CELL_SIZE;
-    const fx = gx - cx;
-    const fy = gy - cy;
-    const fz = gz - cz;
-    const dxMin = fx < margin ? -1 : 0;
-    const dxMax = fx > 1 - margin ? 1 : 0;
-    const dyMin = fy < margin ? -1 : 0;
-    const dyMax = fy > 1 - margin ? 1 : 0;
-    const dzMin = fz < margin ? -1 : 0;
-    const dzMax = fz > 1 - margin ? 1 : 0;
-
-    for (let dx = dxMin; dx <= dxMax; dx++) {
-      for (let dy = dyMin; dy <= dyMax; dy++) {
-        for (let dz = dzMin; dz <= dzMax; dz++) {
-          const bucket = this.buckets.get(hashCell(cx + dx, cy + dy, cz + dz));
-          if (!bucket) continue;
-          for (const idx of bucket) {
-            const q = this.positions[idx];
-            const ex = px - q[0], ey = py - q[1], ez = pz - q[2];
-            if (ex * ex + ey * ey + ez * ez <= WELD_TOL_SQ) {
-              return idx;
-            }
-          }
-        }
-      }
-    }
-
+    const cx = Math.floor(px * INV_CELL_SIZE);
+    const cy = Math.floor(py * INV_CELL_SIZE);
+    const cz = Math.floor(pz * INV_CELL_SIZE);
     const idx = this.positions.length;
     this.positions.push([px, py, pz]);
     const key = hashCell(cx, cy, cz);
@@ -138,21 +110,9 @@ export interface SharedShellOffsets {
   readonly offsets: readonly Vec3[];
 }
 
-export function computeUnitFaceNormal(pts: readonly Vec3[]): [number, number, number] | null {
-  let nx = 0, ny = 0, nz = 0;
-  for (let i = 0; i < pts.length; i++) {
-    const a = pts[i];
-    const b = pts[(i + 1) % pts.length];
-    nx += (a[1] - b[1]) * (a[2] + b[2]);
-    ny += (a[2] - b[2]) * (a[0] + b[0]);
-    nz += (a[0] - b[0]) * (a[1] + b[1]);
-  }
-  const len = Math.hypot(nx, ny, nz);
-  if (len < 1e-10) return null;
-  return [nx / len, ny / len, nz / len];
-}
+export const computeUnitFaceNormal = faceNormal;
 
-function addUniqueNormal(list: [number, number, number][], fn: readonly [number, number, number]): void {
+function addUniqueNormal(list: Vec3[], fn: Vec3): void {
   for (const existing of list) {
     if (existing[0] * fn[0] + existing[1] * fn[1] + existing[2] * fn[2] > 0.999) return;
   }
@@ -187,7 +147,7 @@ function solve3x3Sym(
  * - `k = 2`: exact dihedral bisector `u = -(n_0 + n_1) / (1 + n_0 · n_1)` (`n_i · u = -1` exact)
  * - `k >= 3`: minimum-norm / exact 3-plane intersection `(N^T N) u = -N^T 1` (`n_i · u = -1` exact on 3-way corners, zero holonomy warp)
  */
-export function computeUnitThicknessOffset(fns: readonly [number, number, number][]): [number, number, number] {
+export function computeUnitThicknessOffset(fns: readonly Vec3[]): [number, number, number] {
   if (fns.length === 0) return [0, -1, 0];
   if (fns.length === 1) {
     const [nx, ny, nz] = fns[0];
@@ -273,7 +233,7 @@ export function computeUnitThicknessOffset(fns: readonly [number, number, number
  */
 export function buildSharedShellOffsetMap(faces: readonly ShellFace[]): SharedShellOffsets {
   const index = new SpatialVertexIndex();
-  const normalsById: [number, number, number][][] = [];
+  const normalsById: Vec3[][] = [];
   for (const f of faces) {
     const fn = computeUnitFaceNormal(f);
     if (!fn) continue;
@@ -382,7 +342,7 @@ export function buildIndexedQuadShellGeometry(
   sharedOffsets?: SharedShellOffsets,
   worldOrigin: Vec3 = [0, 0, 0]
 ): THREE.BufferGeometry {
-  const vertFaceNormals: [number, number, number][][] = vertices.map(() => []);
+  const vertFaceNormals: Vec3[][] = vertices.map(() => []);
   const polys: { ids: readonly number[] }[] = [];
 
   for (const ids of indexedFaces) {

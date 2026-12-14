@@ -1,13 +1,12 @@
 import * as THREE from 'three';
 import { buildCadHelmControls, buildCadSeat } from '../../../cad/index.ts';
 import {
-  boxPart,
   filletedPlate,
   finalizeGeometry,
   loftSections,
 } from '../carSurface.ts';
 import { VEHICLE_GAUGE } from '../vehicleSpecs.ts';
-import type { VehicleBuildContext } from './buildContext.ts';
+import { makeChamferBoxPart, type VehicleBuildContext } from './buildContext.ts';
 
 /**
  * Builds the cabin interior: surface-inset dashboard (never pokes through the cowl/A-pillar),
@@ -70,7 +69,7 @@ export function buildInteriorAssembly(ctx: VehicleBuildContext): void {
   rv.add(
     filletedPlate('mirror_rearview_body', [0.195, rvHousingH, 0.020], [0, 0, 0], mats.trim, 0.34, flatShading),
     filletedPlate('mirror_rearview_plane', [0.180, rvHousingH * 0.80, 0.005], [0, 0, -0.011], mats.mirror, 0.32, false),
-    boxPart('mirror_rearview_stem', [0.011, rvStemH, 0.011], [0, rvStemBot + rvStemH * 0.5, 0.004], mats.trim, flatShading),
+    makeChamferBoxPart('mirror_rearview_stem', [0.011, rvStemH, 0.011], [0, rvStemBot + rvStemH * 0.5, 0.004], mats.trim, flatShading, 0.0012),
     filletedPlate('mirror_rearview_mount', [0.036, 0.008, 0.028], [0, rvStemTop - 0.004, 0.006], mats.trim, 0.3, flatShading),
   );
   chassisGroup.add(rv);
@@ -113,19 +112,19 @@ export function buildInteriorAssembly(ctx: VehicleBuildContext): void {
   const pedals = new THREE.Group();
   pedals.name = 'pedals';
   const addPedalAssembly = (name: string, px: number, py: number, pz: number, w: number, h: number) => {
-    const pad = boxPart(name, [w, h, 0.018], [px, py, pz], mats.trim, flatShading);
+    const pad = makeChamferBoxPart(name, [w, h, 0.018], [px, py, pz], mats.trim, flatShading, 0.002);
     pad.rotation.x = -0.45;
     const dy = pedalMountY - py;
     const dz = pedalMountZ - pz;
     const armLen = Math.hypot(dy, dz);
-    const arm = boxPart(`${name}_arm`, [0.014, armLen, 0.014], [px, (py + pedalMountY) * 0.5, (pz + pedalMountZ) * 0.5], mats.trim, flatShading);
+    const arm = makeChamferBoxPart(`${name}_arm`, [0.014, armLen, 0.014], [px, (py + pedalMountY) * 0.5, (pz + pedalMountZ) * 0.5], mats.trim, flatShading, 0.0015);
     arm.rotation.x = Math.atan2(dz, dy);
     pedals.add(pad, arm);
   };
   addPedalAssembly('pedal_throttle', driverX - 0.075, pedalY, pedalZ, 0.055, 0.11);
   addPedalAssembly('pedal_brake', driverX + 0.045, pedalY + 0.015, pedalZ - 0.015, 0.085, 0.075);
   pedals.add(
-    boxPart('pedal_bracket', [0.18, 0.024, 0.04], [driverX - 0.015, pedalMountY, pedalMountZ], mats.trim, flatShading),
+    makeChamferBoxPart('pedal_bracket', [0.18, 0.024, 0.04], [driverX - 0.015, pedalMountY, pedalMountZ], mats.trim, flatShading, 0.003),
     makeSocket('IK_Foot_R', [driverX - 0.075, pedalY, pedalZ - 0.02]),
     makeSocket('IK_Foot_L', [driverX + 0.045, pedalY + 0.015, pedalZ - 0.03]),
   );
@@ -142,7 +141,7 @@ export function buildInteriorAssembly(ctx: VehicleBuildContext): void {
   const shifterPivot = new THREE.Group();
   shifterPivot.name = 'shifter';
   shifterPivot.position.set(0, shifterBaseY, shifterZ);
-  const shifterBoot = boxPart('shifter_boot', [0.11, 0.06, 0.14], [0, 0.03, 0], dashMat, flatShading);
+  const shifterBoot = makeChamferBoxPart('shifter_boot', [0.11, 0.06, 0.14], [0, 0.03, 0], dashMat, flatShading, 0.006);
   const stick = new THREE.Mesh(
     finalizeGeometry(new THREE.CylinderGeometry(0.011, 0.014, 0.32, 6), { flatShading, forceBoxUVs: true }),
     mats.trim,

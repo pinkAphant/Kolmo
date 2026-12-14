@@ -20,7 +20,7 @@ export function buildYacht(): VesselRig {
     label: "Yacht",
     description: "A 12 m boardable motor yacht with twin inboard diesels, furnished lower stateroom, glazed salon, galley, teak decks, radar arch, and flybridge helm.",
     dimensions: { length: 12, width: 4.2, height: 4.85 },
-    designMassKg: 8600,
+    designMassKg: 5835,
     boardable: true,
     palette: {
       ...DEFAULT_PALETTE,
@@ -51,7 +51,7 @@ export function buildYacht(): VesselRig {
   addModularHull(a, loft, m, 2750, { rubRailRadius: 0.038, rubRailMaterial: m.metal });
 
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     a.box(`inboard-diesel-${tag}`, [side * 0.72, -0.86, -2.35], [0.58, 0.52, 1.45], m.anodized, "propulsion", 640, {
       kitTag: "engine",
       collider: false,
@@ -60,7 +60,7 @@ export function buildYacht(): VesselRig {
   }
 
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     for (const [idx, z] of [-0.5, 1.1, 2.5].entries()) {
       const st = loft.surface.stationAt(z);
       addKitPortlight(a, `hull-portlight-${tag}-${idx}`, [side * (st.width * 0.91), 0.42, z], side, m, 0.16);
@@ -89,10 +89,10 @@ export function buildYacht(): VesselRig {
   });
 
   const sideWindows = [rectangle(0.66, 1.38, [0.005, -1.2]), rectangle(0.66, 1.38, [0.005, 0.5])];
-  wallYZ("port-salon-window-wall", 2.05, 4.5, 0.075, [-1.25, 2.225, -0.15], sideWindows, m.hull, a, 92, [-0.48, 0.35, 0]);
-  wallYZ("starboard-salon-window-wall", 2.05, 4.5, 0.075, [1.25, 2.225, -0.15], sideWindows, m.hull, a, 92, [0.48, 0.35, 0]);
+  wallYZ("starboard-salon-window-wall", 2.05, 4.5, 0.075, [-1.25, 2.225, -0.15], sideWindows, m.hull, a, 92, [-0.48, 0.35, 0]);
+  wallYZ("port-salon-window-wall", 2.05, 4.5, 0.075, [1.25, 2.225, -0.15], sideWindows, m.hull, a, 92, [0.48, 0.35, 0]);
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     for (const [index, z] of [-1.35, 0.35].entries()) {
       a.box(`salon-glass-${side}-${index}`, [side * 1.25, 2.23, z], [0.018, 0.64, 1.35], m.glass, "glazing", 3, {
         kitTag: "glazing",
@@ -129,7 +129,7 @@ export function buildYacht(): VesselRig {
   deckWithHoles("flybridge-aft-landing", rectangle(0.8, 1.0, [1.75, -0.9]), [], 0.08, 3.3, m.teak, a, 30, "flybridge");
 
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     a.box(`radar-arch-leg-${tag}`, [side * 1.24, 3.88, -1.05], [0.12, 1.15, 0.36], m.hull, "hardware", 14, {
       kitTag: "mast",
       collider: false,
@@ -153,12 +153,12 @@ export function buildYacht(): VesselRig {
     actuation: { kind: "radar-spin", axis: "y", gain: 1.8 },
     explodeOffset: [0, 1.14, -0.15],
   });
-  a.navLamps([-1.31, 4.38, -1.02], [1.31, 4.38, -1.02], m, 1.25);
+  a.navLamps([1.31, 4.38, -1.02], [-1.31, 4.38, -1.02], m, 1.25);
 
   addKitBenchSeat(a, "salon-sofa", [-0.75, 1.20, -0.55], 1.55, 0.65, m, {
     heightM: 0.36,
     backrestHeightM: 0.48,
-    facing: "stbd",
+    facing: "port",
     massKg: 58,
   });
   a.strut("salon-table-pedestal", [-0.55, 1.2, 0.85], [-0.55, 1.63, 0.85], 0.045, m.metal, "furniture", 3.5, 0.04, 10);
@@ -199,7 +199,7 @@ export function buildYacht(): VesselRig {
   });
 
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     const railPts: Vec3[] = stations.map((st) => [side * (st.width - 0.06), st.sheerY + 0.64, st.z]);
     railPts.forEach((pt, idx) => {
       a.strut(`rail-post-${tag}-${idx}`, [pt[0], pt[1] - 0.64, pt[2]], pt, 0.02, m.metal, "hardware", 1.1, 0.018, 8, {
@@ -213,7 +213,7 @@ export function buildYacht(): VesselRig {
 
   const screwGeo = makeKitPropellerGeometry(4, 0.28, 0.08);
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     const sx = side * 0.72;
     a.strut(`prop-shaft-${tag}`, [sx, -0.72, -3.9], [sx, -0.96, -5.42], 0.032, m.metal, "propulsion", 14, 0.032, 8);
     a.strut(`shaft-strut-${tag}`, [sx, -0.64, -5.22], [sx, -0.96, -5.28], 0.036, m.brass, "propulsion", 8, 0.03, 8);

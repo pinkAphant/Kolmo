@@ -14,13 +14,13 @@ description: Build 3D driving, walking, space 6DOF, ocean, Suika, decal, shatter
    - Mutate `@preact/signals-core` `signal(...)` inside `batch(...)` for `@react-three/uikit` 1.x HUDs (or mutate DOM refs directly via `effect()`). Use Zustand `.getState()` / `.subscribe(...)` for discrete game-mode transitions.
    - Use `kolmoActions(world).resetVehicle(rapierWorld, vehicleEntity, { position, rotation })` for instant teleports/restarts instead of remounting React components.
 2. **Zero-GLB Frame-1 Play First, Drag-and-Drop `.glb` Second:**
-   - Use `useKolmogorovCarBundle(0xbfa4d5ac)` or `useKolmogorovSpacecraftBundle(0x59ace01)` (StrictMode-safe React hooks) — or `compileKolmogorovCarBundle` / `compileKolmogorovSpacecraftBundle` at module scope — so frame 1 is immediately playable with `defaultPiloted` (`[E]` exits to foot).
+   - Use `useKolmogorovCarBundle(0xbfa4d5ac)`, `useKolmogorovRecipeBundle("group-b-rally")`, or `useKolmogorovSpacecraftBundle(0x59ace01)` (StrictMode-safe React hooks) — or `compileKolmogorovCarBundle` / `compileKolmogorovRecipeBundle` / `compileKolmogorovSpacecraftBundle` at module scope — so frame 1 is immediately playable with `defaultPiloted` (`[E]` or `[F]` boards/exits to foot).
    - `<Game>` enables `dropSpawn={true}` and `touchControls="auto"` by default: desktop players drag-and-drop any `.glb` (or press `[O]` / `[Tab]` `<ToolgunStudio>`); mobile/touch devices automatically get `@pinkaphant/ecctrl/input` multi-touch `<Joystick>` + mode-adaptive `<VirtualButton>` controls (`?touch=1` forces them on desktop).
-   - Keep `[1, 1, 1]` SI metres (`+Y` up, `+Z` forward) and `userData={ECCTRL_EXCLUDE_RAY_USERDATA}` on debris/actors.
+   - Keep `[1, 1, 1]` SI metres (`+Y` up, `+Z` forward, `+X` port/left) and `userData={ECCTRL_EXCLUDE_RAY_USERDATA}` on debris/actors.
 
 ## Exact Component & Hook API (`@pinkaphant/kolmo`)
 - `<Game skybox="day" | "dusk" | "night" | "space" world={kolmoWorld} gravity={[0,-9.81,0]} timeScale paused cameraRig={true} dropSpawn={true} webMcp={true} touchControls="auto" | boolean disabledKeys />`
-- `<Actor position view="fps" | "tps" src modelUrl bundle />` — Stature-measured `Ecctrl` capsule (`ACTOR_RADIUS = 0.30`, `ACTOR_FLOAT_HEIGHT = 0.15`, `ACTOR_GROUND_CLEARANCE = 0.95`); `[E]` boards vehicles or actuates nearby jointed `<Prop>`s.
+- `<Actor position view="fps" | "tps" src modelUrl bundle />` — Stature-measured `Ecctrl` capsule (`ACTOR_RADIUS = 0.30`, `ACTOR_FLOAT_HEIGHT = 0.15`, `ACTOR_GROUND_CLEARANCE = 0.95`); `[E]` / `[F]` boards vehicles or actuates nearby jointed `<Prop>`s.
 - `<Vehicle id src bundle defaultPiloted={false} position rotation quaternion label buoyant headlights vehicleRef jointsRef />`
 - `<Prop src bundle position rotation quaternion fixed={false} buoyant={false} id />`
 - `<BreakableJunk position rotation linearVelocity radiusM={1.05} massKg color seed src bundle breakSpeed={5.5} burstSpeed={3.4} fixed={false} buoyant={false} onBreak />` — Geological boulder / destructible prop using native Rapier collider `density` (`1450 kg/m³` solid rock, `520 kg/m³` buoyant) that fractures into 8 volumetric convex-hull octants (`shatterGeometryIntoOctants`); `buoyant` floats both intact boulder and fractured shards in `<Water>`.
@@ -33,7 +33,7 @@ description: Build 3D driving, walking, space 6DOF, ocean, Suika, decal, shatter
 - `<Water level={0} size={[576,576]} segments={96} seed={1} waveCount={6} wavelength={24} amplitude={0.42} steepness={0.75} foam={1.0} field surface clock followPosition />`
 - `<Hud world={kolmoWorld} actorId />` — Inside `<Game>` renders signal-driven `@react-three/uikit` HUD; outside `<Game>` renders DOM signal fallback. `<Radar spec />` mounts outside `<Game>`.
 - **8 Headless `[1, 1, 1]` SI Domain Compilers:** `./cars`, `./aircraft`, `./watercraft`, `./buildings`, `./firearms`, `./blades`, `./people` (`compilePersonBundle`, `fitWardrobeToPersonBundle`, `autoRigCharacterBundle`, `exportPersonKhrGlb`), `./screens` (`compileScreenBundle`, `exportScreenKhrGlb`, `stampScreenApertureSocket`).
-- **Hooks & Helpers (all exported from `@pinkaphant/kolmo` root):** `useKolmogorovCarBundle`, `useKolmogorovPersonBundle`, `useKolmogorovSpacecraftBundle`, `useClonedKhrBundle`, `usePlay` (`registerCameraCollider`), `usePlayBuoyancy`, `useWorld`, `readPilotTelemetry` (includes `position`, `quaternion`, `linearVelocity`, `speedKmh`, `rpm`, `gear`, `throttle`, `slip`), `kolmoActions(world)` (`boardVehicle`, `exitVehicle`, `flipVehicleUpright`, `resetVehicle`, `toggleAssemblyJoints`), `ECCTRL_EXCLUDE_RAY_USERDATA`, `shatterGeometryIntoOctants`, `TouchControls`.
+- **Hooks & Helpers (all exported from `@pinkaphant/kolmo` root):** `useKolmogorovCarBundle`, `useKolmogorovRecipeBundle`, `useKolmogorovSpacecraftBundle`, `useClonedKhrBundle`, `useStrictModeDispose`, `usePlay` (`registerCameraCollider`), `usePlayBuoyancy`, `useWorld`, `readPilotTelemetry` (includes `position`, `quaternion`, `linearVelocity`, `speedKmh`, `rpm`, `gear`, `throttle`, `slip`), `kolmoActions(world)` (`boardVehicle`, `exitVehicle`, `flipVehicleUpright`, `resetVehicle`, `toggleAssemblyJoints`), `ECCTRL_EXCLUDE_RAY_USERDATA`, `shatterGeometryIntoOctants`, `TouchControls`.
 
 ## Idiomatic `useRef` + `useFrame` Game Loop Pattern
 ```tsx
@@ -67,5 +67,5 @@ export function RaceReferee() {
 ```
 
 ## CLI & Live Hub
-- Live playable templates & KHR workbenches: `https://kolmo.optimuspi.workers.dev/`
-- Scaffold: `npx create-kolmo@latest my-game --template longline` (`road | tugline | longline | dust | demolition | evolution`)
+- Live playable templates & Wheel Lab: `https://kolmo.optimuspi.workers.dev/`
+- Scaffold: `npx create-kolmo@latest my-game --template longline` (`road | tugline | longline | dust | demolition`; aliases `speedway`, `marina`, `lonedrive`, `island`, `derby`)

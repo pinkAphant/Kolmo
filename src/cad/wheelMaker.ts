@@ -20,8 +20,21 @@ export const WHEEL_LIBRARY_PRESETS: { id: WheelPresetId; label: string }[] = [
   { id: 'lunar-mesh', label: 'Woven Wire Mesh' },
 ];
 
+const MAX_WHEEL_CAP_CACHE = 32;
 const capCache = new Map<string, THREE.DataTexture>();
 let treadCache: THREE.DataTexture | null = null;
+
+/** Frees all cached procedural wheel DataTextures (LRU teardown for tests & hot-reload cleanup). */
+export function disposeWheelTextureCache(): void {
+  for (const tex of capCache.values()) {
+    THREE.DataTexture.prototype.dispose.call(tex);
+  }
+  capCache.clear();
+  if (treadCache) {
+    THREE.DataTexture.prototype.dispose.call(treadCache);
+    treadCache = null;
+  }
+}
 
 type Rgba = readonly [number, number, number, number];
 
@@ -129,7 +142,11 @@ function getWheelCapTexture(preset: WheelPresetId, rimRatio: number): THREE.Data
   const clampedRatio = THREE.MathUtils.clamp(rimRatio, 0.44, 0.76);
   const key = `${preset}:${clampedRatio.toFixed(2)}`;
   const hit = capCache.get(key);
-  if (hit) return hit;
+  if (hit) {
+    capCache.delete(key);
+    capCache.set(key, hit);
+    return hit;
+  }
 
   const S = 256;
   const C = S * 0.5;
@@ -251,6 +268,14 @@ function getWheelCapTexture(preset: WheelPresetId, rimRatio: number): THREE.Data
   tex.userData.sharedWheelCache = true;
   tex.dispose = () => {};
   tex.needsUpdate = true;
+  if (capCache.size >= MAX_WHEEL_CAP_CACHE) {
+    const oldestKey = capCache.keys().next().value;
+    if (oldestKey !== undefined) {
+      const oldest = capCache.get(oldestKey);
+      capCache.delete(oldestKey);
+      if (oldest) THREE.DataTexture.prototype.dispose.call(oldest);
+    }
+  }
   capCache.set(key, tex);
   return tex;
 }
@@ -318,8 +343,8 @@ export function buildWheelPuckGroup(
   flatShading = true,
 ): THREE.Group {
   const sides = Math.max(5, Math.min(24, Math.round(spec.sides)));
-  const R = Math.max(0.12, spec.radius);
-  const W = Math.max(0.06, spec.width);
+  const R = Math.max(0.05, spec.radius);
+  const W = Math.max(0.03, spec.width);
   const preset = spec.preset ?? 'steelie';
   const flat = flatShading !== false;
 
@@ -344,14 +369,6 @@ export function buildWheelPuckGroup(
     map: capTex,
     roughness: 0.45,
     metalness: 0.3,
-    flatShading: flat,
-  });
-
-  const innerMat = new THREE.MeshStandardMaterial({
-    name: `${name}_InboardMat`,
-    color: 0x181a1e,
-    roughness: 0.85,
-    metalness: 0.1,
     flatShading: flat,
   });
 
@@ -380,6 +397,13 @@ export function buildWheelPuckGroup(
     cap.castShadow = true;
     group.add(barrel, cap);
   } else {
+    const innerMat = new THREE.MeshStandardMaterial({
+      name: `${name}_InboardMat`,
+      color: 0x181a1e,
+      roughness: 0.85,
+      metalness: 0.1,
+      flatShading: flat,
+    });
     const rawPuck = new THREE.CylinderGeometry(R, R, W, sides, 1, false);
     rawPuck.rotateZ(Math.PI / 2);
     const puckGeo = rawPuck.index ? rawPuck.toNonIndexed() : rawPuck;

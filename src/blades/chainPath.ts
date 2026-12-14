@@ -21,16 +21,17 @@ export function getChainDriveTangent(
   radius: number,
 ): MeleeVec3 {
   const half = Math.max(0.05, straightLength) * 0.5;
+  const r = Math.max(0.005, radius);
   const y = position[1];
   const z = position[2];
   if (y > half) {
     const radialY = y - half;
-    const magnitude = Math.hypot(radialY, z) || radius;
+    const magnitude = Math.hypot(radialY, z) || r;
     return [0, z / magnitude, -radialY / magnitude];
   }
   if (y < -half) {
     const radialY = y + half;
-    const magnitude = Math.hypot(radialY, z) || radius;
+    const magnitude = Math.hypot(radialY, z) || r;
     return [0, z / magnitude, -radialY / magnitude];
   }
   return [0, z >= 0 ? 1 : -1, 0];
@@ -48,10 +49,12 @@ export function getChainServoMotion(
   straightLength: number,
   radius: number,
 ): ChainServoMotion {
-  const tangent = getChainDriveTangent(position, straightLength, radius);
+  const half = Math.max(0.05, straightLength) * 0.5;
+  const r = Math.max(0.005, radius);
+  const tangent = getChainDriveTangent(position, straightLength, r);
   return {
     linear: [0, tangent[1] * speed, tangent[2] * speed],
-    angularX: Math.abs(position[1]) > straightLength * 0.5 ? speed / radius : 0,
+    angularX: Math.abs(position[1]) > half ? -speed / r : 0,
   };
 }
 
@@ -63,6 +66,7 @@ export function getChainGuideCorrection(
   radius: number,
 ): MeleeVec3 {
   const half = Math.max(0.05, straightLength) * 0.5;
+  const r = Math.max(0.005, radius);
   const y = position[1];
   const z = position[2];
   const stiffness = 0.08;
@@ -71,18 +75,18 @@ export function getChainGuideCorrection(
 
   if (Math.abs(y) > half) {
     const radialY = y - Math.sign(y) * half;
-    const magnitude = Math.hypot(radialY, z) || radius;
+    const magnitude = Math.hypot(radialY, z) || r;
     const normalY = radialY / magnitude;
     const normalZ = z / magnitude;
     const radialVelocity = velocity[1] * normalY + velocity[2] * normalZ;
-    const impulse = clamp(-(magnitude - radius) * stiffness - radialVelocity * damping);
+    const impulse = clamp(-(magnitude - r) * stiffness - radialVelocity * damping);
     if (impulse === 0) return [0, 0, 0];
     return [0, normalY * impulse, normalZ * impulse];
   }
 
   const sign = z >= 0 ? 1 : -1;
   const radialVelocity = velocity[2] * sign;
-  const impulse = clamp(-(Math.abs(z) - radius) * stiffness - radialVelocity * damping);
+  const impulse = clamp(-(Math.abs(z) - r) * stiffness - radialVelocity * damping);
   if (impulse === 0) return [0, 0, 0];
   return [0, 0, sign * impulse];
 }

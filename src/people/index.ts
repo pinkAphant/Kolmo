@@ -21,13 +21,17 @@ export {
 import {
     assertSceneIdentityWorldScale,
     cloneKhrBundle,
+    disposeKhrBundle,
     ensureHeadlessFileReader,
+    exportKhrGlb,
     exportSceneToRawGlb,
     patchGlbJsonChunk,
     type KhrAssetBundle,
     type KhrBodySpec,
     type KhrColliderSpec,
+    type KhrExportNodeSpec,
 } from "@khr3/core";
+import { disposeObjectTree } from "../cad/index.ts";
 import {
     ECCTRL_LOCOMOTION_CLIP_NAMES,
     discoverHumanoidBones,
@@ -35,7 +39,7 @@ import {
     generateHumanoidLocomotionClips,
 } from "../humanoidClips.ts";
 import { autoRigStaticCharacterScene } from "./autoRigCharacter.ts";
-import { evaluateKolmoBodyMorph, generateRiggedScaffoldPerson } from "./scaffold.ts";
+import { generateRiggedScaffoldPerson } from "./scaffold.ts";
 import {
     PERSON_CANONICAL_SOCKET_IDS,
     PERSON_IK_FINGER_SOCKET_IDS,
@@ -65,10 +69,15 @@ import {
     discoverAvatarSkinRig,
     extractBindPoseBodyTarget,
     fitSingleWardrobeLayer,
+    getGarmentCoverBoxes,
+    getOriginalBodyIndex,
+    setGarmentCoverBoxes,
+    setOriginalBodyIndex,
     transferWeightsViaBVH,
     type BindPoseBodyTarget,
     type BvhSliceTarget,
     type FittedGarmentLayer,
+    type GarmentCoverBox,
     type WeldedGraph,
 } from "./wardrobeFitter.ts";
 
@@ -87,18 +96,22 @@ export {
     buildWeldedGraph,
     computePersonAnthropometrics,
     discoverAvatarSkinRig,
-    evaluateKolmoBodyMorph,
     extractBindPoseBodyTarget,
     extractPersonSockets,
     fitSingleWardrobeLayer,
     generateRiggedScaffoldPerson,
+    getGarmentCoverBoxes,
+    getOriginalBodyIndex,
     resolvePersonRecipe,
+    setGarmentCoverBoxes,
+    setOriginalBodyIndex,
     stampCanonicalPersonSockets,
     transferWeightsViaBVH,
     type BindPoseBodyTarget,
     type BuiltHumanoidSkeleton,
     type BvhSliceTarget,
     type FittedGarmentLayer,
+    type GarmentCoverBox,
     type GarmentPresetId,
     type GarmentSlot,
     type PersonAnthropometrics,
@@ -175,6 +188,10 @@ function buildPersonBundleFromRoot(root: THREE.Group, heightM: number): KhrAsset
         role: "character",
         object: root,
         isKinematic: false,
+        hasExplicitMotion: true,
+        hasExplicitCom: false,
+        hasExplicitInertia: false,
+        hasExplicitInertiaOrientation: false,
         mass: massKg,
         centerOfMass: com,
         inertiaDiagonal: [0, 0, 0],
@@ -212,39 +229,41 @@ function applyWardrobeInPlace(
     const bodyTarget = extractBindPoseBodyTarget(rig.primarySkeleton, rig.bodyMeshes);
     if (!bodyTarget) return [];
 
-    // Fit inner base layers first (`top`, `bottom`, `dress`, `skirt`, `shoes`), then outer layers (`vest`, `jacket`, `belt`)
-    const indexed = wardrobe.map((layer, idx) => ({ layer, idx }));
-    const isOuter = (l: WardrobeLayerSpec): boolean =>
-        l.slot === "vest" || l.slot === "jacket" || l.slot === "belt" || l.preset === "vest" || l.preset === "crop-jacket";
-    const baseQueue = indexed.filter((e) => !isOuter(e.layer));
-    const outerQueue = indexed.filter((e) => isOuter(e.layer));
+    try {
+        // Fit inner base layers first (`top`, `bottom`, `dress`, `skirt`, `shoes`), then outer layers (`vest`, `jacket`, `belt`)
+        const indexed = wardrobe.map((layer, idx) => ({ layer, idx }));
+        const isOuter = (l: WardrobeLayerSpec): boolean =>
+            l.slot === "vest" || l.slot === "jacket" || l.slot === "belt" || l.preset === "vest" || l.preset === "crop-jacket";
+        const baseQueue = indexed.filter((e) => !isOuter(e.layer));
+        const outerQueue = indexed.filter((e) => isOuter(e.layer));
 
-    const fittedLayers: FittedGarmentLayer[] = [];
-    const innerTopTargets: BvhSliceTarget[] = [];
+        const fittedLayers: FittedGarmentLayer[] = [];
+        const innerTopTargets: BvhSliceTarget[] = [];
 
-    for (const { layer, idx } of baseQueue) {
-        const fitted = fitSingleWardrobeLayer(layer, idx, root, rig.primarySkeleton, bodyTarget, []);
-        if (fitted) {
-            fittedLayers.push(fitted);
-            if (fitted.slot === "top" || fitted.slot === "dress") {
-                innerTopTargets.push(...fitted.bvhTargets);
+        for (const { layer, idx } of baseQueue) {
+            const fitted = fitSingleWardrobeLayer(layer, idx, root, rig.primarySkeleton, bodyTarget, []);
+            if (fitted) {
+                fittedLayers.push(fitted);
+                if (fitted.slot === "top" || fitted.slot === "dress") {
+                    innerTopTargets.push(...fitted.bvhTargets);
+                }
             }
         }
-    }
 
-    for (const { layer, idx } of outerQueue) {
-        const fitted = fitSingleWardrobeLayer(layer, idx, root, rig.primarySkeleton, bodyTarget, innerTopTargets);
-        if (fitted) {
-            fittedLayers.push(fitted);
+        for (const { layer, idx } of outerQueue) {
+            const fitted = fitSingleWardrobeLayer(layer, idx, root, rig.primarySkeleton, bodyTarget, innerTopTargets);
+            if (fitted) {
+                fittedLayers.push(fitted);
+            }
         }
+
+        applyCloseSurfaceBodyMask(rig.primarySkeleton, rig.bodyMeshes, bodyTarget, fittedLayers, maskOccludedBody);
+        return fittedLayers;
+    } finally {
+        bodyTarget.full.geo.dispose();
+        bodyTarget.noArms.geo.dispose();
+        bodyTarget.noHands.geo.dispose();
     }
-
-    applyCloseSurfaceBodyMask(rig.primarySkeleton, rig.bodyMeshes, bodyTarget, fittedLayers, maskOccludedBody);
-
-    bodyTarget.full.geo.dispose();
-    bodyTarget.noArms.geo.dispose();
-    bodyTarget.noHands.geo.dispose();
-    return fittedLayers;
 }
 
 /**
@@ -276,39 +295,41 @@ export function fitWardrobeToPersonBundle(
     options?: { readonly maskOccludedBody?: boolean },
 ): KhrAssetBundle {
     const cloned = cloneKhrBundle(person);
-    // Isolate cloned body BufferGeometries (preserving any __origIndex backup across Object3D.clone JSON stripping)
-    const origBodyByUuid = new Map<string, THREE.Mesh>();
+    // Isolate cloned body BufferGeometries by deterministic traversal index (preserving WeakMap original indices)
+    const origBodyMeshes: THREE.Mesh[] = [];
     person.scene.traverse((o) => {
         if ((o as THREE.Mesh).isMesh && !o.userData?.isWardrobeGarment) {
-            origBodyByUuid.set(`${o.name}:${o.type}`, o as THREE.Mesh);
+            origBodyMeshes.push(o as THREE.Mesh);
         }
     });
+    let bodyCursor = 0;
     cloned.scene.traverse((o) => {
         const m = o as THREE.Mesh;
         if (!m.isMesh || m.userData?.isWardrobeGarment || !m.geometry) return;
-        const srcMesh = origBodyByUuid.get(`${m.name}:${m.type}`);
+        const srcMesh = origBodyMeshes[bodyCursor++];
         const prevOrigIdx =
-            (m.userData?.__origIndex instanceof THREE.BufferAttribute ? m.userData.__origIndex : undefined) ??
-            (srcMesh?.userData?.__origIndex instanceof THREE.BufferAttribute ? srcMesh.userData.__origIndex : undefined) ??
-            (srcMesh?.geometry?.userData?.__origIndex instanceof THREE.BufferAttribute
-                ? srcMesh.geometry.userData.__origIndex
-                : undefined);
+            getOriginalBodyIndex(m) ??
+            getOriginalBodyIndex(m.geometry) ??
+            (srcMesh ? (getOriginalBodyIndex(srcMesh) ?? getOriginalBodyIndex(srcMesh.geometry)) : undefined);
         m.geometry = m.geometry.clone();
         if (prevOrigIdx) {
             const clonedOrig = prevOrigIdx.clone();
-            m.userData.__origIndex = clonedOrig;
-            m.geometry.userData.__origIndex = clonedOrig;
+            setOriginalBodyIndex(m, clonedOrig);
+            setOriginalBodyIndex(m.geometry, clonedOrig);
         }
     });
 
-    // Remove previously fitted wardrobe groups if re-fitting onto an already dressed clone
+    // Remove and dispose previously fitted wardrobe groups if re-fitting onto an already dressed clone
     const stale: THREE.Object3D[] = [];
     cloned.scene.traverse((o) => {
         if (o !== cloned.scene && o.parent === cloned.scene && o.userData?.isWardrobeGarment) {
             stale.push(o);
         }
     });
-    for (const s of stale) cloned.scene.remove(s);
+    for (const s of stale) {
+        cloned.scene.remove(s);
+        disposeObjectTree(s);
+    }
 
     applyWardrobeInPlace(cloned.scene, wardrobe, options?.maskOccludedBody ?? true);
     cloned.scene.updateMatrixWorld(true);
@@ -357,10 +378,55 @@ export async function exportPersonBundleToKhrGlb(bundle: KhrAssetBundle): Promis
     }
 
     try {
-        const rawBuf = await exportSceneToRawGlb(root, {
-            animations: root.animations ? [...root.animations] : [],
-        });
+        const specs: KhrExportNodeSpec[] = [];
+        const seenSpecNodes = new Set<string>();
 
+        if (body && col && col.shape.type === "capsule") {
+            // Omit optional centerOfMass/inertiaDiagonal/inertiaOrientation so Rapier WASM
+            // computes exact rigid-body mass properties natively from the capsule collider.
+            specs.push({
+                nodeName: root.name,
+                motion: { isKinematic: false, mass: body.mass },
+                extras: { role: body.role ?? "character" },
+            });
+            seenSpecNodes.add(root.name);
+            specs.push({
+                nodeName: colNodeName,
+                collider: {
+                    shape: {
+                        type: "capsule",
+                        height: col.shape.height,
+                        radiusTop: col.shape.radiusTop,
+                        radiusBottom: col.shape.radiusBottom,
+                    },
+                    friction: col.friction ?? 0.5,
+                    restitution: col.restitution ?? 0,
+                },
+            });
+            seenSpecNodes.add(colNodeName);
+        }
+
+        for (const sockKey of Object.keys(bundle.socketPoses)) {
+            const pose = bundle.socketPoses[sockKey]!;
+            const sceneObj = root.getObjectByName(pose.name) ?? root.getObjectByName(sockKey);
+            if (!sceneObj || seenSpecNodes.has(sceneObj.name)) continue;
+            seenSpecNodes.add(sceneObj.name);
+            specs.push({
+                nodeName: sceneObj.name,
+                extras: {
+                    ...(sceneObj.userData ?? {}),
+                    socketId: pose.name,
+                },
+            });
+        }
+
+        const animations = root.animations && root.animations.length > 0 ? [...root.animations] : [];
+        if (animations.length === 0) {
+            return await exportKhrGlb(root, specs, { kolmoPersonVersion: 1 });
+        }
+
+        // Preserve root.animations clips (exportKhrGlb does not forward GLTFExporter options.animations)
+        const rawBuf = await exportSceneToRawGlb(root, { animations });
         return patchGlbJsonChunk(rawBuf, (gltf) => {
             const nodes = gltf.nodes ?? [];
             const idxByName = new Map<string, number>();
@@ -368,48 +434,31 @@ export async function exportPersonBundleToKhrGlb(bundle: KhrAssetBundle): Promis
                 if (n.name && !idxByName.has(n.name)) idxByName.set(n.name, idx);
             });
 
-            for (const sockKey of Object.keys(bundle.socketPoses)) {
-                const pose = bundle.socketPoses[sockKey]!;
-                const nodeIdx = idxByName.get(pose.name) ?? idxByName.get(sockKey);
-                if (nodeIdx !== undefined) {
-                    const gltfNode = nodes[nodeIdx]!;
-                    const sceneObj = root.getObjectByName(pose.name) ?? root.getObjectByName(sockKey);
-                    gltfNode.extras = {
-                        ...(gltfNode.extras ?? {}),
-                        ...(sceneObj?.userData ?? {}),
-                        socketId: pose.name,
-                    };
-                }
-            }
-
             const used = new Set(gltf.extensionsUsed ?? []);
             gltf.extensions ??= {};
 
-            if (body && col && col.shape.type === "capsule") {
-                const rootIdx = idxByName.get(root.name);
-                const colIdx = idxByName.get(colNodeName);
-                if (rootIdx !== undefined && colIdx !== undefined) {
-                    const rootNode = nodes[rootIdx]!;
-                    const colGltfNode = nodes[colIdx]!;
-
-                    rootNode.extensions = {
-                        ...(rootNode.extensions ?? {}),
+            for (const spec of specs) {
+                const nodeIdx = idxByName.get(spec.nodeName);
+                if (nodeIdx === undefined) continue;
+                const gltfNode = nodes[nodeIdx]!;
+                if (spec.extras) {
+                    gltfNode.extras = { ...(gltfNode.extras ?? {}), ...spec.extras };
+                }
+                if (spec.motion) {
+                    gltfNode.extensions = {
+                        ...(gltfNode.extensions ?? {}),
                         KHR_physics_rigid_bodies: {
                             motion: {
-                                isKinematic: false,
-                                mass: body.mass,
-                                centerOfMass: [...body.centerOfMass],
-                                ...(body.inertiaDiagonal.every((v) => v > 0)
-                                    ? {
-                                          inertiaDiagonal: [...body.inertiaDiagonal],
-                                          inertiaOrientation: [...body.inertiaOrientation],
-                                      }
-                                    : {}),
+                                isKinematic: Boolean(spec.motion.isKinematic),
+                                ...(spec.motion.mass !== undefined ? { mass: spec.motion.mass } : {}),
                             },
                         },
                     };
-                    colGltfNode.extensions = {
-                        ...(colGltfNode.extensions ?? {}),
+                    used.add("KHR_physics_rigid_bodies");
+                }
+                if (spec.collider?.shape && spec.collider.shape.type === "capsule") {
+                    gltfNode.extensions = {
+                        ...(gltfNode.extensions ?? {}),
                         KHR_physics_rigid_bodies: {
                             collider: {
                                 geometry: { shape: 0 },
@@ -417,7 +466,6 @@ export async function exportPersonBundleToKhrGlb(bundle: KhrAssetBundle): Promis
                             },
                         },
                     };
-
                     used.add("KHR_implicit_shapes");
                     used.add("KHR_physics_rigid_bodies");
                     gltf.extensions.KHR_implicit_shapes = {
@@ -425,9 +473,9 @@ export async function exportPersonBundleToKhrGlb(bundle: KhrAssetBundle): Promis
                             {
                                 type: "capsule",
                                 capsule: {
-                                    height: col.shape.height,
-                                    radiusTop: col.shape.radiusTop,
-                                    radiusBottom: col.shape.radiusBottom,
+                                    height: spec.collider.shape.height,
+                                    radiusTop: spec.collider.shape.radiusTop,
+                                    radiusBottom: spec.collider.shape.radiusBottom,
                                 },
                             },
                         ],
@@ -435,9 +483,9 @@ export async function exportPersonBundleToKhrGlb(bundle: KhrAssetBundle): Promis
                     gltf.extensions.KHR_physics_rigid_bodies = {
                         physicsMaterials: [
                             {
-                                staticFriction: col.friction ?? 0.5,
-                                dynamicFriction: col.friction ?? 0.5,
-                                restitution: col.restitution ?? 0,
+                                staticFriction: spec.collider.friction ?? 0.5,
+                                dynamicFriction: spec.collider.friction ?? 0.5,
+                                restitution: spec.collider.restitution ?? 0,
                             },
                         ],
                     };
@@ -467,5 +515,9 @@ export async function exportPersonKhrGlb(
     wardrobe: readonly WardrobeLayerSpec[] = [],
 ): Promise<ArrayBuffer> {
     const bundle = compilePersonBundle(recipe, wardrobe);
-    return exportPersonBundleToKhrGlb(bundle);
+    try {
+        return await exportPersonBundleToKhrGlb(bundle);
+    } finally {
+        disposeKhrBundle(bundle);
+    }
 }

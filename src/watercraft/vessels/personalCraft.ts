@@ -6,9 +6,28 @@ import {
   type Vec3,
 } from "../../cad/index.ts";
 import { VesselAssembly } from "./assembly.ts";
+import { convexCell } from "./hullLoft.ts";
 import { DEFAULT_PALETTE, vesselMaterials } from "./materials.ts";
-import { convexCell, shapedBoardVertices } from "./primitives.ts";
 import type { VesselRig, VesselSpec } from "./types.ts";
+
+function shapedBoardVertices(length: number, width: number, thickness: number, rocker = 0.03): Vec3[] {
+  const stations = [
+    { z: -length / 2, width: width * 0.12, lift: rocker * 0.45 },
+    { z: -length * 0.36, width: width * 0.45, lift: 0 },
+    { z: 0, width: width * 0.5, lift: -rocker * 0.15 },
+    { z: length * 0.36, width: width * 0.43, lift: rocker * 0.35 },
+    { z: length / 2, width: width * 0.06, lift: rocker },
+  ];
+  return stations.flatMap(
+    (station) =>
+      [
+        [0, station.lift + thickness / 2, station.z],
+        [station.width, station.lift, station.z],
+        [0, station.lift - thickness / 2, station.z],
+        [-station.width, station.lift, station.z],
+      ] as Vec3[],
+  );
+}
 
 function surfboardOutlineHalfW(u: number, maxHalfW: number): number {
   if (u >= 0.995) return maxHalfW * 0.03;
@@ -37,7 +56,7 @@ export function buildBodyboard(): VesselRig {
     label: "Bodyboard",
     description: "Closed-cell bodyboard with lofted chine rails, HDPE slick bottom skin, graduated tail channels, nose bulbs, and leash plug.",
     dimensions: { length, width, height: 0.085 },
-    designMassKg: 8,
+    designMassKg: 3.1,
     boardable: false,
     palette: {
       ...DEFAULT_PALETTE,
@@ -95,7 +114,7 @@ export function buildBodyboard(): VesselRig {
   });
 
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     a.box(`tail-channel-skeg-${tag}`, [side * 0.14, -0.023, -0.31], [0.022, 0.008, 0.34], m.hull, "propulsion", 0.08, {
       collider: false,
       explodeOffset: [side * 0.28, -0.42, -0.15],
@@ -139,7 +158,7 @@ export function buildSurfboard(): VesselRig {
     label: "Surfboard",
     description: "Rockered lofted surfboard split by a cedar wood stringer with grooved traction pad, kicktail, and thruster NACA fins.",
     dimensions: { length, width, height: 0.29 },
-    designMassKg: 12,
+    designMassKg: 5.1,
     boardable: false,
     palette: {
       ...DEFAULT_PALETTE,
@@ -185,7 +204,7 @@ export function buildSurfboard(): VesselRig {
       [-stringerHalfW, yCrown + 0.0008, z],
     ]);
 
-    stbdRings.push([
+    portRings.push([
       [stringerHalfW + 0.0025, yBot, z],
       [hw * 0.68, yBot + th * 0.04, z],
       [hw, yRailLow, z],
@@ -194,7 +213,7 @@ export function buildSurfboard(): VesselRig {
       [stringerHalfW + 0.0025, yCrown, z],
     ]);
 
-    portRings.push([
+    stbdRings.push([
       [-stringerHalfW - 0.0025, yCrown, z],
       [-hw * 0.62, yCrown - th * 0.08, z],
       [-hw * 0.96, yRailHigh, z],
@@ -210,17 +229,17 @@ export function buildSurfboard(): VesselRig {
   });
   a.add("shaped-core-port", buildLoftedSolid(portRings), m.hull, "hull", 1.85, {
     collider: true,
-    explodeOffset: [-0.42, 0.08, 0],
+    explodeOffset: [0.42, 0.08, 0],
   });
   a.add("shaped-core-stbd", buildLoftedSolid(stbdRings), m.hull, "hull", 1.85, {
     collider: true,
-    explodeOffset: [0.42, 0.08, 0],
+    explodeOffset: [-0.42, 0.08, 0],
   });
 
   const padZ = -length * 0.34;
   const padY = rockerAt(0.16) + thickness * 0.38;
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     a.box(`traction-pad-${tag}`, [side * 0.068, padY, padZ], [0.11, 0.009, 0.3], m.rubber, "deck", 0.09, {
       collider: false,
       explodeOffset: [side * 0.2, 0.42, -0.15],
@@ -263,7 +282,7 @@ export function buildSurfboard(): VesselRig {
     },
   );
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     a.foil(
       `side-bite-fin-${tag}`,
       {
@@ -314,7 +333,7 @@ export function buildInnerTube(): VesselRig {
     label: "Inner tube",
     description: "Twelve-chamber modular inflatable torus with welded seam collars, four molded grab handles, tow grommet, and open center.",
     dimensions: { length: 1.24, width: 1.24, height: 0.32 },
-    designMassKg: 20,
+    designMassKg: 6.4,
     boardable: false,
     palette: {
       ...DEFAULT_PALETTE,
@@ -347,7 +366,7 @@ export function buildInnerTube(): VesselRig {
     const chamberGeo = makeSweptTube(arcPts, minorR, { tubularSegments: 8, radialSegments: 12 });
     const chamberMat = index % 3 === 0 ? m.hull : index % 3 === 1 ? m.hullSecondary : m.accent;
     a.add(`torus-chamber-${index}`, chamberGeo, chamberMat, "fender", 0.42, {
-      collider: true,
+      collider: false,
       explodeOffset: [Math.cos(mid) * 0.46, 0.06, Math.sin(mid) * 0.46],
     });
 

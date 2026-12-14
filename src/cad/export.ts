@@ -6,6 +6,7 @@ import {
   type EcctrlWheelTag,
   type KhrAssetBundle,
   type KhrExportNodeSpec,
+  type KhrSocketPose,
 } from '@khr3/core';
 import type { CarConfigType } from '@pinkaphant/ecctrl/vehicle';
 
@@ -434,6 +435,17 @@ export function buildEcctrlVehicleTune(
     maxSteerAngle: Math.round((Math.PI / 5.5) * 1000) / 1000,
     reverseTorqueScale: 1,
     reverseRPMScale: 0.45,
+    // Realistic automotive torque plateau up to shiftUpRPM (0.86) with clean redline roll-off at 1.0
+    engineTorqueCurveData: {
+      points: [
+        { x: 0, y: 0.78, r_out: 0 },
+        { x: 0.25, y: 1.0, r_in: 0, r_out: 0 },
+        { x: 0.72, y: 0.92, r_in: 0, r_out: 0 },
+        { x: 0.88, y: 0.72, r_in: 0, r_out: 0 },
+        { x: 1.0, y: 0.0, r_in: 0 },
+      ],
+      samples: 50,
+    },
     ...overrides,
   };
 }
@@ -474,10 +486,92 @@ export interface VehicleWheelInput {
   tireGripFactor?: number;
 }
 
+const SOCKET_PREFIX_RE = /^(?:socket|ik)_(.+)$/i;
+
+/**
+ * Collects all `Socket_*` / `IK_*` descendant nodes in `root`, recording both their canonical
+ * full name and stripped short alias in `sockets` and `socketPoses` (world-space poses).
+ */
+export function collectCanonicalSockets(
+  root: THREE.Object3D,
+  defaultParentPartName: string | null = null,
+): {
+  sockets: Record<string, [number, number, number]>;
+  socketPoses: Record<string, KhrSocketPose>;
+} {
+  root.updateMatrixWorld(true);
+  const sockets: Record<string, [number, number, number]> = Object.create(null);
+  const socketPoses: Record<string, KhrSocketPose> = Object.create(null);
+  const wp = new THREE.Vector3();
+  const wq = new THREE.Quaternion();
+  root.traverse((obj) => {
+    const match = obj.name ? SOCKET_PREFIX_RE.exec(obj.name) : null;
+    if (!match) return;
+    obj.getWorldPosition(wp);
+    obj.getWorldQuaternion(wq);
+    const pos: [number, number, number] = [wp.x, wp.y, wp.z];
+    const quat: [number, number, number, number] = [wq.x, wq.y, wq.z, wq.w];
+    const shortName = match[1]!;
+    const parentPartName = defaultParentPartName ?? (obj.parent?.name || null);
+    sockets[obj.name] = pos;
+    sockets[shortName] = pos;
+    socketPoses[obj.name] = { name: obj.name, position: pos, quaternion: quat, parentPartName };
+    socketPoses[shortName] = { name: shortName, position: pos, quaternion: quat, parentPartName };
+  });
+  return { sockets, socketPoses };
+}
+
+/**
+ * Deduplicated deep clone of every `BufferGeometry` and `Material` on meshes under `root`
+ * so export sanitization or disposal never mutates or frees caller-owned live GPU resources.
+ */
+export function cloneSceneMaterials(
+  root: THREE.Object3D,
+  opts?: { cloneGeometries?: boolean },
+): { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] } {
+  const cloneGeos = opts?.cloneGeometries ?? false;
+  const geoMap = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
+  const matMap = new Map<THREE.Material, THREE.Material>();
+  root.traverse((obj) => {
+    if (!(obj instanceof THREE.Mesh)) return;
+    if (cloneGeos && obj.geometry instanceof THREE.BufferGeometry) {
+      let gHit = geoMap.get(obj.geometry);
+      if (!gHit) {
+        gHit = obj.geometry.clone();
+        geoMap.set(obj.geometry, gHit);
+      }
+      obj.geometry = gHit;
+    }
+    const cloneMat = (m: THREE.Material): THREE.Material => {
+      let mHit = matMap.get(m);
+      if (!mHit) {
+        mHit = m.clone();
+        matMap.set(m, mHit);
+      }
+      return mHit;
+    };
+    if (Array.isArray(obj.material)) {
+      obj.material = obj.material.map((m) => (m ? cloneMat(m) : m));
+    } else if (obj.material) {
+      obj.material = cloneMat(obj.material);
+    }
+  });
+  return {
+    geometries: [...geoMap.values()],
+    materials: [...matMap.values()],
+  };
+}
+
 export interface VehicleThrusterInput {
   name: string;
   maxThrust: number;
+  maxGimbalAngle?: number;
+  torqueRatio?: number;
+  invertThrust?: boolean;
+  invertTorque?: boolean;
   spinVisual?: boolean;
+  boostMultiplier?: number;
+  idleSpin?: number;
 }
 
 export interface BuildVehicleKhrSpecsOptions {
@@ -493,15 +587,28 @@ export interface BuildVehicleKhrSpecsOptions {
   maxSteerAngle?: number;
   chassisColliders?: readonly VehicleChassisColliderBox[];
   ownedPieceMeshes?: (body: THREE.Object3D, isBodyBoundary: (o: THREE.Object3D) => boolean) => THREE.Mesh[];
-  wheelCurveExtras?: Record<string, unknown>;
   includeRollingResistance?: boolean;
   emitThrusterForce?: boolean;
   colliderProps?: { friction: number; restitution: number };
 }
 
+const tempColliderNodesByRoot = new WeakMap<THREE.Object3D, THREE.Object3D[]>();
+
+/** Removes any temporary `*_Col` nodes attached under `root` by `buildKhrSpecsForVehicle`. */
+export function cleanupKhrSpecTempNodes(root: THREE.Object3D): void {
+  const prev = tempColliderNodesByRoot.get(root);
+  if (!prev) return;
+  for (const node of prev) {
+    node.parent?.remove(node);
+  }
+  tempColliderNodesByRoot.delete(root);
+}
+
 /**
  * Shared KHR physics node spec builder for ground cars and aircraft/drones.
  * Supports either explicit box colliders (`chassisColliders`) or per-piece `convexHull` meshes (`ownedPieceMeshes`).
+ * Omits explicit `centerOfMass` / `inertiaDiagonal` / `inertiaOrientation` on `motion` so Rapier WASM computes
+ * exact inertia tensors natively from colliders.
  */
 export function buildKhrSpecsForVehicle(opts: BuildVehicleKhrSpecsOptions): KhrExportNodeSpec[] {
   const {
@@ -518,6 +625,10 @@ export function buildKhrSpecsForVehicle(opts: BuildVehicleKhrSpecsOptions): KhrE
   } = opts;
   const colProps = opts.colliderProps ?? { friction: 0.6, restitution: 0.08 };
 
+  // Remove any previously attached temporary collider nodes so repeated calls never accumulate duplicates.
+  cleanupKhrSpecTempNodes(root);
+  const addedTempNodes: THREE.Object3D[] = [];
+
   let chassisObj: THREE.Object3D | null = null;
   const objByName = new Map<string, THREE.Object3D>();
   root.traverse((obj) => {
@@ -531,7 +642,7 @@ export function buildKhrSpecsForVehicle(opts: BuildVehicleKhrSpecsOptions): KhrE
   const specs: KhrExportNodeSpec[] = [
     {
       nodeName: chassisTarget.name,
-      motion: { mass: chassisMassKg, centerOfMass },
+      motion: { mass: chassisMassKg },
       extras: { role: 'chassis' },
     },
   ];
@@ -561,6 +672,7 @@ export function buildKhrSpecsForVehicle(opts: BuildVehicleKhrSpecsOptions): KhrE
       colNode.position.set(col.center[0], col.center[1], col.center[2]);
       if (col.rotation) colNode.rotation.set(col.rotation[0], col.rotation[1], col.rotation[2]);
       chassisTarget.add(colNode);
+      addedTempNodes.push(colNode);
       specs.push({ nodeName: colName, collider: { shape: { type: 'box', size: [col.size[0], col.size[1], col.size[2]] }, ...colProps } });
     }
   } else {
@@ -597,7 +709,7 @@ export function buildKhrSpecsForVehicle(opts: BuildVehicleKhrSpecsOptions): KhrE
       specs.push(
         {
           nodeName: j.nodeName,
-          motion: { mass: j.massKg, centerOfMass: center },
+          motion: { mass: j.massKg },
           joint: jointSpec,
           extras: {
             role: j.role,
@@ -609,24 +721,33 @@ export function buildKhrSpecsForVehicle(opts: BuildVehicleKhrSpecsOptions): KhrE
     } else {
       const size = j.colliderSize ?? bounds?.size;
       if (!size) continue;
+      let colName = `${j.nodeName}_Col`;
+      for (let n = 2; claimed.has(colName) || objByName.has(colName); n++) {
+        colName = `${j.nodeName}_Col_${n}`;
+      }
       const colNode = new THREE.Object3D();
-      colNode.name = `${j.nodeName}_Col`;
+      colNode.name = colName;
       colNode.position.set(center[0], center[1], center[2]);
       jObj.add(colNode);
-      claimed.add(colNode.name);
+      addedTempNodes.push(colNode);
+      claimed.add(colName);
       specs.push(
         {
           nodeName: j.nodeName,
-          motion: { mass: j.massKg, centerOfMass: center },
+          motion: { mass: j.massKg },
           joint: jointSpec,
           extras: {
             role: j.role,
             ...(j.breakawayImpulseNs > 0 ? { breakaway: { breakImpulseNs: j.breakawayImpulseNs } } : {}),
           },
         },
-        { nodeName: colNode.name, collider: { shape: { type: 'box', size }, ...colProps } },
+        { nodeName: colName, collider: { shape: { type: 'box', size }, ...colProps } },
       );
     }
+  }
+
+  if (addedTempNodes.length > 0) {
+    tempColliderNodesByRoot.set(root, addedTempNodes);
   }
 
   const activeWheelTags: EcctrlWheelTag[] = [];
@@ -655,7 +776,6 @@ export function buildKhrSpecsForVehicle(opts: BuildVehicleKhrSpecsOptions): KhrE
     const sk = r2(springK);
     const dampC = r2(dampingC);
     const maxForce = r2(cornerMassKg * 9.81);
-    const maxBrakeTorque = r2(cornerMassKg * 9.81 * wheel.radius);
     const steerAngle = wheel.steer && maxSteerAngle !== undefined ? maxSteerAngle : undefined;
     specs.push({
       nodeName: tag.nodeName,
@@ -674,6 +794,9 @@ export function buildKhrSpecsForVehicle(opts: BuildVehicleKhrSpecsOptions): KhrE
       },
       extras: {
         role: 'wheel',
+        ...(opts.includeRollingResistance
+          ? { rollingResistanceCoef: wheel.drive ? 0.004 : 0.0002 }
+          : {}),
       },
     });
   }
@@ -683,9 +806,22 @@ export function buildKhrSpecsForVehicle(opts: BuildVehicleKhrSpecsOptions): KhrE
     claimed.add(name);
     specs.push({
       nodeName: name,
-      ...(opts.emitThrusterForce ? { thruster: { maxForce: thruster.maxThrust } } : {}),
+      ...(opts.emitThrusterForce
+        ? {
+            thruster: {
+              maxForce: thruster.maxThrust,
+              ...(thruster.maxGimbalAngle !== undefined ? { maxGimbalAngle: thruster.maxGimbalAngle } : {}),
+            },
+          }
+        : {}),
       extras: {
         role: opts.emitThrusterForce ? (thruster.spinVisual ? 'propeller' : 'booster') : 'thruster',
+        ...(thruster.torqueRatio !== undefined ? { torqueRatio: thruster.torqueRatio } : {}),
+        ...(thruster.invertThrust !== undefined ? { invertThrust: thruster.invertThrust } : {}),
+        ...(thruster.invertTorque !== undefined ? { invertTorque: thruster.invertTorque } : {}),
+        ...(thruster.spinVisual !== undefined ? { spinVisual: thruster.spinVisual } : {}),
+        ...(thruster.boostMultiplier !== undefined ? { boostMultiplier: thruster.boostMultiplier } : {}),
+        ...(thruster.idleSpin !== undefined ? { idleSpin: thruster.idleSpin } : {}),
       },
     });
   }
@@ -920,9 +1056,11 @@ export function validateLoadedKhrRigBodies(
     if (!nearScalar(chassis.mass, expectedChassisMassKg)) {
       errors.push(`Chassis mass expected ${expectedChassisMassKg}, got ${chassis.mass}`);
     }
-    for (let i = 0; i < 3; i++) {
-      if (!nearScalar(chassis.centerOfMass[i]!, expectedCenterOfMass[i]!)) {
-        errors.push(`Chassis centerOfMass[${i}] does not match source`);
+    if (chassis.hasExplicitCom) {
+      for (let i = 0; i < 3; i++) {
+        if (!nearScalar(chassis.centerOfMass[i]!, expectedCenterOfMass[i]!)) {
+          errors.push(`Chassis centerOfMass[${i}] does not match source`);
+        }
       }
     }
   }
@@ -1043,6 +1181,43 @@ export function validateLoadedVehicleContract(
       errors.push(`Thruster "${expected.name}" maxForce does not match source`);
     }
     if (!finiteNumberArray(actual.position, 3)) errors.push(`Thruster "${expected.name}" has a non-finite position`);
+    const ud = (actual.object?.userData ?? {}) as Record<string, unknown>;
+    if (expected.torqueRatio !== undefined) {
+      const actualTorqueRatio = typeof ud.torqueRatio === 'number' ? ud.torqueRatio : actual.torqueRatio;
+      if (actualTorqueRatio === undefined || !nearScalar(actualTorqueRatio, expected.torqueRatio)) {
+        errors.push(`Thruster "${expected.name}" torqueRatio does not match source`);
+      }
+    }
+    if (expected.invertThrust !== undefined) {
+      const actualInvertThrust = typeof ud.invertThrust === 'boolean' ? ud.invertThrust : actual.invertThrust;
+      if (actualInvertThrust !== expected.invertThrust) {
+        errors.push(`Thruster "${expected.name}" invertThrust does not match source`);
+      }
+    }
+    if (expected.invertTorque !== undefined) {
+      const actualInvertTorque = typeof ud.invertTorque === 'boolean' ? ud.invertTorque : actual.invertTorque;
+      if (actualInvertTorque !== expected.invertTorque) {
+        errors.push(`Thruster "${expected.name}" invertTorque does not match source`);
+      }
+    }
+    if (opts.checkSpinVisual && expected.spinVisual !== undefined) {
+      const actualSpinVisual = typeof ud.spinVisual === 'boolean' ? ud.spinVisual : actual.spinVisual;
+      if (actualSpinVisual !== expected.spinVisual) {
+        errors.push(`Thruster "${expected.name}" spinVisual does not match source`);
+      }
+    }
+    if (expected.boostMultiplier !== undefined) {
+      const actualBoost = typeof ud.boostMultiplier === 'number' ? ud.boostMultiplier : actual.boostMultiplier;
+      if (actualBoost === undefined || !nearScalar(actualBoost, expected.boostMultiplier)) {
+        errors.push(`Thruster "${expected.name}" boostMultiplier does not match source`);
+      }
+    }
+    if (expected.idleSpin !== undefined) {
+      const actualIdleSpin = typeof ud.idleSpin === 'number' ? ud.idleSpin : actual.idleSpin;
+      if (actualIdleSpin === undefined || !nearScalar(actualIdleSpin, expected.idleSpin)) {
+        errors.push(`Thruster "${expected.name}" idleSpin does not match source`);
+      }
+    }
   }
 
   if (opts.tune) validateExpectedPayload(bundle.tune, opts.tune, 'scene.extras.tune', errors);

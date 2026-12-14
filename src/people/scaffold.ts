@@ -72,27 +72,68 @@ class ManifoldBodyBuilder {
         }
     }
 
-    addBox(center: THREE.Vector3, size: THREE.Vector3, color: THREE.Color): void {
-        const x = size.x * 0.5;
-        const y = size.y * 0.5;
-        const z = size.z * 0.5;
-        const start = this.positions.length / 3;
-        const corners: ReadonlyArray<readonly [number, number, number]> = [
-            [-x, -y, -z], [x, -y, -z], [x, y, -z], [-x, y, -z],
-            [-x, -y, z], [x, -y, z], [x, y, z], [-x, y, z],
+    addBeveledRelief(
+        cx: number,
+        cy: number,
+        cz: number,
+        w: number,
+        h: number,
+        d: number,
+        color: THREE.Color,
+        sides = 8,
+        tiltZ = 0,
+    ): void {
+        const hx = w * 0.5;
+        const hy = h * 0.5;
+        const hz = d * 0.5;
+        const cosT = Math.cos(tiltZ);
+        const sinT = Math.sin(tiltZ);
+        const makeRing = (zOff: number, scaleXY: number): number[] => {
+            const ring: number[] = [];
+            for (let i = 0; i < sides; i++) {
+                const phi = ((i + 0.5) / sides) * Math.PI * 2;
+                const lx = Math.cos(phi) * hx * scaleXY;
+                const ly = Math.sin(phi) * hy * scaleXY;
+                const rx = lx * cosT - ly * sinT;
+                const ry = lx * sinT + ly * cosT;
+                ring.push(this.vertex(cx + rx, cy + ry, cz + zOff, color));
+            }
+            return ring;
+        };
+        const back = makeRing(-hz, 0.96);
+        const mid = makeRing(hz * 0.35, 1.0);
+        const front = makeRing(hz, 0.68);
+        this.capRing(back, cx, cy, cz - hz, color, true);
+        this.bridgeClosedRings(back, mid);
+        this.bridgeClosedRings(mid, front);
+        this.capRing(front, cx, cy, cz + hz, color, false);
+    }
+
+    addNasalBridge(
+        cx: number,
+        cy: number,
+        cz: number,
+        w: number,
+        h: number,
+        d: number,
+        color: THREE.Color,
+    ): void {
+        const hx = w * 0.5;
+        const hy = h * 0.5;
+        const hz = d * 0.5;
+        const makeNoseRing = (zOff: number, topHalfW: number, botHalfW: number, yTop: number, yBot: number): number[] => [
+            this.vertex(cx + botHalfW, cy + yBot, cz + zOff, color),
+            this.vertex(cx + topHalfW, cy + yTop, cz + zOff, color),
+            this.vertex(cx - topHalfW, cy + yTop, cz + zOff, color),
+            this.vertex(cx - botHalfW, cy + yBot, cz + zOff, color),
         ];
-        for (const [cx, cy, cz] of corners) {
-            this.vertex(center.x + cx, center.y + cy, center.z + cz, color);
-        }
-        const faces = [
-            0, 2, 1, 0, 3, 2,
-            4, 5, 6, 4, 6, 7,
-            0, 7, 3, 0, 4, 7,
-            1, 2, 6, 1, 6, 5,
-            0, 1, 5, 0, 5, 4,
-            3, 7, 6, 3, 6, 2,
-        ];
-        for (const index of faces) this.indices.push(start + index);
+        const base = makeNoseRing(-hz, hx * 0.65, hx * 1.05, hy, -hy);
+        const bridge = makeNoseRing(hz * 0.35, hx * 0.45, hx * 0.9, hy * 0.72, -hy * 0.88);
+        const tip = makeNoseRing(hz, hx * 0.28, hx * 0.52, -hy * 0.05, -hy * 0.65);
+        this.capRing(base, cx, cy, cz - hz, color, true);
+        this.bridgeClosedRings(base, bridge);
+        this.bridgeClosedRings(bridge, tip);
+        this.capRing(tip, cx, cy - hy * 0.35, cz + hz, color, false);
     }
 
     geometry(): THREE.BufferGeometry {
@@ -366,12 +407,12 @@ export function buildAnatomicalBodyGeometry(
     if (stylized) {
         for (const sign of [-1, 1]) {
             const eyeX = sign * 0.025 * h;
-            builder.addBox(new THREE.Vector3(eyeX, 0.916 * h, 0.071 * h), new THREE.Vector3(0.018 * h, 0.014 * h, 0.007 * h), eyeWhite);
-            builder.addBox(new THREE.Vector3(eyeX, 0.916 * h, 0.075 * h), new THREE.Vector3(0.008 * h, 0.01 * h, 0.004 * h), eyes);
-            builder.addBox(new THREE.Vector3(eyeX, 0.934 * h, 0.07 * h), new THREE.Vector3(0.018 * h, 0.0035 * h, 0.004 * h), hair);
+            builder.addBeveledRelief(eyeX, 0.916 * h, 0.07 * h, 0.019 * h, 0.014 * h, 0.008 * h, eyeWhite, 8);
+            builder.addBeveledRelief(eyeX, 0.916 * h, 0.0745 * h, 0.009 * h, 0.01 * h, 0.0045 * h, eyes, 8);
+            builder.addBeveledRelief(eyeX, 0.934 * h, 0.0695 * h, 0.02 * h, 0.004 * h, 0.0045 * h, hair, 6, -sign * 0.08);
         }
-        builder.addBox(new THREE.Vector3(0, 0.898 * h, 0.073 * h), new THREE.Vector3(0.01 * h, 0.014 * h, 0.01 * h), skin);
-        builder.addBox(new THREE.Vector3(0, 0.876 * h, 0.063 * h), new THREE.Vector3(0.024 * h, 0.004 * h, 0.005 * h), mouth);
+        builder.addNasalBridge(0, 0.898 * h, 0.0725 * h, 0.012 * h, 0.016 * h, 0.012 * h, skin);
+        builder.addBeveledRelief(0, 0.876 * h, 0.0625 * h, 0.025 * h, 0.005 * h, 0.006 * h, mouth, 6);
     }
 
     const geometry = builder.geometry();
@@ -448,10 +489,20 @@ export function generateRiggedScaffoldPerson(input?: Partial<PersonRecipe>): {
         const sign = side === "left" ? 1 : -1;
         addSeg(`${side}Shoulder`, `${side}UpperArm`, sign);
         addSeg(`${side}UpperArm`, `${side}LowerArm`, sign);
-        addSeg(`${side}LowerArm`, `${side}Hand`, sign);
+        addSeg(`${side}LowerArm`, `${side}ForearmRoll`, sign);
+        addSeg(`${side}ForearmRoll`, `${side}Hand`, sign);
         const hand = bones[`${side}Hand`]!;
-        addSeg(`${side}Hand`, undefined, sign, hand.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(sign * metrics.handLen, 0, 0)));
-        addSeg(`${side}ThumbMetacarpal`, `${side}ThumbDistal`, sign);
+        addSeg(`${side}Hand`, undefined, sign, hand.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(sign * metrics.handLen * 0.42, 0, 0)));
+        addSeg(`${side}ThumbMetacarpal`, `${side}ThumbProximal`, sign);
+        addSeg(`${side}ThumbProximal`, `${side}ThumbDistal`, sign);
+        for (const fName of ["Index", "Middle", "Ring", "Little"] as const) {
+            addSeg(`${side}${fName}Proximal`, `${side}${fName}Intermediate`, sign);
+            addSeg(`${side}${fName}Intermediate`, `${side}${fName}Distal`, sign);
+            const dist = bones[`${side}${fName}Distal`];
+            if (dist) {
+                addSeg(`${side}${fName}Distal`, undefined, sign, dist.getWorldPosition(new THREE.Vector3()).add(new THREE.Vector3(sign * 0.01 * metrics.heightM, 0, 0)));
+            }
+        }
         addSeg(`${side}UpperLeg`, `${side}LowerLeg`, sign);
         addSeg(`${side}LowerLeg`, `${side}Foot`, sign);
         addSeg(`${side}Foot`, `${side}Toes`, sign);
@@ -516,54 +567,4 @@ export function generateRiggedScaffoldPerson(input?: Partial<PersonRecipe>): {
     mesh.bind(skeleton, root.matrixWorld);
 
     return { root, mesh, builtSkeleton, recipe, metrics };
-}
-
-/**
- * Evaluates a homologous dual-mesh vertex morph (`femaleRestPositions` -> `maleRestPositions`)
- * baked directly into `[1, 1, 1]` SI vertex coordinates (`minY = 0`, `maxY = recipe.heightM`).
- */
-export function evaluateKolmoBodyMorph(
-    femalePositions: Float32Array,
-    malePositions: Float32Array,
-    input?: Partial<PersonRecipe>,
-    outPositions?: Float32Array,
-): Float32Array {
-    const recipe = resolvePersonRecipe(input);
-    const n = Math.min(femalePositions.length, malePositions.length);
-    const out = outPositions && outPositions.length >= n ? outPositions : new Float32Array(n);
-    const t = recipe.frameBlend;
-
-    let minY = Infinity;
-    let maxY = -Infinity;
-    for (let i = 0; i < n; i += 3) {
-        const y = femalePositions[i + 1]! * (1 - t) + malePositions[i + 1]! * t;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-    }
-    const rawH = Math.max(1e-5, maxY - minY);
-    const scaleY = recipe.heightM / rawH;
-
-    for (let i = 0; i < n; i += 3) {
-        const bx = femalePositions[i]! * (1 - t) + malePositions[i]! * t;
-        const by = femalePositions[i + 1]! * (1 - t) + malePositions[i + 1]! * t;
-        const bz = femalePositions[i + 2]! * (1 - t) + malePositions[i + 2]! * t;
-        const yn = (by - minY) / rawH;
-
-        const waistMask = Math.exp(-Math.pow((yn - 0.58) / 0.09, 2));
-        const chestMask = Math.exp(-Math.pow((yn - 0.72) / 0.08, 2));
-        const hipMask = Math.exp(-Math.pow((yn - 0.5) / 0.08, 2));
-        const shoulderMask = Math.exp(-Math.pow((yn - 0.8) / 0.07, 2));
-
-        const sx =
-            scaleY *
-            (1 + (recipe.shoulderWidth - 1) * shoulderMask + (recipe.hipWidth - 1) * hipMask + (recipe.waistGirth - 1) * 0.5 * waistMask);
-        const sz =
-            scaleY *
-            (1 + (recipe.chestDepth - 1) * chestMask + (recipe.waistGirth - 1) * waistMask);
-
-        out[i] = bx * sx;
-        out[i + 1] = (by - minY) * scaleY;
-        out[i + 2] = bz * sz;
-    }
-    return out;
 }

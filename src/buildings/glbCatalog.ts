@@ -322,6 +322,8 @@ export function getGlbCatalogItem(file: string): GlbCatalogItem | undefined {
 export interface LoadGlbCatalogOptions {
   readonly catalogPath?: string;
   readonly tuples?: readonly RawCatalogTuple[];
+  /** Optional async text loader for `catalogPath` (defaults to browser/runtime `fetch`). */
+  readonly loadText?: (path: string) => Promise<string>;
 }
 
 export async function ensureGlbCatalogLoaded(
@@ -332,14 +334,12 @@ export async function ensureGlbCatalogLoaded(
   }
   if (options?.catalogPath) {
     let raw: string;
-    if (/^https?:\/\//i.test(options.catalogPath) || typeof process === 'undefined' || !process.versions?.node) {
+    if (options.loadText) {
+      raw = await options.loadText(options.catalogPath);
+    } else {
       const res = await fetch(options.catalogPath);
       if (!res.ok) throw new Error(`Failed to fetch GLB catalog (${res.status}): ${options.catalogPath}`);
       raw = await res.text();
-    } else {
-      const fsMod = 'node:fs/promises';
-      const fs = (await import(/* @vite-ignore */ fsMod)) as { readFile(p: string, enc: BufferEncoding): Promise<string> };
-      raw = await fs.readFile(options.catalogPath, 'utf8');
     }
     const json = JSON.parse(raw) as { items?: RawCatalogTuple[] };
     return registerGlbCatalog(hydrateGlbCatalog(json.items ?? []));
@@ -502,9 +502,12 @@ function computeGltfJsonBounds(json: RawGltfJson): {
   const meshes = json.meshes ?? [];
   const accessors = json.accessors ?? [];
 
+  const visited = new Set<number>();
   const visit = (nodeIdx: number, parentMat: Mat4Tuple): void => {
+    if (visited.has(nodeIdx)) return;
     const node = nodes[nodeIdx];
     if (!node) return;
+    visited.add(nodeIdx);
     const localMat: Mat4Tuple =
       Array.isArray(node.matrix) && node.matrix.length === 16
         ? (node.matrix as unknown as Mat4Tuple)
@@ -545,7 +548,19 @@ function computeGltfJsonBounds(json: RawGltfJson): {
   };
 
   const sceneIdx = json.scene ?? 0;
-  const rootNodes = json.scenes?.[sceneIdx]?.nodes ?? nodes.map((_, i) => i);
+  let rootNodes = json.scenes?.[sceneIdx]?.nodes;
+  if (!rootNodes) {
+    const childSet = new Set<number>();
+    for (const node of nodes) {
+      for (const childIdx of node?.children ?? []) {
+        childSet.add(childIdx);
+      }
+    }
+    rootNodes = [];
+    for (let i = 0; i < nodes.length; i++) {
+      if (!childSet.has(i)) rootNodes.push(i);
+    }
+  }
   for (const idx of rootNodes) {
     visit(idx, IDENTITY_MAT4);
   }

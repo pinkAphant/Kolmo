@@ -1,37 +1,46 @@
-# Kolmo Game — Agent Quickstart (`@pinkaphant/kolmo@^0.26.4`)
+# Kolmo Demolition Derby — Agent Quickstart (`@pinkaphant/kolmo@^0.26.4`)
 
 ## 2027 Idiomatic PMNDRS Rules (`useRef` = C Pointer in `useFrame`)
-- **Mount once in React, simulate in `useFrame`:** Treat `useRef` handles (`actorRef`, `vehicleRef`, `meshRef`, scratch `THREE.Vector3`/`PilotLiveTelemetry`) like C pointers dereferenced inside `useFrame` with zero heap allocations and zero `useState` calls per frame. Never run physics, movement, or timers inside `useEffect` / `setInterval`.
-- **`<Physics timeStep="vary">` parity:** `<Game>` mounts Rapier with `timeStep="vary"` automatically so `useFrame` impulses match `world.timestep` 1:1.
-- **Zero-GLB Frame-1 Play + Mobile Controls Built In:** Use `useKolmogorovCarBundle(0xbfa4d5ac)` or `useKolmogorovSpacecraftBundle(0x59ace01)` with `<Vehicle defaultPiloted />` so frame 1 is playable immediately. `<Game>` automatically mounts `@pinkaphant/ecctrl/input` mobile touch controls on touch devices (or `?touch=1`) and drag-and-drop `.glb` auto-rigging (`[O]` / `[Tab]`).
-- **Imperative Gameplay API (all from `@pinkaphant/kolmo` root):**
-  - Read live pose/velocity/RPM/slip in `useFrame`: `readPilotTelemetry(world, scratch)` (`position`, `quaternion`, `linearVelocity`, `speedKmh`, `rpm`, `gear`, `throttle`, `slip`).
-  - Instant respawn/teleport without remounting React: `kolmoActions(world).resetVehicle(rapierWorld, vehEnt, { position, rotation })`.
-  - Register custom ramp/wall meshes with TPS camera collision: `usePlay().registerCameraCollider(mesh)`.
-  - Buoyant destructibles: `<BreakableJunk buoyant />`, `<SuikaCannon />`, `<Toolgun />`, `ECCTRL_EXCLUDE_RAY_USERDATA`.
-  - Signal HUDs: mutate `@preact/signals-core` `signal(...)` inside `batch(...)` feeding `@react-three/uikit` 1.x or DOM refs via `effect()`.
-  - Disable a built-in driver key when your game owns it: `<Game disabledKeys={{ flip: true }} />`.
+- **Mount once in React, simulate in `useFrame`:** Mutate `sim.kinematics[i]` and scratch `THREE.Vector3`/`Quaternion` objects in-place inside `useFrame` with zero per-frame allocations and zero `useState` calls. Always read Koota via `useWorld()` rather than a hardcoded singleton.
+- **`<Physics timeStep="vary">` parity & native Rapier colliders:** `<Game>` mounts Rapier with `timeStep="vary"` so delta-V impact detection and `applyImpactImpulse` panel shearing scale 1:1 with `world.timestep`.
+- **StrictMode-safe procedural lineups:** Compile seeded bouts with `compileKolmogorovCarBundle(gene, { armorScale: 0.62 })` inside `useMemo` and dispose stale bouts with `useStrictModeDispose` (`disposeKhrBundle(..., { disposeTemplate: true })`).
+- **Controls:** `WASD` / Arrows drive · `Shift` `6DOF` boosters · `[E]` / `[F]` board or exit · `[R]` flip upright (or new bout on foot) · `[B]` / `Shift+R` new bout · `[Tab]` `<ToolgunStudio>`.
+
+## Installed Packages
+`@pinkaphant/kolmo`, `@khr3/core`, `@pinkaphant/ecctrl`, `koota`, `three` (terrain is generated analytically via `sampleRapierHeightfieldFromFn` from `@pinkaphant/kolmo`; no `@khr3/roads` dependency).
 
 ## Starter Pattern (`src/App.tsx`)
 ```tsx
-import { Actor, BreakableJunk, Game, Hud, SuikaCannon, Terrain, Vehicle, Water, useKolmogorovCarBundle } from "@pinkaphant/kolmo";
-import { makeTerrain, roadFromPoints, sampleRapierHeightfield } from "@khr3/roads";
+import { useMemo } from "react";
+import {
+  ACTOR_GROUND_CLEARANCE,
+  Actor,
+  Game,
+  Hud,
+  Terrain,
+  Vehicle,
+  sampleRapierHeightfieldFromFn,
+  useKolmogorovCarBundle,
+} from "@pinkaphant/kolmo";
 
-const road = roadFromPoints([[0, 0, -40], [0, 0, 40]], 5, 2);
-const land = makeTerrain(42, road, { amplitude: 8, noise: { wavelength: 160, octaves: 4, gain: 0.5, lacunarity: 2 }, maxSlope: 0.52, minShoulder: 4, verge: 3 });
-const heights = sampleRapierHeightfield(land, [-288, 0, -288], 576, 160);
+const heights = sampleRapierHeightfieldFromFn(
+  (x, z) => -1.5 + 0.002 * (x * x + z * z),
+  -64,
+  -64,
+  128,
+  128,
+  64,
+);
 
 export default function App() {
-  const car = useKolmogorovCarBundle(0xbfa4d5ac);
+  const brawler = useKolmogorovCarBundle(0x80a4d5ac, { armorScale: 0.62 });
+  const actorPos = useMemo<[number, number, number]>(() => [-3, ACTOR_GROUND_CLEARANCE, 0], []);
   return (
-    <Game skybox="day">
-      <Terrain heights={heights} segments={160} size={[576, 576]} />
-      <Water level={-1.5} />
-      <Vehicle id="car-1" bundle={car} defaultPiloted buoyant position={[0, 1, 0]} />
-      <Actor position={[3.2, 2.0, 0]} view="tps" />
-      <BreakableJunk position={[0, 1.4, 22]} seed={7} buoyant />
-      <SuikaCannon muzzleSpeed={28} />
-      <Hud actorId="pilot" />
+    <Game skybox="dusk">
+      <Terrain heights={heights} segments={64} size={[128, 128]} color="#54473b" />
+      <Vehicle id="brawler" bundle={brawler} defaultPiloted position={[0, 1, 0]} />
+      <Actor position={actorPos} view="tps" />
+      <Hud />
     </Game>
   );
 }
@@ -40,6 +49,6 @@ export default function App() {
 ## Commands (Inside This Project)
 ```bash
 npm run dev          # Vite dev server
-npx tsc --noEmit     # TypeScript check
+npm run typecheck    # tsc --noEmit
 npm run build        # tsc --noEmit && vite build
 ```

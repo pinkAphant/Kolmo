@@ -883,50 +883,71 @@ export function createRoofGeo(
   return mergeCadParts(parts);
 }
 
-/**
- * Oriented edge-catcher box (`2.90m × 0.44m × 0.62m`) for C12 edge lip raycasting.
- */
-export function createEdgeSocketColliderGeo(): THREE.BufferGeometry {
-  const g = new THREE.BoxGeometry(S - 0.1, 0.44, 0.62);
-  g.translate(0, 0.14, 0);
-  g.computeBoundingBox();
-  g.computeBoundingSphere();
-  return g;
+/** Builds the CAD geometry for a single C12 `PieceKind` without compiling the other 10 kinds. */
+export function createC12SinglePieceGeometry(
+  kind: PieceKind,
+  defaultOpening: WallOpeningSpec = DEFAULT_WALL_OPENING,
+  themeId: C12SkinThemeId = 'rambler',
+): THREE.BufferGeometry {
+  const pal = getPalette(themeId);
+  switch (kind) {
+    case 'FoundationSquare':
+      return buildFoundationSquareGeo(pal);
+    case 'FoundationTriangle':
+      return buildFoundationTriangleGeo(pal);
+    case 'Street':
+      return buildStreetGeo(pal);
+    case 'Wall':
+      return buildSolidWallGeo(pal);
+    case 'Doorway':
+      return createParametricCutoutWallGeo(defaultOpening, themeId);
+    case 'DoorLeaf':
+      return createPlacedPanelLeafGeo(defaultOpening, themeId);
+    case 'Floor':
+      return buildSquareFloorGeo(pal);
+    case 'FloorTriangle':
+      return buildTriangleFloorGeo(pal);
+    case 'Roof':
+      return createRoofGeo('Roof', 'flat', themeId);
+    case 'RoofTriangle':
+      return createRoofGeo('RoofTriangle', 'flat', themeId);
+    case 'Stairs':
+      return buildStairsGeo(pal);
+  }
+}
+
+/** Builds the RGB555 CAD material for a single C12 `PieceKind`. */
+export function createC12SinglePieceMaterial(
+  kind: PieceKind,
+  themeId: C12SkinThemeId = 'rambler',
+): THREE.MeshStandardMaterial {
+  const pal = getPalette(themeId);
+  const isMetalHeavy = kind === 'Roof' || kind === 'RoofTriangle' || pal.id === 'industrial';
+  const isPolished = kind === 'DoorLeaf' || pal.id === 'diner';
+  return createRgb555CadMaterial({
+    roughness: Math.min(0.95, Math.max(0.32, pal.roughness + (isPolished ? -0.14 : isMetalHeavy ? -0.08 : 0.04))),
+    metalness: Math.min(0.65, Math.max(0.02, pal.metalness + (isMetalHeavy ? 0.14 : 0))),
+    inkStrength: kind === 'Street' ? 0.2 : 0.3,
+  });
 }
 
 export function createC12GeometryLibrary(
   defaultOpening: WallOpeningSpec = DEFAULT_WALL_OPENING,
   themeId: C12SkinThemeId = 'rambler',
 ): Record<PieceKind, THREE.BufferGeometry> {
-  const pal = getPalette(themeId);
-  return {
-    FoundationSquare: buildFoundationSquareGeo(pal),
-    FoundationTriangle: buildFoundationTriangleGeo(pal),
-    Street: buildStreetGeo(pal),
-    Wall: buildSolidWallGeo(pal),
-    Doorway: createParametricCutoutWallGeo(defaultOpening, themeId),
-    DoorLeaf: createPlacedPanelLeafGeo(defaultOpening, themeId),
-    Floor: buildSquareFloorGeo(pal),
-    FloorTriangle: buildTriangleFloorGeo(pal),
-    Roof: createRoofGeo('Roof', 'flat', themeId),
-    RoofTriangle: createRoofGeo('RoofTriangle', 'flat', themeId),
-    Stairs: buildStairsGeo(pal),
-  };
+  const out = {} as Record<PieceKind, THREE.BufferGeometry>;
+  for (const kind of PIECE_KINDS) {
+    out[kind] = createC12SinglePieceGeometry(kind, defaultOpening, themeId);
+  }
+  return out;
 }
 
 export function createC12MaterialLibrary(
   themeId: C12SkinThemeId = 'rambler',
 ): Record<PieceKind, THREE.MeshStandardMaterial> {
-  const pal = getPalette(themeId);
   const out = {} as Record<PieceKind, THREE.MeshStandardMaterial>;
   for (const kind of PIECE_KINDS) {
-    const isMetalHeavy = kind === 'Roof' || kind === 'RoofTriangle' || pal.id === 'industrial';
-    const isPolished = kind === 'DoorLeaf' || pal.id === 'diner';
-    out[kind] = createRgb555CadMaterial({
-      roughness: Math.min(0.95, Math.max(0.32, pal.roughness + (isPolished ? -0.14 : isMetalHeavy ? -0.08 : 0.04))),
-      metalness: Math.min(0.65, Math.max(0.02, pal.metalness + (isMetalHeavy ? 0.14 : 0))),
-      inkStrength: kind === 'Street' ? 0.2 : 0.3,
-    });
+    out[kind] = createC12SinglePieceMaterial(kind, themeId);
   }
   return out;
 }

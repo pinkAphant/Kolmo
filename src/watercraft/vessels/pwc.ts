@@ -44,7 +44,7 @@ export function buildPwc(loadout: VesselLoadout = {}): VesselRig {
     label: "Personal watercraft",
     description: "Modular sit-down personal watercraft with low-bilge 3-cylinder marine engine, sculpted cowling, open footwells, and articulated waterjet.",
     dimensions: { length: 3.3, width: 1.44, height: 1.24 },
-    designMassKg: 445,
+    designMassKg: 529,
     boardable: false,
     palette: {
       ...DEFAULT_PALETTE,
@@ -171,7 +171,7 @@ export function buildPwc(loadout: VesselLoadout = {}): VesselRig {
   });
 
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     const bolster = buildLoftedSolid([
       [
         [side * 0.53, 0.08, -1.02],
@@ -310,7 +310,7 @@ export function buildPwc(loadout: VesselLoadout = {}): VesselRig {
   });
 
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     a.strut(
       `wing-mirror-stalk-${tag}`,
       [side * 0.17, 0.80, 0.72],
@@ -370,6 +370,7 @@ export function buildPwc(loadout: VesselLoadout = {}): VesselRig {
     [0.118, 0.36],
     [0.104, 0.44],
     [0.02, 0.44],
+    [0.02, 0],
   ];
   const pump = makeLathe(pumpProfile, 16);
   pump.rotateX(-Math.PI / 2);
@@ -411,7 +412,7 @@ export function buildPwc(loadout: VesselLoadout = {}): VesselRig {
     explodeOffset: [0, -0.34, -0.74],
   });
 
-  a.navLamps([-0.24, 0.56, 1.16], [0.24, 0.56, 1.16], m, 0.72);
+  a.navLamps([0.24, 0.56, 1.16], [-0.24, 0.56, 1.16], m, 0.72);
 
   a.socket({ id: "rider-seat", position: [0, 0.64, -0.34], normal: [0, 1, 0], kind: "rider", clearanceM: 0.02 });
   a.socket({ id: "IK_Hips_Helm", position: [0, 0.64, -0.34], normal: [0, 1, 0], kind: "helm", clearanceM: 0.02 });

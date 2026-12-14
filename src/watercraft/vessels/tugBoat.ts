@@ -22,7 +22,7 @@ export function buildTugBoat(): VesselRig {
     label: "Tug boat",
     description: "A 17.5 m heavy ocean-going harbor tug with ballasted deep-draft bilge, twin Kort nozzles, lower crew quarters, inboard companionway stairs, walk-around pilothouse, and towing winch.",
     dimensions: { length: 17.5, width: 6.4, height: 8.2 },
-    designMassKg: 46500,
+    designMassKg: 45380,
     boardable: true,
     palette: {
       ...DEFAULT_PALETTE,
@@ -58,7 +58,7 @@ export function buildTugBoat(): VesselRig {
     explodeOffset: [0, -0.85, 0],
   });
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     a.box(`marine-diesel-engine-${tag}`, [side * 1.08, -1.34, -1.35], [0.92, 0.88, 3.10], m.metal, "propulsion", 5200, {
       kitTag: "engine",
       collider: false,
@@ -96,7 +96,7 @@ export function buildTugBoat(): VesselRig {
   });
 
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     wallYZ(
       `lower-side-${side}`,
       2.34,
@@ -156,7 +156,7 @@ export function buildTugBoat(): VesselRig {
   });
 
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     const rx = side * 2.28;
     const zStart = side < 0 ? -3.45 : -3.92;
     const railPts: Vec3[] = [
@@ -263,7 +263,7 @@ export function buildTugBoat(): VesselRig {
   });
 
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     const sx = side * 1.18;
     a.strut(`exhaust-casing-${tag}`, [sx, 3.82, -3.22], [sx, 7.18, -3.48], 0.24, m.accent, "hardware", 72, 0.21, 12, {
       kitTag: "mast",
@@ -282,7 +282,7 @@ export function buildTugBoat(): VesselRig {
     kitTag: "glazing",
     collider: false,
   });
-  a.navLamps([-1.78, 5.66, 1.05], [1.78, 5.66, 1.05], m, 1.6);
+  a.navLamps([1.78, 5.66, 1.05], [-1.78, 5.66, 1.05], m, 1.6);
 
   addKitTowingWinch(a, "towing-winch", [0, 1.42, -5.85], m, 1.46);
   addKitHBitt(a, "bow", [0, 1.66, 5.95], m, 1.38);
@@ -305,7 +305,7 @@ export function buildTugBoat(): VesselRig {
 
   const screwGeo = makeKitPropellerGeometry(4, 0.54, 0.15);
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     for (const [index, z] of [-6.8, -3.6, -0.4, 2.6, 5.2].entries()) {
       const st = loft.surface.stationAt(z);
       const tire = makeRing(0.54, 0.25, 0.24, 16);

@@ -11,9 +11,11 @@ import {
 } from "@react-three/rapier";
 import { isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
 import { useKhrGlb } from "@khr3/core/react";
-import { KolmoAssetBoundary, PlayContext, usePlayBuoyancy } from "./playContext.ts";
+import { KolmoAssetBoundary, PlayContext, usePlayBuoyancy, useStrictModeDispose } from "./playContext.ts";
 import { ECCTRL_EXCLUDE_RAY_USERDATA, shatterGeometryIntoOctants, type ShatterShard } from "./shatter.ts";
 import { buildSuikaPolyhedronData, extractConvexHullVertices } from "./Suika.tsx";
+
+const DEFAULT_JUNK_ORIGIN: [number, number, number] = Object.freeze([0, 1.5, 0]) as [number, number, number];
 
 export type JunkStrikeImpulse = readonly [number, number, number];
 type JunkStrike = (impulse: JunkStrikeImpulse) => void;
@@ -121,7 +123,9 @@ function BreakableShardBody({
     readonly buoyant: boolean;
 }): React.JSX.Element {
     const rbRef = useRef<RapierRigidBody | null>(null);
-    usePlayBuoyancy(buoyant, () => rbRef.current);
+    const getBody = useCallback(() => rbRef.current, []);
+    usePlayBuoyancy(buoyant, getBody);
+    const hullArgs = useMemo<[Float32Array]>(() => [item.shard.hullVertices], [item.shard.hullVertices]);
     return (
         <RigidBody
             ref={rbRef}
@@ -134,12 +138,12 @@ function BreakableShardBody({
             userData={ECCTRL_EXCLUDE_RAY_USERDATA}
         >
             <ConvexHullCollider
-                args={[item.shard.hullVertices]}
+                args={hullArgs}
                 mass={item.massKg}
                 friction={0.72}
                 restitution={0.22}
             />
-            <mesh geometry={item.shard.geometry} userData={ECCTRL_EXCLUDE_RAY_USERDATA} castShadow receiveShadow>
+            <mesh geometry={item.shard.geometry} dispose={null} userData={ECCTRL_EXCLUDE_RAY_USERDATA} castShadow receiveShadow>
                 <meshStandardMaterial color={color} roughness={0.82} metalness={0.18} flatShading />
             </mesh>
         </RigidBody>
@@ -147,7 +151,7 @@ function BreakableShardBody({
 }
 
 function MountedBreakableJunk({
-    position = [0, 1.5, 0],
+    position = DEFAULT_JUNK_ORIGIN,
     rotation,
     linearVelocity,
     radiusM = 1.05,
@@ -169,7 +173,27 @@ function MountedBreakableJunk({
     const [shards, setShards] = useState<readonly LiveShardState[] | null>(null);
     const defaultDensity = buoyant ? 520 : 1450;
 
-    usePlayBuoyancy(Boolean(buoyant && !fixed && !shards), () => bodyRef.current);
+    const px = position[0];
+    const py = position[1];
+    const pz = position[2];
+    const stablePos = useMemo<[number, number, number]>(() => [px, py, pz], [px, py, pz]);
+    const rx = rotation?.[0];
+    const ry = rotation?.[1];
+    const rz = rotation?.[2];
+    const stableRot = useMemo<[number, number, number] | undefined>(
+        () => (rx !== undefined && ry !== undefined && rz !== undefined ? [rx, ry, rz] : undefined),
+        [rx, ry, rz],
+    );
+    const vx = linearVelocity?.[0];
+    const vy = linearVelocity?.[1];
+    const vz = linearVelocity?.[2];
+    const stableVel = useMemo<[number, number, number] | undefined>(
+        () => (vx !== undefined && vy !== undefined && vz !== undefined ? [vx, vy, vz] : undefined),
+        [vx, vy, vz],
+    );
+
+    const getBody = useCallback(() => bodyRef.current, []);
+    usePlayBuoyancy(Boolean(buoyant && !fixed && !shards), getBody);
 
     const source = useMemo(() => {
         if (bundle) {
@@ -197,20 +221,14 @@ function MountedBreakableJunk({
         return { geometry: poly.geometry, hullVertices: poly.hullVertices, color };
     }, [bundle, radiusM, massKg, color, seed]);
 
-    useEffect(() => {
-        return () => {
-            source.geometry.dispose();
-        };
-    }, [source]);
+    const sourceHullArgs = useMemo<[Float32Array]>(() => [source.hullVertices], [source.hullVertices]);
 
-    useEffect(() => {
-        return () => {
-            if (!shards) return;
-            for (let i = 0; i < shards.length; i++) {
-                shards[i]!.shard.geometry.dispose();
-            }
-        };
-    }, [shards]);
+    useStrictModeDispose(source, (s) => s.geometry.dispose());
+    useStrictModeDispose(shards, (list) => {
+        for (let i = 0; i < list.length; i++) {
+            list[i]!.shard.geometry.dispose();
+        }
+    });
 
     const triggerFracture = useCallback(
         (impactVel?: { x: number; y: number; z: number }) => {
@@ -336,21 +354,21 @@ function MountedBreakableJunk({
             ref={bindBody}
             type={fixed ? "fixed" : "dynamic"}
             colliders={false}
-            position={position}
-            {...(rotation ? { rotation } : {})}
-            {...(linearVelocity && !fixed ? { linearVelocity } : {})}
+            position={stablePos}
+            {...(stableRot ? { rotation: stableRot } : {})}
+            {...(stableVel && !fixed ? { linearVelocity: stableVel } : {})}
             linearDamping={0.15}
             angularDamping={0.25}
             onCollisionEnter={handleCollisionEnter}
             onContactForce={handleContactForce}
         >
             <ConvexHullCollider
-                args={[source.hullVertices]}
+                args={sourceHullArgs}
                 {...(massKg !== undefined ? { mass: massKg } : { density: defaultDensity })}
                 friction={0.76}
                 restitution={0.18}
             />
-            <mesh ref={attachCameraMesh} geometry={source.geometry} castShadow receiveShadow>
+            <mesh ref={attachCameraMesh} geometry={source.geometry} dispose={null} castShadow receiveShadow>
                 <meshStandardMaterial color={source.color} roughness={0.8} metalness={0.14} flatShading />
             </mesh>
         </RigidBody>

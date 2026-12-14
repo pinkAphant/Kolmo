@@ -2,7 +2,6 @@ export {
   ARCHETYPE_SPECS,
   DEFAULT_LOADOUT,
   HARLEQUIN_PALETTE,
-  PAINT_ROLE_OPTIONS,
   resolvePanelColor,
   type ArchetypeSpec,
   type ChassisColliderBox,
@@ -11,12 +10,9 @@ export {
   type ExportForwardAxis,
   type FinishPresetId,
   type FlightEnvironmentMode,
-  type GarageMode,
   type GlbValidationReport,
-  type ImportGateConfig,
   type KhrJointSpec,
   type MassSummary,
-  type PaintPartEntry,
   type PartOffsetMap,
   type VehicleArchetypeId,
   type VehicleLoadout,
@@ -38,68 +34,18 @@ export {
   compileAircraftBundle,
   exportVehicleGlb,
   exportVehicleGlb as exportAircraftGlb,
-} from './glbExporter.ts';
-
-export {
   validateFlightKhrBuffer,
   type FlightSceneTune,
 } from './glbExporter.ts';
 
 export {
-  DEFAULT_WHEEL_PUCK,
-  WHEEL_LIBRARY_PRESETS,
-  buildWheelPuckGroup,
-} from '../cad/index.ts';
-
-export {
-  SpatialVertexIndex,
-  buildArchStripSolid,
-  buildChamferBox,
-  buildLoftedCenterSolid,
-  buildQuadShellMesh,
-  buildSharedShellOffsetMap,
-  computeUnitFaceNormal,
-  computeUnitThicknessOffset,
-  ensureOutwardWinding,
-  evaluateNaca4,
-  loftClosedSectionRings,
-  mirrorFaceX,
-  mirrorFacesX,
-  qMm,
-  revolveProfile,
-  snapVec3,
-  sweepTube,
-  translateFaces,
-  type SharedShellOffsets,
-  type ShellFace,
-  type TransformOpts,
-  type Vec3,
-} from '../cad/index.ts';
-
-export {
-  buildCompoundCollidersFromObject,
-  computeCompositeMass,
-  disposeMaterialResources,
-  disposeObjectTree,
-  integrateObjectMassProperties,
-  measureMeshMassProperties,
-  volumeCentroid,
-  type MassIntegrationOptions,
-  type MeasuredMeshMassProperties,
-  type MeshMassProperties,
-  type PartMassItem,
-} from '../cad/index.ts';
-
-export { countObjectRawTris } from '../cad/index.ts';
-
-export {
   applyRgb555ShaderToScene,
   attachRgb555CadShader,
   createCraftMaterials,
+  getAllocatedCraftMaterials,
   getRgb555SurfaceTextures,
   quantizeRgb555BayerByte,
   syncRgb555DitherStyle,
-  type CadShaderOptions,
   type CraftMaterialPalette,
 } from './craftMaterials.ts';
 
@@ -117,8 +63,6 @@ export {
   type HullStationSpec,
   type IndexedCraftHull,
 } from './craftHull.ts';
-
-
 
 export {
   buildAeroPodAssembly,

@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
-import { batch, effect, signal } from "@preact/signals-core";
+import { batch, effect, signal, type Signal } from "@preact/signals-core";
 import {
   ACTOR_GROUND_CLEARANCE,
   Actor,
@@ -40,12 +40,29 @@ import { instanceBatches, planSettlement } from "@khr3/c12";
 import { makeTerrain, roadFromPoints, sampleRapierHeightfield, type V3 } from "@khr3/roads";
 import type { VehicleInput } from "@pinkaphant/ecctrl/vehicle";
 
-const posSignal = signal(1);
-const lapSignal = signal(1);
-const lapTimeSignal = signal("00.0s");
-const bestLapSignal = signal("--.-s");
-const peakKmhSignal = signal("0 km/h");
-const smashedSignal = signal(0);
+const RIVAL2_RECIPE = {
+  archetype: "car-4door-trunk",
+  finish: "factory-gloss",
+  bodyColorHex: "#2563eb",
+  drivetrain: "awd",
+  lengthM: 4.52,
+  widthM: 1.8,
+  hoodLenM: 1.24,
+  cabLenM: 1.88,
+  rearLenM: 1.4,
+  beltlineY: 0.88,
+  roofY: 1.4,
+  tireRadius: 0.33,
+  tireWidth: 0.23,
+  engineHp: 380,
+  wheelPreset: "five-spoke",
+} as const satisfies Exclude<Parameters<typeof useKolmogorovRecipeBundle>[0], string>;
+
+interface SpeedwaySignals {
+  readonly pos: Signal<number>;
+  readonly lap: Signal<number>;
+  readonly lapTime: Signal<string>;
+}
 
 interface GridSlotSpec {
   readonly id: string;
@@ -143,13 +160,14 @@ interface SpeedwayRefereeProps {
   readonly vehicleRefs: React.RefObject<Array<EcctrlVehicleHandle | null>>;
   readonly halfwayPos: readonly [number, number, number];
   readonly racing: boolean;
+  readonly signals: SpeedwaySignals;
 }
 
 /**
  * 2027 PMNDRS frame loop: `useRef` scratch pointers read in `useFrame`, zero `useState`,
  * `@preact/signals-core` batched updates, AI spline pursuit rivals, and imperative `resetVehicle` on `[R]`.
  */
-function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos, racing }: SpeedwayRefereeProps) {
+function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos, racing, signals }: SpeedwayRefereeProps) {
   const world = useWorld();
   const { world: rapierWorld } = useRapier();
   const scratch = useRef<PilotLiveTelemetry>({
@@ -227,11 +245,12 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos, racing }: Speedw
       timerRef.current.lapSec = 0;
       timerRef.current.passedHalfway = false;
       batch(() => {
-        lapTimeSignal.value = "00.0s";
+        signals.lapTime.value = "00.0s";
       });
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.documentElement.dataset.kolmoMenuOpen === "true") return;
       if (e.code !== "KeyR" || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -246,7 +265,7 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos, racing }: Speedw
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("kolmo:road-reset", onResetEvent);
     };
-  }, [world, rapierWorld, grid]);
+  }, [world, rapierWorld, grid, signals]);
 
   useFrame((_, rawDt) => {
     const dt = Math.min(Math.max(rawDt, 0), 0.1);
@@ -381,26 +400,16 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos, racing }: Speedw
     const dzStart = tel.position[2] - startPos[2];
     if (st.passedHalfway && st.lapSec > 5 && dxStart * dxStart + dzStart * dzStart < 22 * 22) {
       if (st.lapSec < st.bestSec) st.bestSec = st.lapSec;
-      const finishedBest = `${st.bestSec.toFixed(1)}s`;
       st.lapSec = 0;
       st.passedHalfway = false;
-      batch(() => {
-        lapSignal.value += 1;
-        bestLapSignal.value = finishedBest;
-      });
+      signals.lap.value += 1;
     }
 
     const nextTime = `${st.lapSec.toFixed(1).padStart(4, "0")}s`;
-    const nextPeak = `${Math.round(st.peakKmh)} km/h`;
-    if (
-      posSignal.value !== standing ||
-      lapTimeSignal.value !== nextTime ||
-      peakKmhSignal.value !== nextPeak
-    ) {
+    if (signals.pos.value !== standing || signals.lapTime.value !== nextTime) {
       batch(() => {
-        posSignal.value = standing;
-        lapTimeSignal.value = nextTime;
-        peakKmhSignal.value = nextPeak;
+        signals.pos.value = standing;
+        signals.lapTime.value = nextTime;
       });
     }
   });
@@ -411,9 +420,11 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos, racing }: Speedw
 function SpeedwayTimingStrip({
   racing,
   onToggleRacing,
+  signals,
 }: {
   readonly racing: boolean;
   readonly onToggleRacing: () => void;
+  readonly signals: SpeedwaySignals;
 }) {
   const lineRef = useRef<HTMLSpanElement>(null);
   useEffect(() => {
@@ -421,16 +432,19 @@ function SpeedwayTimingStrip({
     return effect(() => {
       if (!lineRef.current) return;
       lineRef.current.textContent =
-        `P${posSignal.value}/4 · L${lapSignal.value} · ${lapTimeSignal.value}`;
+        `P${signals.pos.value}/4 · L${signals.lap.value} · ${signals.lapTime.value}`;
     });
-  }, [racing]);
+  }, [racing, signals]);
 
   if (!racing) {
     return (
       <button
         type="button"
         data-kolmo-hud="true"
-        onClick={onToggleRacing}
+        onClick={(e) => {
+          if (e.detail !== 0) e.currentTarget.blur();
+          onToggleRacing();
+        }}
         style={{
           position: "fixed",
           top: "calc(max(10px, env(safe-area-inset-top)) + 44px)",
@@ -459,7 +473,7 @@ function SpeedwayTimingStrip({
         position: "fixed",
         top: "calc(max(10px, env(safe-area-inset-top)) + 44px)",
         right: "max(10px, env(safe-area-inset-right))",
-        maxWidth: "calc(100vw - 96px)",
+        maxWidth: "calc(100vw - 124px)",
         zIndex: 110,
         display: "flex",
         alignItems: "center",
@@ -477,7 +491,10 @@ function SpeedwayTimingStrip({
       <span ref={lineRef} style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }} />
       <button
         type="button"
-        onClick={() => window.dispatchEvent(new CustomEvent("kolmo:road-reset"))}
+        onClick={(e) => {
+          if (e.detail !== 0) e.currentTarget.blur();
+          window.dispatchEvent(new CustomEvent("kolmo:road-reset"));
+        }}
         style={{
           minHeight: 26,
           padding: "2px 8px",
@@ -494,7 +511,10 @@ function SpeedwayTimingStrip({
       </button>
       <button
         type="button"
-        onClick={onToggleRacing}
+        onClick={(e) => {
+          if (e.detail !== 0) e.currentTarget.blur();
+          onToggleRacing();
+        }}
         style={{
           minHeight: 26,
           padding: "2px 8px",
@@ -516,25 +536,17 @@ function SpeedwayTimingStrip({
 export default function App() {
   const actorRef = useRef<EcctrlHandle>(null);
   const [racing, setRacing] = useState(false);
+  const signals = useMemo<SpeedwaySignals>(
+    () => ({
+      pos: signal(1),
+      lap: signal(1),
+      lapTime: signal("00.0s"),
+    }),
+    [],
+  );
   const starterCar = useKolmogorovRecipeBundle("group-b-rally");
   const rivalCar1 = useKolmogorovRecipeBundle("drift-coupe");
-  const rivalCar2 = useKolmogorovRecipeBundle({
-    archetype: "car-4door-trunk",
-    finish: "factory-gloss",
-    bodyColorHex: "#2563eb",
-    drivetrain: "awd",
-    lengthM: 4.52,
-    widthM: 1.8,
-    hoodLenM: 1.24,
-    cabLenM: 1.88,
-    rearLenM: 1.4,
-    beltlineY: 0.88,
-    roofY: 1.4,
-    tireRadius: 0.33,
-    tireWidth: 0.23,
-    engineHp: 380,
-    wheelPreset: "five-spoke",
-  });
+  const rivalCar2 = useKolmogorovRecipeBundle(RIVAL2_RECIPE);
   const rivalCar3 = useKolmogorovRecipeBundle("baja-trophy");
   const vehicleRefs = useRef<Array<EcctrlVehicleHandle | null>>([null, null, null, null]);
 
@@ -668,9 +680,6 @@ export default function App() {
             radiusM={0.85}
             color="#a8a29e"
             seed={crate.seed}
-            onBreak={() => {
-              smashedSignal.value += 1;
-            }}
           />
         ))}
         <SpeedwayReferee
@@ -679,12 +688,13 @@ export default function App() {
           vehicleRefs={vehicleRefs}
           halfwayPos={world.halfwayPos}
           racing={racing}
+          signals={signals}
         />
         <Firearm />
         <Toolgun actorRef={actorRef} />
         <Hud />
       </Game>
-      <SpeedwayTimingStrip racing={racing} onToggleRacing={() => setRacing((r) => !r)} />
+      <SpeedwayTimingStrip racing={racing} onToggleRacing={() => setRacing((r) => !r)} signals={signals} />
       <Radar spec={world.radarSpec} />
     </>
   );

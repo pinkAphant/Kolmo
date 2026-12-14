@@ -28,6 +28,7 @@ export function Radar() {
 
         const draw = (): void => {
             frame = requestAnimationFrame(draw);
+            if (document.documentElement.dataset.kolmoMenuOpen === "true") return;
             ctx.clearRect(0, 0, SIZE, SIZE);
             ctx.save();
             ctx.beginPath();
@@ -38,11 +39,8 @@ export function Radar() {
             if (radar.ready) {
                 const sin = Math.sin(radar.heading);
                 const cos = Math.cos(radar.heading);
-                const toScreen = (dx: number, dz: number): [number, number] => [
-                    half + (dx * cos + dz * sin) * scale,
-                    half - (dx * sin - dz * cos) * scale,
-                ];
-                const [ox, oy] = toScreen(-radar.boatX, -radar.boatZ);
+                const ox = half + (-radar.boatX * cos - radar.boatZ * sin) * scale;
+                const oy = half - (-radar.boatX * sin + radar.boatZ * cos) * scale;
                 ctx.beginPath();
                 ctx.arc(ox, oy, ARENA.radius * scale, 0, Math.PI * 2);
                 ctx.strokeStyle = "rgba(245, 158, 11, 0.72)";
@@ -50,7 +48,10 @@ export function Radar() {
                 ctx.stroke();
                 ctx.fillStyle = "#f59e0b";
                 for (let i = 0; i < CRATE.count; i++) {
-                    const [cx, cy] = toScreen(radar.crates[i * 2]! - radar.boatX, radar.crates[i * 2 + 1]! - radar.boatZ);
+                    const dx = radar.crates[i * 2]! - radar.boatX;
+                    const dz = radar.crates[i * 2 + 1]! - radar.boatZ;
+                    const cx = half + (dx * cos + dz * sin) * scale;
+                    const cy = half - (dx * sin - dz * cos) * scale;
                     ctx.fillRect(cx - 2.5, cy - 2.5, 5, 5);
                 }
                 const isOut = Math.hypot(radar.boatX, radar.boatZ) > ARENA.radius;
@@ -79,11 +80,11 @@ export function Radar() {
     }, []);
 
     return (
-        <>
+        <div className="radar-wrap">
             <div className="warning" ref={warning} aria-live="polite">
                 BOUNDARY ALERT · TURN ASTERN
             </div>
-            <canvas className="radar" ref={canvas} style={{ width: SIZE, height: SIZE }} aria-label="Radar of the crates around the boat" />
-        </>
+            <canvas className="radar" ref={canvas} aria-label="Radar of the crates around the boat" />
+        </div>
     );
 }

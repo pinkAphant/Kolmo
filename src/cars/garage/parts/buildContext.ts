@@ -2,10 +2,8 @@ import * as THREE from 'three';
 import {
   createHullSurface,
   createVehicleMaterialPalette,
-  finalizeGeometry,
   makeSocket,
   type HullSurfaceQuery,
-  type Vec3,
   type VehicleMaterialPalette,
 } from '../carSurface.ts';
 import {
@@ -16,7 +14,7 @@ import {
   type HullPanelId,
   type IndexedHull,
 } from '../indexedHull.ts';
-import type { PartMassItem } from '../../../cad/index.ts';
+import { makeChamferBox, type PartMassItem } from '../../../cad/index.ts';
 import type { TruckSpec } from '../truckSpec.ts';
 import {
   VEHICLE_GAUGE,
@@ -34,6 +32,31 @@ export const qDown = (n: number) => Math.floor(n * 1000 + 1e-9) / 1000;
 
 /** Station-grid unit, tied to the shared body-panel manufacturing gauge. */
 export const U = VEHICLE_GAUGE.bodyPanelThicknessM;
+
+/** Builds a positioned, chamfered solid mesh via shared `makeChamferBox` with local origin at `pos`. */
+export function makeChamferBoxPart(
+  name: string,
+  size: readonly [number, number, number],
+  pos: readonly [number, number, number],
+  material: THREE.Material,
+  flatShading = true,
+  bevel?: number,
+): THREE.Mesh {
+  const minDim = Math.min(size[0], size[1], size[2]);
+  const b = bevel ?? Math.min(0.004, Math.max(0.0008, minDim * 0.1));
+  const geo = makeChamferBox([size[0], size[1], size[2]], b, {
+    snapToLattice: false,
+    flatShading,
+    forceBoxUVs: true,
+    uvTileM: 0.55,
+  });
+  const mesh = new THREE.Mesh(geo, material);
+  mesh.name = name;
+  mesh.position.set(pos[0], pos[1], pos[2]);
+  mesh.castShadow = !material.transparent;
+  mesh.receiveShadow = true;
+  return mesh;
+}
 
 export interface PickupBedEnvelope {
   readonly tubT: number;
@@ -413,7 +436,7 @@ export function createVehicleBuildContext(params: {
       obj.position.z += off[2];
     }
     partsByName.set(name, obj);
-    massBuckets.push({ item: { massKg, center: [center[0], center[1], center[2]], articulated }, node: obj });
+    massBuckets.push({ item: { name, massKg, center: [center[0], center[1], center[2]], articulated }, node: obj });
   };
 
   const buildHullPanelMesh: VehicleBuildContext['buildHullPanelMesh'] = (
@@ -448,14 +471,14 @@ export function createVehicleBuildContext(params: {
     const solid = buildPanelSolid(hull, panelId, glassT);
     const bounds = computeHullPanelBounds(hull, panelId);
     if (!solid || !bounds) return null;
-    const geo = finalizeGeometry(panelSolidToGeometry(solid, false), {
-      flatShading: false,
-      translate: [
-        -bounds.outerAvgNormal[0] * glassChannelInset - pivot[0],
-        -bounds.outerAvgNormal[1] * glassChannelInset - pivot[1],
-        -bounds.outerAvgNormal[2] * glassChannelInset - pivot[2],
-      ] as Vec3,
-    });
+    const geo = panelSolidToGeometry(solid, false);
+    geo.translate(
+      -bounds.outerAvgNormal[0] * glassChannelInset - pivot[0],
+      -bounds.outerAvgNormal[1] * glassChannelInset - pivot[1],
+      -bounds.outerAvgNormal[2] * glassChannelInset - pivot[2],
+    );
+    geo.computeBoundingBox();
+    geo.computeBoundingSphere();
     const mesh = new THREE.Mesh(geo, mats.glass);
     mesh.name = meshName;
     mesh.userData.hullPanel = panelId;

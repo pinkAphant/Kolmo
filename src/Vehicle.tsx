@@ -89,6 +89,7 @@ import {
     useClonedKhrBundle,
     usePlay,
     usePlayBuoyancy,
+    usePlayRuntimeSelector,
     useStrictModeDispose,
 } from "./playContext.ts";
 
@@ -357,6 +358,7 @@ export function createLockableVehiclePanelRuntime(params: {
     let savedAttachedState: { groups: Array<[number, number]>; excludeVehicleRay: unknown } | null = null;
 
     const syncChildToChassisSocket = (): void => {
+        if (!isLiveRapierBody(world, parentBody) || !isLiveRapierBody(world, childBody)) return;
         const pt = parentBody.translation();
         const pr = parentBody.rotation();
         const parentQuat = _panelQ1.set(pr.x, pr.y, pr.z, pr.w);
@@ -387,13 +389,13 @@ export function createLockableVehiclePanelRuntime(params: {
                 locked = true;
                 onSlotActiveChange?.(false);
             }
-            if (childBody.isEnabled()) {
+            if (isLiveRapierBody(world, childBody) && childBody.isEnabled()) {
                 childBody.setEnabled(false);
             }
         } else if (locked) {
             locked = false;
             syncChildToChassisSocket();
-            if (!childBody.isEnabled()) {
+            if (isLiveRapierBody(world, childBody) && !childBody.isEnabled()) {
                 childBody.setEnabled(true);
             }
             onSlotActiveChange?.(true);
@@ -420,6 +422,9 @@ export function createLockableVehiclePanelRuntime(params: {
         isLockedClosed: () => locked,
         getCoordinate: () => {
             if (locked) return closedCoord;
+            if (!isLiveRapierBody(world, rt.parentBody) || !isLiveRapierBody(world, rt.childBody)) {
+                return closedCoord;
+            }
             return measureJointCoordinate(rt.parentBody, rt.childBody, kind, axisParent, anchorParent);
         },
         applyTarget: (target: number) => {
@@ -427,6 +432,7 @@ export function createLockableVehiclePanelRuntime(params: {
                 throw new KhrValidationError(`Joint "${nodeName}" target must be a finite number`);
             }
             if (rt.detached || !rt.rapierJoint || !drive || drive.stiffness === undefined) return;
+            if (!world.getImpulseJoint(rt.rapierJoint.handle)) return;
             const wantsClosed = limits !== null && Math.abs(target - closedCoord) <= 1e-4;
             rt.unlatched = false;
             rt.positionTarget = target;
@@ -439,11 +445,18 @@ export function createLockableVehiclePanelRuntime(params: {
                 (rt.rapierJoint as RAPIER.RevoluteImpulseJoint).setLimits(limits[0], limits[1]);
             }
             configureJointDrive(rapier, rt.rapierJoint, kind, drive, target);
-            if (parentBody.isDynamic() && parentBody.isEnabled()) parentBody.wakeUp();
-            if (childBody.isDynamic() && childBody.isEnabled()) childBody.wakeUp();
+            if (isLiveRapierBody(world, parentBody) && parentBody.isDynamic() && parentBody.isEnabled()) {
+                parentBody.wakeUp();
+            }
+            if (isLiveRapierBody(world, childBody) && childBody.isDynamic() && childBody.isEnabled()) {
+                childBody.wakeUp();
+            }
         },
         applyImpactImpulse: (impulseNs: number) => {
             if (rt.detached || !breakaway || !(impulseNs > 0)) {
+                return rt.detached ? "detached" : rt.unlatched ? "unlatched" : "intact";
+            }
+            if (!isLiveRapierBody(world, childBody)) {
                 return rt.detached ? "detached" : rt.unlatched ? "unlatched" : "intact";
             }
             if (impulseNs >= breakaway.breakImpulseNs) {
@@ -482,7 +495,7 @@ export function createLockableVehiclePanelRuntime(params: {
                 if (locked) setLockedClosed(false);
                 rt.unlatched = true;
                 rt.positionTarget = null;
-                if (kind !== "fixed" && rt.rapierJoint) {
+                if (kind !== "fixed" && rt.rapierJoint && world.getImpulseJoint(rt.rapierJoint.handle)) {
                     const unit = rt.rapierJoint as RAPIER.UnitImpulseJoint;
                     unit.configureMotorPosition(0, 0, Math.min(drive?.damping ?? 1.5, 2.5));
                     if (limits) {
@@ -506,7 +519,7 @@ export function createLockableVehiclePanelRuntime(params: {
         },
         reattach: (options?: { maxDistanceM?: number }) => {
             if (!rt.detached) return "not_detached";
-            if (!world.getRigidBody(parentBody.handle) || !world.getRigidBody(childBody.handle)) return "unavailable";
+            if (!isLiveRapierBody(world, parentBody) || !isLiveRapierBody(world, childBody)) return "unavailable";
             if (options?.maxDistanceM !== undefined) {
                 const pt = parentBody.translation();
                 const pr = parentBody.rotation();
@@ -654,17 +667,24 @@ function LockableVehiclePartBody({
         return Math.abs(initTarget - closed) <= 1e-4;
     }, [part.joint]);
 
+    const rpx = rootPos[0];
+    const rpy = rootPos[1];
+    const rpz = rootPos[2];
+    const rqx = rootQuat[0];
+    const rqy = rootQuat[1];
+    const rqz = rootQuat[2];
+    const rqw = rootQuat[3];
     const worldPose = useMemo(() => {
-        const rq = new THREE.Quaternion(rootQuat[0], rootQuat[1], rootQuat[2], rootQuat[3]).normalize();
+        const rq = new THREE.Quaternion(rqx, rqy, rqz, rqw).normalize();
         const pos = new THREE.Vector3()
             .fromArray(part.restRelRootPos)
             .applyQuaternion(rq)
-            .add(new THREE.Vector3(rootPos[0], rootPos[1], rootPos[2]));
+            .add(new THREE.Vector3(rpx, rpy, rpz));
         return {
             pos: [pos.x, pos.y, pos.z] as Vec3Tuple,
             quat: [rq.x, rq.y, rq.z, rq.w] as QuatTuple,
         };
-    }, [part.restRelRootPos, rootPos, rootQuat]);
+    }, [part.restRelRootPos, rpx, rpy, rpz, rqx, rqy, rqz, rqw]);
 
     const assignChildRef = useCallback(
         (rb: RapierRigidBody | null) => {
@@ -893,14 +913,14 @@ function LockableVehicleJoints({
                 for (const part of parts) {
                     const rb = bodyMapRef.current.get(part.spec.nodeName);
                     const rt = runtimeMapRef.current.get(part.spec.nodeName);
-                    if (!rb || rt?.detached || rt?.isLockedClosed()) continue;
+                    if (!rb || !isLiveRapierBody(world, rb) || rt?.detached || rt?.isLockedClosed()) continue;
                     const t = rb.translation();
                     rb.setTranslation({ x: t.x + dx, y: t.y + dy, z: t.z + dz }, true);
                 }
             },
             syncBodiesToParent: () => {
                 const parent = vehicleRef.current?.body;
-                if (!parent) return;
+                if (!parent || !isLiveRapierBody(world, parent)) return;
                 const pt = parent.translation();
                 const pr = parent.rotation();
                 const lv = parent.linvel();
@@ -910,7 +930,7 @@ function LockableVehicleJoints({
                 for (const part of parts) {
                     const rb = bodyMapRef.current.get(part.spec.nodeName);
                     const rt = runtimeMapRef.current.get(part.spec.nodeName);
-                    if (!rb || rt?.detached || rt?.isLockedClosed()) continue;
+                    if (!rb || !isLiveRapierBody(world, rb) || rt?.detached || rt?.isLockedClosed()) continue;
                     _panelSockPos.fromArray(part.restRelChassisPos).applyQuaternion(_panelQ1).add(_panelP);
                     rb.setTranslation({ x: _panelSockPos.x, y: _panelSockPos.y, z: _panelSockPos.z }, true);
                     rb.setRotation(pr, true);
@@ -919,7 +939,7 @@ function LockableVehicleJoints({
                 }
             },
         }),
-        [parts, vehicleRef],
+        [parts, vehicleRef, world],
     );
 
     const resolveChassisBody = useCallback(() => vehicleRef.current?.body ?? null, [vehicleRef]);
@@ -1005,6 +1025,7 @@ export function ensureVehicleHeadlights(bundle: KhrAssetBundle): THREE.SpotLight
     const makeLamp = (name: string, pos: THREE.Vector3): THREE.SpotLight => {
         const spot = new THREE.SpotLight(0xfff6e5, 520, 68, 0.58, 0.28, 1.35);
         spot.name = name;
+        spot.userData.__kolmoRuntimeHeadlight = true;
         spot.position.copy(pos);
         spot.target.name = `${name}_Target`;
         spot.target.position.set(pos.x, pos.y - 0.15, pos.z + 4.0);
@@ -1144,7 +1165,9 @@ function computeChassisMassProps(bodies: readonly KhrBodySpec[]): ChassisMassSum
     };
 }
 
-function buildChassisColliders(bodies: readonly KhrBodySpec[]): Array<{ key: string; spec: KhrColliderSpec; density: number }> {
+function buildChassisColliders(
+    bodies: readonly KhrBodySpec[],
+): Array<{ key: string; spec: KhrColliderSpec; density: number }> {
     const out: Array<{ key: string; spec: KhrColliderSpec; density: number }> = [];
     const one = new THREE.Vector3(1, 1, 1);
     const pos = new THREE.Vector3();
@@ -1328,8 +1351,27 @@ function StockEcctrlVehicle({
     const staticZeroG = !enableCustomGravity && worldGravMag <= 1e-6;
 
     const chassis = useMemo(() => computeChassisMassProps(bundle.bodies), [bundle]);
-    const bodyPos: Vec3Tuple = position ? [position[0], position[1], position[2]] : [0, 0, 0];
-    const bodyQuat = readSpawnQuat(rotation, quaternion);
+    const px = position?.[0] ?? 0;
+    const py = position?.[1] ?? 0;
+    const pz = position?.[2] ?? 0;
+    const bodyPos = useMemo<Vec3Tuple>(() => [px, py, pz], [px, py, pz]);
+    const rx = rotation?.[0];
+    const ry = rotation?.[1];
+    const rz = rotation?.[2];
+    const qx = quaternion?.[0];
+    const qy = quaternion?.[1];
+    const qz = quaternion?.[2];
+    const qw = quaternion?.[3];
+    const bodyQuat = useMemo<QuatTuple>(
+        () =>
+            readSpawnQuat(
+                rx !== undefined && ry !== undefined && rz !== undefined ? [rx, ry, rz] : undefined,
+                qx !== undefined && qy !== undefined && qz !== undefined && qw !== undefined
+                    ? [qx, qy, qz, qw]
+                    : undefined,
+            ),
+        [rx, ry, rz, qx, qy, qz, qw],
+    );
     const collidersList = useMemo(() => buildChassisColliders(bundle.bodies), [bundle.bodies]);
     const vehicleUserData = useMemo(() => mergeVehiclePanelUserData(ecctrlRest.userData), [ecctrlRest.userData]);
 
@@ -1595,6 +1637,16 @@ function MountedVehicle({
         preserveNearestTextures(bundle.scene, false);
         return ensureVehicleHeadlights(bundle);
     }, [bundle]);
+    useStrictModeDispose(lights, (list) => {
+        for (let i = 0; i < list.length; i++) {
+            const spot = list[i]!;
+            if (spot.userData?.__kolmoRuntimeHeadlight) {
+                spot.target.parent?.remove(spot.target);
+                spot.parent?.remove(spot);
+                spot.dispose();
+            }
+        }
+    });
     const clonedGeos = useMemo(() => cloneDeformableVehicleGeometries(bundle), [bundle]);
     useStrictModeDispose(clonedGeos, (geos) => {
         for (let i = 0; i < geos.length; i++) {
@@ -1611,6 +1663,7 @@ function MountedVehicle({
         bundle,
         vehicleRef,
         jointsRef,
+        rapierWorld,
         lights,
         headlightsOn: headlights,
         defaultPiloted,
@@ -1794,6 +1847,25 @@ function LoadedVehicle(props: Omit<VehicleProps, "src" | "bundle" | "id"> & { re
     return <MountedVehicle {...rest} bundle={bundle} />;
 }
 
+function GameMountedVehicle(props: VehicleProps): React.JSX.Element {
+    const id = props.id ?? "vehicle";
+    const override = usePlayRuntimeSelector((state) => state.bundleOverrides[id]);
+    const effectiveBundle = override !== undefined ? override : props.bundle;
+    if (effectiveBundle) {
+        const { bundle: _b, src: _src, id: _id, ...rest } = props;
+        return <ClonedBundleVehicle {...rest} id={id} raw={effectiveBundle} />;
+    }
+    if (!props.src) {
+        throw new Error(`Kolmo <Vehicle id="${id}"> requires either "src" or "bundle".`);
+    }
+    const { src, bundle: _bundle, id: _id, ...rest } = props;
+    return (
+        <KolmoAssetBoundary>
+            <LoadedVehicle {...rest} id={id} src={src} />
+        </KolmoAssetBoundary>
+    );
+}
+
 export function Vehicle(props: VehicleProps): React.JSX.Element {
     const play = useContext(PlayContext);
     if (!play) {
@@ -1813,20 +1885,5 @@ export function Vehicle(props: VehicleProps): React.JSX.Element {
         } = props;
         return <StockEcctrlVehicle {...rest} bundle={bundle} />;
     }
-    const id = props.id ?? "vehicle";
-    const override = play.bundleOverrides?.[id];
-    const effectiveBundle = override !== undefined ? override : props.bundle;
-    if (effectiveBundle) {
-        const { bundle: _b, src: _src, id: _id, ...rest } = props;
-        return <ClonedBundleVehicle {...rest} id={id} raw={effectiveBundle} />;
-    }
-    if (!props.src) {
-        throw new Error(`Kolmo <Vehicle id="${id}"> requires either "src" or "bundle".`);
-    }
-    const { src, bundle: _bundle, id: _id, ...rest } = props;
-    return (
-        <KolmoAssetBoundary>
-            <LoadedVehicle {...rest} id={id} src={src} />
-        </KolmoAssetBoundary>
-    );
+    return <GameMountedVehicle {...props} />;
 }

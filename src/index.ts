@@ -31,6 +31,7 @@ export {
     readPilotTelemetry,
     recordPersistentPartDamage,
     registerPersistentPart,
+    removePersistentPart,
     resolveDriverDoorTargets,
     resolveVehicleSockets,
     restorePersistentParts,
@@ -233,9 +234,6 @@ export {
     SkyTrait,
     ToolgunTrait,
     useClonedKhrBundle,
-    useKolmogorovCarBundle,
-    useKolmogorovRecipeBundle,
-    useKolmogorovSpacecraftBundle,
     usePlay,
     usePlayBuoyancy,
     useStrictModeDispose,
@@ -243,6 +241,11 @@ export {
     type KolmoSky,
     type PlayContextValue,
 } from "./playContext.ts";
+export {
+    useKolmogorovCarBundle,
+    useKolmogorovRecipeBundle,
+    useKolmogorovSpacecraftBundle,
+} from "./carHooks.ts";
 export { ECCTRL_EXCLUDE_RAY_USERDATA, shatterGeometryIntoOctants, type ShatterShard } from "./shatter.ts";
 export {
     KolmoRadar,

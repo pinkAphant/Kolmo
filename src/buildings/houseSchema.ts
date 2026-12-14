@@ -111,6 +111,9 @@ export interface NodePhysicsTag {
   role: string;
 }
 
+const DEFAULT_TAG_AXIS = Object.freeze([0, 1, 0]) as unknown as [number, number, number];
+const DEFAULT_TAG_LIMITS = Object.freeze([0, Number((Math.PI / 2).toFixed(4))]) as unknown as [number, number];
+
 export const DEFAULT_NODE_PHYSICS_TAG: NodePhysicsTag = Object.freeze<NodePhysicsTag>({
   enabled: true,
   bodyMode: 'static',
@@ -118,9 +121,9 @@ export const DEFAULT_NODE_PHYSICS_TAG: NodePhysicsTag = Object.freeze<NodePhysic
   colliderKind: 'box',
   jointKind: 'none',
   connectedNodeName: 'Structure_Static',
-  axis: [0, 1, 0],
+  axis: DEFAULT_TAG_AXIS,
   hasLimits: true,
-  limits: [0, Number((Math.PI / 2).toFixed(4))],
+  limits: DEFAULT_TAG_LIMITS,
   driveMode: 'none',
   positionTarget: 0,
   velocityTarget: 0,
@@ -128,6 +131,16 @@ export const DEFAULT_NODE_PHYSICS_TAG: NodePhysicsTag = Object.freeze<NodePhysic
   damping: 18,
   role: '',
 });
+
+/** Creates a fresh mutable `NodePhysicsTag` cloning `axis` and `limits` tuples from `DEFAULT_NODE_PHYSICS_TAG`. */
+export function cloneDefaultNodePhysicsTag(overrides?: Partial<NodePhysicsTag>): NodePhysicsTag {
+  const merged = overrides ? { ...DEFAULT_NODE_PHYSICS_TAG, ...overrides } : { ...DEFAULT_NODE_PHYSICS_TAG };
+  return {
+    ...merged,
+    axis: Array.isArray(merged.axis) ? ([...merged.axis] as [number, number, number]) : merged.axis,
+    limits: Array.isArray(merged.limits) ? ([...merged.limits] as [number, number]) : merged.limits,
+  };
+}
 
 export type QuarterTurnSteps = 0 | 1 | 2 | 3;
 

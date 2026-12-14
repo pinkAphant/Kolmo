@@ -1,6 +1,6 @@
 import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
-import { Canvas, extend, useFrame, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
 import { Bvh } from "@react-three/drei";
 import CameraControlsImpl from "camera-controls";
 import { Physics, useRapier } from "@react-three/rapier";
@@ -9,7 +9,7 @@ import { JointRegistryContext, assignRef } from "@khr3/core/react";
 import { BODY_SI, BODY_SOCKET_IDS, bodyEyeOffsetY, type BodySocketId } from "./people/bodySi.ts";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
-import { type Entity, type World } from "koota";
+import { type World } from "koota";
 import {
     ActorTrait,
     WorldProvider,
@@ -25,10 +25,15 @@ import { isDecalSurfaceEligible } from "./decals.ts";
 import { bakeGateAssetGlb } from "./gate.ts";
 import { ECCTRL_EXCLUDE_RAY_USERDATA } from "./shatter.ts";
 import { loadVaultGlbBundle } from "./vault/index.ts";
-import { KolmoWebMcpRegistrar, takePreloadedVaultBundle, useKolmoMcpStore, type McpSpawnedVaultAsset } from "./mcp/index.ts";
+import {
+    KolmoWebMcpRegistrar,
+    takePreloadedVaultBundle,
+    useKolmoMcpStore,
+    type McpSpawnedGeneCar,
+    type McpSpawnedVaultAsset,
+} from "./mcp/index.ts";
 import { KolmoRoomClient, type C12RoomPiece } from "./net/index.ts";
 import { C12SinglePiece } from "./Settlement.tsx";
-import type { ToolgunStudioProps } from "./ToolgunStudio.tsx";
 import { TouchControls } from "./TouchControls.tsx";
 import { Vehicle, flushDirtyVehicleDamage } from "./Vehicle.tsx";
 import { Prop } from "./Prop.tsx";
@@ -37,10 +42,12 @@ import {
     SKY_ORDER,
     SKY_PALETTE,
     bindKeys,
+    createKolmoRuntimeOverlayStore,
     readKeys,
     syncSkyTrait,
     typingTarget,
     usePlay,
+    usePlayRuntimeSelector,
     useStrictModeDispose,
     type ActiveWaterState,
     type KolmoSky,
@@ -76,7 +83,7 @@ function getStarfieldGeometry(): THREE.BufferGeometry {
 function SpaceStarfield(): React.JSX.Element {
     const geometry = useMemo(() => getStarfieldGeometry(), []);
     return (
-        <points geometry={geometry} frustumCulled={false}>
+        <points geometry={geometry} dispose={null} frustumCulled={false}>
             <pointsMaterial color="#e2e8f0" size={3.2} sizeAttenuation={false} depthWrite={false} />
         </points>
     );
@@ -174,7 +181,6 @@ const KolmoPostStepCameraControls = forwardRef<EcctrlCameraControlsHandle, Kolmo
     function KolmoPostStepCameraControls({ makeDefault = false, ...restProps }, forwardedRef) {
         if (!_kolmoCamControlsInstalled) {
             KolmoPostStepCameraControlsImpl.install({ THREE: CAMERA_CONTROLS_THREE_SUBSET as unknown as typeof THREE });
-            extend({ KolmoPostStepCameraControlsImpl });
             _kolmoCamControlsInstalled = true;
         }
         const defaultCamera = useThree((s) => s.camera) as THREE.PerspectiveCamera | THREE.OrthographicCamera;
@@ -185,6 +191,7 @@ const KolmoPostStepCameraControls = forwardRef<EcctrlCameraControlsHandle, Kolmo
         const domElement = (events.connected as HTMLElement | null) || gl.domElement;
 
         const controls = useMemo(() => new KolmoPostStepCameraControlsImpl(defaultCamera), [defaultCamera]);
+        useStrictModeDispose(controls, (c) => c.dispose());
 
         useEffect(() => {
             if (domElement && typeof domElement.addEventListener === "function") {
@@ -207,7 +214,7 @@ const KolmoPostStepCameraControls = forwardRef<EcctrlCameraControlsHandle, Kolmo
             [forwardedRef],
         );
 
-        return <primitive ref={handlePrimitiveRef} object={controls} {...restProps} />;
+        return <primitive ref={handlePrimitiveRef} object={controls} dispose={null} {...restProps} />;
     },
 );
 
@@ -337,10 +344,6 @@ function PerspectiveAndViewModelRig({
     const prevPerspRef = useRef<KolmoPerspectiveMode | null>(null);
     const vmGroupRef = useRef<THREE.Group | null>(null);
     const smoothedCamUp = useRef(new THREE.Vector3(0, 1, 0));
-    const cockpitStateRef = useRef<{ veh: Entity | null; prevAzimuth: number }>({
-        veh: null,
-        prevAzimuth: 0,
-    });
 
     const syncCameraPerspective = useCallback((handle: EcctrlCameraControlsHandle | null, perspective: KolmoPerspectiveMode) => {
         applyPerspectiveDolly(handle, perspective);
@@ -415,7 +418,6 @@ function PerspectiveAndViewModelRig({
                     paused,
                     footEyeOffsetY: play.footEyeOffsetYRef.current,
                     smoothedCamUp: smoothedCamUp.current,
-                    cockpitState: cockpitStateRef.current,
                     skipKinematicsSync: true,
                 });
 
@@ -521,6 +523,21 @@ function detectMobileGpuTier(): MobileGpuTier {
     return "flagship-mobile";
 }
 
+function DroppedAssetLeaf({ entry }: { readonly entry: DroppedAssetEntry }): React.JSX.Element {
+    useStrictModeDispose(entry.template, (b) => disposeKhrBundle(b, { disposeTemplate: true }));
+    return entry.kind === "vehicle" ? (
+        <Vehicle
+            id={entry.id}
+            label={entry.label}
+            bundle={entry.template}
+            position={entry.position}
+            rotation={entry.rotation}
+        />
+    ) : (
+        <Prop id={entry.id} bundle={entry.template} position={entry.position} rotation={entry.rotation} />
+    );
+}
+
 function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Element {
     const gl = useThree((s) => s.gl);
     const camera = useThree((s) => s.camera);
@@ -528,6 +545,7 @@ function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Elem
     const serialRef = useRef(0);
 
     useEffect(() => {
+        let mounted = true;
         const spawnGlbFile = async (file: File): Promise<void> => {
             try {
                 const bytes = await file.arrayBuffer();
@@ -536,7 +554,12 @@ function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Elem
                 if (loaded && (loaded.bodies.length > 0 || loaded.wheels.length > 0 || loaded.propellers.length > 0)) {
                     bundle = loaded;
                 } else {
+                    if (loaded) disposeKhrBundle(loaded, { disposeTemplate: true });
                     bundle = (await bakeGateAssetGlb(bytes, { kind: "prop" })).bundle;
+                }
+                if (!mounted) {
+                    disposeKhrBundle(bundle, { disposeTemplate: true });
+                    return;
                 }
                 const kind: "vehicle" | "prop" =
                     bundle.wheels.length > 0 || bundle.propellers.length > 0 ? "vehicle" : "prop";
@@ -580,6 +603,7 @@ function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Elem
 
         const onKeyDown = (e: KeyboardEvent): void => {
             if (e.metaKey || e.ctrlKey || e.altKey) return;
+            if (typeof document !== "undefined" && document.documentElement.dataset.kolmoMenuOpen === "true") return;
             if (e.code === "KeyO" && !e.repeat && !typingTarget()) openPicker();
         };
         const onDragOver = (e: DragEvent): void => e.preventDefault();
@@ -593,6 +617,7 @@ function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Elem
         dom.addEventListener("dragover", onDragOver);
         dom.addEventListener("drop", onDrop);
         return () => {
+            mounted = false;
             window.removeEventListener("keydown", onKeyDown);
             dom.removeEventListener("dragover", onDragOver);
             dom.removeEventListener("drop", onDrop);
@@ -601,37 +626,77 @@ function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Elem
 
     return (
         <>
-            {dropped.map((d) =>
-                d.kind === "vehicle" ? (
-                    <Vehicle key={d.key} id={d.id} label={d.label} bundle={d.template} position={d.position} rotation={d.rotation} />
-                ) : (
-                    <Prop key={d.key} id={d.id} bundle={d.template} position={d.position} rotation={d.rotation} />
-                ),
-            )}
+            {dropped.map((d) => (
+                <DroppedAssetLeaf key={d.key} entry={d} />
+            ))}
         </>
     );
 }
 
 function McpSpawnedVaultEntity({ item }: { readonly item: McpSpawnedVaultAsset }): React.JSX.Element | null {
-    const [bundle, setBundle] = useState<KhrAssetBundle | null>(() => takePreloadedVaultBundle(item.instanceId) ?? null);
+    const [bundle, setBundle] = useState<KhrAssetBundle | null>(null);
+    useStrictModeDispose(bundle, (b) => disposeKhrBundle(b, { disposeTemplate: true }));
+
     useEffect(() => {
         if (bundle) return;
+        const preloaded = takePreloadedVaultBundle(item.instanceId);
+        if (preloaded) {
+            setBundle(preloaded);
+            return;
+        }
         let cancelled = false;
         loadVaultGlbBundle(item.assetKey)
             .then((res) => {
-                if (!cancelled) setBundle(res.bundle);
+                if (cancelled) {
+                    disposeKhrBundle(res.bundle, { disposeTemplate: true });
+                    return;
+                }
+                setBundle(res.bundle);
             })
             .catch(() => undefined);
         return () => {
             cancelled = true;
         };
-    }, [bundle, item.assetKey]);
+    }, [bundle, item.instanceId, item.assetKey]);
+
     if (!bundle) return null;
     const isVeh = item.kind === "vehicle" || bundle.wheels.length > 0 || bundle.propellers.length > 0;
     return isVeh ? (
         <Vehicle id={item.instanceId} label={item.name} bundle={bundle} position={item.position} />
     ) : (
         <Prop id={item.instanceId} bundle={bundle} position={item.position} />
+    );
+}
+
+function McpGeneCar({ item }: { readonly item: McpSpawnedGeneCar }): React.JSX.Element | null {
+    const [bundle, setBundle] = useState<KhrAssetBundle | null>(null);
+    useStrictModeDispose(bundle, (b) => disposeKhrBundle(b, { disposeTemplate: true }));
+
+    useEffect(() => {
+        let cancelled = false;
+        void import("./cars/index.ts").then(({ compileKolmogorovCarBundle }) => {
+            const built = compileKolmogorovCarBundle(item.gene, {
+                armorScale: item.armorScale,
+            });
+            if (cancelled) {
+                disposeKhrBundle(built, { disposeTemplate: true });
+                return;
+            }
+            setBundle(built);
+        });
+        return () => {
+            cancelled = true;
+        };
+    }, [item.gene, item.armorScale]);
+
+    if (!bundle) return null;
+    return (
+        <Vehicle
+            id={item.instanceId}
+            label={`Gene ${item.geneHex}`}
+            bundle={bundle}
+            position={item.position}
+        />
     );
 }
 
@@ -642,35 +707,6 @@ export function McpSceneLayer({ forceRecord = false }: { readonly forceRecord?: 
     const c12Modules = useKolmoMcpStore((s) => s.placedC12Modules);
     const elapsedRef = useRef(0);
     const sampleAccumRef = useRef(0);
-
-    const [compiledGenes, setCompiledGenes] = useState<
-        ReadonlyArray<{ readonly item: (typeof geneCars)[number]; readonly bundle: KhrAssetBundle }>
-    >([]);
-
-    useEffect(() => {
-        if (geneCars.length === 0) {
-            setCompiledGenes((prev) => (prev.length === 0 ? prev : []));
-            return;
-        }
-        let cancelled = false;
-        let built: Array<{ readonly item: (typeof geneCars)[number]; readonly bundle: KhrAssetBundle }> = [];
-        void import("./cars/index.ts").then(({ compileKolmogorovCarBundle }) => {
-            if (cancelled) return;
-            built = geneCars.map((g) => ({
-                item: g,
-                bundle: compileKolmogorovCarBundle(g.gene, {
-                    armorScale: g.armorScale,
-                }),
-            }));
-            setCompiledGenes(built);
-        });
-        return () => {
-            cancelled = true;
-            for (const entry of built) {
-                disposeKhrBundle(entry.bundle, { disposeTemplate: true });
-            }
-        };
-    }, [geneCars]);
 
     useFrame((_, rawDelta) => {
         const st = useKolmoMcpStore.getState();
@@ -689,14 +725,8 @@ export function McpSceneLayer({ forceRecord = false }: { readonly forceRecord?: 
             {vaultAssets.map((item) => (
                 <McpSpawnedVaultEntity key={item.instanceId} item={item} />
             ))}
-            {compiledGenes.map(({ item, bundle }) => (
-                <Vehicle
-                    key={item.instanceId}
-                    id={item.instanceId}
-                    label={`Gene ${item.geneHex}`}
-                    bundle={bundle}
-                    position={item.position}
-                />
+            {geneCars.map((item) => (
+                <McpGeneCar key={item.instanceId} item={item} />
             ))}
             {c12Modules.map((mod) => (
                 <C12SinglePiece
@@ -805,10 +835,22 @@ export interface GameProps {
     readonly children?: ReactNode;
 }
 
+function ToolgunStudioHost(): React.JSX.Element | null {
+    const studioProps = usePlayRuntimeSelector((state) => state.toolgunStudioProps);
+    if (!studioProps) return null;
+    return (
+        <React.Suspense fallback={null}>
+            <LazyToolgunStudio {...studioProps} />
+        </React.Suspense>
+    );
+}
+
+const DEFAULT_GRAVITY: [number, number, number] = Object.freeze([0, -9.81, 0]) as [number, number, number];
+
 export function Game({
     skybox = "day",
     world = kolmoWorld,
-    gravity = [0, -9.81, 0],
+    gravity = DEFAULT_GRAVITY,
     timeScale,
     paused,
     room,
@@ -827,21 +869,41 @@ export function Game({
     const resolvedDpr: React.ComponentProps<typeof Canvas>["dpr"] =
         dpr ?? (gpuTier === "budget-mobile" ? [1, 1.15] : gpuTier === "flagship-mobile" ? [1, 1.5] : [1, 2]);
     const shadowMapRes = gpuTier === "budget-mobile" ? 512 : gpuTier === "flagship-mobile" ? 1024 : 2048;
-    const [activeSky, setActiveSky] = useState<KolmoSky>(skybox);
-    const [actorOverrideBundle, setActorOverrideBundle] = useState<KhrAssetBundle | null>(null);
-    const [bundleOverrides, setBundleOverrides] = useState<Readonly<Record<string, KhrAssetBundle>>>({});
-    const [toolgunStudioProps, setToolgunStudioProps] = useState<ToolgunStudioProps | null>(null);
+    const shadowMapSize = useMemo<[number, number]>(() => [shadowMapRes, shadowMapRes], [shadowMapRes]);
+    const gx = gravity[0];
+    const gy = gravity[1];
+    const gz = gravity[2];
+    const stableGravity = useMemo<[number, number, number]>(() => [gx, gy, gz], [gx, gy, gz]);
 
-    const setBundleOverride = useCallback((id: string, nextBundle: KhrAssetBundle) => {
-        setBundleOverrides((prev) => ({ ...prev, [id]: nextBundle }));
+    const [activeSky, setActiveSky] = useState<KolmoSky>(skybox);
+    const [menuOpen, setMenuOpen] = useState<boolean>(
+        () => typeof document !== "undefined" && document.documentElement.dataset.kolmoMenuOpen === "true",
+    );
+    const runtimeStore = useMemo(() => createKolmoRuntimeOverlayStore(), []);
+    useStrictModeDispose(runtimeStore, (s) => s.getState().disposeAll());
+
+    const effectivePaused = Boolean(paused || menuOpen);
+
+    useEffect(() => {
+        if (typeof window === "undefined") return;
+        const syncMenu = (ev: Event): void => {
+            const detail = (ev as CustomEvent<{ open?: boolean }>).detail;
+            const open =
+                typeof detail?.open === "boolean"
+                    ? detail.open
+                    : document.documentElement.dataset.kolmoMenuOpen === "true";
+            setMenuOpen(open);
+        };
+        window.addEventListener("kolmo:menu-state", syncMenu);
+        return () => window.removeEventListener("kolmo:menu-state", syncMenu);
     }, []);
+
     const sky = SKY_PALETTE[activeSky];
     const actorRef = useRef<EcctrlHandle | null>(null);
     const camRef = useRef<EcctrlCameraControlsHandle | null>(null);
     const rapierWorldRef = useRef<import("@dimforge/rapier3d-compat").World | null>(null);
     const footEyeOffsetYRef = useRef<number>(bodyEyeOffsetY(BODY_SI));
     const waterRef = useRef<ActiveWaterState | null>(null);
-    const overlayHostRef = useRef<HTMLDivElement | null>(null);
     const cameraColliderMeshes = useMemo<THREE.Object3D[]>(() => [], []);
     const socketGroups = useMemo(() => createViewModelSocketGroups(), []);
     const recoilRef = useRef({ z: 0, pitch: 0, velZ: 0, velPitch: 0 });
@@ -878,6 +940,7 @@ export function Game({
     useEffect(() => {
         const onKeyDown = (event: KeyboardEvent): void => {
             if (event.metaKey || event.ctrlKey || event.altKey) return;
+            if (typeof document !== "undefined" && document.documentElement.dataset.kolmoMenuOpen === "true") return;
             if (event.code === "KeyN" && !event.repeat && !typingTarget()) {
                 setActiveSky((prev) => SKY_ORDER[(SKY_ORDER.indexOf(prev) + 1) % SKY_ORDER.length]!);
             }
@@ -922,12 +985,10 @@ export function Game({
             waterRef,
             cameraColliderMeshes,
             registerCameraCollider,
-            overlayHostRef,
-            actorOverrideBundle,
-            setActorOverrideBundle,
-            bundleOverrides,
-            setBundleOverride,
-            setToolgunStudioProps,
+            runtimeStore,
+            setActorOverrideBundle: (next) => runtimeStore.getState().setActorOverrideBundle(next),
+            setBundleOverride: (id, next) => runtimeStore.getState().setBundleOverride(id, next),
+            setToolgunStudioProps: (props) => runtimeStore.getState().setToolgunStudioProps(props),
             getViewModelSocket: (id: BodySocketId) => socketGroups[id] ?? null,
             triggerWeaponRecoil: () => {
                 recoilRef.current.velZ += 0.42;
@@ -939,9 +1000,7 @@ export function Game({
             cameraRig,
             cameraColliderMeshes,
             registerCameraCollider,
-            actorOverrideBundle,
-            bundleOverrides,
-            setBundleOverride,
+            runtimeStore,
             socketGroups,
         ],
     );
@@ -952,67 +1011,64 @@ export function Game({
 
     return (
         <WorldProvider world={world}>
-            <Canvas
-                gl={gl}
-                shadows={{ type: THREE.PCFShadowMap }}
-                dpr={resolvedDpr}
-                style={{ width: "100%", height: "100%", touchAction: "none", WebkitUserSelect: "none", userSelect: "none" }}
-                camera={{ fov: 70, near: 0.12, far: 2400, position: [0, 6, 14] }}
-            >
-                <color attach="background" args={[sky.background]} />
-                {activeSky === "space" ? <SpaceStarfield /> : null}
-                <hemisphereLight args={[sky.background, "#2c2924", sky.ambient * 0.85]} />
-                <ambientLight intensity={sky.ambient * 0.45} />
-                <directionalLight
-                    position={[40, 60, 24]}
-                    intensity={sky.sun}
-                    castShadow
-                    shadow-mapSize={[shadowMapRes, shadowMapRes]}
-                    shadow-bias={-0.0004}
-                    shadow-camera-left={-96}
-                    shadow-camera-right={96}
-                    shadow-camera-top={96}
-                    shadow-camera-bottom={-96}
-                    shadow-camera-near={1}
-                    shadow-camera-far={220}
-                />
-                <React.Suspense fallback={null}>
-                    <PlayContext.Provider value={play}>
-                        <JointRegistryContext.Provider value={jointRegistry}>
-                            <Physics paused timeStep="vary" gravity={gravity}>
-                                <KolmoTimestepPresync paused={paused} timeScale={timeScale} />
-                                <Bvh firstHitOnly>
-                                    <RapierWorldBridge />
-                                    {webMcp ? <KolmoWebMcpRegistrar /> : null}
-                                    {children}
-                                    <McpSceneLayer />
-                                    {activeRoomId ? (
-                                        <KolmoRoomSceneLayer roomId={activeRoomId} roomHost={roomHost} world={world} />
-                                    ) : null}
-                                    {dropSpawn ? <ZeroUiDropSpawner world={world} /> : null}
-                                </Bvh>
-                                <PerspectiveAndViewModelRig
-                                    camRef={camRef}
-                                    socketGroups={socketGroups}
-                                    recoilRef={recoilRef}
-                                    afterCameraRef={afterCameraRef}
-                                    cameraRig={cameraRig}
-                                    paused={paused}
-                                    timeScale={timeScale}
-                                    onRender={onRender}
-                                />
-                            </Physics>
-                        </JointRegistryContext.Provider>
-                    </PlayContext.Provider>
-                </React.Suspense>
-            </Canvas>
-            <div ref={overlayHostRef} style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 120 }} />
-            <TouchControls mode={touchControls} />
-            {toolgunStudioProps ? (
-                <React.Suspense fallback={null}>
-                    <LazyToolgunStudio {...toolgunStudioProps} />
-                </React.Suspense>
-            ) : null}
+            <PlayContext.Provider value={play}>
+                <Canvas
+                    gl={gl}
+                    shadows={{ type: THREE.PCFShadowMap }}
+                    dpr={resolvedDpr}
+                    style={{ width: "100%", height: "100%", touchAction: "none", WebkitUserSelect: "none", userSelect: "none" }}
+                    camera={{ fov: 70, near: 0.12, far: 2400, position: [0, 6, 14] }}
+                >
+                    <color attach="background" args={[sky.background]} />
+                    {activeSky === "space" ? <SpaceStarfield /> : null}
+                    <hemisphereLight args={[sky.background, "#2c2924", sky.ambient * 0.85]} />
+                    <ambientLight intensity={sky.ambient * 0.45} />
+                    <directionalLight
+                        position={[40, 60, 24]}
+                        intensity={sky.sun}
+                        castShadow
+                        shadow-mapSize={shadowMapSize}
+                        shadow-bias={-0.0004}
+                        shadow-camera-left={-96}
+                        shadow-camera-right={96}
+                        shadow-camera-top={96}
+                        shadow-camera-bottom={-96}
+                        shadow-camera-near={1}
+                        shadow-camera-far={220}
+                    />
+                    <React.Suspense fallback={null}>
+                        <PlayContext.Provider value={play}>
+                            <JointRegistryContext.Provider value={jointRegistry}>
+                                <Physics paused timeStep="vary" gravity={stableGravity}>
+                                    <KolmoTimestepPresync paused={effectivePaused} timeScale={timeScale} />
+                                    <Bvh firstHitOnly>
+                                        <RapierWorldBridge />
+                                        {webMcp ? <KolmoWebMcpRegistrar /> : null}
+                                        {children}
+                                        <McpSceneLayer />
+                                        {activeRoomId ? (
+                                            <KolmoRoomSceneLayer roomId={activeRoomId} roomHost={roomHost} world={world} />
+                                        ) : null}
+                                        {dropSpawn ? <ZeroUiDropSpawner world={world} /> : null}
+                                    </Bvh>
+                                    <PerspectiveAndViewModelRig
+                                        camRef={camRef}
+                                        socketGroups={socketGroups}
+                                        recoilRef={recoilRef}
+                                        afterCameraRef={afterCameraRef}
+                                        cameraRig={cameraRig}
+                                        paused={effectivePaused}
+                                        timeScale={timeScale}
+                                        onRender={onRender}
+                                    />
+                                </Physics>
+                            </JointRegistryContext.Provider>
+                        </PlayContext.Provider>
+                    </React.Suspense>
+                </Canvas>
+                <TouchControls mode={touchControls} disabledKeys={disabledKeys} />
+                <ToolgunStudioHost />
+            </PlayContext.Provider>
         </WorldProvider>
     );
 }

@@ -1,37 +1,43 @@
-# Kolmo Game — Agent Quickstart (`@pinkaphant/kolmo@^0.26.4`)
+# Tugline (Marina) — Agent Quickstart (`@pinkaphant/kolmo@^0.26.4`)
 
 ## 2027 Idiomatic PMNDRS Rules (`useRef` = C Pointer in `useFrame`)
-- **Mount once in React, simulate in `useFrame`:** Treat `useRef` handles (`actorRef`, `vehicleRef`, `meshRef`, scratch `THREE.Vector3`/`PilotLiveTelemetry`) like C pointers dereferenced inside `useFrame` with zero heap allocations and zero `useState` calls per frame. Never run physics, movement, or timers inside `useEffect` / `setInterval`.
-- **`<Physics timeStep="vary">` parity:** `<Game>` mounts Rapier with `timeStep="vary"` automatically so `useFrame` impulses match `world.timestep` 1:1.
-- **Zero-GLB Frame-1 Play + Mobile Controls Built In:** Use `useKolmogorovCarBundle(0xbfa4d5ac)` or `useKolmogorovSpacecraftBundle(0x59ace01)` with `<Vehicle defaultPiloted />` so frame 1 is playable immediately. `<Game>` automatically mounts `@pinkaphant/ecctrl/input` mobile touch controls on touch devices (or `?touch=1`) and drag-and-drop `.glb` auto-rigging (`[O]` / `[Tab]`).
-- **Imperative Gameplay API (all from `@pinkaphant/kolmo` root):**
-  - Read live pose/velocity/RPM/slip in `useFrame`: `readPilotTelemetry(world, scratch)` (`position`, `quaternion`, `linearVelocity`, `speedKmh`, `rpm`, `gear`, `throttle`, `slip`).
-  - Instant respawn/teleport without remounting React: `kolmoActions(world).resetVehicle(rapierWorld, vehEnt, { position, rotation })`.
-  - Register custom ramp/wall meshes with TPS camera collision: `usePlay().registerCameraCollider(mesh)`.
-  - Buoyant destructibles: `<BreakableJunk buoyant />`, `<SuikaCannon />`, `<Toolgun />`, `ECCTRL_EXCLUDE_RAY_USERDATA`.
-  - Signal HUDs: mutate `@preact/signals-core` `signal(...)` inside `batch(...)` feeding `@react-three/uikit` 1.x or DOM refs via `effect()`.
-  - Disable a built-in driver key when your game owns it: `<Game disabledKeys={{ flip: true }} />`.
+- **Frame priority parity with `<Game>`:** Pre-step helm and arena boundary impulses run in `useFrame(..., -1)` (`Referee.tsx`) using hoisted scratch `Vec3` structs (zero per-step allocations). Post-step crate hauls, radar sync, and chase camera updates register on `usePlay().afterCameraRef.current` so they execute strictly after `<Game>`'s `KolmoPostPhysicsStage` (`step(dt)`) and before `gl.render`.
+- **Native Rapier buoyancy & colliders:** Float hulls, tow-line floats, and cargo crates using `@pinkaphant/kolmo/water/react` `useBuoyancy` + `usePhysicsClock` with Rapier collider `density` and `<Water />` from `@pinkaphant/kolmo`.
+- **Scoped CSS & hub embedding:** Keep all template styles scoped under `.tugline-root` (never mutate global `html, body, #root`) and guard `window` keyboard listeners on `document.documentElement.dataset.kolmoMenuOpen === "true"`.
+- **Controls:** `WASD` / Arrows helm & throttle · `1`–`3` sea state · `Space` pause · `R` restart.
+
+## Installed Packages
+`@pinkaphant/kolmo` (including `/water` and `/water/react`), `@khr3/core`, `@pinkaphant/ecctrl`, `koota`, `three` (no `@khr3/roads` or `@khr3/c12` dependency).
 
 ## Starter Pattern (`src/App.tsx`)
 ```tsx
-import { Actor, BreakableJunk, Game, Hud, SuikaCannon, Terrain, Vehicle, Water, useKolmogorovCarBundle } from "@pinkaphant/kolmo";
-import { makeTerrain, roadFromPoints, sampleRapierHeightfield } from "@khr3/roads";
+import { useRef } from "react";
+import { Game, Water } from "@pinkaphant/kolmo";
+import { useBuoyancy, usePhysicsClock } from "@pinkaphant/kolmo/water/react";
+import { createWaveSurface, WaveField } from "@pinkaphant/kolmo/water";
+import { CuboidCollider, RigidBody, type RapierRigidBody } from "@react-three/rapier";
 
-const road = roadFromPoints([[0, 0, -40], [0, 0, 40]], 5, 2);
-const land = makeTerrain(42, road, { amplitude: 8, noise: { wavelength: 160, octaves: 4, gain: 0.5, lacunarity: 2 }, maxSlope: 0.52, minShoulder: 4, verge: 3 });
-const heights = sampleRapierHeightfield(land, [-288, 0, -288], 576, 160);
+const field = new WaveField({ level: 0, waves: [{ wavelength: 22, amplitude: 0.35, heading: 0, steepness: 0.5, phase: 0 }] });
+const surface = createWaveSurface(field);
+
+function BuoyantHull() {
+  const clock = usePhysicsClock();
+  const bodyRef = useRef<RapierRigidBody>(null);
+  useBuoyancy(bodyRef, { surface, clock, cells: { slices: 4 } });
+  return (
+    <>
+      <Water field={field} surface={surface} clock={clock} size={[320, 320]} segments={128} />
+      <RigidBody ref={bodyRef} colliders={false} position={[0, 0.5, 0]} canSleep={false}>
+        <CuboidCollider args={[1.0, 0.45, 2.2]} density={500} />
+      </RigidBody>
+    </>
+  );
+}
 
 export default function App() {
-  const car = useKolmogorovCarBundle(0xbfa4d5ac);
   return (
-    <Game skybox="day">
-      <Terrain heights={heights} segments={160} size={[576, 576]} />
-      <Water level={-1.5} />
-      <Vehicle id="car-1" bundle={car} defaultPiloted buoyant position={[0, 1, 0]} />
-      <Actor position={[3.2, 2.0, 0]} view="tps" />
-      <BreakableJunk position={[0, 1.4, 22]} seed={7} buoyant />
-      <SuikaCannon muzzleSpeed={28} />
-      <Hud actorId="pilot" />
+    <Game skybox="day" cameraRig={false} dropSpawn={false} touchControls={false}>
+      <BuoyantHull />
     </Game>
   );
 }
@@ -40,6 +46,6 @@ export default function App() {
 ## Commands (Inside This Project)
 ```bash
 npm run dev          # Vite dev server
-npx tsc --noEmit     # TypeScript check
+npm run typecheck    # tsc --noEmit
 npm run build        # tsc --noEmit && vite build
 ```

@@ -15,6 +15,7 @@ import {
     parseKolmogorovGene,
 } from "../cars/index.ts";
 import { createAssetVault, loadVaultGlbBundle, normalizeVaultKey } from "../vault/index.ts";
+import { disposeObjectTree } from "../cad/dispose.ts";
 import type { KolmoC12PieceKind } from "../world.ts";
 import { KolmoSceneReplay } from "../replay/index.ts";
 import type {
@@ -35,18 +36,69 @@ export interface KolmoMcpRuntimeStoreState {
     readonly replayRecording: boolean;
     readonly setReplayRecording: (recording: boolean) => void;
     readonly spawnVaultAsset: (args: Record<string, unknown>, world: World) => McpSpawnedVaultAsset;
+    readonly removeVaultAsset: (instanceId: string) => void;
+    readonly removeGeneCar: (instanceId: string) => void;
+    readonly removeC12Module: (instanceId: string) => void;
+    readonly clearSpawned: () => void;
     spawnGeneCar: (args: Record<string, unknown>, world: World) => McpSpawnedGeneCar;
     placeC12Module: (args: Record<string, unknown>) => McpPlacedC12Module;
     exportReplayGlb: () => Promise<{ byteLength: number; durationSec: number; tracks: readonly string[] }>;
 }
 
+const MAX_PRELOADED_VAULT_BUNDLES = 32;
+const VALID_C12_KINDS = new Set<KolmoC12PieceKind>([
+    "FoundationSquare",
+    "FoundationTriangle",
+    "Street",
+    "Wall",
+    "Doorway",
+    "DoorLeaf",
+    "Floor",
+    "FloorTriangle",
+    "Roof",
+    "RoofTriangle",
+    "Stairs",
+]);
+
 let serial = 0;
 const preloadedVaultBundles = new Map<string, KhrAssetBundle>();
+
+function storePreloadedVaultBundle(instanceId: string, bundle: KhrAssetBundle): void {
+    const existing = preloadedVaultBundles.get(instanceId);
+    if (existing && existing !== bundle) {
+        disposeObjectTree(existing.scene);
+        preloadedVaultBundles.delete(instanceId);
+    }
+    while (preloadedVaultBundles.size >= MAX_PRELOADED_VAULT_BUNDLES) {
+        const oldestKey = preloadedVaultBundles.keys().next().value;
+        if (oldestKey === undefined) break;
+        const oldest = preloadedVaultBundles.get(oldestKey);
+        preloadedVaultBundles.delete(oldestKey);
+        if (oldest) disposeObjectTree(oldest.scene);
+    }
+    preloadedVaultBundles.set(instanceId, bundle);
+}
+
+function disposePreloadedVaultBundle(instanceId: string): void {
+    const existing = preloadedVaultBundles.get(instanceId);
+    if (existing) {
+        preloadedVaultBundles.delete(instanceId);
+        disposeObjectTree(existing.scene);
+    }
+}
 
 export function takePreloadedVaultBundle(instanceId: string): KhrAssetBundle | undefined {
     const bundle = preloadedVaultBundles.get(instanceId);
     if (bundle) preloadedVaultBundles.delete(instanceId);
     return bundle;
+}
+
+function readFiniteNumber(value: unknown, fallback: number, name: string): number {
+    if (value === undefined) return fallback;
+    if (typeof value !== "number" || !Number.isFinite(value)) {
+        throw new Error(`Invalid numeric argument "${name}": expected a finite number`);
+    }
+    return value;
 }
 
 function actorAheadPose(world: World): [number, number, number] {
@@ -79,6 +131,9 @@ export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set, get) => 
         if (!rawKey) {
             throw new Error("spawn_vault_asset requires a non-empty `key` or `url`");
         }
+        if (rawKey.startsWith("//")) {
+            throw new Error(`Invalid vault asset key/url: ${rawKey}`);
+        }
         const isDirectUrl = /^https?:\/\//i.test(rawKey) || rawKey.startsWith("/");
         const assetKey = isDirectUrl
             ? rawKey
@@ -88,13 +143,15 @@ export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set, get) => 
         const baseUrl = typeof args.baseUrl === "string" && args.baseUrl.trim() ? args.baseUrl.trim() : undefined;
         const fallbackPos = actorAheadPose(world);
         const position: [number, number, number] = [
-            typeof args.x === "number" ? args.x : fallbackPos[0],
-            typeof args.y === "number" ? args.y : fallbackPos[1],
-            typeof args.z === "number" ? args.z : fallbackPos[2],
+            readFiniteNumber(args.x, fallbackPos[0], "x"),
+            readFiniteNumber(args.y, fallbackPos[1], "y"),
+            readFiniteNumber(args.z, fallbackPos[2], "z"),
         ];
         const label = assetKey.split("/").pop()?.replace(/\.glb$/i, "") || assetKey;
+        const explicitInstanceId =
+            typeof args.instanceId === "string" && args.instanceId.trim() ? args.instanceId.trim() : undefined;
         const item: McpSpawnedVaultAsset = {
-            instanceId: `mcp_vault_${++serial}`,
+            instanceId: explicitInstanceId ?? `mcp_vault_${++serial}`,
             assetKey,
             name: label,
             kind,
@@ -105,16 +162,37 @@ export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set, get) => 
         return item;
     },
 
+    removeVaultAsset: (instanceId) => {
+        disposePreloadedVaultBundle(instanceId);
+        set((s) => ({ spawnedVaultAssets: s.spawnedVaultAssets.filter((it) => it.instanceId !== instanceId) }));
+    },
+
+    removeGeneCar: (instanceId) => {
+        set((s) => ({ spawnedGeneCars: s.spawnedGeneCars.filter((it) => it.instanceId !== instanceId) }));
+    },
+
+    removeC12Module: (instanceId) => {
+        set((s) => ({ placedC12Modules: s.placedC12Modules.filter((it) => it.instanceId !== instanceId) }));
+    },
+
+    clearSpawned: () => {
+        for (const bundle of preloadedVaultBundles.values()) {
+            disposeObjectTree(bundle.scene);
+        }
+        preloadedVaultBundles.clear();
+        set({ spawnedVaultAssets: [], spawnedGeneCars: [], placedC12Modules: [] });
+    },
+
     spawnGeneCar: (args, world) => {
         const parsed = parseKolmogorovGene((args.gene as string | number | undefined) ?? "0xBFA4D5AC") ?? 0xbfa4d5ac;
         const gene = parsed >>> 0;
         const fallbackPos = actorAheadPose(world);
         const position: [number, number, number] = [
-            typeof args.x === "number" ? args.x : fallbackPos[0],
-            typeof args.y === "number" ? args.y : fallbackPos[1],
-            typeof args.z === "number" ? args.z : fallbackPos[2],
+            readFiniteNumber(args.x, fallbackPos[0], "x"),
+            readFiniteNumber(args.y, fallbackPos[1], "y"),
+            readFiniteNumber(args.z, fallbackPos[2], "z"),
         ];
-        const armorScale = typeof args.armorScale === "number" ? args.armorScale : 0.85;
+        const armorScale = readFiniteNumber(args.armorScale, 0.85, "armorScale");
         const item: McpSpawnedGeneCar = {
             instanceId: `mcp_gene_${++serial}`,
             gene,
@@ -127,16 +205,21 @@ export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set, get) => 
     },
 
     placeC12Module: (args) => {
-        const kind = String(args.kind ?? "FoundationSquare") as KolmoC12PieceKind;
+        const rawKind = String(args.kind ?? "FoundationSquare") as KolmoC12PieceKind;
+        if (!VALID_C12_KINDS.has(rawKind)) {
+            throw new Error(
+                `Invalid C12 piece kind "${rawKind}"; expected one of ${[...VALID_C12_KINDS].join(", ")}`,
+            );
+        }
+        const x = readFiniteNumber(args.x, 0, "x");
+        const y = readFiniteNumber(args.y, 0, "y");
+        const z = readFiniteNumber(args.z, 6, "z");
+        const rawYaw = readFiniteNumber(args.yawStep, 0, "yawStep");
         const item: McpPlacedC12Module = {
             instanceId: `mcp_c12_${++serial}`,
-            kind,
-            position: [
-                typeof args.x === "number" ? args.x : 0,
-                typeof args.y === "number" ? args.y : 0,
-                typeof args.z === "number" ? args.z : 6,
-            ],
-            yawStep: typeof args.yawStep === "number" ? ((Math.trunc(args.yawStep) % 12) + 12) % 12 : 0,
+            kind: rawKind,
+            position: [x, y, z],
+            yawStep: ((Math.trunc(rawYaw) % 12) + 12) % 12,
         };
         set((s) => ({ placedC12Modules: [...s.placedC12Modules, item] }));
         return item;
@@ -193,12 +276,20 @@ export function createKolmoWebMcpTools(world: World = kolmoWorld): KolmoMcpToolD
             baseUrl: typeof args.baseUrl === "string" ? args.baseUrl : undefined,
             kind: args.kind === "prop" ? "prop" : args.kind === "vehicle" ? "vehicle" : "auto",
         });
-        const spawned = useKolmoMcpStore.getState().spawnVaultAsset({ ...args, key: loaded.key }, world);
-        preloadedVaultBundles.set(spawned.instanceId, loaded.bundle);
-        return {
-            ...spawned,
-            url: loaded.url,
-        };
+        const instanceId = `mcp_vault_${++serial}`;
+        storePreloadedVaultBundle(instanceId, loaded.bundle);
+        try {
+            const spawned = useKolmoMcpStore
+                .getState()
+                .spawnVaultAsset({ ...args, key: loaded.key, instanceId }, world);
+            return {
+                ...spawned,
+                url: loaded.url,
+            };
+        } catch (err) {
+            disposePreloadedVaultBundle(instanceId);
+            throw err;
+        }
     };
 
     return [
@@ -397,12 +488,13 @@ export function installKolmoWebMcp(
         return await t.execute(args);
     };
 
-    window.kolmoMcp = {
+    const kolmoMcpApi = {
         tools,
         diagnostics,
         getState: () => snapshotKolmoSceneState(world),
         call: executeByName,
     };
+    window.kolmoMcp = kolmoMcpApi;
 
     const cleanBase = bridgeBasePath.replace(/\/+$/, "");
     let stopped = false;
@@ -467,6 +559,9 @@ export function installKolmoWebMcp(
     return () => {
         stopped = true;
         es?.close();
+        if (window.kolmoMcp === kolmoMcpApi) {
+            delete window.kolmoMcp;
+        }
         for (const tool of tools) {
             try {
                 ctx?.unregisterTool?.(tool.name);

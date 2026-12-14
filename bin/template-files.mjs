@@ -1,7 +1,17 @@
 import fs from "node:fs";
 import path from "node:path";
 
-const EXCLUDED_DIRECTORIES = new Set(["node_modules", ".git", ".github", ".cache", ".vite", ".wrangler", "coverage", "dist"]);
+const EXCLUDED_DIRECTORIES = new Set([
+  "node_modules",
+  ".git",
+  ".github",
+  ".cache",
+  ".vite",
+  ".cloudflare",
+  ".wrangler",
+  "coverage",
+  "dist",
+]);
 const EXCLUDED_FILES = new Set([".DS_Store", ".env", "package-lock.json"]);
 
 export function shouldCopyTemplateFile(templateRoot, sourcePath) {

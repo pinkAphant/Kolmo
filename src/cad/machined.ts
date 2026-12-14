@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { ensureOutwardWinding } from './diagnostics.ts';
-import { makeChamferBox, makeLathe, makeTaperedStrut } from './hardware.ts';
+import { makeChamferBox, makeLathe, makeSweptTube, makeTaperedStrut } from './hardware.ts';
 import { ellipseProfile } from './profiles.ts';
 import { createShapeFromContours2D, type HoleSpec2D } from './shape.ts';
 import type { Vec2 } from './types.ts';
@@ -67,6 +67,13 @@ export function cloneGeometryWithMatrix(
     index.setX(i + 2, b);
   }
   index.needsUpdate = true;
+  const tangent = geometry.getAttribute('tangent');
+  if (tangent && tangent.itemSize >= 4) {
+    for (let i = 0; i < tangent.count; i++) {
+      tangent.setW(i, -tangent.getW(i));
+    }
+    tangent.needsUpdate = true;
+  }
   return geometry;
 }
 
@@ -337,7 +344,7 @@ export function buildSafeLathe(
   uvScalePerMeter = 9.0,
 ): THREE.BufferGeometry {
   const closedProfile = closeLatheProfileForSolid(pointsRY);
-  const segs = Math.max(4, Math.round(radialSegments));
+  const segs = Math.max(3, Math.round(radialSegments));
   const raw = makeLathe(closedProfile, segs, {
     snapToLattice: false,
     rotate: alignZ ? [Math.PI / 2, 0, 0] : undefined,
@@ -356,6 +363,7 @@ export function buildHollowTubeZ(
 ): THREE.BufferGeometry {
   const segs = Math.min(18, Math.max(6, radialSegments));
   const ir = Math.min(innerRadius, outerRadius - 0.0006);
+  const dir = Math.sign(zEnd - zStart) || 1;
   const cb =
     frontCrownBevel > 0.0003
       ? Math.min(frontCrownBevel, (outerRadius - ir) * 0.45, Math.abs(zEnd - zStart) * 0.15)
@@ -365,7 +373,7 @@ export function buildHollowTubeZ(
       ? [
           [ir, zStart],
           [outerRadius, zStart],
-          [outerRadius, zEnd - cb],
+          [outerRadius, zEnd - dir * cb],
           [outerRadius - cb, zEnd],
           [ir, zEnd],
           [ir, zStart],
@@ -428,12 +436,27 @@ export function buildTurnedKnobAt(
 
 export function buildHelicalSpringZ(
   coilRadius: number,
-  _wireRadius: number,
+  wireRadius: number,
   lengthZ: number,
   turns = 12,
 ): THREE.BufferGeometry {
-  const raw = makeTaperedStrut([0, 0, 0], [0, 0, lengthZ], coilRadius, coilRadius, 8, {
-    snapToLattice: false,
+  const safeTurns = Math.max(2, Math.min(18, Math.round(turns)));
+  const safeCoilR = Math.max(0.001, coilRadius);
+  const safeWireR = Math.max(0.0002, Math.min(wireRadius, safeCoilR * 0.48, Math.abs(lengthZ) / (safeTurns * 2.2)));
+  const meanR = Math.max(safeWireR * 1.1, safeCoilR - safeWireR);
+  const samplesPerTurn = 4;
+  const totalSteps = safeTurns * samplesPerTurn;
+  const path: [number, number, number][] = [];
+  for (let i = 0; i <= totalSteps; i++) {
+    const u = i / totalSteps;
+    const angle = u * safeTurns * Math.PI * 2;
+    path.push([Math.cos(angle) * meanR, Math.sin(angle) * meanR, u * lengthZ]);
+  }
+  const raw = makeSweptTube(path, safeWireR, {
+    tubularSegments: totalSteps,
+    radialSegments: 5,
+    closed: false,
+    cad: { snapToLattice: false },
   });
-  return projectPrimitive(raw, 0, Math.max(8, (turns / Math.max(0.02, lengthZ)) * 0.35));
+  return projectPrimitive(raw, 0, Math.max(8, (safeTurns / Math.max(0.02, Math.abs(lengthZ))) * 0.35));
 }

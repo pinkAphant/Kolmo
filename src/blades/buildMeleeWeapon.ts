@@ -48,12 +48,27 @@ interface WeaponMaterials {
 }
 
 function createMaterials(p: KolmoParams): WeaponMaterials {
+  let steel: THREE.MeshPhysicalMaterial | null = null;
+  let darkSteel: THREE.MeshPhysicalMaterial | null = null;
+  let grip: THREE.MeshPhysicalMaterial | null = null;
+  let wrap: THREE.MeshPhysicalMaterial | null = null;
+  let accent: THREE.MeshPhysicalMaterial | null = null;
   return {
-    steel: createMetalMaterial(p.kind === 'crowbar' ? '#a54f3f' : '#b8c2cc'),
-    darkSteel: createMetalMaterial('#3f4b59'),
-    grip: createGripMaterial(p.kind === 'bright_saber' ? '#252c35' : '#503527'),
-    wrap: createGripMaterial(p.kind === 'bright_saber' ? '#111820' : '#2f2019'),
-    accent: createAccentMaterial(p.kind === 'chainsaw' ? '#d59a27' : '#8291a2'),
+    get steel() {
+      return (steel ??= createMetalMaterial(p.kind === 'crowbar' ? '#a54f3f' : '#b8c2cc'));
+    },
+    get darkSteel() {
+      return (darkSteel ??= createMetalMaterial('#3f4b59'));
+    },
+    get grip() {
+      return (grip ??= createGripMaterial(p.kind === 'bright_saber' ? '#252c35' : '#503527'));
+    },
+    get wrap() {
+      return (wrap ??= createGripMaterial(p.kind === 'bright_saber' ? '#111820' : '#2f2019'));
+    },
+    get accent() {
+      return (accent ??= createAccentMaterial(p.kind === 'chainsaw' ? '#d59a27' : '#8291a2'));
+    },
   };
 }
 
@@ -350,6 +365,32 @@ function addMace(root: THREE.Group, p: KolmoParams, materials: WeaponMaterials, 
   root.add(spikes);
 }
 
+/** Pole-safe watertight capsule lathe along ±Y with zero degenerate pole triangles or zero normals. */
+function makePoleSafeCapsule(
+  radius: number,
+  totalLength: number,
+  sides = 12,
+  capSegments = 3,
+): THREE.BufferGeometry {
+  const safeR = Math.max(0.002, radius);
+  const cylLen = Math.max(0.01, totalLength - safeR * 2);
+  const halfCyl = cylLen * 0.5;
+  const profile: [number, number][] = [];
+  for (let i = 0; i <= capSegments; i++) {
+    const theta = -Math.PI * 0.5 + (i / capSegments) * (Math.PI * 0.5);
+    const pr = i === 0 ? 0 : Math.cos(theta) * safeR;
+    const py = -halfCyl + Math.sin(theta) * safeR;
+    profile.push([pr, py]);
+  }
+  for (let i = 0; i <= capSegments; i++) {
+    const theta = (i / capSegments) * (Math.PI * 0.5);
+    const pr = i === capSegments ? 0 : Math.cos(theta) * safeR;
+    const py = halfCyl + Math.sin(theta) * safeR;
+    profile.push([pr, py]);
+  }
+  return makeLathe(profile, sides, { flatShading: true, uvTileM: 0.25, snapToLattice: false });
+}
+
 function addBrightSaber(root: THREE.Group, p: KolmoParams, materials: WeaponMaterials, baseY: number): void {
   const r = p.gripRadius;
   const emitter = namedMesh(
@@ -390,10 +431,7 @@ function addBrightSaber(root: THREE.Group, p: KolmoParams, materials: WeaponMate
   });
   const core = namedMesh(
     'Saber_Core',
-    finalizeGeometry(new THREE.CapsuleGeometry(radius * 0.55, length - radius * 1.1, 2, 12), {
-      flatShading: true,
-      uvTileM: 0.25,
-    }),
+    makePoleSafeCapsule(radius * 0.55, length, 12, 3),
     coreMaterial,
   );
   core.position.y = baseY + 0.05 + length * 0.5;
@@ -415,19 +453,13 @@ function addBrightSaber(root: THREE.Group, p: KolmoParams, materials: WeaponMate
   });
   const glow = namedMesh(
     'Saber_Glow',
-    finalizeGeometry(new THREE.CapsuleGeometry(radius, length - radius * 2, 2, 12), {
-      flatShading: true,
-      uvTileM: 0.25,
-    }),
+    makePoleSafeCapsule(radius, length, 12, 3),
     glowMaterial,
   );
   glow.position.copy(core.position);
   energy.add(glow);
 
-  const light = new THREE.PointLight(color, 3.2, 2.2, 2);
-  light.name = 'Saber_Light';
-  light.position.y = baseY + length * 0.55;
-  energy.add(light);
+  // Runtime emissive lighting stays outside the exported weapon hierarchy
   root.add(energy);
 }
 

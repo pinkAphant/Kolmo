@@ -17,12 +17,46 @@ const _rootWorldQ = new THREE.Quaternion();
 const _midWorldQ = new THREE.Quaternion();
 const _deltaQ = new THREE.Quaternion();
 const _targetQ = new THREE.Quaternion();
-const _localDir = new THREE.Vector3();
 const _twistAxis = new THREE.Vector3();
 const _qTwist = new THREE.Quaternion();
 const _qSwing = new THREE.Quaternion();
 const _qSourceDelta = new THREE.Quaternion();
 const _qSourceRestInv = new THREE.Quaternion();
+
+const _restRollQuat = new WeakMap<THREE.Bone, THREE.Quaternion>();
+const _restSourceRollQuat = new WeakMap<THREE.Bone, THREE.Quaternion>();
+
+function inferForearmRollAxis(targetBone: THREE.Bone, sourceBone: THREE.Bone): "X" | "Y" | "Z" {
+    const pickAxis = (v: THREE.Vector3): "X" | "Y" | "Z" | null => {
+        if (v.lengthSq() <= 1e-8) return null;
+        const ax = Math.abs(v.x);
+        const ay = Math.abs(v.y);
+        const az = Math.abs(v.z);
+        if (ax >= ay && ax >= az) return "X";
+        if (ay >= ax && ay >= az) return "Y";
+        return "Z";
+    };
+
+    const avgChildOffset = (bone: THREE.Bone): THREE.Vector3 => {
+        const sum = new THREE.Vector3();
+        let count = 0;
+        for (const c of bone.children) {
+            if ((c as THREE.Bone).isBone) {
+                sum.add(c.position);
+                count++;
+            }
+        }
+        return count > 0 ? sum.divideScalar(count) : sum;
+    };
+
+    return (
+        pickAxis(avgChildOffset(targetBone)) ??
+        pickAxis(targetBone.position) ??
+        pickAxis(sourceBone.position) ??
+        pickAxis(avgChildOffset(sourceBone)) ??
+        "Y"
+    );
+}
 
 /**
  * Exact analytical law-of-cosines 2-bone IK solver (`root -> mid -> end`) with pole-vector
@@ -107,7 +141,7 @@ export function solveTwoBoneIk(
     _desiredEndDir.divideScalar(d2);
 
     if (_curDir.dot(_desiredEndDir) < -0.999) {
-        _bendAxis.crossVectors(_desiredMidDir, _vPole).normalize();
+        _bendAxis.crossVectors(dirTarget, _vPole).normalize();
         _deltaQ.setFromAxisAngle(_bendAxis, Math.PI);
     } else {
         _deltaQ.setFromUnitVectors(_curDir, _desiredEndDir);
@@ -135,23 +169,24 @@ export function solveTwoBoneIk(
 export function applyForearmRollConstraint(
     targetBone: THREE.Bone,
     sourceBone: THREE.Bone,
-    rollAxis: "X" | "Y" | "Z" = "Y",
+    rollAxis?: "X" | "Y" | "Z",
     weight = 0.5,
 ): number {
     const w = THREE.MathUtils.clamp(weight, 0, 1);
-    if (rollAxis === "X") _twistAxis.set(1, 0, 0);
-    else if (rollAxis === "Y") _twistAxis.set(0, 1, 0);
+    const resolvedAxis = rollAxis ?? inferForearmRollAxis(targetBone, sourceBone);
+    if (resolvedAxis === "X") _twistAxis.set(1, 0, 0);
+    else if (resolvedAxis === "Y") _twistAxis.set(0, 1, 0);
     else _twistAxis.set(0, 0, 1);
 
-    let restQuat = targetBone.userData.__restRollQuat as THREE.Quaternion | undefined;
+    let restQuat = _restRollQuat.get(targetBone);
     if (!restQuat) {
         restQuat = targetBone.quaternion.clone();
-        targetBone.userData.__restRollQuat = restQuat;
+        _restRollQuat.set(targetBone, restQuat);
     }
-    let restSourceQuat = sourceBone.userData.__restSourceRollQuat as THREE.Quaternion | undefined;
+    let restSourceQuat = _restSourceRollQuat.get(sourceBone);
     if (!restSourceQuat) {
         restSourceQuat = sourceBone.quaternion.clone();
-        sourceBone.userData.__restSourceRollQuat = restSourceQuat;
+        _restSourceRollQuat.set(sourceBone, restSourceQuat);
     }
 
     _qSourceDelta.copy(_qSourceRestInv.copy(restSourceQuat).invert()).multiply(sourceBone.quaternion);
@@ -171,6 +206,5 @@ export function applyForearmRollConstraint(
 
     _qSwing.setFromAxisAngle(_twistAxis, distributed);
     targetBone.quaternion.copy(restQuat).multiply(_qSwing).normalize();
-    _localDir.set(0, 0, 0);
     return distributed;
 }

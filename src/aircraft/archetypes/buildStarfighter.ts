@@ -351,28 +351,30 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
   }
 
   // 5. Tricycle Oleo Landing Skids/Wheels
-  const gearY = qMm(loadout.wheelPuck.radius * 0.85);
-  chassisGroup.add(
-    buildOleoGearStrut({
-      name: 'sf_gear_nose',
-      topWorld: [0, qMm(baseY + 0.16), qMm(1.95 * fS)],
-      axleWorld: [0, gearY, qMm(2.0 * fS)],
-      mats,
-    })
-  );
-  for (const s of [1, -1] as const) {
+  if (loadout.landingGear) {
+    const gearY = Math.max(0.05, qMm(loadout.wheelPuck.radius * 0.85));
     chassisGroup.add(
       buildOleoGearStrut({
-        name: `sf_gear_${s > 0 ? 'l' : 'r'}`,
-        topWorld: [qMm(s * 0.72), qMm(baseY + 0.12), qMm(-1.35 * fS)],
-        axleWorld: [qMm(s * 1.12 * wS), gearY, qMm(-1.35 * fS)],
+        name: 'sf_gear_nose',
+        topWorld: [0, qMm(baseY + 0.16), qMm(1.95 * fS)],
+        axleWorld: [0, gearY, qMm(2.0 * fS)],
         mats,
       })
     );
+    for (const s of [1, -1] as const) {
+      chassisGroup.add(
+        buildOleoGearStrut({
+          name: `sf_gear_${s > 0 ? 'l' : 'r'}`,
+          topWorld: [qMm(s * 0.72), qMm(baseY + 0.12), qMm(-1.35 * fS)],
+          axleWorld: [qMm(s * 1.12 * wS), gearY, qMm(-1.35 * fS)],
+          mats,
+        })
+      );
+    }
+    addGearWheel('wheel_nose', 0, gearY, 2.0 * fS, true, false, 0.85);
+    addGearWheel('wheel_ml', 1.14 * wS, gearY, -1.35 * fS, false, true, 0.85);
+    addGearWheel('wheel_mr', -1.14 * wS, gearY, -1.35 * fS, false, true, 0.85);
   }
-  addGearWheel('wheel_nose', 0, gearY, 2.0 * fS, true, false, 0.85);
-  addGearWheel('wheel_ml', 1.14 * wS, gearY, -1.35 * fS, false, true, 0.85);
-  addGearWheel('wheel_mr', -1.14 * wS, gearY, -1.35 * fS, false, true, 0.85);
 
   // 6. Single-Seat Spacecraft Cockpit
   buildDetailedCockpit({
@@ -489,9 +491,10 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
   const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.28), qMm(0.18 * fS)];
   chassisColliders.push(
     { name: 'StarfighterCore_Col', size: chassisBoxSize, center: chassisBoxCenter },
+    { name: 'StarfighterSpine_Col', size: [0.86, 0.66, qMm(2.42 * fS)], center: [0, qMm(baseY + 0.85), qMm(-1.69 * fS)] },
     { name: 'CruciformWingSpan_Col', size: [qMm(foilSpan * 2.05), 0.18, qMm(1.25 * fS)], center: [0, qMm(baseY + 0.86), qMm(-1.58 * fS)] }
   );
-  const aeroCenter: [number, number, number] = [0, qMm(baseY + 0.44), qMm(-0.4 * fS)];
+  const aeroCenter: [number, number, number] = [0, qMm(baseY + 0.44), qMm(-0.68 * fS)];
 
   return {
     chassisBoxSize,
@@ -499,8 +502,7 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
     aeroCenter,
     flightTune: {
       ...spec.flightTune,
-      wingArea: qMm((spec.flightTune?.wingArea ?? 14) * wS),
-      aeroCenterOffset: aeroCenter,
+      wingArea: qMm((spec.flightTune?.wingArea ?? 14) * wS * fS),
     },
   };
 }

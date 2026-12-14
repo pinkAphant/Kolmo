@@ -3,10 +3,10 @@ import type { GripStyleId } from "../physicsSchema.ts";
 import type { ArmoryMaterials } from "../materials.ts";
 import {
   buildMachinedBlock,
+  buildStrutBetween,
   extrudeFrontProfile,
   extrudeSideProfile,
   mergeClean,
-  projectPrimitive,
   type UvTrimBand,
 } from "../../cad/index.ts";
 
@@ -283,19 +283,18 @@ function buildFlangedSideScrewGeo(
   z: number,
 ): THREE.BufferGeometry[] {
   const shankEnd = outerCheekX + 0.00035;
-  const shankLen = shankEnd - innerX;
-  const shankCenterX = signX * (innerX + shankLen * 0.5);
-
   const headLen = 0.00125;
-  const headCenterX = signX * (shankEnd + headLen * 0.5);
 
   return [
-    new THREE.CylinderGeometry(0.00165, 0.00165, shankLen, 6)
-      .rotateZ(Math.PI / 2)
-      .translate(shankCenterX, y, z),
-    new THREE.CylinderGeometry(0.00245, 0.00245, headLen, 6)
-      .rotateZ(Math.PI / 2)
-      .translate(headCenterX, y, z),
+    buildStrutBetween([signX * innerX, y, z], [signX * shankEnd, y, z], 0.00165, 0.00165, 6, 0),
+    buildStrutBetween(
+      [signX * shankEnd, y, z],
+      [signX * (shankEnd + headLen), y, z],
+      0.00245,
+      0.00245,
+      6,
+      0,
+    ),
   ];
 }
 
@@ -380,12 +379,8 @@ export function buildFireControlAndGrip(
   const fcuPinsMesh = new THREE.Mesh(
     mergeClean(
       [
-        new THREE.CylinderGeometry(0.0018, 0.0018, pinSpanX, 6)
-          .rotateZ(Math.PI / 2)
-          .translate(0, -0.008, -0.068),
-        new THREE.CylinderGeometry(0.0018, 0.0018, pinSpanX, 6)
-          .rotateZ(Math.PI / 2)
-          .translate(0, -0.008, 0.025),
+        buildStrutBetween([-pinSpanX * 0.5, -0.008, -0.068], [pinSpanX * 0.5, -0.008, -0.068], 0.0018, 0.0018, 6, 0),
+        buildStrutBetween([-pinSpanX * 0.5, -0.008, 0.025], [pinSpanX * 0.5, -0.008, 0.025], 0.0018, 0.0018, 6, 0),
         buildMachinedBlock(magBtnWidth, 0.0056, 0.0092, 0.0004, 0).translate(-magBtnCenterX, -0.0195, -0.029),
         buildMachinedBlock(magBtnWidth, 0.0056, 0.0092, 0.0004, 0).translate(magBtnCenterX, -0.0195, -0.029),
       ],
@@ -514,7 +509,7 @@ export function buildFireControlAndGrip(
     [],
     3,
   );
-  const pivotPinGeo = new THREE.CylinderGeometry(0.0015, 0.0015, 0.018, 8).rotateZ(Math.PI / 2);
+  const pivotPinGeo = buildStrutBetween([-0.009, 0, 0], [0.009, 0, 0], 0.0015, 0.0015, 8, 3);
   const trigMesh = new THREE.Mesh(mergeClean([trigShoeGeo, pivotPinGeo], 3), mats.slideSteel);
   trigMesh.name = "Trigger_ConcaveShoeAndPin";
   trigMesh.castShadow = true;
@@ -567,7 +562,7 @@ export function buildFireControlAndGrip(
           [],
           3,
         ),
-        new THREE.CylinderGeometry(0.0014, 0.0014, 0.0156, 6).rotateZ(Math.PI / 2),
+        buildStrutBetween([-0.0078, 0, 0], [0.0078, 0, 0], 0.0014, 0.0014, 6, 3),
       ],
       3,
     ),

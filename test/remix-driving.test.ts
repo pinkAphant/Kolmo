@@ -3,7 +3,6 @@ import { test } from "node:test";
 import React, { createRef } from "react";
 import { act, create } from "@react-three/test-renderer";
 import { CuboidCollider, RigidBody } from "@react-three/rapier";
-import RAPIER from "@dimforge/rapier3d-compat";
 import { disposeKhrBundle } from "@khr3/core";
 import { PhysicsWorld } from "@khr3/core/react";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
@@ -39,7 +38,6 @@ test("a remixed hunter-green extended-cab truck drives forward on the production
 
     let renderer: Awaited<ReturnType<typeof create>> | undefined;
     try {
-        await RAPIER.init();
         await act(async () => {
             renderer = await create(tree);
         });

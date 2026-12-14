@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { extrudeProfileGeometry as extrudeProfile, finalizeCadGeometry, makeChamferBox, type Vec2, type Vec3 } from "../../cad/index.ts";
+import { extrudeProfileGeometry as extrudeProfile, makeChamferBox, type Vec2, type Vec3 } from "../../cad/index.ts";
 import type { VesselAssembly } from "./assembly.ts";
 import type { WalkSurface } from "./types.ts";
 
@@ -107,7 +107,7 @@ export function addStairFlight(
   for (const side of [-1, 1] as const) {
     const sx = start[0] + side * (width * 0.46);
     assembly.strut(
-      `${id}-stringer-${side < 0 ? "port" : "stbd"}`,
+      `${id}-stringer-${side > 0 ? "port" : "stbd"}`,
       [sx, start[1] + 0.03, start[2] + tread * 0.25],
       [sx, start[1] + rise - 0.03, start[2] + run - tread * 0.15],
       0.026,
@@ -182,7 +182,7 @@ export function addOpenDoor(
     translate: [side * (width / 2), height / 2, 0],
     rotate: [0, side * Math.PI * 0.52, 0],
   });
-  assembly.add(id, finalizeCadGeometry(leaf), material, "interior", 12, {
+  assembly.add(id, leaf, material, "interior", 12, {
     collider: true,
     position: hinge,
     explodeOffset: [side * 0.35, 0.15, -0.45],

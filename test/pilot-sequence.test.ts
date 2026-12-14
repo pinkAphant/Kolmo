@@ -5,7 +5,7 @@ import * as THREE from "three";
 import { act, create } from "@react-three/test-renderer";
 import { useFrame, useThree } from "@react-three/fiber";
 import { CuboidCollider, RigidBody, useRapier } from "@react-three/rapier";
-import RAPIER from "@dimforge/rapier3d-compat";
+import type RAPIER from "@dimforge/rapier3d-compat";
 import { disposeKhrBundle } from "@khr3/core";
 import { PhysicsWorld } from "@khr3/core/react";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
@@ -173,6 +173,9 @@ test("walk -> click-to-look -> board -> drive -> exit integration on garage CAD 
         flip: false,
         toggleView: false,
         toggleLights: false,
+        yawLeft: false,
+        yawRight: false,
+        descend: false,
     };
 
     const actorRef = createRef<EcctrlHandle>();
@@ -184,7 +187,6 @@ test("walk -> click-to-look -> board -> drive -> exit integration on garage CAD 
         const camRef = useRef<EcctrlCameraControlsHandle | null>(null);
         const rapierWorldRef = useRef<RAPIER.World | null>(null);
         const waterRef = useRef(null);
-        const overlayHostRef = useRef<HTMLDivElement | null>(null);
         const footEyeOffsetYRef = useRef(1.12);
         const afterCameraRef = useRef(new Set<(camera: THREE.Camera) => void>());
         const cameraColliderMeshes = useMemo<THREE.Object3D[]>(() => [], []);
@@ -197,8 +199,6 @@ test("walk -> click-to-look -> board -> drive -> exit integration on garage CAD 
                 waterRef,
                 cameraColliderMeshes,
                 registerCameraCollider: () => undefined,
-                overlayHostRef,
-                actorOverrideBundle: null,
                 setActorOverrideBundle: () => undefined,
                 setToolgunStudioProps: () => undefined,
                 getViewModelSocket: () => null,
@@ -206,47 +206,50 @@ test("walk -> click-to-look -> board -> drive -> exit integration on garage CAD 
                 footEyeOffsetYRef,
                 postStepCameraRig: true,
                 afterCameraRef,
-            }),
+            } as unknown as PlayContextValue),
             [cameraColliderMeshes],
         );
 
-        return React.createElement(
-            WorldProvider,
-            { world },
-            React.createElement(
-                PlayContext.Provider,
-                { value: play },
-                React.createElement(
-                    PhysicsWorld,
-                    { gravity: [0, -9.81, 0] },
-                    React.createElement(RapierBridge, { outRef: rapierWorldRef }),
-                    React.createElement(
-                        RigidBody,
-                        { type: "fixed", colliders: false, position: [0, -0.5, 0] },
-                        React.createElement(CuboidCollider, { args: [120, 0.5, 120], friction: 0.9 }),
-                    ),
-                    React.createElement(Vehicle, {
-                        id: "baja",
-                        label: "Baja Trophy 4x4",
-                        bundle,
-                        position: [0, -lowestTireY + 0.03, 5.0],
-                        vehicleRef,
+        return React.createElement(WorldProvider, {
+            world,
+            children: React.createElement(PlayContext.Provider, {
+                value: play,
+                children: [
+                    React.createElement(PhysicsWorld, {
+                        key: "physics",
+                        gravity: [0, -9.81, 0],
+                        children: [
+                            React.createElement(RapierBridge, { key: "bridge", outRef: rapierWorldRef }),
+                            React.createElement(
+                                RigidBody,
+                                { key: "ground", type: "fixed", colliders: false, position: [0, -0.5, 0] },
+                                React.createElement(CuboidCollider, { args: [120, 0.5, 120], friction: 0.9 }),
+                            ),
+                            React.createElement(Vehicle, {
+                                key: "vehicle",
+                                id: "baja",
+                                label: "Baja Trophy 4x4",
+                                bundle,
+                                position: [0, -lowestTireY + 0.03, 5.0],
+                                vehicleRef,
+                            }),
+                            React.createElement(Actor, {
+                                key: "actor",
+                                ref: actorRef,
+                                view: "fps",
+                                position: [-1.8, ACTOR_GROUND_CLEARANCE, 1.8],
+                            }),
+                        ],
                     }),
-                    React.createElement(Actor, {
-                        ref: actorRef,
-                        view: "fps",
-                        position: [-1.8, ACTOR_GROUND_CLEARANCE, 1.8],
-                    }),
-                ),
-                React.createElement(PostStepCameraHarness, { world, play, camStubRef }),
-            ),
-        );
+                    React.createElement(PostStepCameraHarness, { key: "cam", world, play, camStubRef }),
+                ],
+            }),
+        });
     }
 
     let renderer: Awaited<ReturnType<typeof create>> | undefined;
     const harnessTree = React.createElement(Harness);
     try {
-        await RAPIER.init();
         await act(async () => {
             renderer = await create(harnessTree);
         });
@@ -354,8 +357,9 @@ test("walk -> click-to-look -> board -> drive -> exit integration on garage CAD 
 
         assert.equal(world.get(WorldSessionTrait)?.mode, "foot", "Session mode must return to 'foot' on exit");
         assert.equal(actor.body.isEnabled(), true, "Actor capsule collider must re-enable on exit");
-        const actorEnt = world.queryFirst(TransformTrait);
-        assert.ok(actorEnt && !actorEnt.targetFor(PilotLink), "PilotLink must clear on exit");
+        const actorEnt = world.queryFirst(ActorTrait);
+        assert.strictEqual(actorEnt, seatedActor, "expected ActorTrait entity on exit");
+        assert.equal(actorEnt?.targetFor(PilotLink), undefined, "PilotLink must clear on exit");
         const exitPos = actor.body.translation();
         assert.ok(
             Math.hypot(exitPos.x - vehAfterDrive.x, exitPos.z - vehAfterDrive.z) > 0.8,

@@ -75,48 +75,6 @@ export interface TruckSlicePlanes {
   xSeam: number;
 }
 
-export const DEFAULT_TRUCK_SPEC: TruckSpec = {
-  id: 'pickup-2door',
-  label: 'Pickup Truck (2-Door)',
-  shortLabel: 'Pickup 2D',
-
-  lengthM: 4.55,
-  widthM: 1.78,
-  chassisBottomY: 0.32,
-  beltlineY: 0.92,
-  roofY: 1.52,
-
-  hoodLenM: 1.32,
-  cabLenM: 1.52,
-  bedLenM: 1.71,
-
-  doorLenFractionOfCab: 0.72,
-  tailCornerLenM: 0.22,
-  hoodSeamInsetM: 0.14,
-
-  // Tub floor surface rides 2 mm above the 6 cm chassis plate (= the bed-floor collider top),
-  // so the visible floor and the physics floor agree and the tub shell hides inside the plate.
-  bedFloorAboveChassisM: 0.062,
-  bedWallThicknessM: 0.06,
-  tailgateRakeDeg: 4,
-
-  hoodSlopeDeg: 9.5,
-  windshieldDeg: 52,
-  backlightDeg: 76,
-  tumblehomeDeg: 14.5,
-  approachDeg: 36,
-  departureDeg: 32,
-  noseTaperRatio: 0.05,
-  tailTaperRatio: 0.03,
-  rockerTuckM: 0.035,
-
-  frontAxleZ: 1.46,
-  rearAxleZ: -1.36,
-  panelThicknessM: 0.02,
-  baseMassKg: 1460,
-  engineHp: 292,
-};
-
 export interface SlicePlaneShapeContext {
   roofCrownM?: number;
   shoulderRadiusM?: number;

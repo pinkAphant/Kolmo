@@ -222,9 +222,23 @@ export function defaultHandGripsForPreset(
 ): { primaryHand: HandGrip; offHand: HandGrip } {
   const p = 'params' in presetOrParams ? presetOrParams.params : presetOrParams;
   const primaryHand = defaultPrimaryHand(p.gripRadius);
-  const offHand =
-    p.kind === 'chainsaw'
-      ? { ...defaultOffHand(p.gripRadius, 0.14), palm: [0, 0.14, 0.075] as [number, number, number] }
-      : defaultOffHand(p.gripRadius, -Math.min(0.11, p.gripLength * 0.42));
+  if (p.kind === 'chainsaw') {
+    // Seat off-hand palm and curled fingers directly on the Chainsaw_Front_Handle bail tube (radius 0.012 m)
+    const bailY = Number((p.gripLength * 0.5 + 0.168).toFixed(4));
+    const bailZ = 0.145;
+    const tubeR = 0.012;
+    const offHand: HandGrip = {
+      palm: [0, bailY, bailZ],
+      fingers: {
+        thumb: [-0.024, Number((bailY + tubeR).toFixed(4)), Number((bailZ - tubeR).toFixed(4))],
+        index: [-0.026, Number((bailY - tubeR).toFixed(4)), Number((bailZ + tubeR).toFixed(4))],
+        middle: [-0.008, Number((bailY - tubeR).toFixed(4)), Number((bailZ + tubeR).toFixed(4))],
+        ring: [0.01, Number((bailY - tubeR).toFixed(4)), Number((bailZ + tubeR).toFixed(4))],
+        pinky: [0.028, Number((bailY - tubeR).toFixed(4)), Number((bailZ + tubeR).toFixed(4))],
+      },
+    };
+    return { primaryHand, offHand };
+  }
+  const offHand = defaultOffHand(p.gripRadius, -Math.min(0.11, p.gripLength * 0.42));
   return { primaryHand, offHand };
 }

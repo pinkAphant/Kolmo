@@ -20,8 +20,8 @@ test("vehicleBlueprint.ts 32-bit packKolmogorovGene/unpackKolmogorovGene bijecti
     assert.equal(GENE_PAINT_PALETTE.length, 16);
     for (const gene of [0x00000000, 0xbfa4d5ac, 0x80000001, 0xffffffff]) {
         const loadout = unpackKolmogorovGene(gene);
-        assert.ok(loadout.shape!.lengthM >= 3.6);
-        assert.ok(loadout.shape!.widthM >= 1.5);
+        assert.ok((loadout.shape?.lengthM ?? 0) >= 3.6);
+        assert.ok((loadout.shape?.widthM ?? 0) >= 1.5);
         assert.equal(packKolmogorovGene(loadout), gene >>> 0);
     }
 });
@@ -55,6 +55,6 @@ test("@pinkaphant/kolmo/tsl builds valid Bayer 4x4 permutation, clip-space snap 
     });
     assert.equal(mat.flatShading, true);
     assert.ok(mat.vertexNode, "snapGrid must attach clip-space vertexNode");
-    assert.ok(mat.colorNode, "bitsPerChannel must attach quantized Bayer colorNode");
+    assert.ok(mat.outputNode, "bitsPerChannel must attach post-lighting quantized Bayer outputNode");
     mat.dispose();
 });

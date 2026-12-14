@@ -41,6 +41,10 @@ const NOOP_RAYCAST = (): null => null;
 const _stairEuler = new THREE.Euler();
 const _furnDummy = new THREE.Object3D();
 
+const FOUNDATION_TRI_PRISM_ARGS: [Float32Array] = [createC12TrianglePrismPoints(-FOUNDATION_PLINTH_DEPTH_M, 0.0)];
+const FLOOR_TRI_PRISM_ARGS: [Float32Array] = [createC12TrianglePrismPoints(-0.14, 0.0)];
+const ROOF_TRI_PRISM_ARGS: [Float32Array] = [createC12TrianglePrismPoints(0, 0.28)];
+
 const WINDOW_WALL_OPENING: WallOpeningSpec = {
     widthM: C12_WINDOW_WIDTH,
     heightM: C12_WINDOW_HEIGHT,
@@ -77,6 +81,49 @@ function createSettlementGeometryLibrary(themeId: C12SkinThemeId = "rambler"): R
     return lib;
 }
 
+interface SharedSettlementThemeAssets {
+    readonly themeId: C12SkinThemeId;
+    readonly geos: Record<KolmoC12PieceKind, THREE.BufferGeometry>;
+    readonly mats: Record<KolmoC12PieceKind, THREE.MeshStandardMaterial>;
+    readonly glassGeo: THREE.BufferGeometry;
+    refCount: number;
+}
+
+const settlementThemeCache = new Map<C12SkinThemeId, SharedSettlementThemeAssets>();
+
+function acquireSettlementThemeAssets(themeId: C12SkinThemeId): SharedSettlementThemeAssets {
+    let entry = settlementThemeCache.get(themeId);
+    if (!entry) {
+        entry = {
+            themeId,
+            geos: createSettlementGeometryLibrary(themeId),
+            mats: createC12MaterialLibrary(themeId),
+            glassGeo: createC12WindowGlassGeometry(),
+            refCount: 0,
+        };
+        settlementThemeCache.set(themeId, entry);
+    }
+    entry.refCount += 1;
+    return entry;
+}
+
+function releaseSettlementThemeAssets(entry: SharedSettlementThemeAssets): void {
+    entry.refCount -= 1;
+    if (entry.refCount > 0) return;
+    if (settlementThemeCache.get(entry.themeId) === entry) {
+        settlementThemeCache.delete(entry.themeId);
+    }
+    for (const g of Object.values(entry.geos)) g.dispose();
+    for (const m of Object.values(entry.mats)) m.dispose();
+    entry.glassGeo.dispose();
+}
+
+function useSharedSettlementThemeAssets(themeId: C12SkinThemeId): SharedSettlementThemeAssets {
+    const assets = useMemo(() => acquireSettlementThemeAssets(themeId), [themeId]);
+    useStrictModeDispose(assets, releaseSettlementThemeAssets);
+    return assets;
+}
+
 export function C12HingedDoorLeaf({
     pos,
     rotY,
@@ -94,6 +141,13 @@ export function C12HingedDoorLeaf({
     const leafW = C12_DOOR_OPENING_WIDTH - 0.03;
     const leafH = C12_DOOR_OPENING_HEIGHT - 0.03;
     const hingeX = -leafW * 0.5;
+    const px = pos[0];
+    const py = pos[1];
+    const pz = pos[2];
+    const doorPos = useMemo<[number, number, number]>(() => [px, py, pz], [px, py, pz]);
+    const doorRot = useMemo<[number, number, number]>(() => [0, rotY, 0], [rotY]);
+    const colliderArgs = useMemo<[number, number, number]>(() => [leafW * 0.5, leafH * 0.5, 0.024], [leafW, leafH]);
+    const colliderPos = useMemo<[number, number, number]>(() => [0, 0.015 + leafH * 0.5, 0], [leafH]);
     const fallbackMat = useMemo(
         () => (material ? null : createRgb555CadMaterial({ roughness: 0.54, metalness: 0.12, inkStrength: 0.28 })),
         [material],
@@ -128,20 +182,26 @@ export function C12HingedDoorLeaf({
 
     return (
         <group>
-            <RigidBody ref={frameRef} type="fixed" colliders={false} position={pos} rotation={[0, rotY, 0]} />
+            <RigidBody ref={frameRef} type="fixed" colliders={false} position={doorPos} rotation={doorRot} />
             <RigidBody
                 ref={leafRef}
                 type="dynamic"
                 colliders={false}
-                position={pos}
-                rotation={[0, rotY, 0]}
+                position={doorPos}
+                rotation={doorRot}
                 linearDamping={0.8}
                 angularDamping={3.2}
                 additionalSolverIterations={4}
                 canSleep
             >
-                <CuboidCollider args={[leafW * 0.5, leafH * 0.5, 0.024]} position={[0, 0.015 + leafH * 0.5, 0]} mass={12} />
-                <mesh geometry={geometry} material={material ?? fallbackMat ?? undefined} castShadow receiveShadow />
+                <CuboidCollider args={colliderArgs} position={colliderPos} mass={12} />
+                <mesh
+                    geometry={geometry}
+                    material={material ?? fallbackMat ?? undefined}
+                    dispose={null}
+                    castShadow
+                    receiveShadow
+                />
             </RigidBody>
         </group>
     );
@@ -150,16 +210,16 @@ export function C12HingedDoorLeaf({
 function renderC12PieceCollider(kind: KolmoC12PieceKind, pos: [number, number, number], rotY: number, key: React.Key): React.ReactNode {
     if (kind === "Street" || kind === "DoorLeaf") return null;
     if (kind === "FoundationTriangle" || kind === "FloorTriangle" || kind === "RoofTriangle") {
-        const range =
+        const prismArgs =
             kind === "FoundationTriangle"
-                ? [-FOUNDATION_PLINTH_DEPTH_M, 0.0]
+                ? FOUNDATION_TRI_PRISM_ARGS
                 : kind === "FloorTriangle"
-                  ? [-0.14, 0.0]
-                  : [0, 0.28];
+                  ? FLOOR_TRI_PRISM_ARGS
+                  : ROOF_TRI_PRISM_ARGS;
         return (
             <ConvexHullCollider
                 key={key}
-                args={[createC12TrianglePrismPoints(range[0]!, range[1]!)]}
+                args={prismArgs}
                 position={pos}
                 rotation={[0, rotY, 0]}
             />
@@ -267,28 +327,31 @@ export function C12SinglePiece({
     readonly yawStep: number;
     readonly skinTheme?: C12SkinThemeId;
 }): React.JSX.Element {
-    const geos = useMemo(() => createSettlementGeometryLibrary(skinTheme), [skinTheme]);
-    const mats = useMemo(() => createC12MaterialLibrary(skinTheme), [skinTheme]);
-    const glassGeo = useMemo(() => (kind === "Wall" ? createC12WindowGlassGeometry() : null), [kind]);
-
-    useStrictModeDispose(geos, (lib) => {
-        for (const g of Object.values(lib)) g.dispose();
-    });
-    useStrictModeDispose(mats, (lib) => {
-        for (const m of Object.values(lib)) m.dispose();
-    });
-    useStrictModeDispose(glassGeo, (g) => g.dispose());
-
+    const { geos, mats, glassGeo } = useSharedSettlementThemeAssets(skinTheme);
+    const px = position[0];
+    const py = position[1];
+    const pz = position[2];
+    const piecePos = useMemo<[number, number, number]>(() => [px, py, pz], [px, py, pz]);
     const rotY = (yawStep * Math.PI) / 6;
+    const pieceRot = useMemo<[number, number, number]>(() => [0, rotY, 0], [rotY]);
+
     if (kind === "DoorLeaf") {
-        return <C12HingedDoorLeaf pos={position} rotY={rotY} geometry={geos.DoorLeaf} material={mats.DoorLeaf} />;
+        return <C12HingedDoorLeaf pos={piecePos} rotY={rotY} geometry={geos.DoorLeaf} material={mats.DoorLeaf} />;
     }
 
     return (
         <group>
-            <mesh geometry={geos[kind]} material={mats[kind]} position={position} rotation={[0, rotY, 0]} castShadow receiveShadow />
-            {glassGeo ? (
-                <mesh geometry={glassGeo} position={position} rotation={[0, rotY, 0]}>
+            <mesh
+                geometry={geos[kind]}
+                material={mats[kind]}
+                position={piecePos}
+                rotation={pieceRot}
+                dispose={null}
+                castShadow
+                receiveShadow
+            />
+            {kind === "Wall" ? (
+                <mesh geometry={glassGeo} position={piecePos} rotation={pieceRot} dispose={null}>
                     <meshStandardMaterial
                         color="#bae6fd"
                         transparent
@@ -301,11 +364,11 @@ export function C12SinglePiece({
             ) : null}
             {kind !== "Street" ? (
                 <RigidBody type="fixed" colliders={false} friction={0.85}>
-                    {renderC12PieceCollider(kind, position, rotY, 0)}
+                    {renderC12PieceCollider(kind, piecePos, rotY, 0)}
                 </RigidBody>
             ) : null}
             {kind === "Doorway" ? (
-                <C12HingedDoorLeaf pos={position} rotY={rotY} geometry={geos.DoorLeaf} material={mats.DoorLeaf} />
+                <C12HingedDoorLeaf pos={piecePos} rotY={rotY} geometry={geos.DoorLeaf} material={mats.DoorLeaf} />
             ) : null}
         </group>
     );
@@ -315,22 +378,18 @@ function C12BatchMesh({
     batch,
     geometry,
     material,
+    glassGeometry,
     hingedDoors,
 }: {
     readonly batch: KolmoC12Batch;
     readonly geometry: THREE.BufferGeometry;
     readonly material: THREE.MeshStandardMaterial;
+    readonly glassGeometry: THREE.BufferGeometry | null;
     readonly hingedDoors: boolean;
 }): React.JSX.Element | null {
     const meshRef = useRef<THREE.InstancedMesh | null>(null);
     const glassMeshRef = useRef<THREE.InstancedMesh | null>(null);
-    const glassGeometry = useMemo(
-        () => (batch.kind === "Wall" ? createC12WindowGlassGeometry() : null),
-        [batch.kind],
-    );
     const tintable = batch.kind === "Wall" || batch.kind === "Doorway";
-
-    useStrictModeDispose(glassGeometry, (g) => g.dispose());
 
     const poses = useMemo(() => {
         if (batch.kind === "Street" || (batch.kind === "DoorLeaf" && !hingedDoors)) return [];
@@ -402,6 +461,7 @@ function C12BatchMesh({
             <instancedMesh
                 ref={meshRef}
                 args={[geometry, material, Math.max(1, batch.count)]}
+                dispose={null}
                 castShadow
                 receiveShadow
                 raycast={NOOP_RAYCAST}
@@ -410,6 +470,7 @@ function C12BatchMesh({
                 <instancedMesh
                     ref={glassMeshRef}
                     args={[glassGeometry, undefined, Math.max(1, batch.count)]}
+                    dispose={null}
                     raycast={NOOP_RAYCAST}
                 >
                     <meshStandardMaterial
@@ -577,15 +638,7 @@ export function Settlement({
     hingedDoors = true,
 }: SettlementProps): React.JSX.Element | null {
     usePlay();
-    const geos = useMemo(() => createSettlementGeometryLibrary(skinTheme), [skinTheme]);
-    const mats = useMemo(() => createC12MaterialLibrary(skinTheme), [skinTheme]);
-
-    useStrictModeDispose(geos, (lib) => {
-        for (const g of Object.values(lib)) g.dispose();
-    });
-    useStrictModeDispose(mats, (lib) => {
-        for (const m of Object.values(lib)) m.dispose();
-    });
+    const { geos, mats, glassGeo } = useSharedSettlementThemeAssets(skinTheme);
 
     if (batches.length === 0) return null;
 
@@ -597,6 +650,7 @@ export function Settlement({
                     batch={b}
                     geometry={geos[b.kind]}
                     material={mats[b.kind]}
+                    glassGeometry={b.kind === "Wall" ? glassGeo : null}
                     hingedDoors={hingedDoors}
                 />
             ))}

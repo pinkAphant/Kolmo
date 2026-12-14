@@ -21,23 +21,158 @@ const DEFAULT_BRIDGE_URL = (process.env.KOLMO_BRIDGE_URL || "http://127.0.0.1:51
 
 interface BridgeResult {
     readonly ok: boolean;
+    readonly offline?: boolean;
     readonly result?: unknown;
     readonly error?: string;
 }
 
-async function callLiveGameBridge(tool: string, args: Record<string, unknown>): Promise<BridgeResult> {
+function parseIpv4Octets(hostname: string): [number, number, number, number] | null {
+    const m = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(hostname);
+    if (!m) return null;
+    const nums = [Number(m[1]), Number(m[2]), Number(m[3]), Number(m[4])] as [number, number, number, number];
+    if (nums.some((n) => !Number.isInteger(n) || n < 0 || n > 255)) return null;
+    return nums;
+}
+
+function isLoopbackHost(hostname: string): boolean {
+    const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (host === "localhost" || host === "::1" || host.endsWith(".localhost")) return true;
+    const octets = parseIpv4Octets(host);
+    return octets !== null && octets[0] === 127;
+}
+
+function isPrivateOrRestrictedHost(hostname: string): boolean {
+    const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
+    if (
+        !host ||
+        host === "0.0.0.0" ||
+        host === "::" ||
+        host.endsWith(".local") ||
+        host.endsWith(".internal") ||
+        host.endsWith(".home.arpa")
+    ) {
+        return true;
+    }
+    const octets = parseIpv4Octets(host);
+    if (octets) {
+        const [a, b] = octets;
+        if (a === 0 || a === 10 || a === 127) return true;
+        if (a === 169 && b === 254) return true; // link-local / cloud metadata
+        if (a === 172 && b >= 16 && b <= 31) return true; // RFC1918
+        if (a === 192 && b === 168) return true; // RFC1918
+        if (a === 100 && b >= 64 && b <= 127) return true; // CGNAT
+        if (a >= 224) return true; // multicast / reserved
+        return false;
+    }
+    // IPv6 literal checks (link-local fe80::/10, ULA fc00::/7, IPv4-mapped ::ffff:, loopback)
+    if (host.includes(":")) {
+        if (
+            host === "::1" ||
+            host.startsWith("fe8") ||
+            host.startsWith("fe9") ||
+            host.startsWith("fea") ||
+            host.startsWith("feb") ||
+            host.startsWith("fc") ||
+            host.startsWith("fd") ||
+            host.startsWith("::ffff:") ||
+            host.startsWith("0:0:0:0:0:ffff:")
+        ) {
+            return true;
+        }
+    }
+    // Reject hex/octal/integer-encoded IPv4 obfuscation
+    if (/^(?:0x[0-9a-f]+|\d+)$/i.test(host)) return true;
+    return false;
+}
+
+export function assertSafeMcpVaultUrl(rawUrl: string | undefined): string | undefined {
+    if (rawUrl === undefined) return undefined;
+    const trimmed = rawUrl.trim();
+    if (!trimmed) return undefined;
+
+    let parsed: URL;
     try {
-        const res = await fetch(`${DEFAULT_BRIDGE_URL}/call`, {
+        parsed = new URL(trimmed);
+    } catch {
+        throw new Error(`Invalid vault baseUrl: ${rawUrl}`);
+    }
+    if (parsed.username || parsed.password) {
+        throw new Error("Vault baseUrl must not include URL user-info");
+    }
+
+    const allowedOrigins = (process.env.KOLMO_MCP_ALLOWED_VAULT_ORIGINS ?? "")
+        .split(",")
+        .map((s) => s.trim().replace(/\/+$/, ""))
+        .filter(Boolean);
+    if (allowedOrigins.includes(parsed.origin)) {
+        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+            throw new Error(`Unsupported vault protocol: ${parsed.protocol}`);
+        }
+        return trimmed.replace(/\/+$/, "");
+    }
+
+    const allowLoopback =
+        process.env.KOLMO_MCP_ALLOW_LOOPBACK === "1" || process.env.KOLMO_MCP_ALLOW_LOOPBACK === "true";
+    if (isLoopbackHost(parsed.hostname)) {
+        if (!allowLoopback) {
+            throw new Error(
+                `Loopback vault baseUrl "${parsed.origin}" is blocked by default; set KOLMO_MCP_ALLOW_LOOPBACK=1 to enable local vaults`,
+            );
+        }
+        if (parsed.protocol !== "https:" && parsed.protocol !== "http:") {
+            throw new Error(`Unsupported vault protocol: ${parsed.protocol}`);
+        }
+        return trimmed.replace(/\/+$/, "");
+    }
+
+    if (parsed.protocol !== "https:") {
+        throw new Error(`Vault baseUrl must use https: for remote hosts (received ${parsed.protocol})`);
+    }
+    if (isPrivateOrRestrictedHost(parsed.hostname)) {
+        throw new Error(`Vault baseUrl host "${parsed.hostname}" is in a blocked private/link-local range`);
+    }
+    return trimmed.replace(/\/+$/, "");
+}
+
+async function callLiveGameBridge(tool: string, args: Record<string, unknown>): Promise<BridgeResult> {
+    let res: Response;
+    try {
+        res = await fetch(`${DEFAULT_BRIDGE_URL}/call`, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ tool, args }),
             signal: AbortSignal.timeout(6000),
         });
-        if (!res.ok) return { ok: false, error: `HTTP ${res.status}` };
-        return (await res.json()) as BridgeResult;
     } catch (err) {
-        return { ok: false, error: err instanceof Error ? err.message : String(err) };
+        return {
+            ok: false,
+            offline: true,
+            error: err instanceof Error ? err.message : String(err),
+        };
     }
+
+    let parsed: Record<string, unknown> | null = null;
+    try {
+        const raw = await res.json();
+        if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+            parsed = raw as Record<string, unknown>;
+        }
+    } catch {
+        parsed = null;
+    }
+
+    if (!res.ok || parsed?.ok === false) {
+        const msg = typeof parsed?.error === "string" && parsed.error ? parsed.error : `HTTP ${res.status}`;
+        return { ok: false, offline: false, error: msg };
+    }
+    return { ok: true, offline: false, result: parsed?.result };
+}
+
+function liveErrorResponse(tool: string, error: string | undefined) {
+    return {
+        isError: true as const,
+        content: [{ type: "text" as const, text: `Live tool "${tool}" failed: ${error ?? "unknown error"}` }],
+    };
 }
 
 async function readLiveGameState(): Promise<Record<string, unknown> | null> {
@@ -131,7 +266,16 @@ export function createKolmoMcpServer(): McpServer {
             _meta: uiMeta,
         },
         async (args: z.infer<typeof listVaultSchema>) => {
-            const client = createAssetVault(args.baseUrl);
+            let safeBase: string | undefined;
+            try {
+                safeBase = assertSafeMcpVaultUrl(args.baseUrl);
+            } catch (err) {
+                return {
+                    isError: true,
+                    content: [{ type: "text", text: err instanceof Error ? err.message : String(err) }],
+                };
+            }
+            const client = createAssetVault(safeBase);
             const pfx = args.prefix ?? "";
             try {
                 const tree = await client.listPrefix(pfx);
@@ -141,13 +285,21 @@ export function createKolmoMcpServer(): McpServer {
                     content: [{ type: "text", text: `Found ${items.length} .glb assets in ${client.baseUrl}/${tree.prefix}` }],
                     structuredContent: payload,
                 };
-            } catch {
-                const all = await client.list();
-                const items = all.filter((it) => /\.glb$/i.test(it.key) && (!pfx || it.key.startsWith(pfx)));
-                const payload = { baseUrl: client.baseUrl, prefix: pfx, folders: [], items };
+            } catch (err) {
+                const msg = err instanceof Error ? err.message : String(err);
+                // Fall back to manifest.json only when /api/tree endpoint is absent (404/405).
+                if (/HTTP (?:404|405)\b/.test(msg)) {
+                    const all = await client.list();
+                    const items = all.filter((it) => /\.glb$/i.test(it.key) && (!pfx || it.key.startsWith(pfx)));
+                    const payload = { baseUrl: client.baseUrl, prefix: pfx, folders: [], items };
+                    return {
+                        content: [{ type: "text", text: `Found ${items.length} .glb assets in ${client.baseUrl}` }],
+                        structuredContent: payload,
+                    };
+                }
                 return {
-                    content: [{ type: "text", text: `Found ${items.length} .glb assets in ${client.baseUrl}` }],
-                    structuredContent: payload,
+                    isError: true,
+                    content: [{ type: "text", text: `Failed to list vault assets: ${msg}` }],
                 };
             }
         },
@@ -161,6 +313,60 @@ export function createKolmoMcpServer(): McpServer {
         y: z.number().optional(),
         z: z.number().optional(),
     });
+
+    async function handleVaultSpawn(
+        toolName: "spawn_vault_asset" | "spawn_r2_car",
+        args: z.infer<typeof spawnVaultSchema>,
+        forcedKind?: "vehicle" | "prop",
+    ) {
+        let safeBase: string | undefined;
+        try {
+            safeBase = assertSafeMcpVaultUrl(args.baseUrl);
+            if (/^https?:\/\//i.test(args.key.trim())) {
+                assertSafeMcpVaultUrl(args.key.trim());
+            }
+        } catch (err) {
+            return {
+                isError: true as const,
+                content: [{ type: "text" as const, text: err instanceof Error ? err.message : String(err) }],
+            };
+        }
+
+        const effectiveArgs = {
+            ...args,
+            ...(safeBase !== undefined ? { baseUrl: safeBase } : {}),
+            ...(forcedKind ? { kind: forcedKind } : {}),
+        };
+        const live = await callLiveGameBridge("spawn_vault_asset", effectiveArgs);
+        if (live.ok && live.result) {
+            return {
+                content: [{ type: "text" as const, text: `Spawned vault asset in live game: ${JSON.stringify(live.result)}` }],
+                structuredContent: live.result as Record<string, unknown>,
+            };
+        }
+        if (!live.offline) {
+            return liveErrorResponse(toolName, live.error);
+        }
+
+        const client = createAssetVault(safeBase);
+        const rawKey = args.key.trim();
+        const isDirectHttp = /^https?:\/\//i.test(rawKey);
+        const cleanKey = isDirectHttp
+            ? rawKey
+            : normalizeVaultKey(/\.glb$/i.test(rawKey) ? rawKey : `cars/${rawKey}.glb`);
+        const kind = forcedKind ?? args.kind ?? (cleanKey.startsWith("cars/") ? "vehicle" : "prop");
+        const payload = {
+            offlinePreview: true,
+            assetKey: cleanKey,
+            url: isDirectHttp ? cleanKey : client.url(cleanKey),
+            kind,
+        };
+        return {
+            content: [{ type: "text" as const, text: `Resolved vault asset ${payload.url} (start Vite dev server for live spawn).` }],
+            structuredContent: payload,
+        };
+    }
+
     registerAppTool(
         server,
         "spawn_vault_asset",
@@ -170,29 +376,7 @@ export function createKolmoMcpServer(): McpServer {
             inputSchema: spawnVaultSchema,
             _meta: uiMeta,
         },
-        async (args: z.infer<typeof spawnVaultSchema>) => {
-            const live = await callLiveGameBridge("spawn_vault_asset", args);
-            if (live.ok && live.result) {
-                return {
-                    content: [{ type: "text", text: `Spawned vault asset in live game: ${JSON.stringify(live.result)}` }],
-                    structuredContent: live.result as Record<string, unknown>,
-                };
-            }
-            const client = createAssetVault(args.baseUrl);
-            const cleanKey = /^https?:\/\//i.test(args.key)
-                ? args.key
-                : normalizeVaultKey(/\.glb$/i.test(args.key) ? args.key : `cars/${args.key}.glb`);
-            const payload = {
-                offlinePreview: true,
-                assetKey: cleanKey,
-                url: /^https?:\/\//i.test(cleanKey) ? cleanKey : client.url(cleanKey),
-                kind: args.kind ?? (cleanKey.startsWith("cars/") ? "vehicle" : "prop"),
-            };
-            return {
-                content: [{ type: "text", text: `Resolved vault asset ${payload.url} (start Vite dev server for live spawn).` }],
-                structuredContent: payload,
-            };
-        },
+        (args: z.infer<typeof spawnVaultSchema>) => handleVaultSpawn("spawn_vault_asset", args),
     );
 
     registerAppTool(
@@ -204,30 +388,7 @@ export function createKolmoMcpServer(): McpServer {
             inputSchema: spawnVaultSchema,
             _meta: uiMeta,
         },
-        async (args: z.infer<typeof spawnVaultSchema>) => {
-            const nextArgs = { ...args, kind: "vehicle" as const };
-            const live = await callLiveGameBridge("spawn_vault_asset", nextArgs);
-            if (live.ok && live.result) {
-                return {
-                    content: [{ type: "text", text: `Spawned R2 vehicle in live game: ${JSON.stringify(live.result)}` }],
-                    structuredContent: live.result as Record<string, unknown>,
-                };
-            }
-            const client = createAssetVault(args.baseUrl);
-            const cleanKey = /^https?:\/\//i.test(args.key)
-                ? args.key
-                : normalizeVaultKey(/\.glb$/i.test(args.key) ? args.key : `cars/${args.key}.glb`);
-            const payload = {
-                offlinePreview: true,
-                assetKey: cleanKey,
-                url: /^https?:\/\//i.test(cleanKey) ? cleanKey : client.url(cleanKey),
-                kind: "vehicle",
-            };
-            return {
-                content: [{ type: "text", text: `Resolved R2 vehicle ${payload.url} (start Vite dev server for live spawn).` }],
-                structuredContent: payload,
-            };
-        },
+        (args: z.infer<typeof spawnVaultSchema>) => handleVaultSpawn("spawn_r2_car", args, "vehicle"),
     );
 
     const spawnGeneSchema = z.object({
@@ -253,6 +414,9 @@ export function createKolmoMcpServer(): McpServer {
                     content: [{ type: "text", text: `Spawned gene car in live game: ${JSON.stringify(live.result)}` }],
                     structuredContent: live.result as Record<string, unknown>,
                 };
+            }
+            if (!live.offline) {
+                return liveErrorResponse("spawn_gene_car", live.error);
             }
             const g = parseKolmogorovGene(args.gene) ?? 0xbfa4d5ac;
             const payload = {
@@ -297,9 +461,50 @@ export function createKolmoMcpServer(): McpServer {
         },
         async (args: z.infer<typeof c12Schema>) => {
             const live = await callLiveGameBridge("place_c12_module", args);
-            const payload = live.ok && live.result ? (live.result as Record<string, unknown>) : { offlinePreview: true, ...args };
+            if (live.ok && live.result) {
+                return {
+                    content: [{ type: "text", text: `C12 module ${args.kind}: ${JSON.stringify(live.result)}` }],
+                    structuredContent: live.result as Record<string, unknown>,
+                };
+            }
+            if (!live.offline) {
+                return liveErrorResponse("place_c12_module", live.error);
+            }
+            const payload = { offlinePreview: true, ...args };
             return {
                 content: [{ type: "text", text: `C12 module ${args.kind}: ${JSON.stringify(payload)}` }],
+                structuredContent: payload,
+            };
+        },
+    );
+
+    const replayRecordingSchema = z.object({
+        recording: z.boolean().describe("Enable or disable 30 Hz Koota ECS scene replay capture"),
+        clear: z.boolean().optional().describe("Clear any previously recorded replay frames before toggling"),
+    });
+    registerAppTool(
+        server,
+        "set_replay_recording",
+        {
+            title: "Set Replay Recording",
+            description: "Start or stop 30 Hz Koota ECS scene replay capture in the live game.",
+            inputSchema: replayRecordingSchema,
+            _meta: uiMeta,
+        },
+        async (args: z.infer<typeof replayRecordingSchema>) => {
+            const live = await callLiveGameBridge("set_replay_recording", args);
+            if (live.ok && live.result) {
+                return {
+                    content: [{ type: "text", text: `Replay recording updated: ${JSON.stringify(live.result)}` }],
+                    structuredContent: live.result as Record<string, unknown>,
+                };
+            }
+            if (!live.offline) {
+                return liveErrorResponse("set_replay_recording", live.error);
+            }
+            const payload = { offlinePreview: true, recording: args.recording, durationSec: 0 };
+            return {
+                content: [{ type: "text", text: `Replay recording (${args.recording ? "on" : "off"}) requires live dev server.` }],
                 structuredContent: payload,
             };
         },
@@ -316,7 +521,16 @@ export function createKolmoMcpServer(): McpServer {
         },
         async () => {
             const live = await callLiveGameBridge("export_replay_glb", {});
-            const payload = live.ok && live.result ? (live.result as Record<string, unknown>) : { offlinePreview: true, byteLength: 0 };
+            if (live.ok && live.result) {
+                return {
+                    content: [{ type: "text", text: `Replay GLB export: ${JSON.stringify(live.result)}` }],
+                    structuredContent: live.result as Record<string, unknown>,
+                };
+            }
+            if (!live.offline) {
+                return liveErrorResponse("export_replay_glb", live.error);
+            }
+            const payload = { offlinePreview: true, byteLength: 0 };
             return {
                 content: [{ type: "text", text: `Replay GLB export: ${JSON.stringify(payload)}` }],
                 structuredContent: payload,
@@ -340,6 +554,9 @@ export function createKolmoMcpServer(): McpServer {
                     content: [{ type: "text", text: JSON.stringify(live.result) }],
                     structuredContent: live.result as Record<string, unknown>,
                 };
+            }
+            if (!live.offline) {
+                return liveErrorResponse("get_scene_state", live.error);
             }
             const state = await readLiveGameState();
             const fallback = state ?? {

@@ -4,7 +4,14 @@ import { makeHelmWheelGeometry } from '../cad/index.ts';
 import type { C12SkinThemeId, HousePiece, InteriorStyleId } from './houseSchema.ts';
 import { clampWallOpening } from './c12Geometries.ts';
 import { sameEdgePose } from './houseRecipes.ts';
-import { cadBox, cadChamferBox, cadCylinder, cadTriFrustum, finalizeCadPart, mergeCadParts, mm } from './c12MeshOps.ts';
+import {
+  cadChamferBox,
+  cadCylinder,
+  cadTriFrustum,
+  colorizePreFinalizedCadPart,
+  mergeCadParts,
+  mm,
+} from './c12MeshOps.ts';
 import { C12_SKIN_THEMES, type C12SkinPalette } from './c12Themes.ts';
 
 export type { InteriorStyleId };
@@ -252,6 +259,21 @@ export function planC12Interiors(
   return out;
 }
 
+function bevelBlock(
+  w: number,
+  h: number,
+  d: number,
+  cx: number,
+  cy: number,
+  cz: number,
+  colorHex: string | number,
+  rot?: { rx?: number; ry?: number; rz?: number },
+): THREE.BufferGeometry {
+  const minDim = Math.min(w, h, d);
+  const bevelM = Math.min(0.012, minDim * 0.18);
+  return cadChamferBox(w, h, d, cx, cy, cz, colorHex, bevelM, rot);
+}
+
 /** Builds volume-disjoint static 3D CAD furniture geometry in local cell coordinates (`-Z` against back wall). */
 export function buildInteriorModuleStaticGeo(
   kind: InteriorModuleKind,
@@ -269,22 +291,22 @@ export function buildInteriorModuleStaticGeo(
   }
 
   if (kind === 'helm') {
-    parts.push(cadBox(1.54, 0.768, 0.62, 0, 0.386, -0.98, pal.plinthBase));
-    parts.push(cadBox(1.6, 0.06, 0.68, 0, 0.8, -0.96, pal.stairTread));
-    parts.push(cadBox(1.42, 0.26, 0.34, 0, 0.96, -1.06, pal.roofSeam, { rx: 0.26 }));
-    parts.push(cadBox(0.46, 0.2, 0.03, -0.34, 0.995, -0.875, pal.glassTint, { rx: 0.26 }));
-    parts.push(cadBox(0.46, 0.2, 0.03, 0.34, 0.995, -0.875, pal.glassTint, { rx: 0.26 }));
-    parts.push(cadBox(0.14, 0.09, 0.18, 0.56, 0.875, -0.78, pal.hardwareMetal));
+    parts.push(bevelBlock(1.54, 0.768, 0.62, 0, 0.386, -0.98, pal.plinthBase));
+    parts.push(bevelBlock(1.6, 0.06, 0.68, 0, 0.8, -0.96, pal.stairTread));
+    parts.push(bevelBlock(1.42, 0.26, 0.34, 0, 0.96, -1.06, pal.roofSeam, { rx: 0.26 }));
+    parts.push(bevelBlock(0.46, 0.2, 0.03, -0.34, 0.995, -0.875, pal.glassTint, { rx: 0.26 }));
+    parts.push(bevelBlock(0.46, 0.2, 0.03, 0.34, 0.995, -0.875, pal.glassTint, { rx: 0.26 }));
+    parts.push(bevelBlock(0.14, 0.09, 0.18, 0.56, 0.875, -0.78, pal.hardwareMetal));
     parts.push(cadCylinder(0.014, 0.014, 0.16, 6, 0.56, 0.98, -0.76, pal.doorPanel, { rx: 0.35 }));
     parts.push(cadCylinder(0.055, 0.07, 0.24, 6, -0.24, 0.88, -0.64, pal.hardwareMetal, { rx: 0.95 }));
     const helmWheelRaw = makeHelmWheelGeometry(0.22, 5, true, {
       flatShading: true,
+      snapToLattice: false,
+      edgeInkDeg: 28,
       rotate: [-0.62, 0, 0],
       translate: [-0.24, 0.96, -0.52],
     });
-    helmWheelRaw.deleteAttribute('_cadBary');
-    helmWheelRaw.deleteAttribute('_cadEdge');
-    parts.push(finalizeCadPart(helmWheelRaw, pal.doorFrame));
+    parts.push(colorizePreFinalizedCadPart(helmWheelRaw, pal.doorFrame));
     parts.push(cadCylinder(0.05, 0.05, 0.04, 6, -0.24, 0.985, -0.49, pal.hardwareMetal, { rx: 0.95 }));
     parts.push(cadCylinder(0.22, 0.26, 0.048, 8, -0.2, 0.026, -0.06, pal.roofSeam));
     parts.push(cadCylinder(0.05, 0.05, 0.405, 6, -0.2, 0.2525, -0.06, pal.hardwareMetal));
@@ -294,23 +316,23 @@ export function buildInteriorModuleStaticGeo(
   }
 
   if (kind === 'galley') {
-    parts.push(cadBox(1.24, 0.818, 0.58, 0.32, 0.411, -1.06, pal.wallTrim));
-    parts.push(cadBox(0.64, 0.818, 0.46, -0.62, 0.411, -1.12, pal.plinthBase));
-    parts.push(cadBox(0.06, 0.818, 0.58, -0.91, 0.411, -1.06, pal.wallTrim));
-    parts.push(cadBox(1.96, 0.06, 0.66, 0, 0.85, -1.04, pal.stairTread));
-    parts.push(cadBox(1.96, 0.14, 0.04, 0, 0.95, -1.35, pal.wallExteriorAccent));
-    parts.push(cadBox(0.52, 0.024, 0.4, -0.46, 0.892, -1.04, pal.roofSeam));
+    parts.push(bevelBlock(1.24, 0.818, 0.58, 0.32, 0.411, -1.06, pal.wallTrim));
+    parts.push(bevelBlock(0.64, 0.818, 0.46, -0.62, 0.411, -1.12, pal.plinthBase));
+    parts.push(bevelBlock(0.06, 0.818, 0.58, -0.91, 0.411, -1.06, pal.wallTrim));
+    parts.push(bevelBlock(1.96, 0.06, 0.66, 0, 0.85, -1.04, pal.stairTread));
+    parts.push(bevelBlock(1.96, 0.14, 0.04, 0, 0.95, -1.35, pal.wallExteriorAccent));
+    parts.push(bevelBlock(0.52, 0.024, 0.4, -0.46, 0.892, -1.04, pal.roofSeam));
     parts.push(cadCylinder(0.018, 0.022, 0.2, 6, -0.46, 0.98, -1.24, pal.hardwareMetal));
-    parts.push(cadBox(0.03, 0.03, 0.14, -0.46, 1.095, -1.18, pal.hardwareMetal));
-    parts.push(cadBox(0.58, 0.022, 0.42, 0.46, 0.891, -1.04, pal.plinthBase));
+    parts.push(bevelBlock(0.03, 0.03, 0.14, -0.46, 1.095, -1.18, pal.hardwareMetal));
+    parts.push(bevelBlock(0.58, 0.022, 0.42, 0.46, 0.891, -1.04, pal.plinthBase));
     parts.push(cadCylinder(0.1, 0.1, 0.018, 8, 0.31, 0.911, -1.04, pal.hardwareMetal));
     parts.push(cadCylinder(0.1, 0.1, 0.018, 8, 0.61, 0.911, -1.04, pal.hardwareMetal));
     for (const dy of [0.24, 0.56]) {
-      parts.push(cadBox(0.54, 0.26, 0.028, 0.08, dy, -0.754, pal.doorPanel));
-      parts.push(cadBox(0.14, 0.024, 0.024, 0.08, dy, -0.728, pal.hardwareMetal));
+      parts.push(bevelBlock(0.54, 0.26, 0.028, 0.08, dy, -0.754, pal.doorPanel));
+      parts.push(bevelBlock(0.14, 0.024, 0.024, 0.08, dy, -0.728, pal.hardwareMetal));
     }
-    parts.push(cadBox(0.52, 0.66, 0.028, 0.66, 0.42, -0.754, pal.doorPanel));
-    parts.push(cadBox(1.76, 0.044, 0.32, 0, 1.72, -1.2, pal.stairTread));
+    parts.push(bevelBlock(0.52, 0.66, 0.028, 0.66, 0.42, -0.754, pal.doorPanel));
+    parts.push(bevelBlock(1.76, 0.044, 0.32, 0, 1.72, -1.2, pal.stairTread));
     parts.push(cadCylinder(0.07, 0.06, 0.15, 6, -0.52, 1.817, -1.18, pal.wallExteriorAccent));
     parts.push(cadCylinder(0.07, 0.06, 0.15, 6, -0.32, 1.817, -1.18, pal.doorPanel));
     return mergeCadParts(parts);
@@ -319,13 +341,13 @@ export function buildInteriorModuleStaticGeo(
   if (kind === 'dinette') {
     for (const sx of [-1, 1]) {
       const bx = sx * 0.92;
-      parts.push(cadBox(0.52, 0.408, 1.06, bx, 0.206, -0.82, pal.doorFrame));
-      parts.push(cadBox(0.4, 0.09, 1.04, bx - sx * 0.05, 0.455, -0.82, pal.doorPanel));
-      parts.push(cadBox(0.1, 0.48, 1.04, bx + sx * 0.21, 0.65, -0.82, pal.doorPanel));
+      parts.push(bevelBlock(0.52, 0.408, 1.06, bx, 0.206, -0.82, pal.doorFrame));
+      parts.push(bevelBlock(0.4, 0.09, 1.04, bx - sx * 0.05, 0.455, -0.82, pal.doorPanel));
+      parts.push(bevelBlock(0.1, 0.48, 1.04, bx + sx * 0.21, 0.65, -0.82, pal.doorPanel));
     }
     parts.push(cadCylinder(0.24, 0.28, 0.04, 8, 0, 0.022, -0.82, pal.hardwareMetal));
     parts.push(cadCylinder(0.055, 0.055, 0.65, 6, 0, 0.367, -0.82, pal.hardwareMetal));
-    parts.push(cadBox(1.04, 0.056, 0.92, 0, 0.72, -0.82, pal.stairTread));
+    parts.push(bevelBlock(1.04, 0.056, 0.92, 0, 0.72, -0.82, pal.stairTread));
     parts.push(cadCylinder(0.07, 0.09, 0.15, 6, 0, 0.823, -1.04, pal.hardwareMetal));
     return mergeCadParts(parts);
   }
@@ -333,28 +355,28 @@ export function buildInteriorModuleStaticGeo(
   if (kind === 'workbench') {
     for (const sx of [-0.84, 0.84]) {
       for (const sz of [-1.28, -0.74]) {
-        parts.push(cadBox(0.09, 0.81, 0.09, sx, 0.407, sz, pal.roofSeam));
+        parts.push(bevelBlock(0.09, 0.81, 0.09, sx, 0.407, sz, pal.roofSeam));
       }
     }
-    parts.push(cadBox(1.58, 0.048, 0.44, 0, 0.24, -1.01, pal.plinthBase));
-    parts.push(cadBox(1.94, 0.076, 0.68, 0, 0.85, -1.01, pal.stairTread));
-    parts.push(cadBox(0.22, 0.13, 0.26, -0.68, 0.953, -0.76, pal.wallExteriorAccent));
+    parts.push(bevelBlock(1.58, 0.048, 0.44, 0, 0.24, -1.01, pal.plinthBase));
+    parts.push(bevelBlock(1.94, 0.076, 0.68, 0, 0.85, -1.01, pal.stairTread));
+    parts.push(bevelBlock(0.22, 0.13, 0.26, -0.68, 0.953, -0.76, pal.wallExteriorAccent));
     parts.push(cadCylinder(0.015, 0.015, 0.2, 6, -0.68, 0.953, -0.59, pal.hardwareMetal, { rz: Math.PI * 0.5 }));
-    parts.push(cadBox(1.82, 0.68, 0.036, 0, 1.32, -1.33, pal.plinthBase));
-    parts.push(cadBox(0.42, 0.08, 0.026, -0.45, 1.38, -1.298, pal.plinthTrim));
-    parts.push(cadBox(0.32, 0.12, 0.026, 0.38, 1.32, -1.298, pal.hardwareMetal));
+    parts.push(bevelBlock(1.82, 0.68, 0.036, 0, 1.32, -1.33, pal.plinthBase));
+    parts.push(bevelBlock(0.42, 0.08, 0.026, -0.45, 1.38, -1.298, pal.plinthTrim));
+    parts.push(bevelBlock(0.32, 0.12, 0.026, 0.38, 1.32, -1.298, pal.hardwareMetal));
     return mergeCadParts(parts);
   }
 
-  parts.push(cadBox(1.86, 0.298, 1.0, -0.24, 0.151, -0.86, pal.doorFrame));
-  parts.push(cadBox(0.08, 0.718, 1.04, -1.21, 0.361, -0.86, pal.doorFrame));
-  parts.push(cadBox(0.08, 0.498, 1.04, 0.73, 0.251, -0.86, pal.doorFrame));
-  parts.push(cadBox(0.68, 0.14, 0.92, -0.82, 0.37, -0.86, pal.wallInterior));
-  parts.push(cadBox(1.16, 0.154, 0.94, 0.1, 0.377, -0.86, pal.wallExteriorAccent));
-  parts.push(cadBox(0.34, 0.1, 0.68, -0.92, 0.49, -0.86, pal.wallTrim, { rz: -0.12 }));
-  parts.push(cadBox(0.5, 0.568, 0.5, 1.04, 0.286, -1.08, pal.doorFrame));
-  parts.push(cadBox(0.54, 0.046, 0.54, 1.04, 0.593, -1.08, pal.stairTread));
-  parts.push(cadBox(0.4, 0.42, 0.026, 1.04, 0.3, -0.816, pal.doorPanel));
+  parts.push(bevelBlock(1.86, 0.298, 1.0, -0.24, 0.151, -0.86, pal.doorFrame));
+  parts.push(bevelBlock(0.08, 0.718, 1.04, -1.21, 0.361, -0.86, pal.doorFrame));
+  parts.push(bevelBlock(0.08, 0.498, 1.04, 0.73, 0.251, -0.86, pal.doorFrame));
+  parts.push(bevelBlock(0.68, 0.14, 0.92, -0.82, 0.37, -0.86, pal.wallInterior));
+  parts.push(bevelBlock(1.16, 0.154, 0.94, 0.1, 0.377, -0.86, pal.wallExteriorAccent));
+  parts.push(bevelBlock(0.34, 0.1, 0.68, -0.92, 0.49, -0.86, pal.wallTrim, { rz: -0.12 }));
+  parts.push(bevelBlock(0.5, 0.568, 0.5, 1.04, 0.286, -1.08, pal.doorFrame));
+  parts.push(bevelBlock(0.54, 0.046, 0.54, 1.04, 0.593, -1.08, pal.stairTread));
+  parts.push(bevelBlock(0.4, 0.42, 0.026, 1.04, 0.3, -0.816, pal.doorPanel));
   parts.push(cadCylinder(0.075, 0.1, 0.18, 6, 1.04, 0.706, -1.08, pal.hardwareMetal));
   return mergeCadParts(parts);
 }
@@ -370,27 +392,27 @@ export function buildInteriorDynamicChildGeo(
   const parts: THREE.BufferGeometry[] = [];
 
   if (kind === 'cabinetDoor') {
-    parts.push(cadBox(w, h, d, w * 0.5, h * 0.5, 0, pal.doorPanel));
-    parts.push(cadBox(w - 0.1, h - 0.12, 0.008, w * 0.5, h * 0.5, d * 0.5 + 0.004, pal.doorAccent));
-    parts.push(cadBox(0.024, 0.12, 0.036, w - 0.05, h * 0.55, d * 0.5 + 0.026, pal.hardwareMetal));
+    parts.push(bevelBlock(w, h, d, w * 0.5, h * 0.5, 0, pal.doorPanel));
+    parts.push(bevelBlock(w - 0.1, h - 0.12, 0.008, w * 0.5, h * 0.5, d * 0.5 + 0.004, pal.doorAccent));
+    parts.push(bevelBlock(0.024, 0.12, 0.036, w - 0.05, h * 0.55, d * 0.5 + 0.026, pal.hardwareMetal));
     return mergeCadParts(parts);
   }
 
   const coreW = w - 0.044;
   const coreH = h - 0.044;
   const coreD = d - 0.044;
-  parts.push(cadBox(coreW, coreH, coreD, 0, 0, 0, pal.stairTread));
+  parts.push(bevelBlock(coreW, coreH, coreD, 0, 0, 0, pal.stairTread));
   const band = 0.052;
   const midH = Math.max(0.04, h - band * 2);
   for (const sy of [-1, 1]) {
-    parts.push(cadBox(w, band, d, 0, sy * (h * 0.5 - band * 0.5), 0, pal.doorFrame));
+    parts.push(bevelBlock(w, band, d, 0, sy * (h * 0.5 - band * 0.5), 0, pal.doorFrame));
   }
   for (const sx of [-1, 1]) {
     for (const sz of [-1, 1]) {
-      parts.push(cadBox(band, midH, band, sx * (w * 0.5 - band * 0.5), 0, sz * (d * 0.5 - band * 0.5), pal.roofSeam));
+      parts.push(bevelBlock(band, midH, band, sx * (w * 0.5 - band * 0.5), 0, sz * (d * 0.5 - band * 0.5), pal.roofSeam));
     }
   }
-  parts.push(cadBox(coreW * 0.6, 0.058, 0.012, 0, 0.02, coreD * 0.5 + 0.006, pal.plinthTrim));
-  parts.push(cadBox(coreW * 0.6, 0.058, 0.012, 0, 0.02, -coreD * 0.5 - 0.006, pal.plinthTrim));
+  parts.push(bevelBlock(coreW * 0.6, 0.058, 0.012, 0, 0.02, coreD * 0.5 + 0.006, pal.plinthTrim));
+  parts.push(bevelBlock(coreW * 0.6, 0.058, 0.012, 0, 0.02, -coreD * 0.5 - 0.006, pal.plinthTrim));
   return mergeCadParts(parts);
 }

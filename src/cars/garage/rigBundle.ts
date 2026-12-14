@@ -14,46 +14,23 @@ import {
   type KhrJointDriveSpec,
 } from '@khr3/core';
 import type { CarConfigType } from '@pinkaphant/ecctrl/vehicle';
-import type { KhrJointSpec } from './vehicleSpecs.ts';
+import { buildEcctrlVehicleTune, isSharedCachedTexture } from '../../cad/index.ts';
 import type { BuiltVehicleRig } from './vehicleBuilder.ts';
-import { ownedPieceMeshes } from './physicalPieces.ts';
 
 const SOCKET_PREFIX_RE = /^(?:socket|ik)_(.+)$/i;
 const VEHICLE_COL_PROPS = { friction: 0.6, restitution: 0.08 };
 
-interface LocalBounds {
-  center: [number, number, number];
-  size: [number, number, number];
-}
-
-function measureJointBounds(root: THREE.Object3D, joints: readonly KhrJointSpec[]): Map<string, LocalBounds> {
-  const map = new Map<string, LocalBounds>();
-  if (joints.length === 0) return map;
-  const wanted = new Set(joints.map((j) => j.nodeName));
-  const invTarget = new THREE.Matrix4();
-  const rel = new THREE.Matrix4();
-  const v = new THREE.Vector3();
-  const box = new THREE.Box3();
-  root.traverse((obj) => {
-    if (!wanted.has(obj.name) || map.has(obj.name)) return;
-    invTarget.copy(obj.matrixWorld).invert();
-    box.makeEmpty();
-    obj.traverse((child) => {
-      if (!(child instanceof THREE.Mesh) || !child.geometry) return;
-      const pos = child.geometry.attributes.position;
-      if (!pos || pos.count === 0) return;
-      rel.multiplyMatrices(invTarget, child.matrixWorld);
-      for (let i = 0; i < pos.count; i++) box.expandByPoint(v.fromBufferAttribute(pos, i).applyMatrix4(rel));
-    });
-    if (box.isEmpty()) return;
-    const c = box.getCenter(new THREE.Vector3());
-    const s = box.getSize(new THREE.Vector3());
-    map.set(obj.name, {
-      center: [c.x, c.y, c.z],
-      size: [Math.max(0.04, s.x), Math.max(0.04, s.y), Math.max(0.04, s.z)],
-    });
-  });
-  return map;
+/** Meshes a body owns, stopping at nested bodies. Hull panels win, so cab trim stays non-solid. */
+function ownedPieceMeshes(body: THREE.Object3D, isOtherBody: (o: THREE.Object3D) => boolean): THREE.Mesh[] {
+  const owned: THREE.Mesh[] = [];
+  const walk = (o: THREE.Object3D) => {
+    if (o !== body && isOtherBody(o)) return;
+    if (o instanceof THREE.Mesh) owned.push(o);
+    o.children.forEach(walk);
+  };
+  walk(body);
+  const panels = owned.filter((m) => m.userData.hullPanel !== undefined);
+  return panels.length ? panels : owned;
 }
 
 function normalizeJointAxis(axis: readonly [number, number, number]): {
@@ -72,34 +49,24 @@ function normalizeJointAxis(axis: readonly [number, number, number]): {
 }
 
 function buildCarTune(rig: BuiltVehicleRig): Partial<CarConfigType> | undefined {
-  const base: Partial<CarConfigType> | undefined =
-    rig.wheels.length > 0
-      ? {
-          controlMode: 'VELOCITY',
-          engineHorsepower: Math.max(90, Math.round(rig.engineHp)),
-          engineMaxRPM: 6500,
-          gearRatios: [3.55, 2.18, 1.42, 1.0, 0.82],
-          finalDriveRatio: 3.42,
-          transmissionMode: 'auto',
-          shiftUpRPM: 5600,
-          shiftDownRPM: 2300,
-          shiftCooldown: 0.32,
-          steerRate: Math.round(Math.PI * 2.2 * 1000) / 1000,
-          maxSteerAngle: Math.round((Math.PI / 5.5) * 1000) / 1000,
-          reverseTorqueScale: 1,
-          reverseRPMScale: 0.45,
-        }
-      : undefined;
+  const base = rig.wheels.length > 0 ? buildEcctrlVehicleTune(rig.engineHp) : undefined;
   return base || rig.carConfig ? { ...base, ...rig.carConfig } : undefined;
 }
 
 export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): KhrAssetBundle {
   const scene = consumeRigRoot ? rig.root : rig.root.clone(true);
   if (!consumeRigRoot) {
+    const geoMap = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
     const matMap = new Map<THREE.Material, THREE.Material>();
     scene.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh)) return;
-      obj.geometry = obj.geometry.clone();
+      let geoHit = geoMap.get(obj.geometry);
+      if (!geoHit) {
+        const next: THREE.BufferGeometry = obj.geometry.clone();
+        geoMap.set(obj.geometry, next);
+        geoHit = next;
+      }
+      obj.geometry = geoHit;
       const cloneMat = (m: THREE.Material) => {
         let hit = matMap.get(m);
         if (!hit) {
@@ -114,7 +81,6 @@ export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): Kh
   scene.updateMatrixWorld(true);
   assertSceneIdentityWorldScale(scene);
 
-  const jointBounds = measureJointBounds(scene, rig.joints);
   const tune = buildCarTune(rig);
   const maxSteerAngle = tune?.maxSteerAngle;
 
@@ -165,7 +131,7 @@ export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): Kh
       hasExplicitInertia: false,
       hasExplicitInertiaOrientation: false,
       mass: rig.mass.chassisMassKg,
-      centerOfMass: [rig.mass.centerOfMass[0], rig.mass.centerOfMass[1], rig.mass.centerOfMass[2]],
+      centerOfMass: [0, 0, 0],
       inertiaDiagonal: [0, 0, 0],
       inertiaOrientation: [0, 0, 0, 1],
       localPosition: [wp.x, wp.y, wp.z],
@@ -188,8 +154,6 @@ export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): Kh
     const colliders = pieceColliders(jObj, ATTACHED_PANEL_INTERACTION_GROUPS);
     if (!colliders.length) continue;
     claimed.add(j.nodeName);
-    const bounds = jointBounds.get(j.nodeName);
-    const center: [number, number, number] = bounds ? [bounds.center[0], bounds.center[1], bounds.center[2]] : [0, 0, 0];
 
     const connObj = objByName.get(j.connectedNodeName) ?? chassisTarget;
     const connName = objByName.has(j.connectedNodeName) ? j.connectedNodeName : chassisTarget.name;
@@ -222,7 +186,7 @@ export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): Kh
       hasExplicitInertia: false,
       hasExplicitInertiaOrientation: false,
       mass: j.massKg,
-      centerOfMass: center,
+      centerOfMass: [0, 0, 0],
       inertiaDiagonal: [0, 0, 0],
       inertiaOrientation: [0, 0, 0, 1],
       localPosition: [wp.x, wp.y, wp.z],
@@ -297,7 +261,8 @@ export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): Kh
   const centerOfMass: [number, number, number] = [comWorld.x, comWorld.y, comWorld.z];
 
   const r2 = (n: number) => Math.round(n * 100) / 100;
-  const solvedWheels = solveWheelLoads(activeWheelTags, totalDynamicMass, centerOfMass);
+  // Use the vehicle's geometric composite centroid for realistic front/rear static axle load distribution.
+  const solvedWheels = solveWheelLoads(activeWheelTags, totalDynamicMass, rig.mass.centerOfMass);
   const wheels: EcctrlWheelTag[] = solvedWheels.map(({ tag, cornerMassKg, springK, dampingC }) => {
     const sk = r2(springK);
     const dampC = r2(dampingC);
@@ -349,13 +314,81 @@ export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): Kh
   };
 }
 
+type StandardTextureSlot =
+  | 'map'
+  | 'roughnessMap'
+  | 'metalnessMap'
+  | 'normalMap'
+  | 'emissiveMap'
+  | 'aoMap'
+  | 'bumpMap'
+  | 'alphaMap';
+
+type PhysicalTextureSlot =
+  | 'clearcoatMap'
+  | 'clearcoatRoughnessMap'
+  | 'clearcoatNormalMap'
+  | 'sheenColorMap'
+  | 'sheenRoughnessMap'
+  | 'specularColorMap'
+  | 'specularIntensityMap';
+
+const STANDARD_TEXTURE_SLOTS: readonly StandardTextureSlot[] = [
+  'map',
+  'roughnessMap',
+  'metalnessMap',
+  'normalMap',
+  'emissiveMap',
+  'aoMap',
+  'bumpMap',
+  'alphaMap',
+];
+
+const PHYSICAL_TEXTURE_SLOTS: readonly PhysicalTextureSlot[] = [
+  'clearcoatMap',
+  'clearcoatRoughnessMap',
+  'clearcoatNormalMap',
+  'sheenColorMap',
+  'sheenRoughnessMap',
+  'specularColorMap',
+  'specularIntensityMap',
+];
+
+function clearSharedCachedTextures(mat: THREE.Material): void {
+  if (mat instanceof THREE.MeshStandardMaterial) {
+    for (const slot of STANDARD_TEXTURE_SLOTS) {
+      const tex = mat[slot];
+      if (tex && isSharedCachedTexture(tex)) {
+        mat[slot] = null;
+      }
+    }
+    if (mat instanceof THREE.MeshPhysicalMaterial) {
+      for (const slot of PHYSICAL_TEXTURE_SLOTS) {
+        const tex = mat[slot];
+        if (tex && isSharedCachedTexture(tex)) {
+          mat[slot] = null;
+        }
+      }
+    }
+    return;
+  }
+  if (
+    mat instanceof THREE.MeshBasicMaterial ||
+    mat instanceof THREE.MeshLambertMaterial ||
+    mat instanceof THREE.MeshPhongMaterial
+  ) {
+    if (mat.map && isSharedCachedTexture(mat.map)) mat.map = null;
+    if (mat.alphaMap && isSharedCachedTexture(mat.alphaMap)) mat.alphaMap = null;
+    if (mat.aoMap && isSharedCachedTexture(mat.aoMap)) mat.aoMap = null;
+  }
+}
+
 export function disposeRigBundle(bundle: KhrAssetBundle): void {
   for (const root of [bundle.scene, ...bundle.wheels.map((w) => w.object), ...bundle.propellers.map((p) => p.object)]) {
     root.traverse((obj) => {
       if (!(obj instanceof THREE.Mesh) || !obj.material) return;
       for (const mat of Array.isArray(obj.material) ? obj.material : [obj.material]) {
-        const std = mat as THREE.MeshStandardMaterial;
-        if (std.map?.userData?.sharedWheelCache === true) std.map = null;
+        clearSharedCachedTextures(mat);
       }
     });
   }

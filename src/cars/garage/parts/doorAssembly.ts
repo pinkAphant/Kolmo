@@ -1,8 +1,8 @@
 import * as THREE from 'three';
-import { boxPart, filletedPlate, finalizeGeometry, loftSections, type Vec3 } from '../carSurface.ts';
+import { filletedPlate, finalizeGeometry, loftSections, type Vec3 } from '../carSurface.ts';
 import { computeHullPanelBounds, type HullPanelId, type IndexedHull } from '../indexedHull.ts';
 import { DOOR_SHUT_LINE_M } from '../truckSpec.ts';
-import { r3, type VehicleBuildContext } from './buildContext.ts';
+import { makeChamferBoxPart, r3, type VehicleBuildContext } from './buildContext.ts';
 
 /**
  * Builds a strictly vertical 0°-roll-down glass prism inset inside the door's actual window
@@ -126,7 +126,8 @@ export function buildDoorAssemblies(ctx: VehicleBuildContext): void {
     windowGroup.name = name;
     windowGroup.add(glassMesh);
     doorGroup.add(windowGroup);
-    registerPart(name, windowGroup, massKg, center);
+    // Door glass mass is already included in the parent articulated door body; mark articulated to avoid chassis double-count.
+    registerPart(name, windowGroup, massKg, center, true);
   };
 
   const makeDoorVerticalGlass = (
@@ -250,7 +251,8 @@ export function buildDoorAssemblies(ctx: VehicleBuildContext): void {
       ),
     );
     doorGroup.add(mg);
-    registerPart(`mirror_${side}`, mg, 1.8, [skinX + housingCenterX, yMirrorBase + mh * 0.5, zMirror - mirrorDepth * 0.5]);
+    // Side mirror mass is already included in the parent articulated door body (22.5 + 1.8 + 2.0 = 26.3 kg); mark articulated to avoid chassis double-count.
+    registerPart(`mirror_${side}`, mg, 1.8, [skinX + housingCenterX, yMirrorBase + mh * 0.5, zMirror - mirrorDepth * 0.5], true);
 
     chassisGroup.add(doorGroup);
     registerPart(`door_${side}`, doorGroup, 22.5, [s * xOut, (ySill + roofY) * 0.5, doorMidZ], true);
@@ -338,7 +340,7 @@ export function buildDoorAssemblies(ctx: VehicleBuildContext): void {
       const carrierGroup = new THREE.Group();
       carrierGroup.name = carrierName;
       carrierGroup.position.set(carrierPiv[0], carrierPiv[1], carrierPiv[2]);
-      carrierGroup.add(boxPart(`${carrierName}_rail`, [0.036, 0.045, 0.14], [-s * 0.018, 0, 0], mats.trim, flatShading));
+      carrierGroup.add(makeChamferBoxPart(`${carrierName}_rail`, [0.036, 0.045, 0.14], [-s * 0.018, 0, 0], mats.trim, flatShading, 0.003));
 
       const doorGroup = new THREE.Group();
       doorGroup.name = slideName;

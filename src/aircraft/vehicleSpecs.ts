@@ -19,7 +19,6 @@ export type VehicleArchetypeId =
 
 export type FinishPresetId = 'cad-harlequin' | 'factory-gloss' | 'matte-primer' | 'studio-flat';
 export type ExportForwardAxis = '+Z' | '-Z';
-export type GarageMode = 'build' | 'trace' | 'paint' | 'test';
 export type PartOffsetMap = Record<string, [number, number, number]>;
 export type FlightEnvironmentMode = '1g-atmo' | '0g-vacuum';
 
@@ -116,27 +115,6 @@ export interface GlbValidationReport {
   errors: string[];
 }
 
-export interface ImportGateConfig {
-  fileName: string;
-  rawBuffer: ArrayBuffer;
-  rotDeg: [number, number, number];
-  targetLengthM: number;
-  useOriginalUv: boolean;
-  rawSizeM: [number, number, number];
-  rawTriCount?: number;
-  maxTargetTris?: number;
-}
-
-export interface PaintPartEntry {
-  id: number;
-  name: string;
-  role: VehicleSemanticRole;
-  colorHex: string;
-  visible: boolean;
-  locked?: boolean;
-  triCount: number;
-}
-
 export interface ArchetypeSpec {
   id: VehicleArchetypeId;
   label: string;
@@ -163,7 +141,7 @@ export const ARCHETYPE_SPECS: Record<VehicleArchetypeId, ArchetypeSpec> = {
     lengthM: 6.4,
     wingspanM: 2.4,
     heightM: 2.35,
-    baseMassKg: 860,
+    baseMassKg: 632,
     engineHp: 420,
   },
   'quad-drone': {
@@ -176,7 +154,7 @@ export const ARCHETYPE_SPECS: Record<VehicleArchetypeId, ArchetypeSpec> = {
     lengthM: 2.8,
     wingspanM: 2.8,
     heightM: 0.95,
-    baseMassKg: 240,
+    baseMassKg: 196,
     engineHp: 180,
   },
   'prop-plane': {
@@ -189,7 +167,7 @@ export const ARCHETYPE_SPECS: Record<VehicleArchetypeId, ArchetypeSpec> = {
     lengthM: 6.2,
     wingspanM: 8.6,
     heightM: 1.95,
-    baseMassKg: 680,
+    baseMassKg: 794,
     engineHp: 310,
     flightTune: {
       controlMode: 'FLIGHT',
@@ -218,7 +196,7 @@ export const ARCHETYPE_SPECS: Record<VehicleArchetypeId, ArchetypeSpec> = {
     lengthM: 7.8,
     wingspanM: 6.8,
     heightM: 1.85,
-    baseMassKg: 1180,
+    baseMassKg: 1138,
     engineHp: 680,
     flightTune: {
       controlMode: 'FLIGHT',
@@ -248,7 +226,7 @@ export const ARCHETYPE_SPECS: Record<VehicleArchetypeId, ArchetypeSpec> = {
     lengthM: 6.8,
     wingspanM: 5.6,
     heightM: 1.65,
-    baseMassKg: 940,
+    baseMassKg: 835,
     engineHp: 520,
     flightTune: {
       controlMode: '6DOF',
@@ -270,12 +248,12 @@ export const ARCHETYPE_SPECS: Record<VehicleArchetypeId, ArchetypeSpec> = {
     label: 'Twin-Bell Vector Jetpack',
     shortLabel: 'Jetpack',
     category: 'personal',
-    controlMode: 'VELOCITY',
-    defaultEnv: '1g-atmo',
+    controlMode: '6DOF',
+    defaultEnv: '0g-vacuum',
     lengthM: 1.15,
     wingspanM: 1.25,
     heightM: 1.35,
-    baseMassKg: 115,
+    baseMassKg: 80,
     engineHp: 140,
     flightTune: {
       controlMode: '6DOF',
@@ -386,21 +364,3 @@ export function resolvePanelColor(
   if (slot === 'spine_dorsal' || slot === 'nacelle' || slot === 'fuselage_aft') return 0x1d4ed8;
   return 0x2563eb;
 }
-
-export const PAINT_ROLE_OPTIONS: { role: VehicleSemanticRole; label: string; colorHex: string }[] = [
-  { role: 'chassis', label: 'Fuselage / Airframe', colorHex: '#3f3f46' },
-  { role: 'propeller', label: 'Propeller / Rotor (Spins)', colorHex: '#f59e0b' },
-  { role: 'booster', label: 'Booster / Nozzle (Static)', colorHex: '#f97316' },
-  { role: 'wheel', label: 'Landing Gear Wheel', colorHex: '#14b8a6' },
-  { role: 'canopy', label: 'Cockpit Canopy (Revolute)', colorHex: '#38bdf8' },
-  { role: 'door_fl', label: 'Cockpit Door L (Revolute)', colorHex: '#d1322c' },
-  { role: 'door_fr', label: 'Cockpit Door R (Revolute)', colorHex: '#ef4444' },
-  { role: 'cargo_ramp', label: 'Cargo Bay Ramp (Revolute)', colorHex: '#c93b98' },
-  { role: 'flap_l', label: 'Control Flap L (Revolute)', colorHex: '#ea580c' },
-  { role: 'flap_r', label: 'Control Flap R (Revolute)', colorHex: '#fb923c' },
-  { role: 'glass', label: 'Canopy Glass', colorHex: '#7dd3fc' },
-  { role: 'seat', label: 'Pilot Seat (+IK)', colorHex: '#6b7280' },
-  { role: 'steering_wheel', label: 'Flight Yoke / Stick (+IK)', colorHex: '#a16207' },
-  { role: 'bumper', label: 'Breakaway Wingtip / Boom', colorHex: '#e25aa8' },
-  { role: 'static_part', label: 'Static Airframe Panel', colorHex: '#2d8a4e' },
-];

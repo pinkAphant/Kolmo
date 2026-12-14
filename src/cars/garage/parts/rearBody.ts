@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import {
-  boxPart,
   filletedPlate,
   loftSections,
   quadShellPart,
@@ -9,7 +8,7 @@ import {
 } from '../carSurface.ts';
 import { computeUnitFaceNormal } from '../../../cad/index.ts';
 import type { IndexedHull } from '../indexedHull.ts';
-import { computePickupBedEnvelope, r3, U, type VehicleBuildContext } from './buildContext.ts';
+import { computePickupBedEnvelope, makeChamferBoxPart, r3, U, type VehicleBuildContext } from './buildContext.ts';
 import { buildRearHeaderChmsl } from './cab.ts';
 
 function buildIndexedBedTubMesh(
@@ -195,7 +194,7 @@ function buildIndexedBedTubMesh(
   for (let i = 0; i < ribCount; i++) {
     const u = ribCount > 1 ? (i / (ribCount - 1)) * 2 - 1 : 0;
     const rx = u * Math.max(0.08, xIn - 0.06);
-    tubGroup.add(boxPart(`bed_rib_${i}`, [0.028, 0.014, ribLen], [rx, yFloor + 0.007, ribZ], mat, flatShading));
+    tubGroup.add(makeChamferBoxPart(`bed_rib_${i}`, [0.028, 0.014, ribLen], [rx, yFloor + 0.007, ribZ], mat, flatShading, 0.002));
   }
   return tubGroup;
 }

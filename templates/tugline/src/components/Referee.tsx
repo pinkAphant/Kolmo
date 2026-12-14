@@ -1,7 +1,8 @@
 import { useFrame } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
 import { useJoystickStore } from "@pinkaphant/ecctrl/input";
-import { useRef } from "react";
+import { usePlay } from "@pinkaphant/kolmo";
+import { useCallback, useEffect, useRef } from "react";
 import { planeHeading, type DriveInput } from "../game/boat-control.js";
 import { CRATE, FIXED_DT } from "../game/constants.js";
 import { radar } from "../game/radar.js";
@@ -10,12 +11,37 @@ import { useRound } from "./round-context.js";
 const heading = { fx: 0, fz: -1, rx: 1, rz: 0 };
 
 /**
- * Steps helm forces, arena bounds, crate hauls, and radar telemetry in `useFrame` synchronized to `world.timestep`.
+ * Steps helm forces before Rapier (`priority = -1`), and runs haul checks + radar sync
+ * post-step via `usePlay().afterCameraRef` so telemetry reads freshly stepped bodies on the same frame.
  */
 export function Referee() {
     const { world } = useRapier();
+    const play = usePlay();
     const { registry, simulation, clock, helm } = useRound();
     const input = useRef<DriveInput>({ throttle: 0, steer: 0 });
+
+    const runAfterStep = useCallback(() => {
+        const dt = world.timestep > 0 ? world.timestep : FIXED_DT;
+        const fleet = registry.fleet();
+        if (fleet === null) return;
+        simulation.afterStep(fleet, clock.time, dt);
+        const p = fleet.boat.translation();
+        planeHeading(fleet.boat.rotation(), heading);
+        radar.boatX = p.x;
+        radar.boatZ = p.z;
+        radar.heading = Math.atan2(heading.fx, -heading.fz);
+        radar.crates.set(simulation.crateXZ.subarray(0, CRATE.count * 2));
+        radar.ready = true;
+    }, [world, registry, simulation, clock]);
+
+    useEffect(() => {
+        const callbacks = play.afterCameraRef?.current;
+        if (!callbacks) return;
+        callbacks.add(runAfterStep);
+        return () => {
+            callbacks.delete(runAfterStep);
+        };
+    }, [play.afterCameraRef, runAfterStep]);
 
     useFrame(() => {
         const dt = world.timestep > 0 ? world.timestep : FIXED_DT;
@@ -30,20 +56,10 @@ export function Referee() {
         }
         const wet = registry.boatController?.stats.submergedFraction ?? 0;
         simulation.beforeStep(fleet, input.current, wet, dt);
+        if (!play.afterCameraRef?.current) {
+            runAfterStep();
+        }
     }, -1);
 
-    useFrame(() => {
-        const dt = world.timestep > 0 ? world.timestep : FIXED_DT;
-        const fleet = registry.fleet();
-        if (fleet === null) return;
-        simulation.afterStep(fleet, clock.time, dt);
-        const p = fleet.boat.translation();
-        planeHeading(fleet.boat.rotation(), heading);
-        radar.boatX = p.x;
-        radar.boatZ = p.z;
-        radar.heading = Math.atan2(heading.fx, -heading.fz);
-        radar.crates.set(simulation.crateXZ.subarray(0, CRATE.count * 2));
-        radar.ready = true;
-    }, 1);
     return null;
 }

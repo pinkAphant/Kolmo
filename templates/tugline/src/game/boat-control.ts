@@ -85,8 +85,10 @@ export function rotateByQuat(q: Quat, v: Vec3, inverse: boolean, out: Vec3): Vec
     return out;
 }
 
-const spin = { x: 0, y: 0, z: 0 };
-const damp = { x: 0, y: 0, z: 0 };
+const spin: Vec3 = { x: 0, y: 0, z: 0 };
+const damp: Vec3 = { x: 0, y: 0, z: 0 };
+const linearImpulse: Vec3 = { x: 0, y: 0, z: 0 };
+const yawImpulse: Vec3 = { x: 0, y: 0, z: 0 };
 
 /**
  * One step of the helm, called before the world steps: thrust along the heading, a yaw torque that chases the asked-for
@@ -106,17 +108,20 @@ export function driveBoat(body: DrivableBody, input: DriveInput, grip: number, d
     // keel: the sideways part of the velocity, bled off exponentially
     const lateral = v.x * heading.rx + v.z * heading.rz;
     const keel = -body.mass() * lateral * (1 - Math.exp(-BOAT.keel * dt)) * g;
-    body.applyImpulse(
-        { x: heading.fx * push + heading.rx * keel, y: 0, z: heading.fz * push + heading.rz * keel },
-        true,
-    );
+    linearImpulse.x = heading.fx * push + heading.rx * keel;
+    linearImpulse.y = 0;
+    linearImpulse.z = heading.fz * push + heading.rz * keel;
+    body.applyImpulse(linearImpulse, true);
 
     // helm: turning to starboard is a negative rotation about +Y
     const inertia = body.principalInertia().y;
     const wanted = -steer * yawRateAt(speed);
     const error = wanted - body.angvel().y;
     const alpha = clamp(BOAT.yawGain * error, -BOAT.yawGain * 2, BOAT.yawGain * 2);
-    body.applyTorqueImpulse({ x: 0, y: inertia * alpha * g * dt, z: 0 }, true);
+    yawImpulse.x = 0;
+    yawImpulse.y = inertia * alpha * g * dt;
+    yawImpulse.z = 0;
+    body.applyTorqueImpulse(yawImpulse, true);
 
     // roll and pitch damping, in the hull's frame where each axis has its own inertia: the bilge keels of a small boat
     const q = body.rotation();

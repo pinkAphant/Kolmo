@@ -32,6 +32,19 @@ import {
 } from "./materials.ts";
 import { DEFAULT_AMMO_CRAFTER, DEFAULT_LOADOUT, WEAPON_ARCHETYPES } from "./weaponSpecs.ts";
 import { buildFireControlAndGrip } from "./parts/fireControlGroup.ts";
+import { buildBoxMagazine, buildRifleBoxMagazine } from "./parts/magazineBuilder.ts";
+import { buildMuzzleAttachment } from "./parts/muzzleDevices.ts";
+import {
+  buildPicatinnyOptic,
+  buildPicatinnyRailMesh,
+  buildUnderbarrelAttachment,
+  getOpticClampLengthM,
+  RAIL_BASE_SKIRT_Y,
+  RAIL_PITCH,
+} from "./parts/picatinnyRail.ts";
+import { buildBoltRifleAssembly } from "./parts/boltRifleBuilder.ts";
+import { buildPistolVariantAssembly } from "./parts/pistolVariants.ts";
+import { buildRevolverAssembly, buildRotaryLauncherAssembly } from "./parts/revolverBuilder.ts";
 
 export function buildCustomCadPartGroup(
   spec: CustomCadPartSpec,
@@ -73,19 +86,6 @@ export function buildCustomCadPartGroup(
 
   return group;
 }
-import { buildBoxMagazine, buildRifleBoxMagazine } from "./parts/magazineBuilder.ts";
-import { buildMuzzleAttachment } from "./parts/muzzleDevices.ts";
-import {
-  buildPicatinnyOptic,
-  buildPicatinnyRailMesh,
-  buildUnderbarrelAttachment,
-  getOpticClampLengthM,
-  RAIL_BASE_SKIRT_Y,
-  RAIL_PITCH,
-} from "./parts/picatinnyRail.ts";
-import { buildBoltRifleAssembly } from "./parts/boltRifleBuilder.ts";
-import { buildPistolVariantAssembly } from "./parts/pistolVariants.ts";
-import { buildRevolverAssembly, buildRotaryLauncherAssembly } from "./parts/revolverBuilder.ts";
 
 export { buildPicatinnyRailMesh, buildPicatinnyOptic, buildUnderbarrelAttachment };
 export { buildMuzzleAttachment };
@@ -119,7 +119,7 @@ export interface BuiltWeaponRig {
   laserEmitterNode: THREE.Object3D | null;
   basePositions: Record<string, THREE.Vector3>;
   movableParts: Partial<Record<MovablePartId, THREE.Object3D>>;
-  ikNodes: Record<IkAnchorId, THREE.Object3D>;
+  ikNodes: Partial<Record<IkAnchorId, THREE.Object3D>>;
   socketNodes: Partial<Record<WeaponSocketId, THREE.Object3D>>;
   vacantSockets: VacantSocketPreviewSpec[];
   opticMountGroup: THREE.Group;
@@ -1612,7 +1612,7 @@ export function buildWeaponRig(
     }
   });
 
-  const ikNodes = {} as Record<IkAnchorId, THREE.Object3D>;
+  const ikNodes: Partial<Record<IkAnchorId, THREE.Object3D>> = {};
   for (const anchor of cfg.anchors) {
     const empty = makeSocket(anchor.id, anchor.defaultLocalPos);
     empty.userData.isIkAnchor = true;
@@ -1737,6 +1737,7 @@ export function buildWeaponRig(
   });
   if (laserEmitterNode) {
     socketNodes.Socket_LaserEmitter = laserEmitterNode;
+    ikNodes.Socket_LaserEmitter = laserEmitterNode;
   }
   if (!adsEyeAnchor) {
     const fallbackEye = makeSocket("Socket_AdsEye", [0, effectiveRailPos[1] + 0.014, effectiveRailPos[2] - 0.22]);

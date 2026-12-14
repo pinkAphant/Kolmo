@@ -18,9 +18,9 @@ import {
   computeBundleLowestTireY,
   computeSurfaceSpawnPose,
   kolmoActions,
-  kolmoWorld,
   sampleRapierHeightfieldFromFn,
   useStrictModeDispose,
+  useWorld,
   type EcctrlHandle,
   type SurfaceSpawnPose,
 } from "@pinkaphant/kolmo";
@@ -235,15 +235,40 @@ function DerbyReferee({
   vehicleRefs,
   jointsRefs,
   telemetryRef,
+  onNewBout,
 }: {
   boutId: number;
   lineup: readonly BoutSlotSpec[];
   vehicleRefs: React.RefObject<Array<EcctrlVehicleHandle | null>>;
   jointsRefs: React.RefObject<Array<KhrVehicleJointsHandle | null>>;
   telemetryRef: React.RefObject<HTMLSpanElement | null>;
+  onNewBout: () => void;
 }) {
+  const world = useWorld();
   const { world: rapierWorld } = useRapier();
   const autoBoardedBoutRef = useRef(-1);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (document.documentElement.dataset.kolmoMenuOpen === "true") return;
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "BUTTON" || tag === "TEXTAREA" || tag === "SELECT") return;
+      if ((e.code === "KeyB" || (e.code === "KeyR" && e.shiftKey)) && !e.repeat) {
+        onNewBout();
+        return;
+      }
+      if (e.code === "KeyR" && !e.repeat) {
+        const actorEnt = world.queryFirst(ActorTrait);
+        const piloted = actorEnt && world.has(actorEnt) ? actorEnt.targetFor(PilotLink) : undefined;
+        if (!piloted) {
+          onNewBout();
+        }
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [world, onNewBout]);
 
   const simRef = useRef<{
     boutId: number;
@@ -315,16 +340,16 @@ function DerbyReferee({
     const dt = steppingWorld.timestep > 0 ? steppingWorld.timestep : 0.016;
 
     // Auto-board the player into slot 0 once mounted at the start of each bout
-    const actorEnt = kolmoWorld.queryFirst(ActorTrait);
-    const pilotedEnt = actorEnt && kolmoWorld.has(actorEnt) ? actorEnt.targetFor(PilotLink) : undefined;
-    const pilotedId = pilotedEnt && kolmoWorld.has(pilotedEnt) ? (pilotedEnt.get(VehicleTrait)?.id ?? "") : "";
+    const actorEnt = world.queryFirst(ActorTrait);
+    const pilotedEnt = actorEnt && world.has(actorEnt) ? actorEnt.targetFor(PilotLink) : undefined;
+    const pilotedId = pilotedEnt && world.has(pilotedEnt) ? (pilotedEnt.get(VehicleTrait)?.id ?? "") : "";
 
-    if (autoBoardedBoutRef.current !== boutId && actorEnt && kolmoWorld.has(actorEnt)) {
+    if (autoBoardedBoutRef.current !== boutId && actorEnt && world.has(actorEnt)) {
       const playerHandle = vehicleRefs.current[0];
       if (playerHandle?.body && isLiveRapierBody(rapierWorld, playerHandle.body)) {
-        for (const vEnt of kolmoWorld.query(VehicleTrait)) {
+        for (const vEnt of world.query(VehicleTrait)) {
           if (vEnt.get(VehicleTrait)?.id === lineup[0]?.id) {
-            if (kolmoActions(kolmoWorld).boardVehicle(rapierWorld, actorEnt, vEnt)) {
+            if (kolmoActions(world).boardVehicle(rapierWorld, actorEnt, vEnt)) {
               autoBoardedBoutRef.current = boutId;
             }
             break;
@@ -465,19 +490,18 @@ function DerbyReferee({
         }
       }
 
-      sim.kinematics[i] = {
-        slot: i,
-        alive: st.alive,
-        x: pos.x,
-        y: pos.y,
-        z: pos.z,
-        vx: lv.x,
-        vz: lv.z,
-        fwdX,
-        fwdZ,
-        upY: sim.up.y,
-        hasBoosters: true,
-      };
+      const kin = sim.kinematics[i]!;
+      kin.slot = i;
+      kin.alive = st.alive;
+      kin.x = pos.x;
+      kin.y = pos.y;
+      kin.z = pos.z;
+      kin.vx = lv.x;
+      kin.vz = lv.z;
+      kin.fwdX = fwdX;
+      kin.fwdZ = fwdZ;
+      kin.upY = sim.up.y;
+      kin.hasBoosters = true;
     }
 
     // 2. Step deterministic AI autopilot for every non-piloted vehicle
@@ -612,33 +636,14 @@ export default function App() {
     setBoutId((b) => b + 1);
   }, []);
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.metaKey || e.ctrlKey || e.altKey) return;
-      const tag = document.activeElement?.tagName;
-      if (tag === "INPUT" || tag === "BUTTON" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if ((e.code === "KeyB" || (e.code === "KeyR" && e.shiftKey)) && !e.repeat) {
-        startNewBout();
-        return;
-      }
-      if (e.code === "KeyR" && !e.repeat) {
-        const actorEnt = kolmoWorld.queryFirst(ActorTrait);
-        const piloted = actorEnt && kolmoWorld.has(actorEnt) ? actorEnt.targetFor(PilotLink) : undefined;
-        if (!piloted) {
-          startNewBout();
-        }
-      }
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [startNewBout]);
-
-  const playerSpawn = lineup[0]!.pose.position;
-  const actorStart: [number, number, number] = [
-    playerSpawn[0] - 2.6,
-    derbyBowlHeight(playerSpawn[0] - 2.6, playerSpawn[2]) + ACTOR_GROUND_CLEARANCE,
-    playerSpawn[2],
-  ];
+  const actorStart = useMemo<[number, number, number]>(() => {
+    const playerSpawn = lineup[0]!.pose.position;
+    return [
+      playerSpawn[0] - 2.6,
+      derbyBowlHeight(playerSpawn[0] - 2.6, playerSpawn[2]) + ACTOR_GROUND_CLEARANCE,
+      playerSpawn[2],
+    ];
+  }, [lineup]);
 
   return (
     <>
@@ -651,6 +656,7 @@ export default function App() {
           vehicleRefs={vehicleRefs}
           jointsRefs={jointsRefs}
           telemetryRef={telemetryRef}
+          onNewBout={startNewBout}
         />
         {lineup.map((car, idx) => (
           <Vehicle
@@ -681,7 +687,7 @@ export default function App() {
           position: "fixed",
           top: "calc(max(10px, env(safe-area-inset-top)) + 48px)",
           right: "max(10px, env(safe-area-inset-right))",
-          maxWidth: "calc(100vw - 96px)",
+          maxWidth: "calc(100vw - 124px)",
           zIndex: 110,
           display: "flex",
           alignItems: "center",
@@ -696,33 +702,44 @@ export default function App() {
           whiteSpace: "nowrap",
         }}
       >
-        {stripHidden ? null : (
-          <>
-            <span ref={telemetryRef} style={{ color: "oklch(80% 0.165 78)", overflow: "hidden", textOverflow: "ellipsis" }}>
-              {`Panels 6/6 · KOs 0/${RIVAL_COUNT}`}
-            </span>
-            <button
-              type="button"
-              onClick={startNewBout}
-              style={{
-                minHeight: 24,
-                padding: "2px 8px",
-                borderRadius: 4,
-                border: "1px solid oklch(27% 0.010 265)",
-                background: "oklch(21% 0.009 265)",
-                color: "oklch(94% 0.008 85)",
-                font: "600 10.5px/1.2 ui-monospace, monospace",
-                fontVariantNumeric: "tabular-nums",
-                cursor: "pointer",
-              }}
-            >
-              New bout
-            </button>
-          </>
-        )}
+        <span
+          ref={telemetryRef}
+          style={{
+            display: stripHidden ? "none" : undefined,
+            color: "oklch(80% 0.165 78)",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+          }}
+        >
+          {`Panels 6/6 · KOs 0/${RIVAL_COUNT}`}
+        </span>
         <button
           type="button"
-          onClick={() => setStripHidden((h) => !h)}
+          onClick={(e) => {
+            if (e.detail !== 0) e.currentTarget.blur();
+            startNewBout();
+          }}
+          style={{
+            display: stripHidden ? "none" : undefined,
+            minHeight: 24,
+            padding: "2px 8px",
+            borderRadius: 4,
+            border: "1px solid oklch(27% 0.010 265)",
+            background: "oklch(21% 0.009 265)",
+            color: "oklch(94% 0.008 85)",
+            font: "600 10.5px/1.2 ui-monospace, monospace",
+            fontVariantNumeric: "tabular-nums",
+            cursor: "pointer",
+          }}
+        >
+          New bout
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            if (e.detail !== 0) e.currentTarget.blur();
+            setStripHidden((h) => !h);
+          }}
           style={{
             minHeight: 24,
             padding: "2px 6px",

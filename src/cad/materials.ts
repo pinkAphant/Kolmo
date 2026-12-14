@@ -67,6 +67,15 @@ export interface Rgb555SurfaceTextures {
 
 let cachedSurfaceTextures: Rgb555SurfaceTextures | null = null;
 
+/** Frees the shared module-level RGB555 surface DataTextures (for GPU teardown / test cleanup). */
+export function disposeCadSurfaceTextureCache(): void {
+  if (!cachedSurfaceTextures) return;
+  THREE.DataTexture.prototype.dispose.call(cachedSurfaceTextures.roughnessMap);
+  THREE.DataTexture.prototype.dispose.call(cachedSurfaceTextures.grainMap);
+  THREE.DataTexture.prototype.dispose.call(cachedSurfaceTextures.plankMap);
+  cachedSurfaceTextures = null;
+}
+
 /**
  * Generates deterministic, tileable 256x256 brushed-satin roughness, micro-grain,
  * and caulked timber plank DataTextures quantized to 15-bit RGB555 Bayer levels (pure Three.js, zero DOM).
@@ -195,14 +204,14 @@ export function attachRgb555CadShader<T extends THREE.MeshStandardMaterial | THR
   const prevCompile = mat.onBeforeCompile;
   const prevCacheKey = mat.customProgramCacheKey;
 
-  mat.onBeforeCompile = (shader, renderer) => {
-    prevCompile.call(mat, shader, renderer);
+  mat.onBeforeCompile = function (this: THREE.Material, shader, renderer) {
+    prevCompile.call(this, shader, renderer);
     shader.uniforms.uCadBands = { value: bands };
-    shader.uniforms.uCadBlend = { value: Number(mat.userData.cadDiffuseBlend ?? blend) };
-    shader.uniforms.uCadDitherMix = { value: Number(mat.userData.cadDitherMix ?? ditherMix) };
-    shader.uniforms.uCadEdgeInk = { value: Number(mat.userData.cadEdgeInk ?? edgeStrength) };
+    shader.uniforms.uCadBlend = { value: Number(this.userData.cadDiffuseBlend ?? blend) };
+    shader.uniforms.uCadDitherMix = { value: Number(this.userData.cadDitherMix ?? ditherMix) };
+    shader.uniforms.uCadEdgeInk = { value: Number(this.userData.cadEdgeInk ?? edgeStrength) };
     shader.uniforms.uCadRimBounce = { value: rimBounce };
-    cadShaderByMaterial.set(mat, {
+    cadShaderByMaterial.set(this, {
       uniforms: shader.uniforms as unknown as Record<string, { value: number }>,
     });
 
@@ -305,8 +314,8 @@ float cadBayer4x4( vec2 fc ) {
       );
   };
 
-  mat.customProgramCacheKey = () => {
-    const base = prevCacheKey ? prevCacheKey.call(mat) : '';
+  mat.customProgramCacheKey = function (this: THREE.Material) {
+    const base = prevCacheKey ? prevCacheKey.call(this) : '';
     return base ? `${base}|${sig}` : sig;
   };
   mat.needsUpdate = true;
@@ -354,19 +363,25 @@ export function syncRgb555DitherStyle(root: THREE.Object3D, enabled: boolean): v
  * populating `_cadBary` / `_cadEdge` crease attributes on any mesh lacking them.
  */
 export function applyRgb555ShaderToScene(root: THREE.Object3D, boostDither = false): void {
-  const seenGeos = new Set<THREE.BufferGeometry>();
+  const remappedGeos = new Map<THREE.BufferGeometry, THREE.BufferGeometry>();
   const seenMats = new Set<THREE.Material>();
   const { grainMap, roughnessMap } = getRgb555SurfaceTextures();
 
   root.traverse((obj) => {
     if (!(obj instanceof THREE.Mesh)) return;
     const geo = obj.geometry;
-    if (geo instanceof THREE.BufferGeometry && !seenGeos.has(geo)) {
-      seenGeos.add(geo);
-      if (!geo.attributes._cadBary || !geo.attributes._cadEdge) {
+    if (geo instanceof THREE.BufferGeometry) {
+      const existing = remappedGeos.get(geo);
+      if (existing) {
+        obj.geometry = existing;
+      } else if (!geo.attributes._cadBary || !geo.attributes._cadEdge) {
         if (!geo.attributes.uv) applyBoxUVs(geo, 0.55);
-        obj.geometry = applyCadCreaseAttributes(geo, 23);
-        seenGeos.add(obj.geometry);
+        const converted = applyCadCreaseAttributes(geo, 23);
+        remappedGeos.set(geo, converted);
+        remappedGeos.set(converted, converted);
+        obj.geometry = converted;
+      } else {
+        remappedGeos.set(geo, geo);
       }
     }
     const mats = Array.isArray(obj.material) ? obj.material : [obj.material];

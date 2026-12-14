@@ -217,6 +217,16 @@ export function readPilotTelemetry(
         dst.gear = 1;
         dst.throttle = 0;
         dst.slip = 0;
+        dst.position[0] = 0;
+        dst.position[1] = 0;
+        dst.position[2] = 0;
+        dst.quaternion[0] = 0;
+        dst.quaternion[1] = 0;
+        dst.quaternion[2] = 0;
+        dst.quaternion[3] = 1;
+        dst.linearVelocity[0] = 0;
+        dst.linearVelocity[1] = 0;
+        dst.linearVelocity[2] = 0;
         return dst;
     }
 
@@ -398,7 +408,30 @@ export function kolmoActions(world: World): KolmoActionsHandle {
         const actor = resolveActor(actorEnt);
         if (!actor) return false;
         const vehEnt = actor.targetFor(PilotLink);
-        if (!vehEnt || !vehEnt.isAlive()) return false;
+        if (!vehEnt || !vehEnt.isAlive()) {
+            const session = actor.get(ActorSessionTrait);
+            const actorHandle = actor.get(ActorTrait)?.handle;
+            const body = actorHandle?.body;
+            const liveBody = Boolean(body && rapierWorld && isLiveRapierBody(rapierWorld, body));
+            const bodyDisabled = liveBody && !body!.isEnabled();
+            const isOrphaned =
+                bodyDisabled ||
+                (session != null && (session.mode !== "foot" || session.pilotedVehicleId !== null));
+            if (!isOrphaned) return false;
+            if (liveBody && body) {
+                body.setEnabled(true);
+                body.setLinvel(_zeroVec, false);
+                body.setAngvel(_zeroVec, false);
+                body.wakeUp();
+                actorHandle?.resetMovement?.();
+            }
+            commitActorSession(world, actor, {
+                mode: "foot",
+                pilotedVehicleId: null,
+                pilotedVehicleLabel: null,
+            });
+            return true;
+        }
         const vData = vehEnt.get(VehicleTrait);
 
         vData?.handle?.resetMovement?.();
@@ -618,9 +651,13 @@ export function registerPersistentPart(
     world: World,
     spec: Omit<PersistentPartTraitData, "damageRevision"> & { readonly damageRevision?: number },
 ): Entity {
-    const existing = findPersistentPartById(world, spec.partId);
+    const cleanPartId = typeof spec.partId === "string" ? spec.partId.trim() : "";
+    if (!cleanPartId) {
+        throw new RangeError("registerPersistentPart: partId must be a non-empty string");
+    }
+    const existing = findPersistentPartById(world, cleanPartId);
     const data: PersistentPartTraitData = {
-        partId: spec.partId,
+        partId: cleanPartId,
         donorVehicleId: spec.donorVehicleId,
         socketName: spec.socketName,
         damageRevision: Math.max(0, Math.trunc(spec.damageRevision ?? 0)),
@@ -633,6 +670,19 @@ export function registerPersistentPart(
         return existing;
     }
     return world.spawn(PersistentPartTrait(data));
+}
+
+/**
+ * Removes and destroys a tracked persistent part entity by `partId`.
+ * Returns `true` when an entity was found and destroyed, `false` otherwise.
+ */
+export function removePersistentPart(world: World, partId: string): boolean {
+    const cleanPartId = typeof partId === "string" ? partId.trim() : "";
+    if (!cleanPartId) return false;
+    const ent = findPersistentPartById(world, cleanPartId);
+    if (!ent || !ent.isAlive()) return false;
+    ent.destroy();
+    return true;
 }
 
 /**

@@ -248,9 +248,18 @@ export function kolmoMcpBridgePlugin(basePath = "/__kolmo_mcp"): Plugin {
                 res.setHeader("Cache-Control", "no-cache");
                 res.setHeader("Connection", "keep-alive");
                 res.setHeader("Access-Control-Allow-Origin", "*");
-                res.write(`data: ${JSON.stringify({ type: "hello", queueLength: queue.length })}\n\n`);
+                try {
+                    res.write(`data: ${JSON.stringify({ type: "hello", queueLength: queue.length })}\n\n`);
+                } catch {
+                    return;
+                }
                 sseClients.add(res);
-                req.on("close", () => sseClients.delete(res));
+                const removeClient = (): void => {
+                    sseClients.delete(res);
+                };
+                req.on("close", removeClient);
+                res.on("close", removeClient);
+                res.on("error", removeClient);
                 return;
             }
 
@@ -298,6 +307,7 @@ export function kolmoMcpBridgePlugin(basePath = "/__kolmo_mcp"): Plugin {
             }
 
             if (req.method === "POST" && url === "/call") {
+                let waiterId = "";
                 try {
                     const body = await readJsonBody(req);
                     const tool = String(body.tool ?? "");
@@ -305,6 +315,7 @@ export function kolmoMcpBridgePlugin(basePath = "/__kolmo_mcp"): Plugin {
                         ? body.args
                         : {}) as Record<string, unknown>;
                     const id = `cmd_${++seq}_${Date.now()}`;
+                    waiterId = id;
                     const cmd: BridgeCommand = { id, tool, args };
 
                     const resultPromise = new Promise<unknown>((resolve, reject) => {
@@ -317,8 +328,21 @@ export function kolmoMcpBridgePlugin(basePath = "/__kolmo_mcp"): Plugin {
 
                     if (sseClients.size > 0) {
                         const frame = `data: ${JSON.stringify({ type: "command", command: cmd })}\n\n`;
-                        for (const client of sseClients) {
-                            client.write(frame);
+                        let delivered = false;
+                        for (const client of [...sseClients]) {
+                            if (client.destroyed || client.writableEnded) {
+                                sseClients.delete(client);
+                                continue;
+                            }
+                            try {
+                                client.write(frame);
+                                delivered = true;
+                            } catch {
+                                sseClients.delete(client);
+                            }
+                        }
+                        if (!delivered) {
+                            queue.push(cmd);
                         }
                     } else {
                         queue.push(cmd);
@@ -328,6 +352,13 @@ export function kolmoMcpBridgePlugin(basePath = "/__kolmo_mcp"): Plugin {
                     const result = await resultPromise;
                     writeJson(res, 200, { ok: true, id, result });
                 } catch (err) {
+                    if (waiterId) {
+                        const waiter = pending.get(waiterId);
+                        if (waiter) {
+                            clearTimeout(waiter.timer);
+                            pending.delete(waiterId);
+                        }
+                    }
                     writeJson(res, 504, { ok: false, error: err instanceof Error ? err.message : String(err) });
                 }
                 return;

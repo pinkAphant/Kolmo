@@ -1,154 +1,62 @@
-import React, { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import React, { Suspense, lazy, useEffect } from "react";
 import { createRoot } from "react-dom/client";
 import "./launcher.css";
 import { KolmoModeHeader } from "./KolmoModeHeader.tsx";
 import { KolmoTitleOverlay } from "./KolmoTitleOverlay.tsx";
-import {
-  resolveInitialSiteMode,
-  shouldShowTitleOnBoot,
-  type TemplateId,
-} from "./modeState.ts";
+import { useSiteLauncherStore } from "./modeState.ts";
 
-const TEMPLATE_APPS: Record<TemplateId, React.LazyExoticComponent<React.ComponentType>> = {
-  fps: lazy(() => import("./FpsArena.tsx")),
-  longline: lazy(() => import("../../templates/longline/src/App.tsx")),
-  road: lazy(() => import("../../templates/road/src/App.tsx")),
-  dust: lazy(() => import("../../templates/dust/src/App.tsx")),
-  tugline: lazy(() => import("../../templates/tugline/src/App.tsx")),
-  demolition: lazy(() => import("../../templates/demolition/src/App.tsx")),
-};
-
-function syncMenuDocumentFlag(open: boolean): void {
-  if (typeof document === "undefined") return;
-  document.documentElement.dataset.kolmoMenuOpen = open ? "true" : "false";
-  window.dispatchEvent(new CustomEvent("kolmo:menu-state", { detail: { open } }));
-}
+const FpsArenaApp = lazy(() => import("./FpsArena.tsx"));
+const LonglineApp = lazy(() => import("../../templates/longline/src/App.tsx"));
+const RoadApp = lazy(() => import("../../templates/road/src/App.tsx"));
+const DustApp = lazy(() => import("../../templates/dust/src/App.tsx"));
+const TuglineApp = lazy(() => import("../../templates/tugline/src/App.tsx"));
+const DemolitionApp = lazy(() => import("../../templates/demolition/src/App.tsx"));
 
 function RootApp() {
-  const [active, setActive] = useState<TemplateId>(() =>
-    resolveInitialSiteMode(window.location.search),
-  );
-  const [menuOpen, setMenuOpen] = useState<boolean>(() => {
-    const initial = shouldShowTitleOnBoot(window.location.search);
-    if (typeof document !== "undefined") {
-      document.documentElement.dataset.kolmoMenuOpen = initial ? "true" : "false";
-    }
-    return initial;
-  });
-  const [hasStarted, setHasStarted] = useState<boolean>(
-    () => !shouldShowTitleOnBoot(window.location.search),
-  );
+  const active = useSiteLauncherStore((s) => s.active);
+  const menuOpen = useSiteLauncherStore((s) => s.menuOpen);
+  const hasStarted = useSiteLauncherStore((s) => s.hasStarted);
+  const selectView = useSiteLauncherStore((s) => s.selectView);
+  const start = useSiteLauncherStore((s) => s.start);
+  const openStudio = useSiteLauncherStore((s) => s.openStudio);
+  const openMenu = useSiteLauncherStore((s) => s.openMenu);
 
   useEffect(() => {
-    syncMenuDocumentFlag(menuOpen);
-  }, [menuOpen]);
-
-  useEffect(() => {
-    const onPop = () => {
-      setActive(resolveInitialSiteMode(window.location.search));
-      setMenuOpen(shouldShowTitleOnBoot(window.location.search));
+    const onPop = () => useSiteLauncherStore.getState().syncFromLocation(window.location.search);
+    const onOpenEvt = () => useSiteLauncherStore.getState().openMenu();
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== "Escape" || useSiteLauncherStore.getState().menuOpen) return;
+      if (document.documentElement.dataset.kolmoStudioOpen === "true") return;
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+      useSiteLauncherStore.getState().openMenu();
     };
     window.addEventListener("popstate", onPop);
-    return () => window.removeEventListener("popstate", onPop);
-  }, []);
-
-  const syncUrl = useCallback((id: TemplateId, playing: boolean) => {
-    const url = new URL(window.location.href);
-    if (playing) {
-      url.searchParams.set("play", id);
-    } else {
-      url.searchParams.delete("play");
-    }
-    window.history.replaceState(null, "", url.toString());
-  }, []);
-
-  const handleSelectView = useCallback(
-    (next: TemplateId) => {
-      setActive(next);
-      if (!menuOpen) {
-        syncUrl(next, true);
-      }
-    },
-    [menuOpen, syncUrl],
-  );
-
-  const handleStart = useCallback(
-    (target?: TemplateId) => {
-      const resolved = target ?? active;
-      setActive(resolved);
-      setHasStarted(true);
-      syncMenuDocumentFlag(false);
-      setMenuOpen(false);
-      syncUrl(resolved, true);
-    },
-    [active, syncUrl],
-  );
-
-  const handleOpenStudio = useCallback(
-    (tab: "catalog" | "import" | "tools" | "person") => {
-      const target: TemplateId = active === "tugline" || active === "fps" ? "road" : active;
-      const pendingWin = window as Window & {
-        __kolmoPendingStudioTab?: "catalog" | "import" | "tools" | "person" | null;
-      };
-      pendingWin.__kolmoPendingStudioTab = tab;
-      setActive(target);
-      setHasStarted(true);
-      syncMenuDocumentFlag(false);
-      setMenuOpen(false);
-      syncUrl(target, true);
-      if (target === active) {
-        window.dispatchEvent(new CustomEvent("kolmo:toggle-studio", { detail: { tab } }));
-      }
-    },
-    [active, syncUrl],
-  );
-
-  const handleOpenMenu = useCallback(() => {
-    if (document.pointerLockElement) {
-      document.exitPointerLock();
-    }
-    syncMenuDocumentFlag(true);
-    setMenuOpen(true);
-  }, []);
-
-  useEffect(() => {
-    const onOpenEvt = () => handleOpenMenu();
-    const onOpenGate = () => {
-      if (active === "tugline" || active === "fps") {
-        handleOpenStudio("import");
-      }
-    };
-    const onToggleStudio = (ev: Event) => {
-      if (active === "tugline" || active === "fps") {
-        const tab = (ev as CustomEvent<{ tab?: "catalog" | "import" | "tools" | "person" }>).detail?.tab ?? "catalog";
-        handleOpenStudio(tab);
-      }
-    };
     window.addEventListener("kolmo:open-menu", onOpenEvt);
-    window.addEventListener("kolmo:open-gate", onOpenGate);
-    window.addEventListener("kolmo:toggle-studio", onToggleStudio);
-    return () => {
-      window.removeEventListener("kolmo:open-menu", onOpenEvt);
-      window.removeEventListener("kolmo:open-gate", onOpenGate);
-      window.removeEventListener("kolmo:toggle-studio", onToggleStudio);
-    };
-  }, [active, handleOpenMenu, handleOpenStudio]);
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code === "Escape" && !menuOpen) {
-        if (document.documentElement.dataset.kolmoStudioOpen === "true") return;
-        const tag = document.activeElement?.tagName;
-        if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-        syncMenuDocumentFlag(true);
-        setMenuOpen(true);
-      }
-    };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [menuOpen]);
+    return () => {
+      window.removeEventListener("popstate", onPop);
+      window.removeEventListener("kolmo:open-menu", onOpenEvt);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
 
-  const ActiveApp = TEMPLATE_APPS[active];
+  const renderActiveStage = () => {
+    switch (active) {
+      case "fps":
+        return <FpsArenaApp />;
+      case "longline":
+        return <LonglineApp />;
+      case "road":
+        return <RoadApp />;
+      case "dust":
+        return <DustApp />;
+      case "tugline":
+        return <TuglineApp autoStart={!menuOpen} />;
+      case "demolition":
+        return <DemolitionApp />;
+    }
+  };
 
   return (
     <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}>
@@ -173,16 +81,16 @@ function RootApp() {
             </div>
           }
         >
-          <ActiveApp />
+          {renderActiveStage()}
         </Suspense>
       </div>
 
       {!menuOpen && (
         <KolmoModeHeader
           activeView={active}
-          onSelectView={handleSelectView}
-          onOpenMenu={handleOpenMenu}
-          onOpenStudio={handleOpenStudio}
+          onSelectView={selectView}
+          onOpenMenu={openMenu}
+          onOpenStudio={openStudio}
         />
       )}
 
@@ -190,9 +98,9 @@ function RootApp() {
         open={menuOpen}
         isPauseMenu={hasStarted}
         activeView={active}
-        onSelectView={handleSelectView}
-        onStart={handleStart}
-        onOpenStudio={handleOpenStudio}
+        onSelectView={selectView}
+        onStart={start}
+        onOpenStudio={openStudio}
       />
     </div>
   );

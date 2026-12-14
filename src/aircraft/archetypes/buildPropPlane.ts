@@ -433,36 +433,38 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
   }
 
   // 7. Taildragger Bush Landing Gear (Main Sprung Oleo Legs + Balloon Bush Wheels + Steerable Tailwheel)
-  const mainWheelR = qMm(loadout.wheelPuck.radius * 1.18);
-  const tailWheelR = qMm(loadout.wheelPuck.radius * 0.55);
-  for (const s of [1, -1] as const) {
-    const wx = qMm(s * 1.12 * wS);
-    const wz = qMm(0.76 * fS);
+  if (loadout.landingGear) {
+    const mainWheelR = Math.max(0.05, qMm(loadout.wheelPuck.radius * 1.18));
+    const tailWheelR = Math.max(0.05, qMm(loadout.wheelPuck.radius * 0.55));
+    for (const s of [1, -1] as const) {
+      const wx = qMm(s * 1.12 * wS);
+      const wz = qMm(0.76 * fS);
+      chassisGroup.add(
+        buildOleoGearStrut({
+          name: `main_gear_leg_${s > 0 ? 'l' : 'r'}`,
+          topWorld: [qMm(s * 0.46), qMm(baseY + 0.14), qMm(0.68 * fS)],
+          axleWorld: [wx, mainWheelR, wz],
+          mats,
+        })
+      );
+      addGearWheel(s > 0 ? 'wheel_fl' : 'wheel_fr', wx, mainWheelR, wz, false, true, 1.18);
+    }
     chassisGroup.add(
-      buildOleoGearStrut({
-        name: `main_gear_leg_${s > 0 ? 'l' : 'r'}`,
-        topWorld: [qMm(s * 0.46), qMm(baseY + 0.14), qMm(0.68 * fS)],
-        axleWorld: [wx, mainWheelR, wz],
-        mats,
-      })
+      sweepTube(
+        'tailwheel_spring_leaf',
+        [
+          [0, baseY + 0.34, -2.92 * fS],
+          [0, tailWheelR + 0.06, -3.14 * fS],
+          [0, tailWheelR, -3.22 * fS],
+        ],
+        0.022,
+        5,
+        6,
+        mats.strut
+      )
     );
-    addGearWheel(s > 0 ? 'wheel_fl' : 'wheel_fr', wx, mainWheelR, wz, false, true, 1.18);
+    addGearWheel('wheel_tail', 0, tailWheelR, -3.22 * fS, true, false, 0.55);
   }
-  chassisGroup.add(
-    sweepTube(
-      'tailwheel_spring_leaf',
-      [
-        [0, baseY + 0.34, -2.92 * fS],
-        [0, tailWheelR + 0.06, -3.14 * fS],
-        [0, tailWheelR, -3.22 * fS],
-      ],
-      0.022,
-      5,
-      6,
-      mats.strut
-    )
-  );
-  addGearWheel('wheel_tail', 0, tailWheelR, -3.22 * fS, true, false, 0.55);
 
   // 8. Dual-Seat Bush Cabin Interior — raised & scooted forward atop a steep stepped riser on a flat deck, plus rear expedition cargo pack
   buildDetailedCockpit({
@@ -530,7 +532,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     { name: 'BushFuselage_Col', size: chassisBoxSize, center: chassisBoxCenter },
     { name: 'BushWing_Col', size: [qMm(halfSpan * 1.9), 0.14, qMm(0.82 * fS)], center: [0, qMm(wingRootY + 0.1), qMm(0.61 * fS)] }
   );
-  const aeroCenter: [number, number, number] = [0, qMm(wingRootY), qMm(0.18 * fS)];
+  const aeroCenter: [number, number, number] = [0, qMm(wingRootY), qMm(0.06 * fS)];
 
   return {
     chassisBoxSize,
@@ -538,8 +540,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     aeroCenter,
     flightTune: {
       ...spec.flightTune,
-      wingArea: qMm((spec.flightTune?.wingArea ?? 16.8) * wS),
-      aeroCenterOffset: aeroCenter,
+      wingArea: qMm((spec.flightTune?.wingArea ?? 16.8) * wS * fS),
     },
   };
 }

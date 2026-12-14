@@ -375,7 +375,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
     const ctGrp = buildAirfoilTailSurface({
       name: ctName,
       vertical: true,
-      cantAngleRad: -s * 0.32,
+      cantAngleRad: s * 0.32,
       span: 1.12,
       rootChord: 1.18,
       tipChord: 0.52,
@@ -436,29 +436,31 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
   }
 
   // 7. Tricycle Oleo Landing Gear
-  const noseWheelY = qMm(loadout.wheelPuck.radius * 0.85);
-  const mainWheelY = qMm(loadout.wheelPuck.radius);
-  chassisGroup.add(
-    buildOleoGearStrut({
-      name: 'jet_oleo_nose',
-      topWorld: [0, qMm(baseY + 0.12), qMm(2.0 * fS)],
-      axleWorld: [0, noseWheelY, qMm(2.05 * fS)],
-      mats,
-    })
-  );
-  for (const s of [1, -1] as const) {
+  if (loadout.landingGear) {
+    const noseWheelY = Math.max(0.05, qMm(loadout.wheelPuck.radius * 0.85));
+    const mainWheelY = Math.max(0.05, qMm(loadout.wheelPuck.radius));
     chassisGroup.add(
       buildOleoGearStrut({
-        name: `jet_oleo_${s > 0 ? 'l' : 'r'}`,
-        topWorld: [qMm(s * 0.88), qMm(baseY + 0.16), qMm(-1.15 * fS)],
-        axleWorld: [qMm(s * 1.16 * wS), mainWheelY, qMm(-1.15 * fS)],
+        name: 'jet_oleo_nose',
+        topWorld: [0, qMm(baseY + 0.12), qMm(2.0 * fS)],
+        axleWorld: [0, noseWheelY, qMm(2.05 * fS)],
         mats,
       })
     );
+    for (const s of [1, -1] as const) {
+      chassisGroup.add(
+        buildOleoGearStrut({
+          name: `jet_oleo_${s > 0 ? 'l' : 'r'}`,
+          topWorld: [qMm(s * 0.88), qMm(baseY + 0.16), qMm(-1.15 * fS)],
+          axleWorld: [qMm(s * 1.16 * wS), mainWheelY, qMm(-1.15 * fS)],
+          mats,
+        })
+      );
+    }
+    addGearWheel('wheel_nose', 0, noseWheelY, 2.05 * fS, true, false, 0.85);
+    addGearWheel('wheel_ml', 1.18 * wS, mainWheelY, -1.15 * fS, false, true, 1.0);
+    addGearWheel('wheel_mr', -1.18 * wS, mainWheelY, -1.15 * fS, false, true, 1.0);
   }
-  addGearWheel('wheel_nose', 0, noseWheelY, 2.05 * fS, true, false, 0.85);
-  addGearWheel('wheel_ml', 1.18 * wS, mainWheelY, -1.15 * fS, false, true, 1.0);
-  addGearWheel('wheel_mr', -1.18 * wS, mainWheelY, -1.15 * fS, false, true, 1.0);
 
   // 8. Single-Seat Ejection Cockpit
   buildDetailedCockpit({
@@ -542,9 +544,10 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
   const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.17), qMm(-0.35 * fS)];
   chassisColliders.push(
     { name: 'JetBody_Col', size: chassisBoxSize, center: chassisBoxCenter },
+    { name: 'JetNose_Col', size: [0.56, 0.26, qMm(1.57 * fS)], center: [0, qMm(baseY + 0.26), qMm(3.535 * fS)] },
     { name: 'DeltaWing_Col', size: [qMm(halfSpan * 1.85), 0.18, qMm(1.64 * fS)], center: [0, qMm(baseY + 0.28), qMm(-1.3 * fS)] }
   );
-  const aeroCenter: [number, number, number] = [0, qMm(baseY + 0.32), qMm(-0.55 * fS)];
+  const aeroCenter: [number, number, number] = [0, qMm(baseY + 0.32), qMm(-0.85 * fS)];
 
   return {
     chassisBoxSize,
@@ -552,8 +555,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
     aeroCenter,
     flightTune: {
       ...spec.flightTune,
-      wingArea: qMm((spec.flightTune?.wingArea ?? 22) * wS * wS),
-      aeroCenterOffset: aeroCenter,
+      wingArea: qMm((spec.flightTune?.wingArea ?? 22) * wS * fS),
     },
   };
 }

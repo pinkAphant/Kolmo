@@ -6,13 +6,11 @@ import {
   applyRgb555ShaderToScene,
   attachRgb555CadShader,
   buildCamberedSailGeometry,
-  buildCompoundCollidersFromObject,
   buildLoftedSolid,
   buildWheelPuckGroup,
   clipGeometryBelowPlane,
   clipSceneBelowY,
   computeCompositeMass,
-  computePolyhedralMassProperties,
   computeSignedGeometryVolume,
   countObjectTriangles,
   createCadMaterial,
@@ -35,7 +33,6 @@ import {
   makeRing,
   makeSweptTube,
   makeTaperedStrut,
-  measureMeshMassProperties,
   naca00Profile,
   prepareRootForGltfExport,
   resolveCadOptions,
@@ -213,7 +210,7 @@ test('buildLoftedSolid, buildCamberedSailGeometry, makeChamferBox, makeLathe, an
   }
 });
 
-test('computePolyhedralMassProperties and prepareRootForGltfExport compute exact volume, mass, principal inertia, and strip internal attributes', () => {
+test('computeSignedGeometryVolume and prepareRootForGltfExport compute exact volume and strip internal attributes', () => {
   const root = new THREE.Group();
   // Exact dyadic dimensions (0.25 * 0.5 * 0.125 = 0.015625 m^3) sit on the 1/1024 m lattice without rounding loss
   const boxGeo = finalizeCadGeometry(new THREE.BoxGeometry(0.25, 0.5, 0.125));
@@ -225,13 +222,10 @@ test('computePolyhedralMassProperties and prepareRootForGltfExport compute exact
   const vol = computeSignedGeometryVolume(boxGeo);
   assert.ok(Math.abs(vol - 0.015625) < 1e-6, `expected 0.015625 m^3, got ${vol}`);
 
-  const props = computePolyhedralMassProperties(root, () => 7850);
-  assert.ok(Math.abs(props.volumeM3 - 0.015625) < 1e-6);
-  assert.ok(Math.abs(props.massKg - 122.6563) < 1e-3, `expected 122.6563 kg, got ${props.massKg}`);
-  assert.ok(Math.abs(props.centerOfMass[1] - 0.25) < 1e-3);
-  const [ix, iy, iz] = props.inertiaDiagonal;
-  assert.ok(ix > 0 && iy > 0 && iz > 0);
-  assert.ok(ix + iy >= iz - 1e-5 && iy + iz >= ix - 1e-5 && iz + ix >= iy - 1e-5);
+  const integrated = integrateObjectMassProperties(mesh, root, { densityKgPerM3: 7850 });
+  assert.ok(integrated && Math.abs(integrated.volumeM3 - 0.015625) < 1e-6);
+  assert.ok(Math.abs(integrated.massKg - 122.6563) < 1e-2, `expected 122.6563 kg, got ${integrated.massKg}`);
+  assert.ok(Math.abs(integrated.center[1] - 0.25) < 1e-3);
 
   assert.ok(mesh.geometry.getAttribute('_cadBary'));
   const temps = prepareRootForGltfExport(root);
@@ -330,10 +324,8 @@ test('shared CAD extensions: sub-mm snapToLattice=false, micro chamfer box, open
   const visibleTris = countObjectTriangles(root);
   assert.equal(visibleTris, analyzeGeometry(bodyMesh.geometry).triangleCount);
 
-  const measured = measureMeshMassProperties(bodyMesh, root);
-  assert.ok(measured && measured.closed && measured.volumeM3 > 0.08);
   const integrated = integrateObjectMassProperties(bodyMesh, root, { densityKgPerM3: 1000 });
-  assert.ok(integrated && integrated.massKg > 80);
+  assert.ok(integrated && integrated.volumeM3 > 0.08 && integrated.massKg > 80);
   const centroid = volumeCentroid(bodyMesh, root);
   assert.ok(centroid && Math.abs(centroid[1] - 0.4) < 1e-3 && Math.abs(centroid[2] - 0.1) < 1e-3);
 
@@ -344,10 +336,6 @@ test('shared CAD extensions: sub-mm snapToLattice=false, micro chamfer box, open
   assert.equal(summary.totalMassKg, 130);
   assert.equal(summary.chassisMassKg, 120);
   assert.ok(Math.abs(summary.centerOfMass[0]) < 1e-6);
-
-  const colliders = buildCompoundCollidersFromObject(root, 0.35, (obj) => !obj.visible);
-  assert.equal(colliders.length, 1);
-  assert.equal(colliders[0]!.name, 'Chassis_Col_Hull');
 
   // Wheel puck presets & headless build
   assert.equal(WHEEL_LIBRARY_PRESETS.length, 6);

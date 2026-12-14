@@ -40,7 +40,14 @@ import {
     type VrmHumanoidBoneName,
     type WeaponIkAnchorId,
 } from "./people/index.ts";
-import { KolmoAssetBoundary, assignHandle, useClonedKhrBundle, usePlay } from "./playContext.ts";
+import {
+    KolmoAssetBoundary,
+    assignHandle,
+    useClonedKhrBundle,
+    usePlay,
+    usePlayRuntimeSelector,
+    useStrictModeDispose,
+} from "./playContext.ts";
 import { preserveNearestTextures } from "./textures.ts";
 
 let _defaultActorBundle: KhrAssetBundle | null = null;
@@ -219,7 +226,7 @@ export function stepActorIkAndFingers(options: StepActorIkOptions): void {
         _ikPoleWorldR.set(-0.22, -0.32, -0.38).applyQuaternion(_ikTorsoQuat).add(_ikShoulderWorld);
         solveTwoBoneIk(rUp, rLo, rHand, _ikTargetWorldR, _ikPoleWorldR, ikWeight);
         if (rig.rightForearmRoll) {
-            applyForearmRollConstraint(rig.rightForearmRoll, rHand, "Y", 0.5 * ikWeight);
+            applyForearmRollConstraint(rig.rightForearmRoll, rHand, undefined, 0.5 * ikWeight);
         }
     }
 
@@ -237,7 +244,7 @@ export function stepActorIkAndFingers(options: StepActorIkOptions): void {
         _ikPoleWorldL.set(0.22, -0.32, -0.38).applyQuaternion(_ikTorsoQuat).add(_ikShoulderWorld);
         solveTwoBoneIk(lUp, lLo, lHand, _ikTargetWorldL, _ikPoleWorldL, ikWeight);
         if (rig.leftForearmRoll) {
-            applyForearmRollConstraint(rig.leftForearmRoll, lHand, "Y", 0.5 * ikWeight);
+            applyForearmRollConstraint(rig.leftForearmRoll, lHand, undefined, 0.5 * ikWeight);
         }
     }
 
@@ -306,9 +313,16 @@ export function setFirstPersonHeadCull(root: THREE.Object3D | null | undefined, 
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh || !mesh.material) return;
         if (culled && !mesh.userData.__khrBodyHeadMatCloned) {
-            mesh.material = Array.isArray(mesh.material)
-                ? mesh.material.map((m) => m.clone())
-                : mesh.material.clone();
+            mesh.userData.__khrBodyOrigMat = mesh.material;
+            if (Array.isArray(mesh.material)) {
+                const cloned = mesh.material.map((m) => m.clone());
+                mesh.material = cloned;
+                mesh.userData.__khrBodyClonedMats = cloned;
+            } else {
+                const cloned = mesh.material.clone();
+                mesh.material = cloned;
+                mesh.userData.__khrBodyClonedMats = [cloned];
+            }
             mesh.userData.__khrBodyHeadMatCloned = true;
         }
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
@@ -325,6 +339,26 @@ export function setFirstPersonHeadCull(root: THREE.Object3D | null | undefined, 
                 mat.colorWrite = cw;
                 mat.depthWrite = dw;
             }
+        }
+    });
+}
+
+function disposeFirstPersonHeadCullMaterials(root: THREE.Object3D | null | undefined): void {
+    if (!root) return;
+    root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh) return;
+        const cloned = mesh.userData.__khrBodyClonedMats as THREE.Material[] | undefined;
+        if (cloned) {
+            if (mesh.userData.__khrBodyOrigMat) {
+                mesh.material = mesh.userData.__khrBodyOrigMat as THREE.Material | THREE.Material[];
+            }
+            for (let i = 0; i < cloned.length; i++) {
+                cloned[i]!.dispose();
+            }
+            delete mesh.userData.__khrBodyClonedMats;
+            delete mesh.userData.__khrBodyOrigMat;
+            delete mesh.userData.__khrBodyHeadMatCloned;
         }
     });
 }
@@ -433,6 +467,8 @@ function MountedActor({
             setFirstPersonHeadCull(head, false);
         };
     }, [metrics, session.mode, session.perspective]);
+
+    useStrictModeDispose(bundle, (b) => disposeFirstPersonHeadCullMaterials(b.scene));
 
     const activeHalfHeight = metrics ? actorHalfHeightForStature(metrics.heightM) : ACTOR_HALF_HEIGHT;
     const activeGroundClearance = activeHalfHeight + ACTOR_RADIUS + ACTOR_FLOAT_HEIGHT;
@@ -718,10 +754,10 @@ export const Actor = React.forwardRef<EcctrlHandle, ActorProps>(function Actor(
     },
     ref,
 ) {
-    const play = usePlay();
-    const resolvedSrc = play.actorOverrideBundle || bundle ? undefined : (src ?? modelUrl);
+    const actorOverrideBundle = usePlayRuntimeSelector((state) => state.actorOverrideBundle);
+    const resolvedSrc = actorOverrideBundle || bundle ? undefined : (src ?? modelUrl);
     const effectiveBundle =
-        play.actorOverrideBundle ??
+        actorOverrideBundle ??
         (bundle !== undefined ? bundle : !resolvedSrc && !children ? getDefaultActorPersonBundle() : null);
 
     const ikProps = {

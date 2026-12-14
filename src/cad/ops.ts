@@ -103,6 +103,7 @@ export function applyBoxUVs(geometry: THREE.BufferGeometry, tileMeters = 0.55): 
 export function applyCadCreaseAttributes(
   rawGeo: THREE.BufferGeometry,
   creaseDeg = 18,
+  stepsPerMeter = 5000,
 ): THREE.BufferGeometry {
   const geo = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo;
   if (geo !== rawGeo) rawGeo.dispose();
@@ -112,7 +113,7 @@ export function applyCadCreaseAttributes(
   const triCount = Math.floor(pos.count / 3);
   const faceNormals = new Float32Array(triCount * 3);
   const vertKeys = new Array<string>(pos.count);
-  const quant = (v: number): number => Math.round(v * 5000); // 0.2 mm spatial snap for edge adjacency
+  const quant = (v: number): number => Math.round(v * stepsPerMeter);
 
   for (let i = 0; i < pos.count; i++) {
     vertKeys[i] = `${quant(pos.getX(i))},${quant(pos.getY(i))},${quant(pos.getZ(i))}`;
@@ -244,7 +245,7 @@ export function finalizeGeometry(
   return geo;
 }
 
-/** Standard CAD box mesh with box UVs and shadow flags. */
+/** Standard chamfered CAD block mesh with box UVs and shadow flags. */
 export function boxPart(
   name: string,
   size: [number, number, number],
@@ -252,9 +253,13 @@ export function boxPart(
   material: THREE.Material,
   flatShading = true,
 ): THREE.Mesh {
-  const geo = finalizeGeometry(new THREE.BoxGeometry(size[0], size[1], size[2]), {
+  const minDim = Math.min(size[0], size[1], size[2]);
+  const bevel = Math.min(0.004, Math.max(0.0005, minDim * 0.08));
+  const geo = makeChamferBox(size, bevel, {
+    snapToLattice: false,
     flatShading,
     forceBoxUVs: true,
+    uvTileM: 0.55,
   });
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = name;
@@ -357,7 +362,7 @@ export function quadShellPart(
   return mesh;
 }
 
-/** Standard revolved solid using Three.js `LatheGeometry` (around Y axis). */
+/** Standard watertight revolved solid (around Y axis) backed by `makeLathe`. */
 export function revolvePart(
   name: string,
   profile2D: readonly Vec2[],
@@ -365,10 +370,31 @@ export function revolvePart(
   material: THREE.Material,
   flatShading = true,
 ): THREE.Mesh {
-  const pts = profile2D.map(([r, y]) => new THREE.Vector2(Math.max(0, r), y));
-  const geo = finalizeGeometry(new THREE.LatheGeometry(pts, Math.max(6, Math.round(segments))), {
+  const closedProfile: Vec2[] = profile2D.map(([r, y]) => [Math.max(0, r), y]);
+  if (closedProfile.length >= 2) {
+    const first = closedProfile[0]!;
+    const last = closedProfile[closedProfile.length - 1]!;
+    const isClosed = Math.hypot(first[0] - last[0], first[1] - last[1]) < 1e-5;
+    if (!isClosed) {
+      if (first[0] > 1e-5 && last[0] > 1e-5) {
+        if (closedProfile.length >= 3) {
+          closedProfile.push([first[0], first[1]]);
+        } else {
+          closedProfile.unshift([0, first[1]]);
+          closedProfile.push([0, last[1]]);
+        }
+      } else if (first[0] > 1e-5) {
+        closedProfile.unshift([0, first[1]]);
+      } else if (last[0] > 1e-5) {
+        closedProfile.push([0, last[1]]);
+      }
+    }
+  }
+  const geo = makeLathe(closedProfile, Math.max(6, Math.round(segments)), {
+    snapToLattice: false,
     flatShading,
     forceBoxUVs: true,
+    uvTileM: 0.55,
   });
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = name;
@@ -377,7 +403,7 @@ export function revolvePart(
   return mesh;
 }
 
-/** Standard cylindrical / tubular rail swept along 3D points using Three.js `TubeGeometry`. */
+/** Standard watertight cylindrical / tubular rail swept along 3D points backed by `makeSweptTube`. */
 export function sweepPipe(
   name: string,
   points: readonly Vec3[],
@@ -385,52 +411,22 @@ export function sweepPipe(
   material: THREE.Material,
   opts?: { tubularSegments?: number; radialSegments?: number; flatShading?: boolean },
 ): THREE.Mesh {
-  const curve = new THREE.CatmullRomCurve3(points.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-  const geo = finalizeGeometry(
-    new THREE.TubeGeometry(curve, opts?.tubularSegments ?? 12, radius, opts?.radialSegments ?? 8, false),
-    { flatShading: opts?.flatShading ?? true, forceBoxUVs: true },
-  );
+  const geo = makeSweptTube(points, radius, {
+    tubularSegments: opts?.tubularSegments ?? 12,
+    radialSegments: Math.max(5, opts?.radialSegments ?? 8),
+    closed: false,
+    cad: {
+      snapToLattice: false,
+      flatShading: opts?.flatShading ?? true,
+      forceBoxUVs: true,
+      uvTileM: 0.55,
+    },
+  });
   const mesh = new THREE.Mesh(geo, material);
   mesh.name = name;
   mesh.castShadow = true;
   mesh.receiveShadow = true;
   return mesh;
-}
-
-/**
- * Live flat-vs-smooth shading toggle for any built vehicle rig (rebuilds normals in place
- * using Three.js `toCreasedNormals` vs flat non-indexed normals and updates `material.flatShading`).
- */
-export function applyShadingToObject(root: THREE.Object3D, flatShading: boolean, creaseDeg = 38): void {
-  const visitedMats = new Set<THREE.Material>();
-  root.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return;
-    const mat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-    if (!mat) return;
-    if (mat.name === 'Mat_Glass' || mat.name === 'Mat_MirrorPlane') return;
-
-    if (!visitedMats.has(mat)) {
-      visitedMats.add(mat);
-      if ('flatShading' in mat) {
-        const std = mat as THREE.MeshStandardMaterial;
-        if (std.flatShading !== flatShading) {
-          std.flatShading = flatShading;
-          std.needsUpdate = true;
-        }
-      }
-    }
-
-    if (obj.geometry instanceof THREE.BufferGeometry && obj.geometry.getAttribute('position')) {
-      const nextGeo = finalizeGeometry(obj.geometry.clone(), {
-        flatShading,
-        creaseDeg,
-        forceBoxUVs: !obj.geometry.getAttribute('uv'),
-      });
-      const oldGeo = obj.geometry;
-      obj.geometry = nextGeo;
-      oldGeo.dispose();
-    }
-  });
 }
 
 export interface TransformOpts {

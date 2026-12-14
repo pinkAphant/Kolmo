@@ -3,6 +3,7 @@
 **/.github/
 **/.cache/
 **/.vite/
+**/.cloudflare/
 **/.wrangler/
 **/coverage/
 **/dist/

@@ -32,7 +32,7 @@ export type PartRole =
 export type VesselFinishMode = "marine" | "harlequin";
 
 export interface PartActuation {
-  kind: "steer-yaw" | "steer-roll" | "prop-spin" | "radar-spin" | "helm-wheel";
+  kind: "steer-yaw" | "steer-roll" | "prop-spin" | "radar-spin";
   axis?: "x" | "y" | "z";
   gain?: number;
   steerYawGain?: number;
@@ -59,8 +59,6 @@ export interface MassItem {
 export interface MassProperties {
   massKg: number;
   centerOfMass: Vec3;
-  principalAngularInertia: Vec3;
-  inertiaDiagonal?: Vec3;
 }
 
 export type VesselLoadout = Readonly<Record<string, string | undefined>>;

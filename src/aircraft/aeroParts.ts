@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import {
   buildCadFoilLoftMesh,
   buildCadHelmControls,
   buildCadSeat,
   buildChamferBox,
+  buildLoftedSolid,
   evaluateNaca4,
   loftClosedSectionRings,
   qMm,
@@ -16,6 +18,55 @@ import {
 import type { CraftMaterialPalette } from './craftMaterials.ts';
 
 export type { AirfoilStationSpec };
+
+const TWO_TONE_LOFT_CAD_OPTS = {
+  snapToLattice: false,
+  flatShading: true,
+  uvTileM: 1 / 0.65,
+  edgeInkDeg: 23,
+  forceBoxUVs: true,
+} as const;
+
+function snapRingsMm(rings: readonly (readonly Vec3[])[]): Vec3[][] {
+  return rings.map((r) => r.map((p) => [qMm(p[0]), qMm(p[1]), qMm(p[2])] as Vec3));
+}
+
+function buildTwoToneLoftMesh(
+  name: string,
+  mainRings: readonly (readonly Vec3[])[],
+  tipRings: readonly (readonly Vec3[])[],
+  mainMat: THREE.Material,
+  tipMat: THREE.Material,
+): THREE.Mesh {
+  if (mainMat === tipMat) {
+    return loftClosedSectionRings(name, [...mainRings, ...tipRings.slice(1)], mainMat);
+  }
+  const geoMain = buildLoftedSolid(snapRingsMm(mainRings), {
+    ...TWO_TONE_LOFT_CAD_OPTS,
+    capStart: true,
+    capEnd: false,
+  });
+  const geoTip = buildLoftedSolid(snapRingsMm(tipRings), {
+    ...TWO_TONE_LOFT_CAD_OPTS,
+    capStart: false,
+    capEnd: true,
+  });
+  let merged: THREE.BufferGeometry | null;
+  try {
+    merged = mergeGeometries([geoMain, geoTip], true);
+  } finally {
+    geoMain.dispose();
+    geoTip.dispose();
+  }
+  if (!merged) {
+    throw new Error(`buildTwoToneLoftMesh(${name}): mergeGeometries returned null`);
+  }
+  const mesh = new THREE.Mesh(merged, [mainMat, tipMat]);
+  mesh.name = name;
+  mesh.castShadow = true;
+  mesh.receiveShadow = true;
+  return mesh;
+}
 
 const WING_FULL_U = [0, 0.06, 0.16, 0.32, 0.52, 0.7, 0.86, 1.0] as const;
 const WING_FORE_U = [0, 0.06, 0.16, 0.3, 0.46, 0.59, 0.692] as const;
@@ -54,6 +105,7 @@ export function buildNacaWingWithNestedFlap(opts: {
     zTrail: stationsLocal[3].zTrail + 0.05,
     thicknessRatio: stationsLocal[3].thicknessRatio * 0.65,
   };
+  const r2Full = sampleAirfoilLoop(stationsLocal[2], m, p, WING_FULL_U);
   const r3Full = sampleAirfoilLoop(stationsLocal[3], m, p, WING_FULL_U);
   const rTipCap = sampleAirfoilLoop(tipCapStation, m * 0.5, p, WING_FULL_U);
 
@@ -67,20 +119,15 @@ export function buildNacaWingWithNestedFlap(opts: {
     camberM: m,
     camberP: p,
     uCoords: WING_FORE_U,
-    capStart: false,
-    capEnd: false,
     material: mats.wing,
   });
-  const tipBayMesh = buildCadFoilLoftMesh(`${wingName}_outboard`, [stationsLocal[2], stationsLocal[3]], {
-    camberM: m,
-    camberP: p,
-    uCoords: WING_FULL_U,
-    capEnd: false,
-    material: mats.wing,
-  });
-  const wingtipMesh = loftClosedSectionRings(`${wingName}_tip`, [r3Full, rTipCap], mats.wingTip, {
-    capStart: false,
-  });
+  const outboardMesh = buildTwoToneLoftMesh(
+    `${wingName}_outboard`,
+    [r2Full, r3Full],
+    [r3Full, rTipCap],
+    mats.wing,
+    mats.wingTip,
+  );
   const navZ = qMm(tipCapStation.zLead - (tipCapStation.zLead - tipCapStation.zTrail) * 0.22);
   const navLens = buildChamferBox(
     `${wingName}_nav_light`,
@@ -90,7 +137,7 @@ export function buildNacaWingWithNestedFlap(opts: {
     { pos: [tipCapStation.x + side * 0.022, tipCapStation.y + 0.006, navZ] }
   );
 
-  wingGroup.add(rootBayMesh, midSparMesh, tipBayMesh, wingtipMesh, navLens);
+  wingGroup.add(rootBayMesh, midSparMesh, outboardMesh, navLens);
 
   const hingePointLocal = (st: AirfoilStationSpec): THREE.Vector3 => {
     const chord = st.zLead - st.zTrail;
@@ -147,10 +194,14 @@ export function buildNacaWingWithNestedFlap(opts: {
   );
   flapGroup.add(flapMesh);
 
+  const fh1 = hingePointLocal(fSt1);
+  const fh2 = hingePointLocal(fSt2);
   for (const frac of [0.26, 0.74]) {
-    const fx = THREE.MathUtils.lerp(fSt1.x, fSt2.x, frac) + rootOriginWorld[0] - flapPivotWorld[0];
+    const fx = THREE.MathUtils.lerp(fh1.x, fh2.x, frac) + rootOriginWorld[0] - flapPivotWorld[0];
+    const fy = THREE.MathUtils.lerp(fh1.y, fh2.y, frac) + rootOriginWorld[1] - flapPivotWorld[1] - 0.028;
+    const fz = THREE.MathUtils.lerp(fh1.z, fh2.z, frac) + rootOriginWorld[2] - flapPivotWorld[2] - 0.03;
     const fairing = buildChamferBox(`${flapName}_hinge_${Math.round(frac * 100)}`, [0.028, 0.048, 0.14], 0.008, mats.strut, {
-      pos: [fx, -0.028, -0.03],
+      pos: [fx, fy, fz],
     });
     flapGroup.add(fairing);
   }
@@ -220,13 +271,7 @@ export function buildAirfoilTailSurface(opts: {
   const r2 = makeStationRing(0.93);
   const r3 = makeStationRing(1.0, 0.72, 0.65);
 
-  const mainMesh = loftClosedSectionRings(`${opts.name}_foil`, [r0, r1, r2], opts.mat, {
-    capEnd: false,
-  });
-  const tipMesh = loftClosedSectionRings(`${opts.name}_tip`, [r2, r3], opts.tipMat ?? opts.mat, {
-    capStart: false,
-  });
-  grp.add(mainMesh, tipMesh);
+  grp.add(buildTwoToneLoftMesh(`${opts.name}_foil`, [r0, r1, r2], [r2, r3], opts.mat, opts.tipMat ?? opts.mat));
   return grp;
 }
 
@@ -331,8 +376,7 @@ export function buildArticulatedRotorAssembly(opts: {
     const b2 = makeBladeRing(tipSplit, THREE.MathUtils.lerp(rootChord, tipChord, 0.88), 0.09);
     const b3 = makeBladeRing(radius, tipChord * 0.78, 0.06);
 
-    arm.add(loftClosedSectionRings(`${name}_blade_main_${i}`, [b0, b1, b2], mats.blade, { capEnd: false }));
-    arm.add(loftClosedSectionRings(`${name}_blade_tip_${i}`, [b2, b3], mats.wingTip, { capStart: false }));
+    arm.add(buildTwoToneLoftMesh(`${name}_blade_${i}`, [b0, b1, b2], [b2, b3], mats.blade, mats.wingTip));
     bladeGroup.add(arm);
   }
 

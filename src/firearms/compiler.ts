@@ -13,7 +13,6 @@ import { createArmoryMaterials, enforceFlatShadingOnOpaqueMaterials } from "./ma
 import type { ModularLoadout, WeaponArchetypeId, WeaponJointSpec } from "./physicsSchema.ts";
 import { buildWeaponRig } from "./proceduralGeometry.ts";
 import {
-  computePrincipalInertiaDiagonal,
   DEFAULT_LOADOUT,
   RECEIVER_COLLIDER_SPECS,
   WEAPON_ARCHETYPES,
@@ -22,6 +21,8 @@ import {
 export type ArmorySupportedArchetypeId = WeaponArchetypeId;
 
 const ID_QUAT: [number, number, number, number] = [0, 0, 0, 1];
+/** +90° X rotation aligning Rapier/KHR +Y cylinder/capsule primitives along the weapon's +Z bore axis. */
+const Z_ALIGNED_CYL_QUAT: [number, number, number, number] = [Math.SQRT1_2, 0, 0, Math.SQRT1_2];
 const _tmpPos = new THREE.Vector3();
 const _tmpQuat = new THREE.Quaternion();
 
@@ -98,6 +99,8 @@ export function compileArmoryWeaponBundle(
 
   sanitizeShaderMaterials(scene);
   enforceFlatShadingOnOpaqueMaterials(scene);
+  // Dispose every palette/shader material not attached to the compiled scene
+  mats.disposeUnattached(scene);
 
   const primaryActionNode = rig.slideNode ?? rig.chamberNode ?? rig.magNode;
   if (!primaryActionNode) {
@@ -114,16 +117,12 @@ export function compileArmoryWeaponBundle(
     object: rig.receiverNode,
     isKinematic: false,
     hasExplicitMotion: true,
-    hasExplicitCom: true,
-    hasExplicitInertia: true,
-    hasExplicitInertiaOrientation: true,
+    hasExplicitCom: false,
+    hasExplicitInertia: false,
+    hasExplicitInertiaOrientation: false,
     mass: recColliderSpec.massKg,
-    centerOfMass: [0, 0, 0.04],
-    inertiaDiagonal: computePrincipalInertiaDiagonal(
-      recColliderSpec.massKg,
-      recColliderSpec.size,
-      "box",
-    ),
+    centerOfMass: [0, 0, 0],
+    inertiaDiagonal: [0, 0, 0],
     inertiaOrientation: ID_QUAT,
     linearVelocity: [0, 0, 0],
     angularVelocity: [0, 0, 0],
@@ -183,21 +182,21 @@ export function compileArmoryWeaponBundle(
       anchor2: [0, 0, 0],
       role,
     };
+    const colliderQuat: [number, number, number, number] =
+      jSpec.colliderShape === "cylinder" || jSpec.colliderShape === "capsule"
+        ? Z_ALIGNED_CYL_QUAT
+        : ID_QUAT;
     return {
       nodeName,
       object,
       isKinematic: false,
       hasExplicitMotion: true,
-      hasExplicitCom: true,
-      hasExplicitInertia: true,
-      hasExplicitInertiaOrientation: true,
+      hasExplicitCom: false,
+      hasExplicitInertia: false,
+      hasExplicitInertiaOrientation: false,
       mass: jSpec.massKg,
       centerOfMass: [0, 0, 0],
-      inertiaDiagonal: computePrincipalInertiaDiagonal(
-        jSpec.massKg,
-        jSpec.colliderExtents,
-        jSpec.colliderShape,
-      ),
+      inertiaDiagonal: [0, 0, 0],
       inertiaOrientation: ID_QUAT,
       linearVelocity: [0, 0, 0],
       angularVelocity: [0, 0, 0],
@@ -208,7 +207,7 @@ export function compileArmoryWeaponBundle(
         {
           shape: implicitShapeFromJointSpec(jSpec),
           localPosition: [0, 0, 0],
-          localQuaternion: ID_QUAT,
+          localQuaternion: colliderQuat,
           friction: 0.42,
           restitution: 0.15,
         },
@@ -284,9 +283,10 @@ export function compileArmoryWeaponBundle(
   let wz = 0;
   for (const b of bodies) {
     totalDynamicMass += b.mass;
-    wx += (b.localPosition[0] + b.centerOfMass[0]) * b.mass;
-    wy += (b.localPosition[1] + b.centerOfMass[1]) * b.mass;
-    wz += (b.localPosition[2] + b.centerOfMass[2]) * b.mass;
+    const colPos = b.colliders[0]?.localPosition;
+    wx += (b.localPosition[0] + (colPos?.[0] ?? 0)) * b.mass;
+    wy += (b.localPosition[1] + (colPos?.[1] ?? 0)) * b.mass;
+    wz += (b.localPosition[2] + (colPos?.[2] ?? 0)) * b.mass;
   }
   const invM = totalDynamicMass > 0 ? 1 / totalDynamicMass : 0;
 

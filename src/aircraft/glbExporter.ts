@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import {
   ATTACHED_PANEL_INTERACTION_GROUPS,
   assertSceneIdentityWorldScale,
+  disposeKhrBundle,
   ensureHeadlessFileReader,
   exportKhrGlb,
   loadKhrGlb,
@@ -12,7 +13,6 @@ import {
   type KhrBodySpec,
   type KhrColliderSpec,
   type KhrDroneConfig,
-  type KhrExportNodeSpec,
   type KhrFlightConfig,
   type KhrJointDriveSpec,
   type KhrSocketPose,
@@ -22,11 +22,8 @@ import {
   DEFAULT_LOADOUT,
   type ChassisColliderBox,
   type EcctrlPropellerMeta,
-  type EcctrlWheelMeta,
   type ExportForwardAxis,
   type GlbValidationReport,
-  type KhrJointSpec,
-  type MassSummary,
   type VehicleArchetypeId,
   type VehicleLoadout,
 } from './vehicleSpecs.ts';
@@ -35,6 +32,7 @@ import {
   bakeFlatNormalsForExport,
   buildEcctrlVehicleTune,
   buildKhrSpecsForVehicle,
+  enforceFlatOpaqueMaterials,
   measureJointBounds,
   nearScalar,
   validateLoadedKhrRigBodies,
@@ -108,6 +106,22 @@ export async function exportVehicleGlb(
         ? rig.chassisColliders
         : [{ name: 'Chassis_Col', size: rig.chassisBoxSize, center: rig.chassisBoxCenter }];
     const sceneTune = buildEcctrlSceneTune(rig);
+    const thrusterMap = new Map<string, EcctrlPropellerMeta>(
+      rig.thrusters.map((t) => [
+        t.name,
+        {
+          ...t,
+          name: t.name,
+          maxThrust: t.maxThrust,
+          torqueRatio: t.torqueRatio,
+          invertThrust: t.invertThrust,
+          invertTorque: t.invertTorque,
+          spinVisual: t.spinVisual,
+          ...(t.boostMultiplier !== undefined ? { boostMultiplier: t.boostMultiplier } : {}),
+          ...(t.idleSpin !== undefined ? { idleSpin: t.idleSpin } : {}),
+        },
+      ]),
+    );
     const specs = buildKhrSpecsForVehicle({
       root: clone,
       chassisName: 'Chassis',
@@ -118,9 +132,8 @@ export async function exportVehicleGlb(
       joints: rig.joints,
       jointBounds,
       wheels: new Map(rig.wheels.map((w) => [w.name, w])),
-      thrusters: new Map(rig.thrusters.map((t) => [t.name, t])),
+      thrusters: thrusterMap,
       maxSteerAngle: sceneTune.tune?.maxSteerAngle,
-      includeRollingResistance: true,
       emitThrusterForce: true,
     });
     const buffer = await exportKhrGlb(clone, specs, Object.keys(sceneTune).length > 0 ? sceneTune : undefined);
@@ -173,19 +186,7 @@ export function aircraftRigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = fa
       obj.material = Array.isArray(obj.material) ? obj.material.map(cloneMat) : cloneMat(obj.material);
     });
   }
-  scene.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh)) return;
-    const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
-    for (const mat of mats) {
-      if (mat && 'flatShading' in mat && !mat.transparent) {
-        const std = mat as THREE.MeshStandardMaterial;
-        if (!std.flatShading) {
-          std.flatShading = true;
-          std.needsUpdate = true;
-        }
-      }
-    }
-  });
+  enforceFlatOpaqueMaterials(scene);
   scene.updateMatrixWorld(true);
   assertSceneIdentityWorldScale(scene);
 
@@ -521,8 +522,9 @@ export async function validateFlightKhrBuffer(
 ): Promise<GlbValidationReport> {
   const errors: string[] = validateRawGlbJointReferences(buffer);
   if (errors.length > 0) return { valid: false, errors };
+  let bundle: KhrAssetBundle | null = null;
   try {
-    const bundle = await loadKhrGlb(new Uint8Array(buffer));
+    bundle = await loadKhrGlb(new Uint8Array(buffer));
     const { bodyByName, chassis } = validateLoadedKhrRigBodies(
       bundle,
       rig.joints.length,
@@ -578,6 +580,8 @@ export async function validateFlightKhrBuffer(
     );
   } catch (err) {
     errors.push(err instanceof Error ? err.message : String(err));
+  } finally {
+    if (bundle) disposeKhrBundle(bundle);
   }
   return { valid: errors.length === 0, errors };
 }

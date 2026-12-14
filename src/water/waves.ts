@@ -24,7 +24,8 @@
 
 const TWO_PI = Math.PI * 2;
 const NEWTON_TOLERANCE = 1e-9;
-const NEWTON_MAX_ITERATIONS = 12;
+const NEWTON_MAX_ITERATIONS = 24;
+const NEWTON_MAX_BACKTRACK = 6;
 
 export interface WaveComponent {
     /** Crest height above the mean level, metres (half the crest-to-trough height). */
@@ -99,6 +100,7 @@ export class WaveField {
     private readonly disp: Float64Array;
     private readonly dispOmega: Float64Array;
     private readonly phase: Float64Array;
+    private readonly maxStep: number;
 
     private readonly sinT: Float64Array;
     private readonly cosT: Float64Array;
@@ -143,6 +145,7 @@ export class WaveField {
 
         let total = 0;
         let crest = 0;
+        let minWavelength = Number.POSITIVE_INFINITY;
         for (let i = 0; i < n; i++) {
             const w = waves[i]!;
             const amplitude = w.amplitude;
@@ -156,6 +159,7 @@ export class WaveField {
             if (!(wavelength > 0) || !Number.isFinite(wavelength)) {
                 throw new RangeError(`WaveField: waves[${i}].wavelength must be finite and > 0, got ${wavelength}`);
             }
+            if (wavelength < minWavelength) minWavelength = wavelength;
             if (!Number.isFinite(heading) || !Number.isFinite(phase)) {
                 throw new RangeError(`WaveField: waves[${i}] heading and phase must be finite`);
             }
@@ -182,6 +186,7 @@ export class WaveField {
         this.totalSteepness = total * scale;
         this.steepnessScale = scale;
         this.maxCrest = crest;
+        this.maxStep = Number.isFinite(minWavelength) ? minWavelength * 0.25 : 1;
     }
 
     /**
@@ -194,14 +199,66 @@ export class WaveField {
         let x0 = x;
         let z0 = z;
         const tol2 = NEWTON_TOLERANCE * NEWTON_TOLERANCE;
-        for (let iter = 0; ; iter++) {
-            this.evaluate(x0, z0, t);
-            const rx = x0 + this.eFx - x;
-            const rz = z0 + this.eFz - z;
-            if (iter >= NEWTON_MAX_ITERATIONS || rx * rx + rz * rz <= tol2) break;
+        this.evaluate(x0, z0, t);
+        let rx = x0 + this.eFx - x;
+        let rz = z0 + this.eFz - z;
+        let res2 = rx * rx + rz * rz;
+        for (let iter = 0; iter < NEWTON_MAX_ITERATIONS && res2 > tol2; iter++) {
+            const curFx = this.eFx;
+            const curFz = this.eFz;
             const det = this.eA * this.eB - this.eC * this.eC;
-            x0 -= (this.eB * rx - this.eC * rz) / det;
-            z0 -= (this.eA * rz - this.eC * rx) / det;
+            let dx = 0;
+            let dz = 0;
+            let hasNewton = false;
+            if (det > 1e-12 && Number.isFinite(det)) {
+                dx = -(this.eB * rx - this.eC * rz) / det;
+                dz = -(this.eA * rz - this.eC * rx) / det;
+                const stepLen = Math.hypot(dx, dz);
+                if (Number.isFinite(stepLen) && stepLen > 0) {
+                    if (stepLen > this.maxStep) {
+                        const s = this.maxStep / stepLen;
+                        dx *= s;
+                        dz *= s;
+                    }
+                    hasNewton = true;
+                }
+            }
+            let accepted = false;
+            if (hasNewton) {
+                let alpha = 1;
+                for (let bt = 0; bt < NEWTON_MAX_BACKTRACK; bt++) {
+                    const nx0 = x0 + alpha * dx;
+                    const nz0 = z0 + alpha * dz;
+                    this.evaluate(nx0, nz0, t);
+                    const nrx = nx0 + this.eFx - x;
+                    const nrz = nz0 + this.eFz - z;
+                    const nres2 = nrx * nrx + nrz * nrz;
+                    if (nres2 < res2) {
+                        x0 = nx0;
+                        z0 = nz0;
+                        rx = nrx;
+                        rz = nrz;
+                        res2 = nres2;
+                        accepted = true;
+                        break;
+                    }
+                    alpha *= 0.5;
+                }
+            }
+            if (!accepted) {
+                // Strict contraction fallback (Lipschitz constant <= totalSteepness < 1)
+                const nx0 = x - curFx;
+                const nz0 = z - curFz;
+                this.evaluate(nx0, nz0, t);
+                const nrx = nx0 + this.eFx - x;
+                const nrz = nz0 + this.eFz - z;
+                const nres2 = nrx * nrx + nrz * nrz;
+                x0 = nx0;
+                z0 = nz0;
+                rx = nrx;
+                rz = nrz;
+                res2 = nres2;
+            }
         }
 
         const a = this.eA;

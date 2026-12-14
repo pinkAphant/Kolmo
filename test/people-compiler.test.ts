@@ -20,6 +20,7 @@ import {
     exportPersonKhrGlb,
     extractBindPoseBodyTarget,
     fitWardrobeToPersonBundle,
+    getOriginalBodyIndex,
 } from "../src/people/index.ts";
 
 function countSceneTriangles(root: THREE.Object3D): number {
@@ -80,8 +81,9 @@ test("@pinkaphant/kolmo/people: fitWardrobeToPersonBundle stacks inner + outer l
 
     // Verify body occlusion hid covered torso/leg triangles while preserving visible head/neck/scoop-chest triangles
     const maskedBodyMesh = rig.bodyMeshes[0]!;
-    const origIdx = maskedBodyMesh.userData.__origIndex as THREE.BufferAttribute | undefined;
-    assert.ok(origIdx, "expected non-destructive __origIndex backup on masked body mesh");
+    const origIdx = getOriginalBodyIndex(maskedBodyMesh);
+    assert.ok(origIdx, "expected non-destructive __origIndex WeakMap backup on masked body mesh");
+    assert.equal(maskedBodyMesh.userData.__origIndex, undefined, "__origIndex must not pollute userData/GLB extras");
     const maskedTriCount = Math.floor((maskedBodyMesh.geometry.getIndex()?.count ?? 0) / 3);
     assert.ok(maskedTriCount < bareTris, `expected masked body triangles (${maskedTriCount}) < bare (${bareTris})`);
     assert.ok(maskedTriCount > 150, `expected head/neck/hands/scoop-chest triangles preserved (${maskedTriCount})`);

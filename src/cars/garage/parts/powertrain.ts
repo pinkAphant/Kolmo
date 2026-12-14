@@ -1,7 +1,6 @@
 import * as THREE from 'three';
 import {
   createCadMaterial,
-  revolvePart,
   type Vec3,
 } from '../carSurface.ts';
 import {
@@ -12,6 +11,7 @@ import {
 import {
   buildWheelPuckGroup,
   makeChamferBox,
+  makeLathe,
   makeRing,
   makeSweptTube,
   makeTaperedStrut,
@@ -226,18 +226,18 @@ export function buildWheelsAndThrusters(
       tg.name = tc.name;
       tg.position.set(tc.pos[0], tc.pos[1], tc.pos[2]);
       tg.rotation.set(tc.rot[0], tc.rot[1], tc.rot[2]);
-      const duct = revolvePart(
-        `${tc.name}_duct`,
+      const ductGeo = makeLathe(
         [
           [0.16, -0.17],
           [0.11, 0.17],
           [0.085, 0.17],
           [0.13, -0.17],
+          [0.16, -0.17],
         ],
         10,
-        tMat,
-        flatShading,
+        { snapToLattice: false, flatShading, forceBoxUVs: true, uvTileM: 0.55 },
       );
+      const duct = makeMesh(`${tc.name}_duct`, ductGeo, tMat);
       tg.add(
         duct,
         makeMesh(`${tc.name}_vane_a`, makeChamferBox([0.22, 0.016, 0.045], 0.003, { flatShading }), dashMat, [0, 0.14, 0]),

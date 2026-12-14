@@ -340,18 +340,16 @@ export function makeNacaFoil(opts: NacaFoilOptions): THREE.BufferGeometry {
 /** Builds a detailed multi-part merged marine horn cleat geometry centered on `Y = 0` mounting deck plane. */
 export function makeCleatGeometry(lengthM = 0.18, options?: SharedCadOptions): THREE.BufferGeometry {
   const s = lengthM / 0.18;
-  const base = makeChamferBox([0.042 * s, 0.012 * s, 0.078 * s], 0.003 * s, { translate: [0, 0.006 * s, 0] });
-  const legF = makeTaperedStrut([0, 0.011 * s, 0.023 * s], [0, 0.034 * s, 0.027 * s], 0.0095 * s, 0.0085 * s, 8);
-  const legR = makeTaperedStrut([0, 0.011 * s, -0.023 * s], [0, 0.034 * s, -0.027 * s], 0.0095 * s, 0.0085 * s, 8);
-  const hornAft = makeTaperedStrut([0, 0.036 * s, -0.09 * s], [0, 0.036 * s, -0.001 * s], 0.006 * s, 0.0125 * s, 8);
-  const hornFwd = makeTaperedStrut([0, 0.036 * s, 0.001 * s], [0, 0.036 * s, 0.09 * s], 0.0125 * s, 0.006 * s, 8);
-  const parts = [base, legF, legR, hornAft, hornFwd].map((g) => {
-    g.deleteAttribute('_cadBary');
-    g.deleteAttribute('_cadEdge');
-    return g;
-  });
+  const subOpts: SharedCadOptions = { skipFinalize: true, snapToLattice: options?.snapToLattice };
+  const base = makeChamferBox([0.042 * s, 0.012 * s, 0.078 * s], 0.003 * s, { ...subOpts, translate: [0, 0.006 * s, 0] });
+  const legF = makeTaperedStrut([0, 0.011 * s, 0.023 * s], [0, 0.034 * s, 0.027 * s], 0.0095 * s, 0.0085 * s, 8, subOpts);
+  const legR = makeTaperedStrut([0, 0.011 * s, -0.023 * s], [0, 0.034 * s, -0.027 * s], 0.0095 * s, 0.0085 * s, 8, subOpts);
+  const hornAft = makeTaperedStrut([0, 0.036 * s, -0.09 * s], [0, 0.036 * s, -0.001 * s], 0.006 * s, 0.0125 * s, 8, subOpts);
+  const hornFwd = makeTaperedStrut([0, 0.036 * s, 0.001 * s], [0, 0.036 * s, 0.09 * s], 0.0125 * s, 0.006 * s, 8, subOpts);
+  const parts = [base, legF, legR, hornAft, hornFwd];
   const merged = mergeGeometries(parts, false);
   parts.forEach((g) => g.dispose());
+  if (!merged) throw new Error('makeCleatGeometry: mergeGeometries failed');
   return finalizeCadGeometry(merged, options);
 }
 
@@ -362,10 +360,14 @@ export function makeHelmWheelGeometry(
   woodenHandles = false,
   options?: SharedCadOptions,
 ): THREE.BufferGeometry {
-  const rim = new THREE.TorusGeometry(radiusM, Math.max(0.011, radiusM * 0.075), 8, 22).toNonIndexed();
-  const hub = new THREE.CylinderGeometry(radiusM * 0.17, radiusM * 0.2, radiusM * 0.22, 12)
-    .rotateX(Math.PI / 2)
-    .toNonIndexed();
+  const rawRim = new THREE.TorusGeometry(radiusM, Math.max(0.011, radiusM * 0.075), 8, 22);
+  const rim = rawRim.toNonIndexed();
+  rawRim.dispose();
+  const rawHub = new THREE.CylinderGeometry(radiusM * 0.17, radiusM * 0.2, radiusM * 0.22, 12);
+  rawHub.rotateX(Math.PI / 2);
+  const hub = rawHub.toNonIndexed();
+  rawHub.dispose();
+  const subOpts: SharedCadOptions = { skipFinalize: true, snapToLattice: options?.snapToLattice };
   const pieces: THREE.BufferGeometry[] = [rim, hub];
   for (let i = 0; i < spokes; i += 1) {
     const a = (i / spokes) * Math.PI * 2;
@@ -376,6 +378,7 @@ export function makeHelmWheelGeometry(
       radiusM * 0.045,
       woodenHandles ? radiusM * 0.055 : radiusM * 0.034,
       8,
+      subOpts,
     );
     pieces.push(spoke);
   }
@@ -390,5 +393,6 @@ export function makeHelmWheelGeometry(
   });
   const merged = mergeGeometries(cleaned, false);
   cleaned.forEach((g) => g.dispose());
+  if (!merged) throw new Error('makeHelmWheelGeometry: mergeGeometries failed');
   return finalizeCadGeometry(merged, options);
 }

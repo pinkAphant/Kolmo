@@ -29,10 +29,6 @@ export function snapMacroScalar(value: number): number {
   return Object.is(snapped, -0) ? 0 : snapped;
 }
 
-export function snapMicroScalar(value: number): number {
-  return snapMacroScalar(value);
-}
-
 export function snapMacroVec2(point: Vec2): Vec2 {
   return [snapMacroScalar(point[0]), snapMacroScalar(point[1])];
 }

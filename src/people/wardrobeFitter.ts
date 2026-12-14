@@ -36,6 +36,14 @@ export interface BindPoseBodyTarget {
     readonly noHands: BvhSliceTarget;
 }
 
+export interface GarmentCoverBox {
+    readonly slot: GarmentSlot;
+    readonly hasSleeves: boolean;
+    readonly isShoeOnly: boolean;
+    readonly box: THREE.Box3;
+    readonly bvh: MeshBVH;
+}
+
 export interface FittedGarmentLayer {
     readonly id: string;
     readonly slot: GarmentSlot;
@@ -43,6 +51,31 @@ export interface FittedGarmentLayer {
     readonly group: THREE.Group;
     readonly meshes: readonly THREE.SkinnedMesh[];
     readonly bvhTargets: readonly BvhSliceTarget[];
+    readonly coverBoxes: readonly GarmentCoverBox[];
+}
+
+const _garmentCoverBoxes = new WeakMap<THREE.Object3D, readonly GarmentCoverBox[]>();
+const _originalBodyIndex = new WeakMap<THREE.Object3D | THREE.BufferGeometry, THREE.BufferAttribute>();
+
+export function getGarmentCoverBoxes(group: THREE.Object3D): readonly GarmentCoverBox[] {
+    return _garmentCoverBoxes.get(group) ?? [];
+}
+
+export function setGarmentCoverBoxes(group: THREE.Object3D, boxes: readonly GarmentCoverBox[]): void {
+    _garmentCoverBoxes.set(group, boxes);
+}
+
+export function getOriginalBodyIndex(
+    target: THREE.Object3D | THREE.BufferGeometry,
+): THREE.BufferAttribute | undefined {
+    return _originalBodyIndex.get(target);
+}
+
+export function setOriginalBodyIndex(
+    target: THREE.Object3D | THREE.BufferGeometry,
+    index: THREE.BufferAttribute,
+): void {
+    _originalBodyIndex.set(target, index);
 }
 
 const _v = new THREE.Vector3();
@@ -201,7 +234,7 @@ export function extractBindPoseBodyTarget(
         if (!pos) continue;
         const si = geo.getAttribute("skinIndex");
         const sw = geo.getAttribute("skinWeight");
-        const origIdx = (sm.userData.__origIndex as THREE.BufferAttribute | undefined) ?? geo.getIndex();
+        const origIdx = getOriginalBodyIndex(sm) ?? getOriginalBodyIndex(geo) ?? geo.getIndex();
         const bindMat = sm.bindMatrix || new THREE.Matrix4();
         const meshBones = sm.skeleton ? sm.skeleton.bones : primarySkeleton.bones;
 
@@ -348,6 +381,7 @@ function buildCylindricalTubeGeo(
     yBot: number,
     yTop: number,
     sampleRing: (v: number, ang: number) => [number, number, number],
+    flipWinding = false,
 ): THREE.BufferGeometry {
     const stride = segU + 1;
     const positions = new Float32Array(stride * (segV + 1) * 3);
@@ -373,7 +407,8 @@ function buildCylindricalTubeGeo(
             const b = a + 1;
             const c = a + stride + 1;
             const d = a + stride;
-            indices.push(a, b, c, a, c, d);
+            if (flipWinding) indices.push(a, c, b, a, d, c);
+            else indices.push(a, b, c, a, c, d);
         }
     }
     const geo = new THREE.BufferGeometry();
@@ -472,16 +507,28 @@ export function buildAnatomicalGarmentBase(
                 czTorso + Math.cos(ang) * (rzTorso + 0.01) * flare,
             ];
         });
+        const armAng = bodyTarget.shoulderPivot.armAngleRad;
+        const cosA = Math.cos(armAng);
+        const sinA = Math.sin(armAng);
         const makeSleeve = (sign: 1 | -1) =>
-            buildCylindricalTubeGeo(14, 6, 0, 0.0001, (v, ang) => {
-                const xPos = sign * THREE.MathUtils.lerp(bodyTarget.shoulderPivot.x * 1.05, bodyTarget.shoulderPivot.x + 0.14 * aH, v);
-                const rArm = THREE.MathUtils.lerp(0.056 * aH, 0.048 * aH, v) + inf;
-                return [
-                    xPos,
-                    shY + Math.cos(ang) * rArm,
-                    bodyTarget.shoulderPivot.z + Math.sin(ang) * rArm,
-                ];
-            });
+            buildCylindricalTubeGeo(
+                14,
+                6,
+                0,
+                0.0001,
+                (v, ang) => {
+                    const along = THREE.MathUtils.lerp(bodyTarget.shoulderPivot.x * 0.05, 0.14 * aH, v);
+                    const rArm = THREE.MathUtils.lerp(0.056 * aH, 0.048 * aH, v) + inf;
+                    const radialUp = Math.cos(ang) * rArm;
+                    const radialFwd = Math.sin(ang) * rArm;
+                    return [
+                        sign * (bodyTarget.shoulderPivot.x + along * cosA - radialUp * sinA),
+                        shY + along * sinA + radialUp * cosA,
+                        bodyTarget.shoulderPivot.z + radialFwd,
+                    ];
+                },
+                sign === -1,
+            );
         return mergeSimpleGeos([torso, makeSleeve(1), makeSleeve(-1)]);
     }
 
@@ -951,9 +998,11 @@ export function fitSingleWardrobeLayer(
 
     let preMat = new THREE.Matrix4();
     if (isParametricPreset) {
+        const rawCenter = rawBox.getCenter(new THREE.Vector3());
         preMat = new THREE.Matrix4()
-            .makeTranslation(offset[0], offset[1], offset[2])
-            .multiply(new THREE.Matrix4().makeScale(widthMul * sizeMul, sizeMul, widthMul * sizeMul));
+            .makeTranslation(rawCenter.x + offset[0], rawCenter.y + offset[1], rawCenter.z + offset[2])
+            .multiply(new THREE.Matrix4().makeScale(widthMul * sizeMul, sizeMul, widthMul * sizeMul))
+            .multiply(new THREE.Matrix4().makeTranslation(-rawCenter.x, -rawCenter.y, -rawCenter.z));
     } else {
         const autoQuarterTurn = rawSize.z >= rawSize.x * 0.98 && slot !== "belt" && slot !== "shoes" ? -1 : 0;
         const rotYMat = new THREE.Matrix4().makeRotationY((autoQuarterTurn + turnSteps) * (Math.PI * 0.5));
@@ -989,8 +1038,8 @@ export function fitSingleWardrobeLayer(
         let sx = sy * girthX * widthMul;
         let sz = sy * girthZ * widthMul;
         if (slot === "bottom") {
-            sx = Math.max(sy, (maxHipW * 1.18) / Math.max(0.04, rotSize.x * 0.82)) * sizeMul * widthMul;
-            sz = Math.max(sy, (maxHipD * 1.2) / Math.max(0.04, rotSize.z * 0.88)) * sizeMul * widthMul;
+            sx = Math.max(sy, ((maxHipW * 1.18) / Math.max(0.04, rotSize.x * 0.82)) * sizeMul) * widthMul;
+            sz = Math.max(sy, ((maxHipD * 1.2) / Math.max(0.04, rotSize.z * 0.88)) * sizeMul) * widthMul;
         } else if (slot === "jacket") {
             sx = sy * Math.max(1.0, (girthX - 1) * 0.55 + 1) * widthMul;
             sz = sy * girthZ * widthMul;
@@ -1012,13 +1061,7 @@ export function fitSingleWardrobeLayer(
 
     const fittedMeshes: THREE.SkinnedMesh[] = [];
     const bvhTargets: BvhSliceTarget[] = [];
-    const coverBoxes: Array<{
-        slot: GarmentSlot;
-        hasSleeves: boolean;
-        isShoeOnly: boolean;
-        box: THREE.Box3;
-        bvh: MeshBVH;
-    }> = [];
+    const coverBoxes: GarmentCoverBox[] = [];
 
     avatarRoot.updateMatrixWorld(true);
 
@@ -1107,11 +1150,11 @@ export function fitSingleWardrobeLayer(
         (tempPresetMesh.material as THREE.Material).dispose();
     }
 
-    group.userData.coverBoxes = coverBoxes;
+    setGarmentCoverBoxes(group, coverBoxes);
     avatarRoot.add(group);
     avatarRoot.updateMatrixWorld(true);
 
-    return { id, slot, isOuterLayer, group, meshes: fittedMeshes, bvhTargets };
+    return { id, slot, isOuterLayer, group, meshes: fittedMeshes, bvhTargets, coverBoxes };
 }
 
 /**
@@ -1141,13 +1184,7 @@ export function applyCloseSurfaceBodyMask(
 
     if (maskEnabled) {
         for (const layer of fittedLayers) {
-            const cbs = (layer.group.userData?.coverBoxes ?? []) as Array<{
-                slot: GarmentSlot;
-                hasSleeves: boolean;
-                isShoeOnly: boolean;
-                box: THREE.Box3;
-                bvh: MeshBVH;
-            }>;
+            const cbs = layer.coverBoxes.length > 0 ? layer.coverBoxes : getGarmentCoverBoxes(layer.group);
             for (const cb of cbs) {
                 if (cb.slot === "vest" || cb.slot === "jacket" || cb.slot === "belt" || cb.isShoeOnly) continue;
                 const marginY = aH * 0.032;
@@ -1178,11 +1215,7 @@ export function applyCloseSurfaceBodyMask(
         if (!pos) continue;
 
         let origIdx: THREE.BufferAttribute | undefined =
-            sm.userData.__origIndex instanceof THREE.BufferAttribute
-                ? sm.userData.__origIndex
-                : geo.userData.__origIndex instanceof THREE.BufferAttribute
-                  ? geo.userData.__origIndex
-                  : undefined;
+            getOriginalBodyIndex(sm) ?? getOriginalBodyIndex(geo);
 
         if (!origIdx) {
             const curIdx = geo.getIndex();
@@ -1193,8 +1226,8 @@ export function applyCloseSurfaceBodyMask(
                 for (let i = 0; i < pos.count; i++) seq[i] = i;
                 origIdx = new THREE.BufferAttribute(seq, 1);
             }
-            sm.userData.__origIndex = origIdx;
-            geo.userData.__origIndex = origIdx;
+            setOriginalBodyIndex(sm, origIdx);
+            setOriginalBodyIndex(geo, origIdx);
         }
 
         if (regions.length === 0) {
@@ -1223,7 +1256,8 @@ export function applyCloseSurfaceBodyMask(
                 for (let k = 0; k < 4; k++) {
                     const w = sw.getComponent(i, k);
                     const lb = si.getComponent(i, k);
-                    const gb = meshBones[lb] ? (boneToIdx.get(meshBones[lb]!) ?? 0) : 0;
+                    const mb = meshBones[lb];
+                    const gb = mb ? (boneToIdx.get(mb) ?? boneToIdx.get(mb.name) ?? 0) : 0;
                     if (w > 0.22 && bodyTarget.protectedMaskBones.has(gb)) vProtected[i] = 1;
                     if (w > bestW) { bestW = w; bestB = gb; }
                 }

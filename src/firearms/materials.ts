@@ -1,9 +1,6 @@
 import * as THREE from "three";
-import {
-  disposeObjectTree,
-  enforceFlatOpaqueMaterials as enforceFlatShadingOnOpaqueMaterials,
-  isSharedCachedTexture,
-} from "../cad/index.ts";
+import { disposeObjectTree, isSharedCachedTexture } from "../cad/dispose.ts";
+import { enforceFlatOpaqueMaterials as enforceFlatShadingOnOpaqueMaterials } from "../cad/index.ts";
 import type { AmmoPayloadId, FinishPresetId, UvInspectMode } from "./physicsSchema.ts";
 
 export { disposeObjectTree, enforceFlatShadingOnOpaqueMaterials };
@@ -367,6 +364,7 @@ export function getTrimSheetBundle(size = 256): TrimSheetAtlasBundle {
     tex.magFilter = THREE.LinearFilter;
     tex.minFilter = THREE.LinearMipmapLinearFilter;
     tex.generateMipmaps = true;
+    tex.userData.sharedCadTexture = true;
     tex.needsUpdate = true;
     return tex;
   };
@@ -531,6 +529,8 @@ export interface ArmoryMaterials {
     xrayReceiver: boolean,
     receiverMeshes: THREE.Mesh[],
   ) => void;
+  /** Disposes every palette material not referenced by any mesh under `root` (prevents leaks after compilation/sanitization). */
+  disposeUnattached: (root: THREE.Object3D) => void;
   dispose: () => void;
 }
 
@@ -1150,35 +1150,61 @@ export function createArmoryMaterials(
     });
   };
 
+  const allOwnedMats: THREE.Material[] = [
+    ...solidMats,
+    receiverXray,
+    uvMaskMat,
+    uvCheckerMat,
+    redDotShader,
+    holoShader,
+    zoomScopeShader,
+    thermalIrShader,
+  ];
+  const disposedMats = new Set<THREE.Material>();
+
+  const disposeMaterialSet = (targets: readonly THREE.Material[]): void => {
+    const perRigTextures = new Set<THREE.Texture>();
+    const pending: THREE.Material[] = [];
+    for (const m of targets) {
+      if (disposedMats.has(m)) continue;
+      disposedMats.add(m);
+      pending.push(m);
+      collectMaterialTextures(m, perRigTextures);
+    }
+    perRigTextures.forEach((tex) => {
+      if (!sharedBundleTextures.has(tex) && !isSharedCachedTexture(tex)) {
+        tex.dispose();
+      }
+    });
+    pending.forEach((m) => m.dispose());
+  };
+
+  let bundleReleased = false;
+  const disposeUnattached = (root: THREE.Object3D): void => {
+    const attached = new Set<THREE.Material>();
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !obj.material) return;
+      if (Array.isArray(obj.material)) {
+        for (const m of obj.material) attached.add(m);
+      } else {
+        attached.add(obj.material);
+      }
+    });
+    const unused = allOwnedMats.filter((m) => !attached.has(m));
+    disposeMaterialSet(unused);
+    if (bundle && !bundleReleased && unused.length === allOwnedMats.length) {
+      bundleReleased = true;
+      releaseTrimSheetBundle();
+    }
+  };
+
   let isDisposed = false;
   const dispose = (): void => {
     if (isDisposed) return;
     isDisposed = true;
-
-    const allOwnedMats: THREE.Material[] = [
-      ...solidMats,
-      receiverXray,
-      uvMaskMat,
-      uvCheckerMat,
-      redDotShader,
-      holoShader,
-      zoomScopeShader,
-      thermalIrShader,
-    ];
-
-    const perRigTextures = new Set<THREE.Texture>();
-    for (const m of allOwnedMats) {
-      collectMaterialTextures(m, perRigTextures);
-    }
-    perRigTextures.forEach((tex) => {
-      if (!sharedBundleTextures.has(tex)) {
-        tex.dispose();
-      }
-    });
-
-    allOwnedMats.forEach((m) => m.dispose());
-
-    if (bundle) {
+    disposeMaterialSet(allOwnedMats);
+    if (bundle && !bundleReleased) {
+      bundleReleased = true;
       releaseTrimSheetBundle();
     }
   };
@@ -1207,6 +1233,7 @@ export function createArmoryMaterials(
     thermalIrShader,
     applyFinishPreset: applyFinishWithWireSync,
     applyUvInspectMode,
+    disposeUnattached,
     dispose,
   };
 }

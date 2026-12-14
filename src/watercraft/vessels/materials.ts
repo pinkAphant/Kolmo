@@ -221,6 +221,16 @@ const SLOT_CONFIGS: Record<VesselMaterialSlot, CadMaterialConfig> = {
   lampMast: { roughness: 0.2, metalness: 0.05, emissive: "#fde047", emissiveIntensity: 0.85, noCadShader: true, flatShading: true },
 };
 
+const ALLOCATED_BY_PALETTE = new WeakMap<VesselMaterials, Set<THREE.Material>>();
+const ALLOCATED_BY_SPEC = new WeakMap<VesselSpec, Set<THREE.Material>>();
+
+export function getAllocatedVesselMaterials(source: VesselMaterials | VesselSpec): readonly THREE.Material[] {
+  const fromPalette = ALLOCATED_BY_PALETTE.get(source as VesselMaterials);
+  if (fromPalette) return [...fromPalette];
+  const fromSpec = ALLOCATED_BY_SPEC.get(source as VesselSpec);
+  return fromSpec ? [...fromSpec] : [];
+}
+
 export function vesselMaterials(spec: VesselSpec): VesselMaterials {
   const hullBase = spec.palette.hull ?? DEFAULT_PALETTE.hull;
   const deckBase = spec.palette.deck ?? DEFAULT_PALETTE.deck;
@@ -236,14 +246,38 @@ export function vesselMaterials(spec: VesselSpec): VesselMaterials {
     ...spec.palette,
   };
 
-  const entries = Object.entries(resolvedPalette).map(([slot, color]) => {
+  const cache = new Map<string, THREE.MeshPhysicalMaterial>();
+  const paletteAllocated = new Set<THREE.Material>();
+  let specAllocated = ALLOCATED_BY_SPEC.get(spec);
+  if (!specAllocated) {
+    specAllocated = new Set<THREE.Material>();
+    ALLOCATED_BY_SPEC.set(spec, specAllocated);
+  }
+
+  const materials = {} as VesselMaterials;
+  ALLOCATED_BY_PALETTE.set(materials, paletteAllocated);
+
+  for (const [slot, color] of Object.entries(resolvedPalette)) {
     const cfg = (SLOT_CONFIGS as Record<string, CadMaterialConfig | undefined>)[slot] ?? {
       roughness: 0.56,
       metalness: 0.08,
       flatShading: true,
     };
-    return [slot, createCadMaterial(`${spec.id}-${slot}`, color, cfg)] as const;
-  });
+    Object.defineProperty(materials, slot, {
+      enumerable: true,
+      configurable: true,
+      get(): THREE.MeshPhysicalMaterial {
+        let mat = cache.get(slot);
+        if (!mat) {
+          mat = createCadMaterial(`${spec.id}-${slot}`, color, cfg);
+          cache.set(slot, mat);
+          paletteAllocated.add(mat);
+          specAllocated.add(mat);
+        }
+        return mat;
+      },
+    });
+  }
 
-  return Object.fromEntries(entries) as VesselMaterials;
+  return materials;
 }

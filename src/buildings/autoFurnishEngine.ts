@@ -174,6 +174,24 @@ export function obbOverlap2D(a: OrientedBox2D, b: OrientedBox2D, marginM = 0.04)
   return true;
 }
 
+function obbInsideObb2D(inner: OrientedBox2D, outer: OrientedBox2D, insetM = 0): boolean {
+  const maxU = outer.halfW - insetM + 1e-5;
+  const maxV = outer.halfD - insetM + 1e-5;
+  if (maxU < 0 || maxV < 0) return false;
+  for (const su of [-1, 1]) {
+    for (const sv of [-1, 1]) {
+      const wx = inner.cx + su * inner.halfW * inner.ux + sv * inner.halfD * inner.vx;
+      const wz = inner.cz + su * inner.halfW * inner.uz + sv * inner.halfD * inner.vz;
+      const dx = wx - outer.cx;
+      const dz = wz - outer.cz;
+      const lu = Math.abs(dx * outer.ux + dz * outer.uz);
+      const lv = Math.abs(dx * outer.vx + dz * outer.vz);
+      if (lu > maxU || lv > maxV) return false;
+    }
+  }
+  return true;
+}
+
 export function obbIntersectsCircle2D(obb: OrientedBox2D, circle: BlockedCircle2D): boolean {
   const dx = circle.x - obb.cx;
   const dz = circle.z - obb.cz;
@@ -569,19 +587,6 @@ export function analyzeFloorplanRooms(
   return { rooms, doorwayClearancesByStorey, stairBoxesByStorey };
 }
 
-export function summarizeRoomsForAi(rooms: readonly AnalyzedRoomZone[]): AiRoomSummaryPayload[] {
-  return rooms.map((r) => ({
-    roomId: r.roomId,
-    storey: r.storey,
-    areaSqM: r.areaSqM,
-    padCount: r.pads.length,
-    hasDoorway: r.hasDoorway,
-    hasWindow: r.hasWindow,
-    isExteriorDeck: r.isExteriorDeck,
-    suggestedRole: r.suggestedRole,
-  }));
-}
-
 function categoriesForRoom(theme: FurnishThemeId, room: AnalyzedRoomZone): GlbCategoryId[] {
   if (room.isExteriorDeck && theme === 'auto') {
     return ['outdoor', 'bar', 'diner'];
@@ -661,7 +666,35 @@ export function autoFurnishFloorplan(
   const byFile = new Map<string, GlbCatalogItem>();
   for (const item of catalog) byFile.set(item.file, item);
 
-  const pinnedProps = (options.existingProps ?? []).filter((p) => p.pinned);
+  const existing = options.existingProps ?? [];
+  const existingById = new Map(existing.map((p) => [p.id, p]));
+  const retainedIds = new Set<string>();
+  for (const p of existing) {
+    if (!p.pinned) continue;
+    // Walk host chain: only retain a pinned tabletop prop if its entire host chain exists in existingProps
+    const chain: PlacedGlbProp[] = [p];
+    let curHostId = p.hostId;
+    let validChain = true;
+    const visited = new Set<string>([p.id]);
+    while (curHostId) {
+      if (visited.has(curHostId)) {
+        validChain = false;
+        break;
+      }
+      visited.add(curHostId);
+      const host = existingById.get(curHostId);
+      if (!host) {
+        validChain = false;
+        break;
+      }
+      chain.push(host);
+      curHostId = host.hostId;
+    }
+    if (validChain) {
+      for (const item of chain) retainedIds.add(item.id);
+    }
+  }
+  const pinnedProps = existing.filter((p) => retainedIds.has(p.id));
   const placedProps: PlacedGlbProp[] = [...pinnedProps];
 
   if (rooms.length === 0 || catalog.length === 0) {
@@ -692,6 +725,8 @@ export function autoFurnishFloorplan(
 
   for (const [storey, boxes] of stairBoxesByStorey.entries()) {
     getStoreyList(floorObbsByStorey, storey).push(...boxes);
+    getStoreyList(rugObbsByStorey, storey).push(...boxes);
+    getStoreyList(mountObbsByStorey, storey).push(...boxes);
   }
 
   for (const pin of pinnedProps) {
@@ -838,7 +873,24 @@ export function autoFurnishFloorplan(
     const aiPlan = aiPlanByRoom.get(room.roomId);
 
     const isSingleTriangleRoom = room.pads.length === 1 && room.pads[0]!.isTriangle;
-    const wallSlots = shuffleInPlace([...room.wallSlots], rng);
+    const roomStairBoxes = stairBoxesByStorey.get(room.storey) ?? [];
+    const slotOverlapsStair = (ws: AnalyzedWallSlot): boolean => {
+      if (roomStairBoxes.length === 0) return false;
+      const probeX = ws.mid[0] + ws.inwardNormal[0] * 0.25;
+      const probeZ = ws.mid[1] + ws.inwardNormal[1] * 0.25;
+      const yaw = Math.atan2(ws.inwardNormal[0], ws.inwardNormal[1]);
+      const probeObb = buildPropObb2D(probeX, probeZ, yaw, {
+        widthM: Math.max(0.4, ws.usableSpanM * 0.8),
+        depthM: 0.4,
+        centerXM: 0,
+        centerZM: 0,
+      });
+      return roomStairBoxes.some((sb) => obbOverlap2D(probeObb, sb, 0.05));
+    };
+    const wallSlots = shuffleInPlace(
+      room.wallSlots.filter((ws) => !slotOverlapsStair(ws)),
+      rng,
+    );
     const wallPool = pickPool(cats, 'wall', aiPlan?.wallItems, isSingleTriangleRoom ? 1.35 : 2.55);
     const maxWallAnchors = isSingleTriangleRoom
       ? Math.min(1, wallSlots.length)
@@ -1014,9 +1066,13 @@ export function autoFurnishFloorplan(
       const seat = seatPool[0]!;
       for (const pad of candidatePads) {
         const yaw = Math.atan2(room.center[0] - pad.center[0], room.center[1] - pad.center[2]) || 0;
-        const obb = canFitFloorItem(room, pad.center[0], pad.center[2], yaw, seat, 0.06);
+        const c = Math.cos(yaw);
+        const s = Math.sin(yaw);
+        const sx = pad.center[0] - (seat.centerXM * c + seat.centerZM * s);
+        const sz = pad.center[2] - (-seat.centerXM * s + seat.centerZM * c);
+        const obb = canFitFloorItem(room, sx, sz, yaw, seat, 0.06);
         if (obb) {
-          commitFloorItem(room, seat, pad.center[0], room.storeyY, pad.center[2], yaw, obb);
+          commitFloorItem(room, seat, sx, room.storeyY, sz, yaw, obb);
           break;
         }
       }
@@ -1029,12 +1085,16 @@ export function autoFurnishFloorplan(
       const cornerSpots: Array<[number, number, number]> = [];
       for (const ws of wallSlots) {
         const yaw = Math.atan2(ws.inwardNormal[0], ws.inwardNormal[1]);
+        const c = Math.cos(yaw);
+        const s = Math.sin(yaw);
         const inward = WALL_HALF_THICKNESS_M + 0.08 + item.depthM * 0.5;
         for (const side of [-1, 1]) {
           const lat = side * Math.max(0.25, ws.usableSpanM * 0.5 - item.widthM * 0.5 - 0.14);
+          const targetCx = ws.mid[0] + ws.inwardNormal[0] * inward + ws.tangent[0] * lat;
+          const targetCz = ws.mid[1] + ws.inwardNormal[1] * inward + ws.tangent[1] * lat;
           cornerSpots.push([
-            ws.mid[0] + ws.inwardNormal[0] * inward + ws.tangent[0] * lat,
-            ws.mid[1] + ws.inwardNormal[1] * inward + ws.tangent[1] * lat,
+            targetCx - (item.centerXM * c + item.centerZM * s),
+            targetCz - (-item.centerXM * s + item.centerZM * c),
             yaw,
           ]);
         }
@@ -1081,15 +1141,22 @@ export function autoFurnishFloorplan(
     for (let i = 0; i < Math.min(topPool.length, 16) && stackedHere < targetTopCount; i++) {
       const item = topPool[i]!;
       if (item.heightM > 0.68) continue;
-      if (item.widthM * 0.5 > usableHalfW || item.depthM * 0.5 > usableHalfD) continue;
-
-      const spanU = Math.max(0, usableHalfW - item.widthM * 0.5);
-      const spanV = Math.max(0, usableHalfD - item.depthM * 0.5);
+      const halfW = Math.max(0.04, item.widthM * 0.5);
+      const halfD = Math.max(0.04, item.depthM * 0.5);
+      if (Math.min(halfW, halfD) > Math.max(usableHalfW, usableHalfD)) continue;
 
       for (let t = 0; t < 6; t++) {
+        const localYaw = (Math.floor(rng() * 12) - 6) * (Math.PI / 12);
+        const absC = Math.abs(Math.cos(localYaw));
+        const absS = Math.abs(Math.sin(localYaw));
+        const effHalfU = halfW * absC + halfD * absS;
+        const effHalfV = halfW * absS + halfD * absC;
+        if (effHalfU > usableHalfW || effHalfV > usableHalfD) continue;
+
+        const spanU = Math.max(0, usableHalfW - effHalfU);
+        const spanV = Math.max(0, usableHalfD - effHalfV);
         const u = (rng() * 2 - 1) * spanU;
         const v = (rng() * 2 - 1) * spanV;
-        const localYaw = (Math.floor(rng() * 12) - 6) * (Math.PI / 12);
         const worldYaw = host.prop.yawRad + localYaw;
 
         const worldCenterX = hostObb.cx + u * hostObb.ux + v * hostObb.vx;
@@ -1100,6 +1167,7 @@ export function autoFurnishFloorplan(
         const pz = worldCenterZ - (-item.centerXM * s + item.centerZM * c);
 
         const itemObb = buildPropObb2D(px, pz, worldYaw, item, 1);
+        if (!obbInsideObb2D(itemObb, hostObb, 0.01)) continue;
         if (localTopObbs.some((other) => obbOverlap2D(itemObb, other, 0.03))) continue;
 
         localTopObbs.push(itemObb);

@@ -6,20 +6,21 @@ nav: 1
 
 # Architecture & Ownership Boundaries
 
-Every coordinate across the stack is right-handed SI metres (`+Y` up, `+Z` forward, `[1, 1, 1]` world scale) with `<Physics timeStep="vary">`.
+Every coordinate across the stack is right-handed SI metres (`+Y` up, `+Z` forward, `+X` port/left, `[1, 1, 1]` world scale) with `<Physics timeStep="vary">`.
 
 ## 1. Layer Ownership
 
 | Layer | Package(s) | Responsibility |
 | --- | --- | --- |
 | Physics & Controller | `@pinkaphant/ecctrl` (`@react-three/rapier`) | Character capsule (`<Ecctrl>`), vehicles/wheels/propellers (`<EcctrlVehicle>`, `ShapeCastWheel`), custom gravity, `CurveLUT` math, camera controls, keyboard/touch/gamepad input stores. Reads mass, CoM, and inertia directly from Rapier `RigidBody`s. |
-| Khronos & World Kernels | `@khr3/core`, `@khr3/roads`, `@khr3/c12`, `@khr3/assets` | `KHR_physics_rigid_bodies` + `KHR_implicit_shapes` glTF loader/exporter, polyhedral inertia, spline-first roads + terrain (`@khr3/roads`), exact-scalar C12 architecture lattice (`@khr3/c12`), R2 asset vault client (`@khr3/assets`). |
-| Game Engine Runtime | `@pinkaphant/kolmo` (root `.`, `./ecs`, `./vehicle-damage`, `./tsl`) | Koota flat SoA ECS (`TransformTrait`, `VelocityTrait`, `VehicleDamageTrait`, `PilotLink`), deterministic single-step frame pipeline (`<Game>`), `<Actor>`, `<Vehicle>`, `<Prop>`, `<Terrain>`, `<Water>`, `<Settlement>`, `<Hud>`, `<DiegeticScreen>`, `<TouchControls>`, `<Toolgun>`, and WebGPU/TSL helpers (`./tsl`). |
-| Procedural CAD Kits | `./cars`, `./firearms`, `./blades`, `./aircraft`, `./watercraft`, `./buildings`, `./people`, `./screens`, `./cad` | Headless synchronous `[1, 1, 1]` SI compilers and shared `src/cad/` geometry kernel. Keep domain compilers on their dedicated subpaths rather than the root barrel. |
+| Khronos & World Kernels | `@khr3/core`, `@khr3/roads`, `@khr3/c12`, `@khr3/assets` | `KHR_physics_rigid_bodies` + `KHR_implicit_shapes` glTF loader/exporter, spline-first roads + terrain (`@khr3/roads`), exact-scalar C12 architecture lattice (`@khr3/c12`), R2 asset vault client (`@khr3/assets`). |
+| Game Engine Runtime | `@pinkaphant/kolmo` (root `.`, `./ecs`, `./ecs/headless`, `./vehicle-damage`, `./tsl`, `./net`) | Koota flat SoA ECS (`TransformTrait`, `VelocityTrait`, `VehicleDamageTrait`, `PilotLink`, `PersistentPartTrait`), deterministic single-step frame pipeline (`<Game>`), `<Actor>`, `<Vehicle>`, `<Prop>`, `<Terrain>`, `<Water>`, `<Settlement>`, `<Hud>`, `<DiegeticScreen>`, `<TouchControls>`, `<Toolgun>`, PartyServer multiplayer (`./net`), and WebGPU/TSL helpers (`./tsl`). |
+| Procedural CAD Kits | `./cars`, `./firearms`, `./blades`, `./aircraft`, `./watercraft`, `./buildings`, `./people`, `./screens`, `./cad` | Headless synchronous `[1, 1, 1]` SI compilers and shared `src/cad/` geometry kernel. Domain compilers live on dedicated subpaths rather than the root barrel. |
 
 ## 2. Deterministic Frame Order (`<Game>`)
 
 1. **`priority -3` (`KolmoTimestepPresync`):** Syncs `rapierWorld.timestep` to the frame's resolved `dt` before any controller reads `world.timestep`.
-2. **`priority -2` (`usePilotDriver`):** Reads keyboard, `@pinkaphant/ecctrl/input` virtual buttons/joysticks, and W3C standard gamepad (`pollStandardGamepad`), dispatches edge actions (board/exit, flip, perspective, headlights), and writes zero-GC `MovementInput` / `VehicleInput` into stock `Ecctrl` / `EcctrlVehicle`.
-3. **`priority 0` (stock `Ecctrl` / `EcctrlVehicle`):** Applies suspension, Pacejka `CurveLUT` tire forces, thrusters, and locomotion impulses.
-4. **`priority 0` tail (`KolmoTailStepper`):** Advances `rapier.step(dt)` once, then immediately runs `syncPostStepWorldKinematics`, `flushDirtyVehicleDamage` (`DamageDirty` O(1) dyadic deformation), and `syncPostStepRigPose` for `0.000 m` cockpit camera lag.
+2. **`priority -2` (`usePilotDriver`):** Reads keyboard (`WASD`, `[E]`/`[F]` interact/board/exit, `[V]` perspective, `[R]` flip, `[L]` lights), `@pinkaphant/ecctrl/input` virtual buttons/joysticks, and W3C standard gamepad, dispatches edge actions, and writes zero-GC `MovementInput` / `VehicleInput` into stock `Ecctrl` / `EcctrlVehicle`.
+3. **`priority -1` (pre-step hooks):** `usePhysicsClock` advances wave time and custom template referees apply pre-step impulses.
+4. **`priority 0` (stock `Ecctrl` / `EcctrlVehicle` / `useBuoyancy`):** Applies suspension, Pacejka `CurveLUT` tire forces, thrusters, buoyancy, and character locomotion impulses.
+5. **`priority +1` (`KolmoPostPhysicsStage`):** Advances `rapier.step(dt)` once, then immediately runs `syncPostStepWorldKinematics`, `flushDirtyVehicleDamage` (`DamageDirty` O(1) dyadic deformation), `syncPostStepRigPose` for `0.000 m` cockpit camera lag, invokes `usePlay().afterCameraRef` post-step callbacks, and renders via `state.gl.render(state.scene, state.camera)`.

@@ -1,39 +1,23 @@
-import { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import ReactDOM from "react-dom/client";
-import * as THREE from "three";
 import { Canvas } from "@react-three/fiber";
 import { OrbitControls } from "@react-three/drei";
+import { useStrictModeDispose } from "@pinkaphant/kolmo";
 import {
   buildWheelPuckGroup,
   DEFAULT_WHEEL_PUCK,
+  disposeObjectTree,
   WHEEL_LIBRARY_PRESETS,
   type WheelPresetId,
   type WheelPuckSpec,
-} from "../../src/cad/wheelMaker.ts";
-
-function disposeObject3D(root: THREE.Object3D): void {
-  root.traverse((obj) => {
-    const mesh = obj as THREE.Mesh;
-    if (mesh.geometry) {
-      mesh.geometry.dispose();
-    }
-    const mat = mesh.material;
-    if (Array.isArray(mat)) {
-      for (const m of mat) m.dispose();
-    } else if (mat) {
-      mat.dispose();
-    }
-  });
-}
+} from "@pinkaphant/kolmo/cad";
 
 function Tire({ spec, x, side }: { spec: WheelPuckSpec; x: number; side: 1 | -1 }) {
   const group = useMemo(
     () => buildWheelPuckGroup(spec, side, side > 0 ? "Tire_L" : "Tire_R"),
     [spec, side],
   );
-  useEffect(() => {
-    return () => disposeObject3D(group);
-  }, [group]);
+  useStrictModeDispose(group, (stale) => disposeObjectTree(stale));
   return <primitive object={group} position={[x, spec.radius * 1.1, 0]} />;
 }
 
@@ -78,7 +62,7 @@ function WheelLab() {
         <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
           <b>Wheel Lab</b>
           <a
-            href="./"
+            href="/"
             style={{
               fontSize: 12,
               fontWeight: 600,
@@ -146,4 +130,8 @@ function WheelLab() {
   );
 }
 
-ReactDOM.createRoot(document.getElementById("root")!).render(<WheelLab />);
+ReactDOM.createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    <WheelLab />
+  </React.StrictMode>,
+);

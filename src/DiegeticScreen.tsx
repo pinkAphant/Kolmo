@@ -378,9 +378,11 @@ export function VfdReadout({
     fontSize = 26,
 }: VfdReadoutProps): React.JSX.Element {
     const fallbackLevelSig = useMemo(() => signal(typeof level === "number" ? level : 0.75), []);
-    if (typeof level === "number" && fallbackLevelSig.value !== level) {
-        fallbackLevelSig.value = level;
-    }
+    useLayoutEffect(() => {
+        if (typeof level === "number" && fallbackLevelSig.value !== level) {
+            fallbackLevelSig.value = level;
+        }
+    }, [fallbackLevelSig, level]);
     const levelSig = isSignalLike(level) ? level : fallbackLevelSig;
 
     const barOpacities = useMemo(

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import {
-  DEFAULT_NODE_PHYSICS_TAG,
+  cloneDefaultNodePhysicsTag,
   type NodePhysicsTag,
 } from './houseSchema.ts';
 import {
@@ -19,19 +19,19 @@ function fail(reasons: readonly string[]): never {
   throw new HouseExportValidationError(reasons);
 }
 
-export function validateImportedAuthoring(
-  normalizedScene: THREE.Group,
+function validateNodeTagMap(
+  meshNames: readonly string[],
   nodeTags: Readonly<Record<string, NodePhysicsTag>>,
-): ImportedAuthoringManifest {
-  const meshes = normalizedScene.children.filter(
-    (child): child is THREE.Mesh => child instanceof THREE.Mesh,
-  );
-  if (meshes.length === 0) fail(['Imported asset must contain at least one mesh.']);
+): {
+  readonly effectiveTags: Record<string, NodePhysicsTag>;
+  readonly expectation: HouseExportExpectation;
+} {
+  if (meshNames.length === 0) fail(['Imported asset must contain at least one mesh.']);
 
   const names = new Set<string>();
-  for (const mesh of meshes) {
-    if (!mesh.name || names.has(mesh.name)) fail([`Imported mesh name "${mesh.name}" must be unique and nonempty.`]);
-    names.add(mesh.name);
+  for (const name of meshNames) {
+    if (!name || names.has(name)) fail([`Imported mesh name "${name}" must be unique and nonempty.`]);
+    names.add(name);
   }
   for (const key of Object.keys(nodeTags)) {
     if (!names.has(key)) fail([`Physics tag references unknown imported mesh "${key}".`]);
@@ -39,63 +39,65 @@ export function validateImportedAuthoring(
 
   const effectiveTags: Record<string, NodePhysicsTag> = {};
   const reasons: string[] = [];
-  for (const mesh of meshes) {
-    const tag = nodeTags[mesh.name] ?? DEFAULT_NODE_PHYSICS_TAG;
-    effectiveTags[mesh.name] = tag;
-    if (typeof tag.enabled !== 'boolean') reasons.push(`Node "${mesh.name}" enabled flag must be boolean.`);
-    if (tag.bodyMode !== 'static' && tag.bodyMode !== 'dynamic') reasons.push(`Node "${mesh.name}" has invalid body mode.`);
+  for (const meshName of meshNames) {
+    const rawTag = nodeTags[meshName];
+    const tag = rawTag ? cloneDefaultNodePhysicsTag(rawTag) : cloneDefaultNodePhysicsTag();
+    effectiveTags[meshName] = tag;
+    if (typeof tag.enabled !== 'boolean') reasons.push(`Node "${meshName}" enabled flag must be boolean.`);
+    if (tag.bodyMode !== 'static' && tag.bodyMode !== 'dynamic') reasons.push(`Node "${meshName}" has invalid body mode.`);
     if (!['box', 'sphere', 'cylinder', 'capsule', 'convexHull', 'trimesh'].includes(tag.colliderKind)) {
-      reasons.push(`Node "${mesh.name}" has invalid collider kind.`);
+      reasons.push(`Node "${meshName}" has invalid collider kind.`);
     }
     if (!tag.enabled) continue;
     if (tag.bodyMode === 'dynamic') {
-      if (!Number.isFinite(tag.mass) || tag.mass <= 0) reasons.push(`Dynamic node "${mesh.name}" requires positive finite mass.`);
-      if (tag.colliderKind === 'trimesh') reasons.push(`Dynamic node "${mesh.name}" cannot use a trimesh collider.`);
+      if (!Number.isFinite(tag.mass) || tag.mass <= 0) reasons.push(`Dynamic node "${meshName}" requires positive finite mass.`);
+      if (tag.colliderKind === 'trimesh') reasons.push(`Dynamic node "${meshName}" cannot use a trimesh collider.`);
     }
     if (tag.jointKind === 'none') continue;
     if (!['revolute', 'prismatic', 'fixed'].includes(tag.jointKind)) {
-      reasons.push(`Node "${mesh.name}" has invalid joint kind.`);
+      reasons.push(`Node "${meshName}" has invalid joint kind.`);
       continue;
     }
-    if (tag.connectedNodeName === mesh.name) reasons.push(`Joint "${mesh.name}" cannot connect to itself.`);
+    if (tag.connectedNodeName === meshName) reasons.push(`Joint "${meshName}" cannot connect to itself.`);
     if (tag.jointKind === 'fixed' && tag.driveMode !== 'none') {
-      reasons.push(`Fixed joint "${mesh.name}" cannot have a drive.`);
+      reasons.push(`Fixed joint "${meshName}" cannot have a drive.`);
     }
     if (tag.jointKind !== 'fixed') {
       if (!Array.isArray(tag.axis) || tag.axis.length !== 3 || !tag.axis.every(Number.isFinite) || Math.hypot(...tag.axis) <= 1e-8) {
-        reasons.push(`Joint "${mesh.name}" requires a finite non-zero axis.`);
+        reasons.push(`Joint "${meshName}" requires a finite non-zero axis.`);
       }
+      const limitsValid =
+        Array.isArray(tag.limits) &&
+        tag.limits.length === 2 &&
+        tag.limits.every(Number.isFinite);
       if (tag.hasLimits) {
-        if (
-          !Array.isArray(tag.limits) ||
-          tag.limits.length !== 2 ||
-          !tag.limits.every(Number.isFinite) ||
-          tag.limits[0] > tag.limits[1]
-        ) {
-          reasons.push(`Joint "${mesh.name}" has invalid limits.`);
+        if (!limitsValid || tag.limits[0] > tag.limits[1]) {
+          reasons.push(`Joint "${meshName}" has invalid limits.`);
         }
       }
       if (!['none', 'position', 'velocity'].includes(tag.driveMode)) {
-        reasons.push(`Joint "${mesh.name}" has invalid drive mode.`);
+        reasons.push(`Joint "${meshName}" has invalid drive mode.`);
       }
       if (tag.driveMode === 'position') {
-        if (!Number.isFinite(tag.positionTarget)) reasons.push(`Joint "${mesh.name}" requires a finite position target.`);
-        if (!Number.isFinite(tag.stiffness) || tag.stiffness < 0) reasons.push(`Joint "${mesh.name}" requires non-negative finite stiffness.`);
+        if (!Number.isFinite(tag.positionTarget)) reasons.push(`Joint "${meshName}" requires a finite position target.`);
+        if (!Number.isFinite(tag.stiffness) || tag.stiffness < 0) reasons.push(`Joint "${meshName}" requires non-negative finite stiffness.`);
         if (
           tag.hasLimits &&
+          limitsValid &&
+          tag.limits[0] <= tag.limits[1] &&
           Number.isFinite(tag.positionTarget) &&
           (tag.positionTarget < tag.limits[0] || tag.positionTarget > tag.limits[1])
         ) {
-          reasons.push(`Joint "${mesh.name}" position target lies outside its limits.`);
+          reasons.push(`Joint "${meshName}" position target lies outside its limits.`);
         }
       }
       if (tag.driveMode === 'velocity' && !Number.isFinite(tag.velocityTarget)) {
-        reasons.push(`Joint "${mesh.name}" requires a finite velocity target.`);
+        reasons.push(`Joint "${meshName}" requires a finite velocity target.`);
       }
       if (tag.driveMode !== 'none') {
-        if (!Number.isFinite(tag.damping) || tag.damping < 0) reasons.push(`Joint "${mesh.name}" requires non-negative finite damping.`);
+        if (!Number.isFinite(tag.damping) || tag.damping < 0) reasons.push(`Joint "${meshName}" requires non-negative finite damping.`);
         if (tag.maxForce !== undefined && (!Number.isFinite(tag.maxForce) || tag.maxForce < 0)) {
-          reasons.push(`Joint "${mesh.name}" requires non-negative finite maxForce.`);
+          reasons.push(`Joint "${meshName}" requires non-negative finite maxForce.`);
         }
       }
     }
@@ -105,12 +107,12 @@ export function validateImportedAuthoring(
   const parentByName = new Map<string, string>();
   const expectedJoints: ExpectedJointManifest[] = [];
   let staticColliderCount = 0;
-  for (const mesh of meshes) {
-    const tag = effectiveTags[mesh.name]!;
+  for (const meshName of meshNames) {
+    const tag = effectiveTags[meshName]!;
     if (!tag.enabled) continue;
     if (tag.bodyMode === 'static') {
       if (tag.jointKind !== 'none' || tag.driveMode !== 'none') {
-        fail([`Static node "${mesh.name}" cannot carry joint or drive physics; make it dynamic or remove that configuration.`]);
+        fail([`Static node "${meshName}" cannot carry joint or drive physics; make it dynamic or remove that configuration.`]);
       }
       staticColliderCount++;
       continue;
@@ -120,15 +122,15 @@ export function validateImportedAuthoring(
     let resolvedParent = 'Structure_Static';
     if (connected !== 'Structure_Static') {
       const parentTag = effectiveTags[connected];
-      if (!parentTag) fail([`Joint parent "${connected}" on "${mesh.name}" is missing or unknown.`]);
-      if (!parentTag.enabled) fail([`Joint parent "${connected}" on "${mesh.name}" is disabled.`]);
+      if (!parentTag) fail([`Joint parent "${connected}" on "${meshName}" is missing or unknown.`]);
+      if (!parentTag.enabled) fail([`Joint parent "${connected}" on "${meshName}" is disabled.`]);
       if (parentTag.bodyMode === 'dynamic') {
-        parentByName.set(mesh.name, connected);
+        parentByName.set(meshName, connected);
         resolvedParent = connected;
       }
     }
     expectedJoints.push({
-      nodeName: mesh.name,
+      nodeName: meshName,
       connectedNodeName: resolvedParent,
       kind: tag.jointKind,
       limits: tag.jointKind !== 'fixed' && tag.hasLimits ? [...tag.limits] : null,
@@ -149,18 +151,17 @@ export function validateImportedAuthoring(
   }
 
   return {
-    meshes,
     effectiveTags,
     expectation: {
-      visualNodes: meshes.map((mesh) => mesh.name),
+      visualNodes: [...meshNames],
       bodies: [
         { nodeName: 'Structure_Static', isKinematic: true, colliderCount: staticColliderCount },
-        ...meshes
-          .filter((mesh) => {
-            const tag = effectiveTags[mesh.name]!;
+        ...meshNames
+          .filter((meshName) => {
+            const tag = effectiveTags[meshName]!;
             return tag.enabled && tag.bodyMode === 'dynamic';
           })
-          .map((mesh) => ({ nodeName: mesh.name, isKinematic: false, colliderCount: 1 })),
+          .map((meshName) => ({ nodeName: meshName, isKinematic: false, colliderCount: 1 })),
       ],
       joints: expectedJoints,
       minimumStaticColliders: 1,
@@ -168,22 +169,34 @@ export function validateImportedAuthoring(
   };
 }
 
+export function validateImportedAuthoring(
+  normalizedScene: THREE.Group,
+  nodeTags: Readonly<Record<string, NodePhysicsTag>>,
+): ImportedAuthoringManifest {
+  const meshes = normalizedScene.children.filter(
+    (child): child is THREE.Mesh => child instanceof THREE.Mesh,
+  );
+  const { effectiveTags, expectation } = validateNodeTagMap(
+    meshes.map((mesh) => mesh.name),
+    nodeTags,
+  );
+  return { meshes, effectiveTags, expectation };
+}
+
 export function parseEmbeddedNodeTags(raw: unknown): Record<string, NodePhysicsTag> {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
     throw new HouseExportValidationError(['khrHouseNodeTags metadata must be an object.']);
   }
   const tags: Record<string, NodePhysicsTag> = {};
-  const validationScene = new THREE.Group();
+  const meshNames: string[] = [];
   for (const [name, value] of Object.entries(raw)) {
     if (!name || !value || typeof value !== 'object' || Array.isArray(value)) {
       throw new HouseExportValidationError([`khrHouseNodeTags entry "${name}" must be an object.`]);
     }
-    tags[name] = { ...DEFAULT_NODE_PHYSICS_TAG, ...value } as NodePhysicsTag;
-    const mesh = new THREE.Mesh();
-    mesh.name = name;
-    validationScene.add(mesh);
+    tags[name] = cloneDefaultNodePhysicsTag(value as Partial<NodePhysicsTag>);
+    meshNames.push(name);
   }
-  return validateImportedAuthoring(validationScene, tags).effectiveTags as Record<string, NodePhysicsTag>;
+  return validateNodeTagMap(meshNames, tags).effectiveTags;
 }
 
 /**
@@ -193,8 +206,7 @@ export function parseEmbeddedNodeTags(raw: unknown): Record<string, NodePhysicsT
 export function inferDefaultNodeTag(meshName: string): NodePhysicsTag {
   const lower = meshName.toLowerCase();
   if (/door|gate|shutter|cabdoor/.test(lower)) {
-    return {
-      ...DEFAULT_NODE_PHYSICS_TAG,
+    return cloneDefaultNodePhysicsTag({
       bodyMode: 'dynamic',
       mass: 24,
       jointKind: 'revolute',
@@ -206,11 +218,10 @@ export function inferDefaultNodeTag(meshName: string): NodePhysicsTag {
       stiffness: 160,
       damping: 18,
       role: 'door',
-    };
+    });
   }
   if (/window|sash|bay|garage/.test(lower)) {
-    return {
-      ...DEFAULT_NODE_PHYSICS_TAG,
+    return cloneDefaultNodePhysicsTag({
       bodyMode: 'dynamic',
       mass: 10,
       jointKind: 'prismatic',
@@ -222,11 +233,10 @@ export function inferDefaultNodeTag(meshName: string): NodePhysicsTag {
       stiffness: 200,
       damping: 22,
       role: 'window',
-    };
+    });
   }
   if (/rotor|blade|mill|fan|wheel/.test(lower)) {
-    return {
-      ...DEFAULT_NODE_PHYSICS_TAG,
+    return cloneDefaultNodePhysicsTag({
       bodyMode: 'dynamic',
       mass: 14,
       jointKind: 'revolute',
@@ -237,12 +247,11 @@ export function inferDefaultNodeTag(meshName: string): NodePhysicsTag {
       stiffness: 0,
       damping: 12,
       role: 'rotor',
-    };
+    });
   }
   if (/vane|swing|chime|pendulum/.test(lower)) {
     const isYaw = /vane/.test(lower);
-    return {
-      ...DEFAULT_NODE_PHYSICS_TAG,
+    return cloneDefaultNodePhysicsTag({
       bodyMode: 'dynamic',
       mass: 4,
       jointKind: 'revolute',
@@ -253,7 +262,7 @@ export function inferDefaultNodeTag(meshName: string): NodePhysicsTag {
       stiffness: 0,
       damping: 0.6,
       role: isYaw ? 'vane' : 'pendulum',
-    };
+    });
   }
-  return { ...DEFAULT_NODE_PHYSICS_TAG };
+  return cloneDefaultNodePhysicsTag();
 }

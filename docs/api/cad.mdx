@@ -4,19 +4,40 @@ description: Shared headless CAD kernel every Kolmo asset compiler builds on.
 nav: 3
 ---
 
-`@pinkaphant/kolmo/cad` is pure three.js and `@khr3/core`: no React, R3F, Zustand, Rapier or frame loop. Right-handed SI metres, `+Y` up, `+Z` forward.
+`@pinkaphant/kolmo/cad` is pure Three.js and `@khr3/core`: zero React, R3F, Zustand, Rapier, or DOM globals. All geometry uses right-handed SI metres (`+Y` up, `+Z` forward, `+X` port/left, `[1, 1, 1]` world scale).
 
 ```ts
-import { extrudeShapeOnPlane3D, buildQuadShellGeometry, snapVertexScalar } from '@pinkaphant/kolmo/cad'
+import {
+  buildLoftedSolid,
+  buildWheelPuckGroup,
+  disposeObjectTree,
+  extrudeProfile,
+  makeChamferBox,
+  snapVertexScalar,
+} from "@pinkaphant/kolmo/cad";
 ```
 
-| Module | What it does |
+| Module | Responsibility |
 | --- | --- |
-| `shape` | 2D contours, arbitrary-plane extrusion, slicing |
-| `loft` | Shared shell offsets, mitered frames, quad shells |
-| `ops` | Finalize geometry, crease and UV passes |
-| `decimate` | Mesh decimation |
-| `lattice` | Dyadic snapping: `128` steps/m macro, `1024` steps/m vertices |
-| `types` | `Vec2`, `Vec3` (`Readonly<Vector3Tuple>`), `ShellFace` |
+| `types` | Shared `Vec2`, `Vec3`, `ShellFace`, and CAD kernel interfaces. |
+| `lattice` | Exact dyadic coordinate snapping (`128` steps/m macro, `1024` steps/m vertices). |
+| `options` | Shared compiler option schemas and normalization helpers. |
+| `diagnostics` | Watertight manifold edge audits, signed-volume checks, and `ensureOutwardWinding`. |
+| `shape` | 2D contour builders, rounded polygons, arbitrary-plane extrusion (`extrudeShapeOnPlane3D`), and slicing. |
+| `loft` | Multi-section closed lofts (`loftSections`, `buildLoftedSolid`), mitered frames, and quad shells. |
+| `ops` | Core solid primitives (`extrudeProfile`, `makeChamferBox`, `makeLathe`, `makeRing`, `makeTaperedStrut`, `sweepPipe`). |
+| `finalize` | Non-indexed crease attributes (`_cadBary`, `_cadEdge`), normals, and degenerate-triangle pruning (`finalizeCadGeometry`). |
+| `profiles` | Reusable 2D structural cross-sections (I-beams, extrusions, ribs, channels). |
+| `shells` | Parametric hull/fuselage shells, recessed window frames, and multi-bay skins. |
+| `hardware` | Fasteners, hinges, handles, grab rails, bollards, cleats, and helm wheels. |
+| `materials` | Procedural RGB555 CAD material palette, edge-crease shader patching, and GLB material sanitization. |
+| `dispose` | Safe GPU teardown (`disposeObjectTree`, `disposeMaterialResources`) respecting shared cached textures. |
+| `mass` | Exact polyhedral volume/CoM/inertia diagnostics (`computePolyhedralMassProperties`, `integrateObjectMassProperties`). |
+| `wheelMaker` | Procedural tire & rim puck builder (`buildWheelPuckGroup`, `WHEEL_LIBRARY_PRESETS`). |
+| `clip` | CSG-free planar clipping and end-cap helpers for clean manifold cuts. |
+| `machined` | Precision turned barrels, hollow tubes (`buildHollowTubeZ`), grooves, springs, and matrix-baked clones (`cloneGeometryWithMatrix`). |
+| `export` | Shared `KHR_physics_rigid_bodies` glTF 2.0 `.glb` export, socket collection, and contract validation (`buildKhrSpecsForVehicle`). |
+| `seating` | Ergonomic driver/passenger seats with qualified `Socket_Seat*` attachment nodes (`buildCadSeat`). |
+| `foils` | Symmetric and cambered airfoil/hydrofoil loft sections (`buildFoilGeometry`). |
 
-Physics shapes are not CAD. A piece's own mesh is its collider: khr3 turns it into a convex hull (`meshNodeName` + `convexHull: true`).
+Physics shapes are authored declaratively via `@khr3/core` (`meshNodeName` + `convexHull: true` or compound primitive colliders) so Rapier WASM computes exact body mass, CoM, and principal inertia natively from collider density/mass.

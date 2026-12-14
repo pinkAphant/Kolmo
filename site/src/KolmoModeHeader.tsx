@@ -1,5 +1,5 @@
 import React, { useEffect } from "react";
-import { SITE_MODES, type TemplateId } from "./modeState.ts";
+import { SITE_MODES, getSiteModeMeta, type TemplateId } from "./modeState.ts";
 
 export interface KolmoModeHeaderProps {
   readonly activeView: TemplateId;
@@ -26,13 +26,15 @@ export function KolmoModeHeader({
     };
   }, []);
 
+  const supportsToolgun = getSiteModeMeta(activeView).supportsToolgun;
+
   return (
     <div className="kolmo-mode-header">
       <nav aria-label="Kolmo modes" className="kolmo-mode-pill">
         <button
           type="button"
           onClick={(e) => {
-            e.currentTarget.blur();
+            if (e.detail !== 0) e.currentTarget.blur();
             onOpenMenu();
           }}
           aria-label="Open Kolmo Menu"
@@ -58,10 +60,9 @@ export function KolmoModeHeader({
               <button
                 key={m.id}
                 type="button"
-                tabIndex={-1}
                 aria-current={active ? "page" : undefined}
                 onClick={(e) => {
-                  e.currentTarget.blur();
+                  if (e.detail !== 0) e.currentTarget.blur();
                   if (!active) onSelectView(m.id);
                 }}
                 className="kolmo-pill-tab"
@@ -72,33 +73,35 @@ export function KolmoModeHeader({
           })}
         </div>
 
-        <span aria-hidden="true" className="kolmo-pill-sep kolmo-header-tabs-desktop" />
+        {supportsToolgun && (
+          <>
+            <span aria-hidden="true" className="kolmo-pill-sep kolmo-header-tabs-desktop" />
 
-        <button
-          type="button"
-          tabIndex={-1}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onOpenStudio("catalog");
-          }}
-          aria-label="Open Studio"
-          className="kolmo-pill-tab kolmo-header-tabs-desktop"
-        >
-          Studio
-        </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                if (e.detail !== 0) e.currentTarget.blur();
+                onOpenStudio("catalog");
+              }}
+              aria-label="Open Studio"
+              className="kolmo-pill-tab kolmo-header-tabs-desktop"
+            >
+              Studio
+            </button>
 
-        <button
-          type="button"
-          tabIndex={-1}
-          onClick={(e) => {
-            e.currentTarget.blur();
-            onOpenStudio("import");
-          }}
-          aria-label="Open Asset Gate"
-          className="kolmo-pill-tab kolmo-pill-gate kolmo-header-tabs-desktop"
-        >
-          Import .glb
-        </button>
+            <button
+              type="button"
+              onClick={(e) => {
+                if (e.detail !== 0) e.currentTarget.blur();
+                onOpenStudio("import");
+              }}
+              aria-label="Open Asset Gate"
+              className="kolmo-pill-tab kolmo-pill-gate kolmo-header-tabs-desktop"
+            >
+              Import .glb
+            </button>
+          </>
+        )}
       </nav>
     </div>
   );

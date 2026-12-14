@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { disposeObjectTree } from "../cad/index.ts";
 import type { VrmHumanoidBoneName } from "./types.ts";
 
 /**
@@ -198,7 +199,10 @@ function retargetFromParsedLibrary(
         const hipsPosBuffer = targetHips ? new Float32Array(nFrames * 3) : null;
 
         const action = mixer.clipAction(srcClip);
-        action.reset().play();
+        action.reset();
+        action.setLoop(THREE.LoopOnce, 1);
+        action.clampWhenFinished = true;
+        action.play();
 
         for (let f = 0; f < nFrames; f++) {
             mixer.setTime(times[f]!);
@@ -340,7 +344,11 @@ export async function retargetAnimationLibraryFromGlb(
     const loader = new GLTFLoader();
     loader.setMeshoptDecoder(MeshoptDecoder);
     const gltf = await loader.parseAsync(buffer.slice(0), "");
-    return retargetAnimationLibraryFromScene(gltf.scene, gltf.animations, targetRoot, targetBones);
+    try {
+        return retargetAnimationLibraryFromScene(gltf.scene, gltf.animations, targetRoot, targetBones);
+    } finally {
+        disposeObjectTree(gltf.scene);
+    }
 }
 
 /**

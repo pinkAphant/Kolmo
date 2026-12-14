@@ -4,15 +4,12 @@ import React from "react";
 import ReactThreeTestRenderer from "@react-three/test-renderer";
 import { createWorld } from "koota";
 import { WorldProvider } from "../src/ecs/index.ts";
+import { McpSceneLayer } from "../src/Game.tsx";
 import { useKolmoMcpStore } from "../src/mcp/index.ts";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 test("McpSceneLayer is idle by default and retains excess sampling time when recording is enabled", async () => {
-    const gameModule = await import("../src/Game.tsx");
-    const McpSceneLayer = (gameModule as unknown as { McpSceneLayer?: React.ComponentType }).McpSceneLayer;
-    assert.equal(typeof McpSceneLayer, "function", "McpSceneLayer should expose its real frame behavior");
-
     const world = createWorld();
     const replay = useKolmoMcpStore.getState().replay;
     const originalCapture = replay.captureWorld;
@@ -25,7 +22,7 @@ test("McpSceneLayer is idle by default and retains excess sampling time when rec
     try {
         useKolmoMcpStore.getState().setReplayRecording(false);
         renderer = await ReactThreeTestRenderer.create(
-            React.createElement(WorldProvider, { world }, React.createElement(McpSceneLayer)),
+            React.createElement(WorldProvider, { world, children: React.createElement(McpSceneLayer) }),
         );
         await renderer.advanceFrames(3, 0.04);
         assert.equal(captureTimes.length, 0, "idle McpSceneLayer must not capture replay frames in background");

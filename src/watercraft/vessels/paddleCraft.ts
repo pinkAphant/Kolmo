@@ -44,7 +44,7 @@ function addKayakPaddle(
   const [x, y, z] = center;
   a.strut("paddle-shaft", [x - 0.74, y, z - 0.08], [x + 0.74, y, z + 0.08], 0.015, shaftMat, "hardware", 0.6, 0.015, 8);
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     a.strut(
       `paddle-drip-ring-${tag}`,
       [x + side * 0.58, y, z + side * 0.062],
@@ -89,7 +89,7 @@ export function buildCanoe(): VesselRig {
     label: "Canoe",
     description: "Open double-ended touring canoe with internal ash ribs, fitted deck plates, contoured portage yoke, seats, and paddle.",
     dimensions: { length: 4.6, width: 0.96, height: 0.62 },
-    designMassKg: 115,
+    designMassKg: 85,
     boardable: false,
     palette: {
       ...DEFAULT_PALETTE,
@@ -192,7 +192,7 @@ export function buildCanoe(): VesselRig {
     0.036,
     "XZ",
     0.335,
-    { cornerRadiusM: 0.015, bevelM: 0.006 },
+    { bevelM: 0.004 },
   );
   a.add("center-yoke", yokeGeo, m.wood, "interior", 1.8, {
     collider: true,
@@ -222,7 +222,7 @@ export function buildKayak(): VesselRig {
     label: "Kayak",
     description: "Closed-deck sea kayak with elliptical coaming, watertight oval hatches, bucket seat, drop-skeg rudder, and feathered paddle.",
     dimensions: { length: 4.1, width: 0.74, height: 0.48 },
-    designMassKg: 100,
+    designMassKg: 77,
     boardable: false,
     palette: {
       ...DEFAULT_PALETTE,
@@ -306,7 +306,7 @@ export function buildKayak(): VesselRig {
     rotation: [-0.15, 0, 0],
   });
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     a.box(`thigh-brace-${tag}`, [side * 0.21, 0.24, -0.04], [0.075, 0.035, 0.22], m.rubber, "furniture", 0.25, {
       collider: false,
     });

@@ -10,7 +10,14 @@ import { useTrait } from "koota/react";
 import { compileArmoryWeaponBundle } from "./firearms/index.ts";
 import { ActorTrait, PilotLink, VehicleTrait, usePilotSession, useWorld } from "./ecs/index.ts";
 import { strikeBreakableJunk } from "./BreakableJunk.tsx";
-import { HandheldSlotTrait, KolmoAssetBoundary, typingTarget, useClonedKhrBundle, usePlay } from "./playContext.ts";
+import {
+    HandheldSlotTrait,
+    KolmoAssetBoundary,
+    typingTarget,
+    useClonedKhrBundle,
+    usePlay,
+    useStrictModeDispose,
+} from "./playContext.ts";
 
 /** Hitscan reach of the driver's sidearm, metres. */
 export const SIDEARM_RANGE_M = 72;
@@ -102,6 +109,7 @@ function MountedFirearm({
         return g;
     }, []);
     const muzzleLight = useMemo(() => new THREE.PointLight(0xffdf9e, 0, 4.5, 2), []);
+    useStrictModeDispose(muzzleLight, (light) => light.dispose());
     const tracerRef = useRef<THREE.Mesh>(null);
     const flashRef = useRef<THREE.Mesh>(null);
 
@@ -171,7 +179,6 @@ function MountedFirearm({
         return () => {
             bundle.scene.remove(muzzleLight);
             gripHolder.remove(bundle.scene);
-            muzzleLight.dispose();
         };
     }, [bundle, gripHolder, muzzleLight, muzzleLocal]);
 
@@ -334,6 +341,11 @@ function LoadedFirearm({ src, ...rest }: Omit<FirearmProps, "bundle"> & { readon
     return <MountedFirearm {...rest} bundle={bundle} />;
 }
 
+function DefaultFirearm(props: Omit<FirearmProps, "src" | "bundle">): React.JSX.Element {
+    const defaultRaw = useMemo(getDefaultSidearmBundle, []);
+    return <ClonedFirearm {...props} raw={defaultRaw} />;
+}
+
 /**
  * Articulated `src/firearms/` CAD sidearm mounted on `Socket_Hand_R`.
  * Left click (pointer-locked) or mobile `FIRE` casts one Rapier ray from `Socket_Muzzle`,
@@ -354,6 +366,5 @@ export function Firearm(props: FirearmProps): React.JSX.Element {
         );
     }
     const { src: _src, bundle: _bundle, ...rest } = props;
-    const defaultRaw = useMemo(getDefaultSidearmBundle, []);
-    return <ClonedFirearm {...rest} raw={defaultRaw} />;
+    return <DefaultFirearm {...rest} />;
 }

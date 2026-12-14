@@ -32,7 +32,7 @@ test("house pad is flat at foundation Y and the hill meets it outside", () => {
 
     const edge = 10;
     const justOut = height(edge + 0.5, 0);
-    const wild = hill(edge + 0.5);
+    const wild = hill();
     assert.ok(justOut > 4 && justOut < wild, `blend should sit between pad and hill, got ${justOut} vs ${wild}`);
 
     const far = 80;

@@ -1,4 +1,7 @@
+import { create } from "zustand";
+
 export type TemplateId = "road" | "longline" | "dust" | "tugline" | "demolition" | "fps";
+export type StudioTabId = "catalog" | "import" | "tools" | "person";
 
 export interface KolmoSiteModeMeta {
   readonly id: TemplateId;
@@ -9,6 +12,7 @@ export interface KolmoSiteModeMeta {
   readonly primaryCta: string;
   readonly controlsHint: string;
   readonly cliCmd: string;
+  readonly supportsToolgun: boolean;
 }
 
 export const SITE_MODES: readonly KolmoSiteModeMeta[] = [
@@ -19,8 +23,9 @@ export const SITE_MODES: readonly KolmoSiteModeMeta[] = [
     badge: "Track",
     tagline: "Oval loop, settlement & parked cars",
     primaryCta: "Play",
-    controlsHint: "WASD Move / Drive · Tab Studio · F Board / Exit · Esc Menu",
+    controlsHint: "WASD Move / Drive · Tab Studio · F Board / Exit · R Reset · Esc Menu",
     cliCmd: "npx create-kolmo@latest my-road -t road",
+    supportsToolgun: true,
   },
   {
     id: "longline",
@@ -29,8 +34,9 @@ export const SITE_MODES: readonly KolmoSiteModeMeta[] = [
     badge: "Highway",
     tagline: "Endless desert highway & roadside stops",
     primaryCta: "Play",
-    controlsHint: "WASD Drive · Space Brake · F Swap Car · V Camera · Esc Menu",
+    controlsHint: "WASD Drive · Space Brake · F Board / Exit · V Camera · R Recover · Esc Menu",
     cliCmd: "npx create-kolmo@latest my-drive -t longline",
+    supportsToolgun: true,
   },
   {
     id: "dust",
@@ -39,8 +45,9 @@ export const SITE_MODES: readonly KolmoSiteModeMeta[] = [
     badge: "Ocean",
     tagline: "Ocean surf, outpost & coastal cars",
     primaryCta: "Play",
-    controlsHint: "WASD Move / Drive · F Board Car · E Grab · V Camera · Esc Menu",
+    controlsHint: "WASD Move / Drive · F Board / Exit · V Camera · Tab Studio · R Reset · Esc Menu",
     cliCmd: "npx create-kolmo@latest my-dust -t dust",
+    supportsToolgun: true,
   },
   {
     id: "tugline",
@@ -49,8 +56,9 @@ export const SITE_MODES: readonly KolmoSiteModeMeta[] = [
     badge: "Harbour",
     tagline: "Sea tugboat, tow line & harbour swells",
     primaryCta: "Play",
-    controlsHint: "WASD Helm & Throttle · Shift Boost · Space Brake · Esc Menu",
+    controlsHint: "WASD / Arrows Helm · 1–3 Sea · Space Pause · R Restart · Esc Menu",
     cliCmd: "npx create-kolmo@latest my-tug -t tugline",
+    supportsToolgun: false,
   },
   {
     id: "demolition",
@@ -59,8 +67,9 @@ export const SITE_MODES: readonly KolmoSiteModeMeta[] = [
     badge: "Arena",
     tagline: "6-car arena, breakaway panels & boosters",
     primaryCta: "Play",
-    controlsHint: "WASD Ram & Steer · Shift Booster · R Flip · Esc Menu",
+    controlsHint: "WASD Ram & Steer · Shift Booster · R Flip / Reset · B New Bout · Esc Menu",
     cliCmd: "npx create-kolmo@latest my-derby -t demolition",
+    supportsToolgun: true,
   },
   {
     id: "fps",
@@ -71,6 +80,7 @@ export const SITE_MODES: readonly KolmoSiteModeMeta[] = [
     primaryCta: "Play",
     controlsHint: "WASD Move · Space Jump · Click Fire · Esc Menu",
     cliCmd: "npm run dev",
+    supportsToolgun: false,
   },
 ];
 
@@ -100,3 +110,82 @@ export function shouldShowTitleOnBoot(search: string): boolean {
   }
   return true;
 }
+
+function syncMenuDocumentFlag(open: boolean): void {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset.kolmoMenuOpen = open ? "true" : "false";
+  window.dispatchEvent(new CustomEvent("kolmo:menu-state", { detail: { open } }));
+}
+
+function syncPlayQuery(id: TemplateId, playing: boolean): void {
+  if (typeof window === "undefined") return;
+  const url = new URL(window.location.href);
+  if (playing) {
+    url.searchParams.set("play", id);
+  } else {
+    url.searchParams.delete("play");
+  }
+  window.history.replaceState(null, "", url.toString());
+}
+
+export interface SiteLauncherState {
+  active: TemplateId;
+  menuOpen: boolean;
+  hasStarted: boolean;
+  selectView: (next: TemplateId) => void;
+  start: (target?: TemplateId) => void;
+  openStudio: (tab: StudioTabId) => void;
+  openMenu: () => void;
+  syncFromLocation: (search: string) => void;
+}
+
+const initialSearch = typeof window !== "undefined" ? window.location.search : "";
+const initialMenuOpen = shouldShowTitleOnBoot(initialSearch);
+if (typeof document !== "undefined") {
+  document.documentElement.dataset.kolmoMenuOpen = initialMenuOpen ? "true" : "false";
+}
+
+export const useSiteLauncherStore = create<SiteLauncherState>((set, get) => ({
+  active: resolveInitialSiteMode(initialSearch),
+  menuOpen: initialMenuOpen,
+  hasStarted: !initialMenuOpen,
+  selectView: (next) => {
+    const { menuOpen } = get();
+    set({ active: next });
+    if (!menuOpen) syncPlayQuery(next, true);
+  },
+  start: (target) => {
+    const resolved = target ?? get().active;
+    set({ active: resolved, hasStarted: true, menuOpen: false });
+    syncMenuDocumentFlag(false);
+    syncPlayQuery(resolved, true);
+  },
+  openStudio: (tab) => {
+    const { active } = get();
+    if (!getSiteModeMeta(active).supportsToolgun) return;
+    if (typeof window !== "undefined") {
+      (window as Window & { __kolmoPendingStudioTab?: StudioTabId | null }).__kolmoPendingStudioTab = tab;
+    }
+    set({ hasStarted: true, menuOpen: false });
+    syncMenuDocumentFlag(false);
+    syncPlayQuery(active, true);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("kolmo:toggle-studio", { detail: { tab } }));
+    }
+  },
+  openMenu: () => {
+    if (typeof document !== "undefined" && document.pointerLockElement) {
+      document.exitPointerLock();
+    }
+    set({ menuOpen: true });
+    syncMenuDocumentFlag(true);
+  },
+  syncFromLocation: (search) => {
+    const nextMenuOpen = shouldShowTitleOnBoot(search);
+    set({
+      active: resolveInitialSiteMode(search),
+      menuOpen: nextMenuOpen,
+    });
+    syncMenuDocumentFlag(nextMenuOpen);
+  },
+}));

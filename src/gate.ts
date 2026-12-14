@@ -3,12 +3,14 @@ import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoad
 import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import {
     attachStandardGltfDecoders,
+    disposeKhrBundle,
     ensureHeadlessFileReader,
     exportKhrGlb,
     loadKhrGlb,
     type KhrAssetBundle,
     type KhrExportNodeSpec,
 } from "@khr3/core";
+import { disposeObjectTree } from "./cad/dispose.ts";
 import { autoRigCharacterBundle, exportPersonBundleToKhrGlb } from "./people/index.ts";
 import { splitGlbSheetToBundles, type SplitGlbItem } from "./shatter.ts";
 import { preserveNearestTextures } from "./textures.ts";
@@ -487,270 +489,487 @@ export async function bakeGateAssetGlb(
     const rotDeg = config.rotDeg ?? [0, 0, 0];
 
     const gltf = await createGateGltfLoader().parseAsync(ab, "");
-    preserveNearestTextures(gltf.scene, false);
+    let disposeTempRoot: THREE.Object3D | null = null;
+    let preserveSharedTextures = false;
+    try {
+        preserveNearestTextures(gltf.scene, false);
 
-    // Apply user orientation on root before measuring oriented span and baking to [1, 1, 1]
-    if (rotDeg[0] !== 0 || rotDeg[1] !== 0 || rotDeg[2] !== 0) {
-        gltf.scene.rotation.set(
-            THREE.MathUtils.degToRad(rotDeg[0]),
-            THREE.MathUtils.degToRad(rotDeg[1]),
-            THREE.MathUtils.degToRad(rotDeg[2]),
+        // Apply user orientation on root before measuring oriented span and baking to [1, 1, 1]
+        if (rotDeg[0] !== 0 || rotDeg[1] !== 0 || rotDeg[2] !== 0) {
+            gltf.scene.rotation.set(
+                THREE.MathUtils.degToRad(rotDeg[0]),
+                THREE.MathUtils.degToRad(rotDeg[1]),
+                THREE.MathUtils.degToRad(rotDeg[2]),
+            );
+        }
+        gltf.scene.updateMatrixWorld(true);
+
+        const preBox = new THREE.Box3().setFromObject(gltf.scene);
+        if (preBox.isEmpty()) {
+            throw new Error("bakeGateAssetGlb: input .glb has no measurable geometry");
+        }
+        const preSize = preBox.getSize(new THREE.Vector3());
+        const currentSpan = Math.max(1e-5, measureAxisSpan(preSize, sizeAxis));
+        const scaleFactor = targetMetres / currentSpan;
+
+        gltf.scene.scale.multiplyScalar(scaleFactor);
+        const gate = inspectAndNormalizeSiAsset(
+            gltf.scene,
+            { min: 0.01, max: 2000 },
+            {
+                bake: true,
+                groundAndCenter: true,
+                flattenHierarchy: config.kind === "building" || config.kind === "prop" || config.kind === "junk",
+            },
         );
-    }
-    gltf.scene.updateMatrixWorld(true);
+        const scaledClips = scaleAnimationTranslationTracks(gltf.animations ?? [], scaleFactor);
 
-    const preBox = new THREE.Box3().setFromObject(gltf.scene);
-    if (preBox.isEmpty()) {
-        throw new Error("bakeGateAssetGlb: input .glb has no measurable geometry");
-    }
-    const preSize = preBox.getSize(new THREE.Vector3());
-    const currentSpan = Math.max(1e-5, measureAxisSpan(preSize, sizeAxis));
-    const scaleFactor = targetMetres / currentSpan;
-
-    gltf.scene.scale.multiplyScalar(scaleFactor);
-    const gate = inspectAndNormalizeSiAsset(
-        gltf.scene,
-        { min: 0.01, max: 2000 },
-        {
-            bake: true,
-            groundAndCenter: true,
-            flattenHierarchy: config.kind === "building" || config.kind === "prop" || config.kind === "junk",
-        },
-    );
-    const scaledClips = scaleAnimationTranslationTracks(gltf.animations ?? [], scaleFactor);
-
-    if (config.kind === "character") {
-        let boneCount = 0;
-        gltf.scene.traverse((obj) => {
-            if ((obj as THREE.Bone).isBone) boneCount += 1;
-        });
-        if (boneCount === 0) {
-            const rawDummyBundle: KhrAssetBundle = {
-                scene: gltf.scene,
-                bodies: [],
-                triggers: [],
-                wheels: [],
-                propellers: [],
-                sockets: {},
-                socketPoses: {},
-                totalDynamicMass: 0,
-                centerOfMass: [0, 0, 0],
-            };
-            const riggedBundle = autoRigCharacterBundle(rawDummyBundle, { heightM: gate.sizeM[1] });
-            const glb = await exportPersonBundleToKhrGlb(riggedBundle);
+        if (config.kind === "character") {
+            let boneCount = 0;
+            gltf.scene.traverse((obj) => {
+                if ((obj as THREE.Bone).isBone) boneCount += 1;
+            });
+            if (boneCount === 0) {
+                const rawDummyBundle: KhrAssetBundle = {
+                    scene: gltf.scene,
+                    bodies: [],
+                    triggers: [],
+                    wheels: [],
+                    propellers: [],
+                    sockets: {},
+                    socketPoses: {},
+                    totalDynamicMass: 0,
+                    centerOfMass: [0, 0, 0],
+                };
+                const riggedBundle = autoRigCharacterBundle(rawDummyBundle, { heightM: gate.sizeM[1] });
+                const glb = await exportPersonBundleToKhrGlb(riggedBundle);
+                // Cloned materials on riggedBundle still reference textures from gltf.scene
+                preserveSharedTextures = true;
+                return {
+                    kind: "character",
+                    glb,
+                    bundle: riggedBundle,
+                    sizeM: gate.sizeM,
+                    scaleApplied: gate.scaleApplied,
+                };
+            }
+            const glb = await exportBinaryGlb(gltf.scene, scaledClips);
+            const bundle = await loadKhrGlb(glb);
+            if (scaledClips.length > 0 && (!bundle.scene.animations || bundle.scene.animations.length === 0)) {
+                bundle.scene.animations = scaledClips;
+            }
             return {
                 kind: "character",
                 glb,
-                bundle: riggedBundle,
+                bundle,
                 sizeM: gate.sizeM,
                 scaleApplied: gate.scaleApplied,
             };
         }
-        const glb = await exportBinaryGlb(gltf.scene, scaledClips);
-        const bundle = await loadKhrGlb(glb);
-        if (scaledClips.length > 0 && (!bundle.scene.animations || bundle.scene.animations.length === 0)) {
-            bundle.scene.animations = scaledClips;
-        }
-        return {
-            kind: "character",
-            glb,
-            bundle,
-            sizeM: gate.sizeM,
-            scaleApplied: gate.scaleApplied,
-        };
-    }
 
-    if (config.kind === "vehicle") {
-        const orientedGlb = await exportBinaryGlb(gltf.scene);
-        const bundle = await loadKhrGlb(orientedGlb);
-        bundle.scene.updateMatrixWorld(true);
-        const vBox = new THREE.Box3().setFromObject(bundle.scene);
-        const vSize = vBox.getSize(new THREE.Vector3());
-        return {
-            kind: "vehicle",
-            glb: orientedGlb,
-            bundle,
-            sizeM: [vSize.x, vSize.y, vSize.z],
-            scaleApplied: gate.scaleApplied,
-        };
-    }
-
-    if (config.kind === "junk") {
-        const normalizedGlb = await exportBinaryGlb(gltf.scene);
-        const splitItems = await splitGlbSheetToBundles(normalizedGlb, {
-            minSpanM: 0.08,
-            maxSpanM: Math.max(6.0, targetMetres * 1.5),
-        });
-        if (splitItems.length === 0) {
-            throw new Error("bakeGateAssetGlb(junk): sheet produced zero valid islands");
-        }
-        const first = splitItems[0]!;
-        return {
-            kind: "junk",
-            glb: first.glb,
-            bundle: first.bundle,
-            sizeM: first.sizeM,
-            scaleApplied: gate.scaleApplied,
-            splitItems,
-        };
-    }
-
-    // Wrap scene children inside a clean KHR root body node for `handheld`, `building`, or `prop`
-    const baseName = (gltf.scene.name || `Kolmo_${config.kind}`).replace(/[^a-zA-Z0-9_.-]/g, "_");
-    const root = new THREE.Group();
-    root.name = `${baseName}_Root`;
-    const bodyNode = new THREE.Group();
-    bodyNode.name = `${baseName}_Body`;
-    while (gltf.scene.children.length > 0) {
-        bodyNode.add(gltf.scene.children[0]!);
-    }
-    if ((gltf.scene as unknown as THREE.Mesh).isMesh) {
-        bodyNode.add(gltf.scene.clone());
-    }
-    root.add(bodyNode);
-
-    const meshNames: string[] = [];
-    bodyNode.traverse((n) => {
-        if ((n as THREE.Mesh).isMesh) {
-            n.name = `${baseName}_Mesh_${meshNames.length}`;
-            meshNames.push(n.name);
-        }
-    });
-
-    const sx = Math.max(0.04, gate.sizeM[0]);
-    const sy = Math.max(0.04, gate.sizeM[1]);
-    const sz = Math.max(0.04, gate.sizeM[2]);
-    const r3 = (n: number): number => Math.round(n * 1000) / 1000;
-
-    const applyOptionalScreenSocket = (targetSpecs: KhrExportNodeSpec[]): void => {
-        if (config.screenSocketOverride) {
-            const ov = config.screenSocketOverride;
-            const stamped = attachScreenSocketNode(
-                bodyNode,
-                ov.position,
-                ov.quaternion,
-                ov.screenSizeM,
-                "Socket_Screen",
-            );
-            targetSpecs.push({
-                nodeName: stamped.node.name,
-                extras: { ...(stamped.node.userData ?? {}), socketId: "Socket_Screen" },
+        if (config.kind === "junk") {
+            const normalizedGlb = await exportBinaryGlb(gltf.scene);
+            const splitItems = await splitGlbSheetToBundles(normalizedGlb, {
+                minSpanM: 0.08,
+                maxSpanM: Math.max(6.0, targetMetres * 1.5),
             });
-            return;
+            if (splitItems.length === 0) {
+                throw new Error("bakeGateAssetGlb(junk): sheet produced zero valid islands");
+            }
+            const first = splitItems[0]!;
+            return {
+                kind: "junk",
+                glb: first.glb,
+                bundle: first.bundle,
+                sizeM: first.sizeM,
+                scaleApplied: gate.scaleApplied,
+                splitItems,
+            };
         }
-        if (config.stampScreen) {
-            stampScreenApertureSocket(bodyNode, { assetKind: config.kind });
-            const sockNode = bodyNode.getObjectByName("Socket_Screen");
-            if (sockNode) {
+
+        const r3 = (n: number): number => Math.round(n * 1000) / 1000;
+        const sx = Math.max(0.04, gate.sizeM[0]);
+        const sy = Math.max(0.04, gate.sizeM[1]);
+        const sz = Math.max(0.04, gate.sizeM[2]);
+
+        const applyOptionalScreenSocket = (hostNode: THREE.Object3D, targetSpecs: KhrExportNodeSpec[]): void => {
+            if (config.screenSocketOverride) {
+                const ov = config.screenSocketOverride;
+                const stamped = attachScreenSocketNode(
+                    hostNode,
+                    ov.position,
+                    ov.quaternion,
+                    ov.screenSizeM,
+                    "Socket_Screen",
+                );
                 targetSpecs.push({
-                    nodeName: sockNode.name,
-                    extras: { ...(sockNode.userData ?? {}), socketId: "Socket_Screen" },
+                    nodeName: stamped.node.name,
+                    extras: { ...(stamped.node.userData ?? {}), socketId: "Socket_Screen" },
                 });
+                return;
+            }
+            if (config.stampScreen) {
+                stampScreenApertureSocket(hostNode, { assetKind: config.kind });
+                const sockNode = hostNode.getObjectByName("Socket_Screen");
+                if (sockNode) {
+                    targetSpecs.push({
+                        nodeName: sockNode.name,
+                        extras: { ...(sockNode.userData ?? {}), socketId: "Socket_Screen" },
+                    });
+                }
+            }
+        };
+
+        if (config.kind === "vehicle") {
+            // Inspect input GLB for pre-authored KHR bodies/wheels/tune so we preserve existing physics if present
+            let existingBundle: KhrAssetBundle | null = null;
+            try {
+                existingBundle = await loadKhrGlb(ab);
+            } catch {
+                existingBundle = null;
+            }
+
+            try {
+                const hasExistingChassis = Boolean(
+                    existingBundle && existingBundle.bodies.some((b) => !b.isKinematic && b.joint === null),
+                );
+                const massKg = Math.max(80, config.massKg ?? existingBundle?.totalDynamicMass ?? 1320);
+                const engineHp = Math.max(
+                    20,
+                    config.engineHorsepower ?? existingBundle?.tune?.engineHorsepower ?? 240,
+                );
+                const sceneExtras: Record<string, unknown> = {
+                    tune: {
+                        ...(existingBundle?.tune ?? {}),
+                        engineHorsepower: engineHp,
+                    },
+                };
+
+                if (hasExistingChassis && existingBundle) {
+                    const specs: KhrExportNodeSpec[] = [];
+                    const rootDynBodies = existingBundle.bodies.filter((b) => !b.isKinematic && b.joint === null);
+                    const baseTotalMass = rootDynBodies.reduce((acc, b) => acc + Math.max(1, b.mass), 0) || 1;
+                    const massRatio = config.massKg !== undefined ? massKg / baseTotalMass : 1;
+
+                    for (const b of existingBundle.bodies) {
+                        const targetNode = gltf.scene.getObjectByName(b.nodeName);
+                        if (!targetNode) continue;
+                        const firstCol = b.colliders[0];
+                        specs.push({
+                            nodeName: b.nodeName,
+                            motion: {
+                                isKinematic: b.isKinematic,
+                                ...(!b.isKinematic
+                                    ? { mass: Math.max(0.5, b.joint === null ? b.mass * massRatio : b.mass) }
+                                    : {}),
+                                ...(b.gravityFactor !== undefined ? { gravityFactor: b.gravityFactor } : {}),
+                            },
+                            ...(firstCol
+                                ? {
+                                      collider:
+                                          firstCol.shape.type === "box"
+                                              ? {
+                                                    shape: {
+                                                        type: "box" as const,
+                                                        size: [
+                                                            r3(firstCol.shape.size[0] * scaleFactor),
+                                                            r3(firstCol.shape.size[1] * scaleFactor),
+                                                            r3(firstCol.shape.size[2] * scaleFactor),
+                                                        ],
+                                                    },
+                                                    friction: firstCol.friction,
+                                                    restitution: firstCol.restitution,
+                                                }
+                                              : firstCol.shape.type === "convexHull" || firstCol.shape.type === "trimesh"
+                                                ? {
+                                                      meshNodeName: firstCol.shape.meshNodeName,
+                                                      convexHull: firstCol.shape.type === "convexHull",
+                                                      friction: firstCol.friction,
+                                                      restitution: firstCol.restitution,
+                                                  }
+                                                : undefined,
+                                  }
+                                : {}),
+                            ...(b.joint
+                                ? {
+                                      joint: {
+                                          connectedNodeName: b.joint.connectedNodeName,
+                                          kind: b.joint.kind,
+                                          axis: b.joint.axis,
+                                          limits: b.joint.limits,
+                                          enableCollision: b.joint.enableCollision,
+                                          drive: b.joint.kind === "fixed" ? null : b.joint.drive,
+                                      },
+                                  }
+                                : {}),
+                        });
+                    }
+
+                    for (const w of existingBundle.wheels) {
+                        if (!gltf.scene.getObjectByName(w.nodeName)) continue;
+                        specs.push({
+                            nodeName: w.nodeName,
+                            wheel: {
+                                radius: r3(w.radius * scaleFactor),
+                                width: r3(w.width * scaleFactor),
+                                steering: w.steer,
+                                propulsion: w.drive,
+                                ...(w.steer && w.steerInvert ? { currentSteeringRatio: -1 } : {}),
+                                maxSteeringAngle: w.maxSteeringAngle,
+                                suspensionStiffness: w.springK,
+                                suspensionDampingCompression: w.dampingC,
+                                suspensionDampingRebound: w.dampingC,
+                                suspensionTravel: r3(w.travel * scaleFactor),
+                            },
+                        });
+                    }
+
+                    for (const p of existingBundle.propellers) {
+                        if (!gltf.scene.getObjectByName(p.nodeName)) continue;
+                        specs.push({
+                            nodeName: p.nodeName,
+                            thruster: {
+                                maxForce: p.maxThrust,
+                                ...(p.maxGimbalAngle !== undefined ? { maxGimbalAngle: p.maxGimbalAngle } : {}),
+                            },
+                        });
+                    }
+
+                    const primaryChassisNode =
+                        (rootDynBodies[0] ? gltf.scene.getObjectByName(rootDynBodies[0].nodeName) : null) ?? gltf.scene;
+                    if (!gltf.scene.getObjectByName("Socket_DriverSeat")) {
+                        const seat = new THREE.Object3D();
+                        seat.name = "Socket_DriverSeat";
+                        seat.position.set(0, r3(sy * 0.42), r3(sz * 0.02));
+                        primaryChassisNode.add(seat);
+                        specs.push({ nodeName: seat.name, extras: { socketId: "Socket_DriverSeat" } });
+                    }
+                    if (!gltf.scene.getObjectByName("Socket_DriverExit")) {
+                        const exit = new THREE.Object3D();
+                        exit.name = "Socket_DriverExit";
+                        exit.position.set(r3(sx * 0.5 + 0.65), r3(Math.min(1.0, sy * 0.5)), 0);
+                        primaryChassisNode.add(exit);
+                        specs.push({ nodeName: exit.name, extras: { socketId: "Socket_DriverExit" } });
+                    }
+                    applyOptionalScreenSocket(primaryChassisNode, specs);
+
+                    const glb = await exportKhrGlb(gltf.scene, specs, sceneExtras);
+                    const bundle = await loadKhrGlb(glb);
+                    bundle.scene.updateMatrixWorld(true);
+                    const vBox = new THREE.Box3().setFromObject(bundle.scene);
+                    const vSize = vBox.getSize(new THREE.Vector3());
+                    return {
+                        kind: "vehicle",
+                        glb,
+                        bundle,
+                        sizeM: [vSize.x, vSize.y, vSize.z],
+                        scaleApplied: gate.scaleApplied,
+                    };
+                }
+
+                // Raw non-KHR vehicle `.glb`: wrap under dynamic KHR chassis body with box collider,
+                // required driver sockets, optional screen socket, and engine tune metadata.
+                const baseName = (gltf.scene.name || "Kolmo_vehicle").replace(/[^a-zA-Z0-9_.-]/g, "_");
+                const vRoot = new THREE.Group();
+                vRoot.name = `${baseName}_Root`;
+                disposeTempRoot = vRoot;
+                const chassisNode = new THREE.Group();
+                chassisNode.name = `${baseName}_Chassis`;
+                while (gltf.scene.children.length > 0) {
+                    chassisNode.add(gltf.scene.children[0]!);
+                }
+                if (gltf.scene instanceof THREE.Mesh) {
+                    chassisNode.add(gltf.scene.clone());
+                }
+                vRoot.add(chassisNode);
+
+                const colNode = new THREE.Object3D();
+                colNode.name = `${baseName}_ChassisCol`;
+                colNode.position.set(0, r3(sy * 0.5), 0);
+                chassisNode.add(colNode);
+
+                const specs: KhrExportNodeSpec[] = [
+                    {
+                        nodeName: chassisNode.name,
+                        motion: {
+                            mass: massKg,
+                        },
+                    },
+                    {
+                        nodeName: colNode.name,
+                        collider: {
+                            shape: { type: "box", size: [r3(sx), r3(sy), r3(sz)] },
+                            friction: 0.55,
+                            restitution: 0.08,
+                        },
+                    },
+                ];
+
+                if (!chassisNode.getObjectByName("Socket_DriverSeat")) {
+                    const seat = new THREE.Object3D();
+                    seat.name = "Socket_DriverSeat";
+                    seat.position.set(0, r3(sy * 0.42), r3(sz * 0.02));
+                    chassisNode.add(seat);
+                    specs.push({ nodeName: seat.name, extras: { socketId: "Socket_DriverSeat" } });
+                }
+                if (!chassisNode.getObjectByName("Socket_DriverExit")) {
+                    const exit = new THREE.Object3D();
+                    exit.name = "Socket_DriverExit";
+                    exit.position.set(r3(sx * 0.5 + 0.65), r3(Math.min(1.0, sy * 0.5)), 0);
+                    chassisNode.add(exit);
+                    specs.push({ nodeName: exit.name, extras: { socketId: "Socket_DriverExit" } });
+                }
+                applyOptionalScreenSocket(chassisNode, specs);
+
+                const glb = await exportKhrGlb(vRoot, specs, sceneExtras);
+                const bundle = await loadKhrGlb(glb);
+                bundle.scene.updateMatrixWorld(true);
+                const vBox = new THREE.Box3().setFromObject(bundle.scene);
+                const vSize = vBox.getSize(new THREE.Vector3());
+                return {
+                    kind: "vehicle",
+                    glb,
+                    bundle,
+                    sizeM: [vSize.x, vSize.y, vSize.z],
+                    scaleApplied: gate.scaleApplied,
+                };
+            } finally {
+                if (existingBundle) {
+                    disposeKhrBundle(existingBundle, { disposeTemplate: true });
+                }
             }
         }
-    };
 
-    if (config.kind === "handheld") {
-        let hasHandSocket = false;
-        let hasMuzzleSocket = false;
+        // Wrap scene children inside a clean KHR root body node for `handheld`, `building`, or `prop`
+        const baseName = (gltf.scene.name || `Kolmo_${config.kind}`).replace(/[^a-zA-Z0-9_.-]/g, "_");
+        const root = new THREE.Group();
+        root.name = `${baseName}_Root`;
+        disposeTempRoot = root;
+        const bodyNode = new THREE.Group();
+        bodyNode.name = `${baseName}_Body`;
+        while (gltf.scene.children.length > 0) {
+            bodyNode.add(gltf.scene.children[0]!);
+        }
+        if (gltf.scene instanceof THREE.Mesh) {
+            bodyNode.add(gltf.scene.clone());
+        }
+        root.add(bodyNode);
+
+        const meshNames: string[] = [];
         bodyNode.traverse((n) => {
-            if (/^(?:socket_hand_r|grip_primary)$/i.test(n.name)) hasHandSocket = true;
-            if (/^(?:socket_muzzle|muzzle)$/i.test(n.name)) hasMuzzleSocket = true;
+            if (n instanceof THREE.Mesh) {
+                n.name = `${baseName}_Mesh_${meshNames.length}`;
+                meshNames.push(n.name);
+            }
         });
-        const specs: KhrExportNodeSpec[] = [];
-        if (!hasHandSocket) {
-            const hand = new THREE.Object3D();
-            hand.name = "Socket_Hand_R";
-            hand.position.set(0, r3(sy * 0.35), r3(-sz * 0.12));
-            bodyNode.add(hand);
-            specs.push({ nodeName: "Socket_Hand_R", extras: { socketId: "grip_primary" } });
+
+        if (config.kind === "handheld") {
+            let hasHandSocket = false;
+            let hasMuzzleSocket = false;
+            bodyNode.traverse((n) => {
+                if (/^(?:socket_hand_r|grip_primary)$/i.test(n.name)) hasHandSocket = true;
+                if (/^(?:socket_muzzle|muzzle)$/i.test(n.name)) hasMuzzleSocket = true;
+            });
+            const specs: KhrExportNodeSpec[] = [];
+            if (!hasHandSocket) {
+                const hand = new THREE.Object3D();
+                hand.name = "Socket_Hand_R";
+                hand.position.set(0, r3(sy * 0.35), r3(-sz * 0.12));
+                bodyNode.add(hand);
+                specs.push({ nodeName: "Socket_Hand_R", extras: { socketId: "grip_primary" } });
+            }
+            if (!hasMuzzleSocket) {
+                const muzzle = new THREE.Object3D();
+                muzzle.name = "Socket_Muzzle";
+                muzzle.position.set(0, r3(sy * 0.62), r3(sz * 0.5));
+                bodyNode.add(muzzle);
+                specs.push({ nodeName: "Socket_Muzzle", extras: { socketId: "muzzle" } });
+            }
+            const massKg = Math.max(0.25, config.massKg ?? 1.8);
+            const colNode = new THREE.Object3D();
+            colNode.name = `${root.name}_BoxCol`;
+            colNode.position.set(0, r3(sy * 0.5), 0);
+            bodyNode.add(colNode);
+            specs.push(
+                {
+                    nodeName: bodyNode.name,
+                    motion: {
+                        mass: massKg,
+                    },
+                },
+                {
+                    nodeName: colNode.name,
+                    collider: {
+                        shape: { type: "box", size: [r3(sx), r3(sy), r3(sz)] },
+                        friction: 0.6,
+                        restitution: 0.12,
+                    },
+                },
+            );
+            applyOptionalScreenSocket(bodyNode, specs);
+            const glb = await exportKhrGlb(root, specs);
+            const bundle = await loadKhrGlb(glb);
+            return { kind: "handheld", glb, bundle, sizeM: gate.sizeM, scaleApplied: gate.scaleApplied };
         }
-        if (!hasMuzzleSocket) {
-            const muzzle = new THREE.Object3D();
-            muzzle.name = "Socket_Muzzle";
-            muzzle.position.set(0, r3(sy * 0.62), r3(sz * 0.5));
-            bodyNode.add(muzzle);
-            specs.push({ nodeName: "Socket_Muzzle", extras: { socketId: "muzzle" } });
+
+        if (config.kind === "building") {
+            // Walkthrough static trimesh colliders on every mesh node (zero dynamic motion)
+            const specs: KhrExportNodeSpec[] = meshNames.map((meshNodeName) => ({
+                nodeName: meshNodeName,
+                collider: {
+                    meshNodeName,
+                    convexHull: false,
+                    friction: 0.85,
+                    restitution: 0.05,
+                },
+            }));
+            applyOptionalScreenSocket(bodyNode, specs);
+            const glb = await exportKhrGlb(root, specs);
+            const bundle = await loadKhrGlb(glb);
+            return { kind: "building", glb, bundle, sizeM: gate.sizeM, scaleApplied: gate.scaleApplied };
         }
-        const massKg = Math.max(0.25, config.massKg ?? 1.8);
-        const colNode = new THREE.Object3D();
-        colNode.name = `${root.name}_BoxCol`;
-        colNode.position.set(0, r3(sy * 0.5), 0);
-        bodyNode.add(colNode);
-        specs.push(
+
+        // `prop`: dynamic convex-hull KHR rigid body
+        const massKg = Math.max(0.5, config.massKg ?? Math.round(sx * sy * sz * 220 * 100) / 100);
+        const specs: KhrExportNodeSpec[] = [
             {
                 nodeName: bodyNode.name,
                 motion: {
                     mass: massKg,
                 },
+                ...(meshNames[0] && meshNames.length === 1
+                    ? {
+                          collider: {
+                              meshNodeName: meshNames[0],
+                              convexHull: true,
+                              friction: 0.68,
+                              restitution: 0.12,
+                          },
+                      }
+                    : {}),
             },
-            {
-                nodeName: colNode.name,
-                collider: {
-                    shape: { type: "box", size: [r3(sx), r3(sy), r3(sz)] },
-                    friction: 0.6,
-                    restitution: 0.12,
-                },
-            },
-        );
-        applyOptionalScreenSocket(specs);
-        const glb = await exportKhrGlb(root, specs);
-        const bundle = await loadKhrGlb(glb);
-        return { kind: "handheld", glb, bundle, sizeM: gate.sizeM, scaleApplied: gate.scaleApplied };
-    }
-
-    if (config.kind === "building") {
-        // Walkthrough static trimesh colliders on every mesh node (zero dynamic motion)
-        const specs: KhrExportNodeSpec[] = meshNames.map((meshNodeName) => ({
-            nodeName: meshNodeName,
-            collider: {
-                meshNodeName,
-                convexHull: false,
-                friction: 0.85,
-                restitution: 0.05,
-            },
-        }));
-        applyOptionalScreenSocket(specs);
-        const glb = await exportKhrGlb(root, specs);
-        const bundle = await loadKhrGlb(glb);
-        return { kind: "building", glb, bundle, sizeM: gate.sizeM, scaleApplied: gate.scaleApplied };
-    }
-
-    // `prop`: dynamic convex-hull KHR rigid body
-    const massKg = Math.max(0.5, config.massKg ?? Math.round(sx * sy * sz * 220 * 100) / 100);
-    const specs: KhrExportNodeSpec[] = [
-        {
-            nodeName: bodyNode.name,
-            motion: {
-                mass: massKg,
-            },
-            ...(meshNames[0] && meshNames.length === 1
-                ? {
-                      collider: {
-                          meshNodeName: meshNames[0],
-                          convexHull: true,
-                          friction: 0.68,
-                          restitution: 0.12,
-                      },
-                  }
-                : {}),
-        },
-    ];
-    if (meshNames.length > 1) {
-        for (const mn of meshNames) {
-            specs.push({
-                nodeName: mn,
-                collider: {
-                    meshNodeName: mn,
-                    convexHull: true,
-                    friction: 0.68,
-                    restitution: 0.12,
-                },
-            });
+        ];
+        if (meshNames.length > 1) {
+            for (const mn of meshNames) {
+                specs.push({
+                    nodeName: mn,
+                    collider: {
+                        meshNodeName: mn,
+                        convexHull: true,
+                        friction: 0.68,
+                        restitution: 0.12,
+                    },
+                });
+            }
         }
+        applyOptionalScreenSocket(bodyNode, specs);
+        const glb = await exportKhrGlb(root, specs);
+        const bundle = await loadKhrGlb(glb);
+        return { kind: "prop", glb, bundle, sizeM: gate.sizeM, scaleApplied: gate.scaleApplied };
+    } finally {
+        if (disposeTempRoot) {
+            disposeObjectTree(disposeTempRoot, { disposeTextures: !preserveSharedTextures });
+        }
+        disposeObjectTree(gltf.scene, { disposeTextures: !preserveSharedTextures });
     }
-    applyOptionalScreenSocket(specs);
-    const glb = await exportKhrGlb(root, specs);
-    const bundle = await loadKhrGlb(glb);
-    return { kind: "prop", glb, bundle, sizeM: gate.sizeM, scaleApplied: gate.scaleApplied };
 }

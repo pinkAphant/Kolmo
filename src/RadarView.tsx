@@ -29,13 +29,19 @@ function detectCompactMobileScreen(): boolean {
     return window.innerWidth < 768;
 }
 
+function readOverlayBlocked(): boolean {
+    if (typeof document === "undefined") return false;
+    return (
+        document.documentElement.dataset.kolmoMenuOpen === "true" ||
+        document.documentElement.dataset.kolmoStudioOpen === "true"
+    );
+}
+
 export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }: RadarProps = {}): React.JSX.Element | null {
     const [collapsed, setCollapsed] = useState<boolean>(() => defaultCollapsed ?? detectCompactMobileScreen());
     const [compact, setCompact] = useState<boolean>(detectCompactMobileScreen);
     const [hudHidden, setHudHidden] = useState<boolean>(false);
-    const [menuOpen, setMenuOpen] = useState<boolean>(() =>
-        typeof document !== "undefined" ? document.documentElement.dataset.kolmoMenuOpen === "true" : false,
-    );
+    const [menuOpen, setMenuOpen] = useState<boolean>(readOverlayBlocked);
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const labelRef = useRef<HTMLDivElement | null>(null);
     const radar = useMemo(() => new KolmoRadar(spec), []);
@@ -45,8 +51,7 @@ export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }
         if (typeof window === "undefined") return;
         const onResize = (): void => setCompact(detectCompactMobileScreen());
         const onToggleHud = (): void => setHudHidden((h) => !h);
-        const onMenuState = (): void =>
-            setMenuOpen(document.documentElement.dataset.kolmoMenuOpen === "true");
+        const onMenuState = (): void => setMenuOpen(readOverlayBlocked());
         onMenuState();
         window.addEventListener("resize", onResize);
         window.addEventListener("kolmo:toggle-hud", onToggleHud);
@@ -63,7 +68,7 @@ export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }
     }, [radar, spec]);
 
     useEffect(() => {
-        if (collapsed) return;
+        if (collapsed || hudHidden || menuOpen) return;
         let frame = 0;
         const paint = (): void => {
             const canvas = canvasRef.current;
@@ -180,7 +185,7 @@ export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }
         };
         frame = window.requestAnimationFrame(paint);
         return () => window.cancelAnimationFrame(frame);
-    }, [radar, activeSize, world, collapsed]);
+    }, [radar, activeSize, world, collapsed, hudHidden, menuOpen]);
 
     if (hudHidden || menuOpen) return null;
 
@@ -209,9 +214,10 @@ export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }
                     type="button"
                     onClick={() => setCollapsed(false)}
                     style={{
-                        minHeight: 30,
-                        padding: "4px 10px",
-                        borderRadius: 6,
+                        minHeight: 36,
+                        minWidth: 56,
+                        padding: "6px 12px",
+                        borderRadius: 8,
                         border: "1px solid rgba(148, 163, 184, 0.35)",
                         background: "rgba(10, 14, 20, 0.78)",
                         color: "#38bdf8",
@@ -226,9 +232,8 @@ export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }
                     <div style={{ position: "relative" }}>
                         <canvas
                             ref={canvasRef}
-                            onClick={() => setCollapsed(true)}
-                            title="Tap to minimize radar"
-                            style={{ width: activeSize, height: activeSize, display: "block", cursor: "pointer" }}
+                            aria-hidden="true"
+                            style={{ width: activeSize, height: activeSize, display: "block" }}
                         />
                         <button
                             type="button"
@@ -236,16 +241,19 @@ export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }
                             onClick={() => setCollapsed(true)}
                             style={{
                                 position: "absolute",
-                                top: 0,
-                                right: 0,
-                                width: 22,
-                                height: 22,
+                                top: -6,
+                                right: -6,
+                                width: 36,
+                                height: 36,
+                                display: "grid",
+                                placeItems: "center",
                                 borderRadius: "50%",
-                                border: "1px solid rgba(148, 163, 184, 0.35)",
-                                background: "rgba(10, 14, 20, 0.85)",
+                                border: "1px solid rgba(148, 163, 184, 0.38)",
+                                background: "rgba(10, 14, 20, 0.88)",
                                 color: "#cbd5e1",
-                                font: "700 10px/1 ui-monospace, monospace",
+                                font: "700 13px/1 ui-monospace, monospace",
                                 cursor: "pointer",
+                                padding: 0,
                             }}
                         >
                             ✕

@@ -16,7 +16,7 @@ export function buildFishingBoat(): VesselRig {
     label: "Fishing boat",
     description: "A 5.2 m centre-console skiff with bow casting deck, livewell, tubular grab arch, bolstered pedestal seats, and steerable outboard.",
     dimensions: { length: 5.2, width: 1.96, height: 1.55 },
-    designMassKg: 980,
+    designMassKg: 696,
     boardable: false,
     palette: {
       ...DEFAULT_PALETTE,
@@ -143,7 +143,7 @@ export function buildFishingBoat(): VesselRig {
     [0.56, 1.72],
   ];
   cleatCoords.forEach(([x, z], index) => a.cleat(`cleat-${index}`, [x, 0.62, z], m.metal, 0.16));
-  a.navLamps([-0.42, 0.72, 2.02], [0.42, 0.72, 2.02], m, 0.85);
+  a.navLamps([0.42, 0.72, 2.02], [-0.42, 0.72, 2.02], m, 0.85);
 
   addKitOutboardMotor(a, m, -2.74, 0.05, 2800, "small");
 
@@ -161,7 +161,7 @@ export function buildSpeedBoat(): VesselRig {
     label: "Speed boat",
     description: "A 7.4 m deep-V performance runabout with bolstered racing buckets, framed windscreen, sunpad, trim tabs, and steerable outboard.",
     dimensions: { length: 7.4, width: 2.36, height: 1.55 },
-    designMassKg: 1950,
+    designMassKg: 1416,
     boardable: false,
     palette: {
       ...DEFAULT_PALETTE,
@@ -200,7 +200,7 @@ export function buildSpeedBoat(): VesselRig {
   a.box("cockpit-sole", [0, -0.03, 0.05], [1.46, 0.058, 2.58], m.teak, "deck", 46, { collider: true, walkable: true });
   a.box("foredeck-center-strake", [0, 0.695, 2.32], [0.14, 0.03, 1.55], m.accent, "deck", 3.5, { collider: false });
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     a.box(`foredeck-hatch-${tag}`, [side * 0.28, 0.675, 1.98], [0.32, 0.024, 0.42], m.glass, "glazing", 2.1, {
       kitTag: "glazing",
       collider: false,
@@ -276,7 +276,7 @@ export function buildSpeedBoat(): VesselRig {
 
   a.box("engine-hatch", [0, 0.52, -2.28], [1.66, 0.08, 1.62], m.hull, "deck", 34, { collider: true });
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     a.box(`sunpad-cushion-${tag}`, [side * 0.4, 0.585, -2.24], [0.72, 0.065, 1.38], m.cushion, "furniture", 6.5, {
       kitTag: "seat",
       collider: false,
@@ -289,7 +289,7 @@ export function buildSpeedBoat(): VesselRig {
 
   a.box("swim-platform", [0, 0.14, -3.52], [1.68, 0.06, 0.42], m.teak, "deck", 18, { collider: true });
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     a.box(`trim-tab-${tag}`, [side * 0.64, -0.44, -3.72], [0.36, 0.02, 0.32], m.metal, "propulsion", 2.2, {
       collider: false,
     });
@@ -307,7 +307,7 @@ export function buildSpeedBoat(): VesselRig {
     a.cleat(`stern-cleat-${tag}`, [side * 0.84, 0.51, -3.32], m.metal, 0.18);
     a.cleat(`bow-cleat-${tag}`, [side * 0.62, 0.66, 2.15], m.metal, 0.18);
   }
-  a.navLamps([-0.54, 0.69, 2.48], [0.54, 0.69, 2.48], m, 0.95);
+  a.navLamps([0.54, 0.69, 2.48], [-0.54, 0.69, 2.48], m, 0.95);
 
   addKitOutboardMotor(a, m, -3.9, 0.05, 11800, "performance");
 

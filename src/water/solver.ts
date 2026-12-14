@@ -387,7 +387,25 @@ export class BuoyancySolver {
         const com = body.worldCom();
         const gs = body.gravityScale();
         if (
-            ![p.x, p.y, p.z, q.x, q.y, q.z, q.w, v.x, v.y, v.z, w.x, w.y, w.z, com.x, com.y, com.z, gs].every(Number.isFinite) ||
+            !(
+                Number.isFinite(p.x) &&
+                Number.isFinite(p.y) &&
+                Number.isFinite(p.z) &&
+                Number.isFinite(q.x) &&
+                Number.isFinite(q.y) &&
+                Number.isFinite(q.z) &&
+                Number.isFinite(q.w) &&
+                Number.isFinite(v.x) &&
+                Number.isFinite(v.y) &&
+                Number.isFinite(v.z) &&
+                Number.isFinite(w.x) &&
+                Number.isFinite(w.y) &&
+                Number.isFinite(w.z) &&
+                Number.isFinite(com.x) &&
+                Number.isFinite(com.y) &&
+                Number.isFinite(com.z) &&
+                Number.isFinite(gs)
+            ) ||
             !(Math.hypot(q.x, q.y, q.z, q.w) > 0)
         ) {
             throw new RangeError("the body state is not finite (position, rotation, velocity, centre of mass or gravity scale)");
@@ -699,7 +717,16 @@ export class BuoyancySolver {
 
     /** Puts a force and a torque on the body and remembers them for `release`. */
     private hold(body: BuoyancyBody, fx: number, fy: number, fz: number, tx: number, ty: number, tz: number): void {
-        if (![fx, fy, fz, tx, ty, tz].every(Number.isFinite)) {
+        if (
+            !(
+                Number.isFinite(fx) &&
+                Number.isFinite(fy) &&
+                Number.isFinite(fz) &&
+                Number.isFinite(tx) &&
+                Number.isFinite(ty) &&
+                Number.isFinite(tz)
+            )
+        ) {
             throw new RangeError("the fluid force is not finite: check the water surface, the gravity function and the body state");
         }
         const applied = this.applied;

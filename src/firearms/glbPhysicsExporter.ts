@@ -1,12 +1,15 @@
 import * as THREE from "three";
 import {
   GLB_BIN_CHUNK,
-  GLB_JSON_CHUNK,
-  GLB_MAGIC,
   ensureHeadlessFileReader,
+  exportKhrGlb,
   exportSceneToRawGlb,
+  validateKhrGlb,
+  type KhrExportNodeSpec,
+  type KhrImplicitShape,
 } from "@khr3/core";
 import {
+  cloneGeometryWithMatrix,
   patchGlbJsonChunk,
   sanitizeGeometryForFlatGlbExport,
   sanitizeMaterialsForGlbExport,
@@ -30,6 +33,7 @@ import type {
   PartOffsetsMap,
   PhysicsTuning,
   WeaponArchetypeId,
+  WeaponJointSpec,
 } from "./physicsSchema.ts";
 import { validateWeaponSiBounds } from "./assemblyVerifier.ts";
 import { validateJointGraph } from "./jointGraph.ts";
@@ -40,8 +44,6 @@ import {
 } from "./materials.ts";
 import { buildAmmoLodChain, buildCustomCadPartGroup, buildWeaponRig } from "./proceduralGeometry.ts";
 import {
-  buildKhrPhysicsManifest,
-  computePrincipalInertiaDiagonal,
   DEFAULT_LOADOUT,
   DEFAULT_TUNING,
   getAllArchetypeJoints,
@@ -178,6 +180,8 @@ function trianglesProperlySelfIntersect(
 
 /**
  * Khronos glTF 2.0 + KHR_physics_rigid_bodies + KHR_implicit_shapes binary validator.
+ * Delegates GLB header, chunk framing, scene-graph tree invariants, and KHR schema validation
+ * directly to `@khr3/core`'s `validateKhrGlb`, layering mesh geometry sanity and joint DAG checks on top.
  */
 export function validateGlbBinary(
   buffer: ArrayBuffer,
@@ -196,50 +200,31 @@ export function validateGlbBinary(
     textures: 0,
   };
 
-  if (buffer.byteLength < 20) {
-    return { valid: false, errors: ["GLB buffer shorter than 20-byte header"], warnings, stats };
-  }
-
-  const view = new DataView(buffer);
-  const magic = view.getUint32(0, true);
-  const version = view.getUint32(4, true);
-  const declaredLen = view.getUint32(8, true);
-
-  if (magic !== GLB_MAGIC) errors.push(`Invalid GLB magic 0x${magic.toString(16)}`);
-  if (version !== 2) errors.push(`Unsupported glTF version ${version} (expected 2)`);
-  if (declaredLen !== buffer.byteLength) {
-    errors.push(`Header length ${declaredLen} !== actual byteLength ${buffer.byteLength}`);
-  }
-  if (buffer.byteLength % 4 !== 0) {
-    errors.push(`Total GLB byteLength ${buffer.byteLength} is not 4-byte aligned`);
-  }
-
-  const jsonLen = view.getUint32(12, true);
-  const jsonType = view.getUint32(16, true);
-  if (jsonType !== GLB_JSON_CHUNK) {
-    errors.push("First GLB chunk is not JSON (0x4E4F534A)");
-    return { valid: false, errors, warnings, stats };
-  }
-  if (jsonLen % 4 !== 0) errors.push("JSON chunk byteLength is not 4-byte aligned");
-
   let gltf: GltfRootJson;
   try {
-    const jsonText = new TextDecoder("utf-8").decode(new Uint8Array(buffer, 20, jsonLen));
-    gltf = JSON.parse(jsonText) as GltfRootJson;
+    const khrResult = validateKhrGlb(buffer);
+    errors.push(...khrResult.issues);
+    gltf = khrResult.gltf as GltfRootJson;
   } catch (e) {
-    errors.push(`JSON chunk parse error: ${e instanceof Error ? e.message : String(e)}`);
-    return { valid: false, errors, warnings, stats };
+    return {
+      valid: false,
+      errors: [e instanceof Error ? e.message : String(e)],
+      warnings,
+      stats,
+    };
   }
 
   let binBytes: Uint8Array | null = null;
-  const binOffset = 20 + jsonLen;
-  if (binOffset + 8 <= buffer.byteLength) {
-    const binLen = view.getUint32(binOffset, true);
-    const binType = view.getUint32(binOffset + 4, true);
-    if (binType !== GLB_BIN_CHUNK) {
-      errors.push(`Second GLB chunk type 0x${binType.toString(16)} is not BIN`);
-    } else {
-      binBytes = new Uint8Array(buffer, binOffset + 8, binLen);
+  if (buffer.byteLength >= 20) {
+    const view = new DataView(buffer);
+    const jsonLen = view.getUint32(12, true);
+    const binOffset = 20 + jsonLen;
+    if (binOffset + 8 <= buffer.byteLength) {
+      const binLen = view.getUint32(binOffset, true);
+      const binType = view.getUint32(binOffset + 4, true);
+      if (binType === GLB_BIN_CHUNK && binOffset + 8 + binLen <= buffer.byteLength) {
+        binBytes = new Uint8Array(buffer, binOffset + 8, binLen);
+      }
     }
   }
 
@@ -247,61 +232,16 @@ export function validateGlbBinary(
   const meshes = gltf.meshes ?? [];
   const accessors = gltf.accessors ?? [];
   const bufferViews = gltf.bufferViews ?? [];
+  const implicitExt = gltf.extensions?.KHR_implicit_shapes as { shapes?: unknown[] } | undefined;
+  const physExt = gltf.extensions?.KHR_physics_rigid_bodies as { physicsJoints?: unknown[] } | undefined;
+
   stats.nodes = nodes.length;
   stats.meshes = meshes.length;
   stats.textures = (gltf.textures ?? []).length;
+  stats.shapes = implicitExt?.shapes?.length ?? 0;
+  stats.joints = physExt?.physicsJoints?.length ?? 0;
 
-  // 1. Validate scene-graph node bounds, single-parent tree invariant, and DAG acyclicity
-  const parentOfNode = new Int32Array(nodes.length).fill(-1);
-  for (let u = 0; u < nodes.length; u++) {
-    const n = nodes[u]!;
-    if (n.mesh !== undefined && (n.mesh < 0 || n.mesh >= meshes.length)) {
-      errors.push(`Node[${u}] "${n.name ?? ""}" references out-of-bounds mesh ${n.mesh}`);
-    }
-    if (n.children) {
-      for (const c of n.children) {
-        if (!Number.isInteger(c) || c < 0 || c >= nodes.length) {
-          errors.push(`Node[${u}] "${n.name ?? ""}" references out-of-bounds child node ${c}`);
-          continue;
-        }
-        if (c === u) {
-          errors.push(`Scene graph cycle: Node[${u}] "${n.name ?? ""}" lists itself in children`);
-          continue;
-        }
-        if (parentOfNode[c] !== -1) {
-          errors.push(
-            `glTF node tree violation: Node[${c}] "${nodes[c]?.name ?? ""}" has multiple parents (${parentOfNode[c]} and ${u})`,
-          );
-        } else {
-          parentOfNode[c] = u;
-        }
-      }
-    }
-  }
-  {
-    const visitState = new Uint8Array(nodes.length);
-    let cycleReported = false;
-    const dfsScene = (u: number): void => {
-      visitState[u] = 1;
-      for (const c of nodes[u]!.children ?? []) {
-        if (c < 0 || c >= nodes.length) continue;
-        if (visitState[c] === 1) {
-          if (!cycleReported) {
-            errors.push(`Scene graph cycle detected involving Node[${c}] "${nodes[c]?.name ?? ""}"`);
-            cycleReported = true;
-          }
-        } else if (visitState[c] === 0) {
-          dfsScene(c);
-        }
-      }
-      visitState[u] = 2;
-    };
-    for (let u = 0; u < nodes.length; u++) {
-      if (visitState[u] === 0) dfsScene(u);
-    }
-  }
-
-  // 2. Validate mesh primitives, accessors, triangles, unit normals, duplicate faces, and self-intersections
+  // Validate mesh primitives, accessors, triangles, unit normals, duplicate faces, and self-intersections
   let nonUnitNormalCount = 0;
   let nanVertexCount = 0;
   let outOfBoundsIndexCount = 0;
@@ -687,258 +627,12 @@ export function validateGlbBinary(
     errors.push(`${nonUnitNormalCount} non-unit vertex normals (|n| != 1.0) found`);
   }
 
-  // 3. Validate KHR_implicit_shapes & KHR_physics_rigid_bodies semantic + graph integrity
-  interface ImplicitShapeJson {
-    type?: string;
-    box?: { size?: number[] };
-    sphere?: { radius?: number };
-    capsule?: { height?: number; radiusTop?: number; radiusBottom?: number };
-    cylinder?: { height?: number; radiusTop?: number; radiusBottom?: number };
-  }
-  interface JointLimitJson {
-    linearAxes?: number[];
-    angularAxes?: number[];
-    min?: number;
-    max?: number;
-    stiffness?: number;
-    damping?: number;
-  }
-  interface JointDriveJson {
-    type?: string;
-    mode?: string;
-    axis?: number;
-    positionTarget?: number;
-    velocityTarget?: number;
-    stiffness?: number;
-    damping?: number;
-    maxForce?: number;
-  }
-  interface PhysicsJointDefJson {
-    limits?: JointLimitJson[];
-    drives?: JointDriveJson[];
-  }
-
-  const implicitExt = gltf.extensions?.KHR_implicit_shapes as
-    | { shapes?: ImplicitShapeJson[] }
-    | undefined;
-  const physExt = gltf.extensions?.KHR_physics_rigid_bodies as
-    | {
-        physicsMaterials?: unknown[];
-        collisionFilters?: unknown[];
-        physicsJoints?: PhysicsJointDefJson[];
-      }
-    | undefined;
-
-  const shapes = implicitExt?.shapes ?? [];
-  const joints = physExt?.physicsJoints ?? [];
-  const physMats = physExt?.physicsMaterials ?? [];
-  const filters = physExt?.collisionFilters ?? [];
-  stats.shapes = shapes.length;
-  stats.joints = joints.length;
-
-  const extUsed = new Set(gltf.extensionsUsed ?? []);
-  if (implicitExt && !extUsed.has("KHR_implicit_shapes")) {
-    errors.push("KHR_implicit_shapes used in extensions but missing from extensionsUsed");
-  }
-  if (physExt && !extUsed.has("KHR_physics_rigid_bodies")) {
-    errors.push("KHR_physics_rigid_bodies used in extensions but missing from extensionsUsed");
-  }
-
-  shapes.forEach((sh, sIdx) => {
-    if (!sh || typeof sh.type !== "string") {
-      errors.push(`KHR_implicit_shapes.shapes[${sIdx}] missing type`);
-      return;
-    }
-    if (sh.type === "box") {
-      const sz = sh.box?.size;
-      if (!Array.isArray(sz) || sz.length !== 3 || sz.some((v) => !Number.isFinite(v) || v <= 0)) {
-        errors.push(`KHR_implicit_shapes.shapes[${sIdx}] box.size must be 3 positive numbers`);
-      }
-    } else if (sh.type === "sphere") {
-      const r = sh.sphere?.radius;
-      if (r === undefined || !Number.isFinite(r) || r <= 0) {
-        errors.push(`KHR_implicit_shapes.shapes[${sIdx}] sphere.radius must be > 0`);
-      }
-    } else if (sh.type === "capsule") {
-      const c = sh.capsule;
-      if (
-        !c ||
-        !Number.isFinite(c.height ?? -1) ||
-        (c.height ?? -1) < 0 ||
-        !Number.isFinite(c.radiusTop ?? 0) ||
-        (c.radiusTop ?? 0) <= 0 ||
-        !Number.isFinite(c.radiusBottom ?? 0) ||
-        (c.radiusBottom ?? 0) <= 0
-      ) {
-        errors.push(`KHR_implicit_shapes.shapes[${sIdx}] capsule has invalid dimensions`);
-      }
-    } else if (sh.type === "cylinder") {
-      const c = sh.cylinder;
-      if (
-        !c ||
-        !Number.isFinite(c.height ?? 0) ||
-        (c.height ?? 0) <= 0 ||
-        !Number.isFinite(c.radiusTop ?? -1) ||
-        (c.radiusTop ?? -1) < 0 ||
-        !Number.isFinite(c.radiusBottom ?? -1) ||
-        (c.radiusBottom ?? -1) < 0 ||
-        (c.radiusTop ?? 0) + (c.radiusBottom ?? 0) <= 0
-      ) {
-        errors.push(`KHR_implicit_shapes.shapes[${sIdx}] cylinder has invalid dimensions`);
-      }
-    }
-  });
-
-  joints.forEach((jDef, jIdx) => {
-    (jDef.limits ?? []).forEach((lim, lIdx) => {
-      const lin = lim.linearAxes ?? [];
-      const ang = lim.angularAxes ?? [];
-      if (lin.length === 0 && ang.length === 0) {
-        errors.push(`physicsJoint[${jIdx}] limit[${lIdx}] specifies neither linearAxes nor angularAxes`);
-      }
-      for (const ax of [...lin, ...ang]) {
-        if (!Number.isInteger(ax) || ax < 0 || ax > 2) {
-          errors.push(`physicsJoint[${jIdx}] limit[${lIdx}] axis ${ax} out of [0, 1, 2]`);
-        }
-      }
-      if (lim.min !== undefined && !Number.isFinite(lim.min)) {
-        errors.push(`physicsJoint[${jIdx}] limit[${lIdx}] min is non-finite`);
-      }
-      if (lim.max !== undefined && !Number.isFinite(lim.max)) {
-        errors.push(`physicsJoint[${jIdx}] limit[${lIdx}] max is non-finite`);
-      }
-      if (
-        lim.min !== undefined &&
-        lim.max !== undefined &&
-        Number.isFinite(lim.min) &&
-        Number.isFinite(lim.max) &&
-        lim.min > lim.max
-      ) {
-        errors.push(`physicsJoint[${jIdx}] limit[${lIdx}] min (${lim.min}) > max (${lim.max})`);
-      }
-      if (lim.stiffness !== undefined && (!Number.isFinite(lim.stiffness) || lim.stiffness < 0)) {
-        errors.push(`physicsJoint[${jIdx}] limit[${lIdx}] stiffness (${lim.stiffness}) must be >= 0`);
-      }
-      if (lim.damping !== undefined && (!Number.isFinite(lim.damping) || lim.damping < 0)) {
-        errors.push(`physicsJoint[${jIdx}] limit[${lIdx}] damping (${lim.damping}) must be >= 0`);
-      }
-    });
-
-    (jDef.drives ?? []).forEach((drv, dIdx) => {
-      if (drv.type !== "linear" && drv.type !== "angular") {
-        errors.push(`physicsJoint[${jIdx}] drive[${dIdx}] invalid type "${String(drv.type)}"`);
-      }
-      if (drv.mode !== "force" && drv.mode !== "acceleration") {
-        errors.push(`physicsJoint[${jIdx}] drive[${dIdx}] invalid mode "${String(drv.mode)}"`);
-      }
-      if (!Number.isInteger(drv.axis) || (drv.axis ?? -1) < 0 || (drv.axis ?? -1) > 2) {
-        errors.push(`physicsJoint[${jIdx}] drive[${dIdx}] invalid axis ${String(drv.axis)}`);
-      }
-      if (drv.stiffness !== undefined && (!Number.isFinite(drv.stiffness) || drv.stiffness < 0)) {
-        errors.push(`physicsJoint[${jIdx}] drive[${dIdx}] stiffness (${drv.stiffness}) must be >= 0`);
-      }
-      if (drv.damping !== undefined && (!Number.isFinite(drv.damping) || drv.damping < 0)) {
-        errors.push(`physicsJoint[${jIdx}] drive[${dIdx}] damping (${drv.damping}) must be >= 0`);
-      }
-      if (drv.maxForce !== undefined && (!Number.isFinite(drv.maxForce) || drv.maxForce < 0)) {
-        errors.push(`physicsJoint[${jIdx}] drive[${dIdx}] maxForce (${drv.maxForce}) must be >= 0`);
-      }
-    });
-  });
-
-  const jointEdges = new Map<number, number>();
-  const seenJointBindings = new Set<string>();
-
-  nodes.forEach((n, idx) => {
-    const nPhys = n.extensions?.KHR_physics_rigid_bodies as
-      | {
-          motion?: { mass?: number; isKinematic?: boolean };
-          collider?: {
-            geometry?: { shape?: number };
-            physicsMaterial?: number;
-            collisionFilter?: number;
-          };
-          joint?: { joint?: number; connectedNode?: number };
-        }
-      | undefined;
-    if (!nPhys) return;
-
-    if (nPhys.motion && !nPhys.motion.isKinematic && nPhys.motion.mass !== undefined) {
-      if (!Number.isFinite(nPhys.motion.mass) || nPhys.motion.mass <= 0) {
-        errors.push(`Node[${idx}] "${n.name}" dynamic motion.mass (${nPhys.motion.mass}) must be > 0`);
-      }
-    }
-
-    if (nPhys.collider?.geometry?.shape !== undefined) {
-      const sIdx = nPhys.collider.geometry.shape;
-      if (sIdx < 0 || sIdx >= shapes.length) {
-        errors.push(`Node[${idx}] "${n.name}" references out-of-bounds shape ${sIdx}`);
-      }
-    }
-    if (nPhys.collider?.physicsMaterial !== undefined) {
-      if (nPhys.collider.physicsMaterial < 0 || nPhys.collider.physicsMaterial >= physMats.length) {
-        errors.push(`Node[${idx}] "${n.name}" references out-of-bounds physicsMaterial`);
-      }
-    }
-    if (nPhys.collider?.collisionFilter !== undefined) {
-      if (nPhys.collider.collisionFilter < 0 || nPhys.collider.collisionFilter >= filters.length) {
-        errors.push(`Node[${idx}] "${n.name}" references out-of-bounds collisionFilter`);
-      }
-    }
-    if (nPhys.joint) {
-      const jIdx = nPhys.joint.joint;
-      const cIdx = nPhys.joint.connectedNode;
-      if (jIdx === undefined || jIdx < 0 || jIdx >= joints.length) {
-        errors.push(`Node[${idx}] "${n.name}" references out-of-bounds physicsJoint ${jIdx}`);
-      }
-      if (cIdx === undefined || cIdx < 0 || cIdx >= nodes.length) {
-        errors.push(`Node[${idx}] "${n.name}" joint connectedNode ${cIdx} is out of bounds`);
-      } else if (cIdx === idx) {
-        errors.push(`Node[${idx}] "${n.name}" has self-referential joint connectedNode ${cIdx}`);
-      } else {
-        if (!nodes[cIdx]?.extensions?.KHR_physics_rigid_bodies) {
-          errors.push(
-            `Node[${idx}] "${n.name}" joint connectedNode[${cIdx}] "${nodes[cIdx]?.name ?? ""}" lacks KHR_physics_rigid_bodies`,
-          );
-        }
-        const pairKey = `${idx}->${cIdx}:${jIdx ?? -1}`;
-        if (seenJointBindings.has(pairKey)) {
-          errors.push(`Duplicate KHR joint binding ${pairKey} on Node[${idx}] "${n.name}"`);
-        }
-        seenJointBindings.add(pairKey);
-        jointEdges.set(idx, cIdx);
-      }
-    }
-  });
   errors.push(...validateJointGraph(nodes));
-
-  if (jointEdges.size > 0) {
-    const jState = new Uint8Array(nodes.length);
-    let jointCycleReported = false;
-    for (const startIdx of jointEdges.keys()) {
-      if (jState[startIdx] !== 0) continue;
-      let curr: number | undefined = startIdx;
-      while (curr !== undefined && jState[curr] === 0) {
-        jState[curr] = 1;
-        curr = jointEdges.get(curr);
-      }
-      if (curr !== undefined && jState[curr] === 1 && !jointCycleReported) {
-        errors.push(
-          `KHR physics joint graph cycle detected involving Node[${curr}] "${nodes[curr]?.name ?? ""}"`,
-        );
-        jointCycleReported = true;
-      }
-      let mark: number | undefined = startIdx;
-      while (mark !== undefined && jState[mark] === 1) {
-        jState[mark] = 2;
-        mark = jointEdges.get(mark);
-      }
-    }
-  }
+  const uniqueErrors = [...new Set(errors)];
 
   return {
-    valid: errors.length === 0,
-    errors,
+    valid: uniqueErrors.length === 0,
+    errors: uniqueErrors,
     warnings,
     stats,
   };
@@ -960,6 +654,44 @@ function sanitizeExportSceneGeometries(root: THREE.Object3D): THREE.BufferGeomet
   return tempGeos;
 }
 
+function axisVectorFromIndex(axisIdx: 0 | 1 | 2): [number, number, number] {
+  if (axisIdx === 0) return [1, 0, 0];
+  if (axisIdx === 1) return [0, 1, 0];
+  return [0, 0, 1];
+}
+
+function implicitShapeFromJointSpec(spec: WeaponJointSpec): KhrImplicitShape {
+  const [sx, sy, sz] = spec.colliderExtents;
+  if (spec.colliderShape === "cylinder") {
+    const r = Number(Math.max(0.002, sx).toFixed(4));
+    const h = Number(Math.max(0.004, sy).toFixed(4));
+    return { type: "cylinder", height: h, radiusTop: r, radiusBottom: r };
+  }
+  if (spec.colliderShape === "capsule") {
+    const r = Number(Math.max(0.002, sx).toFixed(4));
+    const h = Number(Math.max(0.004, sy).toFixed(4));
+    return { type: "capsule", height: h, radiusTop: r, radiusBottom: r };
+  }
+  return {
+    type: "box",
+    size: [
+      Number(Math.max(0.002, sx).toFixed(4)),
+      Number(Math.max(0.002, sy).toFixed(4)),
+      Number(Math.max(0.002, sz).toFixed(4)),
+    ],
+  };
+}
+
+function collectSceneGeometries(root: THREE.Object3D): Set<THREE.BufferGeometry> {
+  const geos = new Set<THREE.BufferGeometry>();
+  root.traverse((obj) => {
+    if (obj instanceof THREE.Mesh && obj.geometry instanceof THREE.BufferGeometry) {
+      geos.add(obj.geometry);
+    }
+  });
+  return geos;
+}
+
 export interface ExportWeaponPhysicsGlbResult {
   buffer: ArrayBuffer;
   validation: GlbValidationReport;
@@ -968,8 +700,9 @@ export interface ExportWeaponPhysicsGlbResult {
 
 /**
  * Headless Khronos `KHR_physics_rigid_bodies` + `KHR_implicit_shapes` binary `.glb` weapon exporter.
- * Uses `@khr3/core` `ensureHeadlessFileReader()` so `GLTFExporter` runs cleanly in headless Node >= 22
- * with zero DOM globals.
+ * Delegates KHR serialization directly to `@khr3/core`'s `exportKhrGlb`, preserving dynamic `Receiver`
+ * mass + collider offset, rotating `+Z` cylinder/capsule colliders `+90°` around X so Rapier WASM
+ * computes exact principal inertia natively, and disposing every original + temporary geometry once.
  */
 export async function exportWeaponPhysicsGlb(
   archetypeId: WeaponArchetypeId = "pistol",
@@ -992,226 +725,274 @@ export async function exportWeaponPhysicsGlb(
   const rig = buildWeaponRig(archetypeId, loadout, mats, customCadPart);
   const cfg = WEAPON_ARCHETYPES[archetypeId];
   const allJoints = getAllArchetypeJoints(archetypeId, loadout);
-  void RECEIVER_COLLIDER_SPECS[archetypeId];
+  const recSpec = RECEIVER_COLLIDER_SPECS[archetypeId];
 
-  // Bake user Part Shift offsets cleanly into node translations before export
-  if (partOffsets) {
-    (Object.keys(partOffsets) as MovablePartId[]).forEach((partId) => {
-      const off = partOffsets[partId];
-      const node = rig.movableParts[partId];
-      const base = rig.basePositions[partId];
-      if (off && node && base) {
-        node.position.set(base.x + off[0], base.y + off[1], base.z + off[2]);
-      }
-    });
-  }
+  // Track every original rig geometry before scaling/sanitization so none can leak or double-dispose
+  const allGeosToDispose = collectSceneGeometries(rig.root);
+  const tempChildNodes: Array<{ parent: THREE.Object3D; child: THREE.Object3D }> = [];
+  let tempLensMats: THREE.Material[] = [];
 
-  // Bake user Part Resize scales directly into cloned geometry vertices so exported nodes keep unit scale [1, 1, 1]
-  const bakedScaledGeos: THREE.BufferGeometry[] = [];
-  if (partScales) {
-    (Object.keys(partScales) as MovablePartId[]).forEach((partId) => {
-      const sc = partScales[partId];
-      const node = rig.movableParts[partId];
-      if (!sc || !node) return;
-      if (Math.abs(sc[0] - 1) < 1e-6 && Math.abs(sc[1] - 1) < 1e-6 && Math.abs(sc[2] - 1) < 1e-6) {
-        return;
-      }
-      const scaleMat = new THREE.Matrix4().makeScale(sc[0], sc[1], sc[2]);
-      node.traverse((child) => {
-        if (child !== node) {
-          child.position.set(child.position.x * sc[0], child.position.y * sc[1], child.position.z * sc[2]);
-        }
-        if (child instanceof THREE.Mesh && child.geometry) {
-          const cloned = child.geometry.clone();
-          cloned.applyMatrix4(scaleMat);
-          child.geometry = cloned;
-          bakedScaledGeos.push(cloned);
+  const isStandaloneCustom = customCadPart?.mode === "standalone";
+  const coordinateConvention =
+    forwardAxis === "-Z"
+      ? "-Z_forward_+Y_up_+X_right_SI_meters"
+      : "+Z_forward_+Y_up_+X_right_SI_meters";
+
+  let exportedJointCount = 0;
+  let siBounds: ReturnType<typeof validateWeaponSiBounds> | null = null;
+  let rawGlb: ArrayBuffer;
+
+  try {
+    // Bake user Part Shift offsets cleanly into node translations before export
+    if (partOffsets) {
+      (Object.keys(partOffsets) as MovablePartId[]).forEach((partId) => {
+        const off = partOffsets[partId];
+        const node = rig.movableParts[partId];
+        const base = rig.basePositions[partId];
+        if (off && node && base) {
+          node.position.set(base.x + off[0], base.y + off[1], base.z + off[2]);
         }
       });
-      node.scale.set(1, 1, 1);
-    });
-  }
+    }
 
-  // Bake user IK anchor gizmo offsets cleanly
-  if (ikOffsets) {
-    (Object.keys(ikOffsets) as IkAnchorId[]).forEach((id) => {
-      const pos = ikOffsets[id];
-      if (pos && rig.ikNodes[id]) {
-        rig.ikNodes[id].position.set(pos[0], pos[1], pos[2]);
+    // Bake user Part Resize scales via cloneGeometryWithMatrix so negative reflections preserve outward winding
+    if (partScales) {
+      (Object.keys(partScales) as MovablePartId[]).forEach((partId) => {
+        const sc = partScales[partId];
+        const node = rig.movableParts[partId];
+        if (!sc || !node) return;
+        if (Math.abs(sc[0] - 1) < 1e-6 && Math.abs(sc[1] - 1) < 1e-6 && Math.abs(sc[2] - 1) < 1e-6) {
+          return;
+        }
+        const scaleMat = new THREE.Matrix4().makeScale(sc[0], sc[1], sc[2]);
+        node.traverse((child) => {
+          if (child !== node) {
+            child.position.set(child.position.x * sc[0], child.position.y * sc[1], child.position.z * sc[2]);
+          }
+          if (child instanceof THREE.Mesh && child.geometry) {
+            const scaled = cloneGeometryWithMatrix(child.geometry, scaleMat);
+            child.geometry = scaled;
+            allGeosToDispose.add(scaled);
+          }
+        });
+        node.scale.set(1, 1, 1);
+      });
+    }
+
+    // Bake user IK anchor gizmo offsets cleanly
+    if (ikOffsets) {
+      (Object.keys(ikOffsets) as IkAnchorId[]).forEach((id) => {
+        const pos = ikOffsets[id];
+        const ikNode = rig.ikNodes[id];
+        if (pos && ikNode) {
+          ikNode.position.set(pos[0], pos[1], pos[2]);
+        }
+      });
+    }
+
+    // Use exact TRS unit quaternion (0, 1, 0, 0) for -Z forward so glTF emits clean TRS rotation (never raw matrix)
+    if (forwardAxis === "-Z") {
+      rig.root.quaternion.set(0, 1, 0, 0);
+    }
+
+    tempLensMats = sanitizeMaterialsForGlbExport(rig.root, { stripProceduralTextures: false });
+    enforceFlatShadingOnOpaqueMaterials(rig.root);
+    const sanitizedExportGeos = sanitizeExportSceneGeometries(rig.root);
+    for (const g of sanitizedExportGeos) allGeosToDispose.add(g);
+    rig.root.updateMatrixWorld(true);
+
+    siBounds = isStandaloneCustom ? null : validateWeaponSiBounds(rig.root, 0.15, 1.6);
+
+    if (isStandaloneCustom) {
+      rawGlb = await exportSceneToRawGlb(rig.root, { trs: true });
+    } else {
+      const specMap = new Map<string, KhrExportNodeSpec>();
+      const upsertSpec = (nodeName: string, patch: Omit<KhrExportNodeSpec, "nodeName">): void => {
+        const existing = specMap.get(nodeName);
+        if (!existing) {
+          specMap.set(nodeName, { nodeName, ...patch });
+          return;
+        }
+        specMap.set(nodeName, {
+          ...existing,
+          ...patch,
+          extras:
+            existing.extras || patch.extras
+              ? { ...(existing.extras ?? {}), ...(patch.extras ?? {}) }
+              : undefined,
+        });
+      };
+
+      const weaponColliderBase = {
+        staticFriction: 0.42,
+        dynamicFriction: 0.28,
+        restitution: 0.22,
+        collisionSystems: ["weapon_rig"],
+        notCollideWithSystems: ["weapon_rig"],
+      };
+
+      // Mount Receiver collider on a dedicated child node to preserve the exact [0, 0.01, sizeZ * 0.2] offset
+      const receiverColNode = new THREE.Object3D();
+      receiverColNode.name = "Receiver_Collider";
+      receiverColNode.position.set(0, 0.01, Number((recSpec.size[2] * 0.2).toFixed(4)));
+      rig.receiverNode.add(receiverColNode);
+      tempChildNodes.push({ parent: rig.receiverNode, child: receiverColNode });
+
+      upsertSpec("Receiver", {
+        motion: {
+          isKinematic: false,
+          mass: recSpec.massKg,
+        },
+        extras: {
+          weaponRole: "receiver_root",
+          archetype: archetypeId,
+          loadout,
+          userPartOffsets: partOffsets ?? {},
+          userPartScales: partScales ?? {},
+          customCadSketch2D: customCadPart ?? null,
+          coordinateConvention,
+        },
+      });
+      upsertSpec("Receiver_Collider", {
+        collider: {
+          shape: { type: "box", size: [...recSpec.size] },
+          ...weaponColliderBase,
+        },
+      });
+
+      for (const j of allJoints) {
+        const jNode = rig.root.getObjectByName(j.nodeName);
+        if (!jNode) continue;
+        const connectedNodeName = rig.root.getObjectByName(j.connectedNodeName)
+          ? j.connectedNodeName
+          : "Receiver";
+        const shape = implicitShapeFromJointSpec(j);
+        const colliderSpec = { shape, ...weaponColliderBase };
+        const jointSpec: NonNullable<KhrExportNodeSpec["joint"]> = {
+          connectedNodeName,
+          kind: j.jointType,
+          axis: axisVectorFromIndex(j.axis[0]),
+          limits: [j.limits.min, j.limits.max],
+          limitStiffness: Number((j.limits.stiffness * tuning.stiffnessScale).toFixed(2)),
+          limitDamping: Number((j.limits.damping * tuning.dampingScale).toFixed(2)),
+          enableCollision: false,
+          drive: {
+            type: j.drive.type,
+            mode: j.drive.mode,
+            axis: j.axis[0],
+            positionTarget: j.drive.positionTarget,
+            velocityTarget: j.drive.velocityTarget,
+            stiffness: Number((j.drive.stiffness * tuning.stiffnessScale).toFixed(2)),
+            damping: Number((j.drive.damping * tuning.dampingScale).toFixed(2)),
+          },
+        };
+
+        if (j.colliderShape === "cylinder" || j.colliderShape === "capsule") {
+          // Rotate +Y cylinder/capsule primitive +90° around X so Rapier aligns it strictly along +Z
+          const colNode = new THREE.Object3D();
+          colNode.name = `${j.nodeName}_Collider`;
+          colNode.quaternion.set(Math.SQRT1_2, 0, 0, Math.SQRT1_2);
+          jNode.add(colNode);
+          tempChildNodes.push({ parent: jNode, child: colNode });
+
+          upsertSpec(j.nodeName, {
+            motion: {
+              isKinematic: false,
+              mass: j.massKg,
+            },
+            joint: jointSpec,
+            extras: { weaponRole: j.semanticRole },
+          });
+          upsertSpec(colNode.name, { collider: colliderSpec });
+        } else {
+          upsertSpec(j.nodeName, {
+            motion: {
+              isKinematic: false,
+              mass: j.massKg,
+            },
+            collider: colliderSpec,
+            joint: jointSpec,
+            extras: { weaponRole: j.semanticRole },
+          });
+        }
+        exportedJointCount++;
+      }
+
+      for (const a of cfg.anchors) {
+        if (rig.root.getObjectByName(a.id)) {
+          upsertSpec(a.id, {
+            extras: {
+              anchorType: a.id.startsWith("IK_") ? "hand_ik_target" : "ballistic_socket",
+            },
+          });
+        }
+      }
+      for (const sid of Object.keys(rig.socketNodes) as (keyof typeof rig.socketNodes)[]) {
+        if (rig.root.getObjectByName(sid)) {
+          upsertSpec(sid, {
+            extras: {
+              anchorType: "attachment_socket",
+            },
+          });
+        }
+      }
+
+      rawGlb = await exportKhrGlb(rig.root, Array.from(specMap.values()));
+    }
+  } finally {
+    for (const { parent, child } of tempChildNodes) {
+      parent.remove(child);
+    }
+    rig.root.traverse((obj) => {
+      if (obj instanceof THREE.Mesh && obj.geometry instanceof THREE.BufferGeometry) {
+        allGeosToDispose.add(obj.geometry);
       }
     });
-  }
-
-  if (forwardAxis === "-Z") {
-    rig.root.rotation.y = Math.PI;
-  }
-
-  const tempLensMats = sanitizeMaterialsForGlbExport(rig.root, { stripProceduralTextures: false });
-  enforceFlatShadingOnOpaqueMaterials(rig.root);
-  const sanitizedExportGeos = sanitizeExportSceneGeometries(rig.root);
-  bakedScaledGeos.push(...sanitizedExportGeos);
-  rig.root.updateMatrixWorld(true);
-
-  const siBounds =
-    customCadPart?.mode === "standalone" ? null : validateWeaponSiBounds(rig.root, 0.15, 1.6);
-  const manifest = buildKhrPhysicsManifest(
-    archetypeId,
-    tuning,
-    ikOffsets,
-    loadout,
-    partOffsets as Record<string, [number, number, number]> | undefined,
-    customCadPart ?? null,
-    forwardAxis,
-    partScales as Record<string, [number, number, number]> | undefined,
-  );
-
-  let result: ArrayBuffer;
-  try {
-    result = await exportSceneToRawGlb(rig.root);
-  } finally {
+    allGeosToDispose.forEach((g) => g.dispose());
     tempLensMats.forEach((m) => m.dispose());
-    bakedScaledGeos.forEach((g) => g.dispose());
-    rig.dispose();
     mats.dispose();
   }
 
-  const isStandaloneCustom = customCadPart?.mode === "standalone";
-  const patched = patchGlbJsonChunk(result, (gltf) => {
-          gltf.asset = {
-            ...(gltf.asset ?? {}),
-            version: "2.0",
-            generator: "kolmo-armory (Three.js / Headless)",
-            extras: {
-              coordinateConvention:
-                forwardAxis === "-Z"
-                  ? "-Z_forward_+Y_up_+X_right_SI_meters"
-                  : "+Z_forward_+Y_up_+X_right_SI_meters",
-            },
-          };
+  const patched = patchGlbJsonChunk(rawGlb, (gltf) => {
+    gltf.asset = {
+      ...(gltf.asset ?? {}),
+      version: "2.0",
+      generator: "kolmo-armory (Three.js / Headless)",
+      extras: {
+        coordinateConvention,
+      },
+    };
+    if (forwardAxis === "-Z" && gltf.nodes) {
+      const sceneObj = (gltf as { scene?: number; scenes?: Array<{ nodes?: number[] }> }).scenes?.[
+        (gltf as { scene?: number }).scene ?? 0
+      ];
+      const rootNodeIdx = sceneObj?.nodes?.[0] ?? 0;
+      const rootNode = gltf.nodes[rootNodeIdx];
+      if (rootNode) {
+        delete rootNode.matrix;
+        rootNode.rotation = [0, 1, 0, 0];
+      }
+    }
+    if (isStandaloneCustom) {
+      gltf.extras = {
+        ...(gltf.extras ?? {}),
+        customCadSketch2D: customCadPart,
+        userPartOffsets: partOffsets ?? {},
+        userPartScales: partScales ?? {},
+      };
+    }
+  });
 
-          if (isStandaloneCustom) {
-            gltf.extras = {
-              ...(gltf.extras ?? {}),
-              customCadSketch2D: customCadPart,
-              userPartOffsets: partOffsets ?? {},
-              userPartScales: partScales ?? {},
-            };
-            return;
-          }
-
-          const used = new Set<string>(gltf.extensionsUsed ?? []);
-          used.add("KHR_physics_rigid_bodies");
-          used.add("KHR_implicit_shapes");
-          gltf.extensionsUsed = Array.from(used);
-
-          gltf.extensions = gltf.extensions ?? {};
-          gltf.extensions.KHR_implicit_shapes = manifest.extensions.KHR_implicit_shapes;
-          gltf.extensions.KHR_physics_rigid_bodies =
-            manifest.extensions.KHR_physics_rigid_bodies;
-
-          const nodes = gltf.nodes ?? [];
-          const nameToIndex = new Map<string, number>();
-          nodes.forEach((n, idx) => {
-            if (n.name) nameToIndex.set(n.name, idx);
-          });
-
-          const receiverIdx = nameToIndex.get("Receiver") ?? 0;
-          if (nodes[receiverIdx]) {
-            nodes[receiverIdx]!.extras = {
-              ...(nodes[receiverIdx]!.extras ?? {}),
-              weaponRole: "receiver_root",
-              archetype: archetypeId,
-              loadout,
-              userPartOffsets: partOffsets ?? {},
-              userPartScales: partScales ?? {},
-              customCadSketch2D: customCadPart ?? null,
-              coordinateConvention:
-                forwardAxis === "-Z"
-                  ? "-Z_forward_+Y_up_+X_right_SI_meters"
-                  : "+Z_forward_+Y_up_+X_right_SI_meters",
-            };
-            nodes[receiverIdx]!.extensions = {
-              ...(nodes[receiverIdx]!.extensions ?? {}),
-              KHR_physics_rigid_bodies: {
-                motion: {
-                  isKinematic: true,
-                },
-                collider: {
-                  geometry: { shape: allJoints.length },
-                  physicsMaterial: 0,
-                  collisionFilter: 0,
-                },
-              },
-            };
-          }
-
-          allJoints.forEach((joint, jIdx) => {
-            const nodeIdx = nameToIndex.get(joint.nodeName);
-            const connIdx = nameToIndex.get(joint.connectedNodeName) ?? receiverIdx;
-            if (nodeIdx === undefined || !nodes[nodeIdx]) return;
-
-            nodes[nodeIdx]!.extras = {
-              ...(nodes[nodeIdx]!.extras ?? {}),
-              weaponRole: joint.semanticRole,
-            };
-            nodes[nodeIdx]!.extensions = {
-              ...(nodes[nodeIdx]!.extensions ?? {}),
-              KHR_physics_rigid_bodies: {
-                motion: {
-                  mass: joint.massKg,
-                  isKinematic: false,
-                  centerOfMass: [0, 0, 0],
-                  inertiaDiagonal: computePrincipalInertiaDiagonal(
-                    joint.massKg,
-                    joint.colliderExtents,
-                    joint.colliderShape,
-                  ),
-                },
-                collider: {
-                  geometry: { shape: jIdx },
-                  physicsMaterial: 0,
-                  collisionFilter: 0,
-                },
-                joint: {
-                  joint: jIdx,
-                  connectedNode: connIdx,
-                  enableCollision: false,
-                },
-              },
-            };
-          });
-
-          cfg.anchors.forEach((a) => {
-            const idx = nameToIndex.get(a.id);
-            if (idx !== undefined && nodes[idx]) {
-              nodes[idx]!.extras = {
-                ...(nodes[idx]!.extras ?? {}),
-                anchorType: a.id.startsWith("IK_") ? "hand_ik_target" : "ballistic_socket",
-              };
-            }
-          });
-
-          (Object.keys(rig.socketNodes) as (keyof typeof rig.socketNodes)[]).forEach((sid) => {
-            const idx = nameToIndex.get(sid);
-            if (idx !== undefined && nodes[idx]) {
-              nodes[idx]!.extras = {
-                ...(nodes[idx]!.extras ?? {}),
-                anchorType: "attachment_socket",
-              };
-            }
-          });
-        });
-
-        const validation = validateGlbBinary(patched);
-        if (siBounds && !siBounds.passed) {
-          validation.errors.push(siBounds.message);
-          validation.valid = false;
-        }
-        return {
-          buffer: patched,
-          validation,
-          jointCount: isStandaloneCustom ? 0 : allJoints.length,
-        };
+  const validation = validateGlbBinary(patched);
+  if (siBounds && !siBounds.passed) {
+    validation.errors.push(siBounds.message);
+    validation.valid = false;
+  }
+  return {
+    buffer: patched,
+    validation,
+    jointCount: isStandaloneCustom ? 0 : exportedJointCount,
+  };
 }
 
 export const buildWeaponKhrGlbBuffer = exportWeaponPhysicsGlb;
@@ -1228,21 +1009,20 @@ export async function exportCustomCadGlb(
   ensureHeadlessFileReader();
   const mats = createArmoryMaterials("parkerized", { useTrimTextures: false });
   const group = buildCustomCadPartGroup(spec, mats);
-  if (forwardAxis === "-Z") {
-    group.rotation.y = Math.PI;
-  }
-  enforceFlatShadingOnOpaqueMaterials(group);
-  const tempGeos = sanitizeExportSceneGeometries(group);
-  group.updateMatrixWorld(true);
+  const allGeosToDispose = collectSceneGeometries(group);
 
   let result: ArrayBuffer;
   try {
-    result = await exportSceneToRawGlb(group);
+    if (forwardAxis === "-Z") {
+      group.quaternion.set(0, 1, 0, 0);
+    }
+    enforceFlatShadingOnOpaqueMaterials(group);
+    const tempGeos = sanitizeExportSceneGeometries(group);
+    for (const g of tempGeos) allGeosToDispose.add(g);
+    group.updateMatrixWorld(true);
+    result = await exportSceneToRawGlb(group, { trs: true });
   } finally {
-    tempGeos.forEach((g) => g.dispose());
-    group.traverse((o) => {
-      if (o instanceof THREE.Mesh) o.geometry.dispose();
-    });
+    allGeosToDispose.forEach((g) => g.dispose());
     mats.dispose();
   }
   const patched = patchGlbJsonChunk(result, (gltf) => {
@@ -1299,47 +1079,6 @@ export async function buildAmmoLodsGlbBuffer(
 
   const spacingX = Math.max(0.055, chain.maxRadiusM * 4.2);
   const halfSpan = (chain.steps.length - 1) * 0.5;
-  const nodeMetaByName = new Map<string, { lodIndex: number; sides: number; isBillboard: boolean }>();
-
-  for (let i = 0; i < chain.steps.length; i++) {
-    const step = chain.steps[i]!;
-    const xPos = Number(((i - halfSpan) * spacingX).toFixed(4));
-    const cart = new THREE.Group();
-    cart.name = `Cartridge_LOD${i}_${step.sides}gon`;
-    cart.position.set(xPos, 0, 0);
-    nodeMetaByName.set(cart.name, {
-      lodIndex: step.lodIndex,
-      sides: step.sides,
-      isBillboard: step.isBillboard,
-    });
-
-    if (step.isBillboard && step.billboardGeo) {
-      const bMesh = new THREE.Mesh(step.billboardGeo, billboardRes.material);
-      bMesh.name = `Billboard_LOD${i}_2gon`;
-      cart.add(bMesh);
-    } else if (step.casingGeo && step.projectileGeo) {
-      const upright = new THREE.Group();
-      upright.name = `UprightAssembly_LOD${i}`;
-      upright.rotation.x = -Math.PI / 2;
-
-      const cMesh = new THREE.Mesh(step.casingGeo, caseMat);
-      cMesh.name = `Case_LOD${i}`;
-      cMesh.position.set(0, 0, chain.uprightCaseZ);
-
-      const pMesh = new THREE.Mesh(step.projectileGeo, projMat);
-      pMesh.name = `Projectile_LOD${i}`;
-      pMesh.position.set(0, 0, chain.uprightProjZ);
-
-      upright.add(cMesh, pMesh);
-      cart.add(upright);
-    }
-    root.add(cart);
-  }
-
-  enforceFlatShadingOnOpaqueMaterials(root);
-  const tempAmmoGeos = sanitizeExportSceneGeometries(root);
-  root.updateMatrixWorld(true);
-
   const baseMass =
     payload === "warhead-85mm"
       ? 1.45
@@ -1368,90 +1107,94 @@ export async function buildAmmoLodsGlbBuffer(
   );
   const capHeight = Number(Math.max(0.012, chain.totalHeightM).toFixed(4));
 
-  const cleanupAll = (): void => {
+  const specs: KhrExportNodeSpec[] = [];
+
+  for (let i = 0; i < chain.steps.length; i++) {
+    const step = chain.steps[i]!;
+    const xPos = Number(((i - halfSpan) * spacingX).toFixed(4));
+    const cart = new THREE.Group();
+    cart.name = `Cartridge_LOD${i}_${step.sides}gon`;
+    cart.position.set(xPos, 0, 0);
+
+    if (step.isBillboard && step.billboardGeo) {
+      const bMesh = new THREE.Mesh(step.billboardGeo, billboardRes.material);
+      bMesh.name = `Billboard_LOD${i}_2gon`;
+      cart.add(bMesh);
+    } else if (step.casingGeo && step.projectileGeo) {
+      const upright = new THREE.Group();
+      upright.name = `UprightAssembly_LOD${i}`;
+      upright.rotation.x = -Math.PI / 2;
+
+      const cMesh = new THREE.Mesh(step.casingGeo, caseMat);
+      cMesh.name = `Case_LOD${i}`;
+      cMesh.position.set(0, 0, chain.uprightCaseZ);
+
+      const pMesh = new THREE.Mesh(step.projectileGeo, projMat);
+      pMesh.name = `Projectile_LOD${i}`;
+      pMesh.position.set(0, 0, chain.uprightProjZ);
+
+      upright.add(cMesh, pMesh);
+      cart.add(upright);
+    }
+
+    // Center upright +Y capsule collider at half cartridge height so Rapier computes exact CoM & inertia natively
+    const colNode = new THREE.Object3D();
+    colNode.name = `${cart.name}_Collider`;
+    colNode.position.set(0, Number((capHeight * 0.5).toFixed(4)), 0);
+    cart.add(colNode);
+
+    specs.push(
+      {
+        nodeName: cart.name,
+        motion: {
+          isKinematic: false,
+          mass: massKg,
+        },
+        extras: {
+          weaponRole: "assembled_cartridge",
+          payload,
+          lodLevel: step.lodIndex,
+          radialSegments: step.sides,
+          isBillboard: step.isBillboard,
+        },
+      },
+      {
+        nodeName: colNode.name,
+        collider: {
+          shape: {
+            type: "capsule",
+            height: capHeight,
+            radiusTop: capRadius,
+            radiusBottom: capRadius,
+          },
+          staticFriction: 0.36,
+          dynamicFriction: 0.24,
+          restitution: 0.46,
+          collisionSystems: ["ammo_lods"],
+          collideWithSystems: ["world_static"],
+        },
+      },
+    );
+
+    root.add(cart);
+  }
+
+  let tempAmmoGeos: THREE.BufferGeometry[] = [];
+  let buffer: ArrayBuffer;
+  try {
+    enforceFlatShadingOnOpaqueMaterials(root);
+    tempAmmoGeos = sanitizeExportSceneGeometries(root);
+    root.updateMatrixWorld(true);
+    buffer = await exportKhrGlb(root, specs);
+  } finally {
     tempAmmoGeos.forEach((g) => g.dispose());
     chain.dispose();
     billboardRes.dispose();
     mats.dispose();
-  };
-
-  let result: ArrayBuffer;
-  try {
-    result = await exportSceneToRawGlb(root);
-  } finally {
-    cleanupAll();
   }
 
-  const patched = patchGlbJsonChunk(result, (gltf) => {
-          const used = new Set<string>(gltf.extensionsUsed ?? []);
-          used.add("KHR_physics_rigid_bodies");
-          used.add("KHR_implicit_shapes");
-          gltf.extensionsUsed = Array.from(used);
-
-          gltf.extensions = gltf.extensions ?? {};
-          gltf.extensions.KHR_implicit_shapes = {
-            shapes: [
-              {
-                type: "capsule",
-                capsule: {
-                  height: capHeight,
-                  radiusTop: capRadius,
-                  radiusBottom: capRadius,
-                },
-              },
-            ],
-          };
-          gltf.extensions.KHR_physics_rigid_bodies = {
-            physicsMaterials: [
-              {
-                name: "CartridgeBrass_C260",
-                staticFriction: 0.36,
-                dynamicFriction: 0.24,
-                restitution: 0.46,
-              },
-            ],
-            collisionFilters: [
-              {
-                name: "BallisticDebris",
-                collisionSystems: ["ammo_lods"],
-                collideWithSystems: ["world_static"],
-              },
-            ],
-          };
-
-          (gltf.nodes ?? []).forEach((n) => {
-            const meta = n.name ? nodeMetaByName.get(n.name) : undefined;
-            if (meta) {
-              n.extras = {
-                ...(n.extras ?? {}),
-                weaponRole: "assembled_cartridge",
-                payload,
-                lodLevel: meta.lodIndex,
-                radialSegments: meta.sides,
-                isBillboard: meta.isBillboard,
-              };
-              n.extensions = {
-                ...(n.extensions ?? {}),
-                KHR_physics_rigid_bodies: {
-                  motion: {
-                    mass: massKg,
-                    isKinematic: false,
-                    centerOfMass: [0, Number((capHeight * 0.45).toFixed(4)), 0],
-                    inertiaDiagonal: computePrincipalInertiaDiagonal(massKg, [
-                      capRadius * 2,
-                      capHeight,
-                      capRadius * 2,
-                    ]),
-                  },
-                  collider: { geometry: { shape: 0 }, physicsMaterial: 0, collisionFilter: 0 },
-                },
-              };
-            }
-          });
-        });
-
-        const validation = validateGlbBinary(patched);
-        return { buffer: patched, validation };
+  const validation = validateGlbBinary(buffer);
+  return { buffer, validation };
 }
 
 export const exportAmmoLodsGlb = buildAmmoLodsGlbBuffer;

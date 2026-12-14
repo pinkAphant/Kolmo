@@ -138,6 +138,57 @@ function detectHorizontalTPose(bones: Partial<Record<HumanoidBoneName, THREE.Bon
     return dx > dy * 1.15;
 }
 
+function computeUpperArmDeltaQuat(
+    isTPose: boolean,
+    side: "left" | "right",
+    swingX: number,
+    abductOut = 0.14,
+): [number, number, number, number] {
+    const sign = side === "left" ? 1 : -1;
+    if (!isTPose) {
+        return eulerQuatTuple(swingX, 0, sign * abductOut);
+    }
+    const dropZ = -sign * (Math.PI * 0.5 - abductOut);
+    _e.set(0, 0, dropZ, "XYZ");
+    _qDrop.setFromEuler(_e);
+    _e.set(swingX, 0, 0, "XYZ");
+    _qSwing.setFromEuler(_e);
+    _q.multiplyQuaternions(_qSwing, _qDrop).normalize();
+    return [_q.x, _q.y, _q.z, _q.w];
+}
+
+function computeLowerArmDeltaQuat(
+    isTPose: boolean,
+    side: "left" | "right",
+    flexForwardRad: number,
+): [number, number, number, number] {
+    const bend = Math.max(0, flexForwardRad);
+    if (!isTPose) {
+        return eulerQuatTuple(-bend, 0, 0);
+    }
+    const sign = side === "left" ? 1 : -1;
+    return eulerQuatTuple(0, -sign * bend, 0);
+}
+
+function worldDeltaToLocalBoneQuat(
+    bones: Partial<Record<HumanoidBoneName, THREE.Bone>>,
+    key: HumanoidBoneName,
+    worldTuple: [number, number, number, number],
+): [number, number, number, number] {
+    const bone = bones[key];
+    if (!bone) return worldTuple;
+    bone.updateWorldMatrix(true, false);
+    _qDelta.set(worldTuple[0], worldTuple[1], worldTuple[2], worldTuple[3]);
+    bone.getWorldQuaternion(_qBoneWorld);
+    if (bone.parent) {
+        bone.parent.getWorldQuaternion(_qParentInv).invert();
+        _q.copy(_qParentInv).multiply(_qDelta).multiply(_qBoneWorld).normalize();
+    } else {
+        _q.copy(_qDelta).multiply(_qBoneWorld).normalize();
+    }
+    return [_q.x, _q.y, _q.z, _q.w];
+}
+
 /**
  * Generates all 7 canonical `@pinkaphant/ecctrl` locomotion clips keyed to the
  * character's actual bone names with seamless loop endpoints (`q(0) === q(T)`).
@@ -150,53 +201,12 @@ export function generateHumanoidLocomotionClips(
     }
     const nameOf = (key: HumanoidBoneName): string | null => bones[key]?.name ?? null;
     const isTPose = detectHorizontalTPose(bones);
-
-    const upperArmQuat = (
-        side: "left" | "right",
-        swingX: number,
-        abductOut: number,
-    ): [number, number, number, number] => {
-        const sign = side === "left" ? 1 : -1;
-        if (!isTPose) {
-            return eulerQuatTuple(swingX, 0, sign * abductOut);
-        }
-        const dropZ = -sign * (Math.PI * 0.5 - abductOut);
-        _e.set(0, 0, dropZ, "XYZ");
-        _qDrop.setFromEuler(_e);
-        _e.set(swingX, 0, 0, "XYZ");
-        _qSwing.setFromEuler(_e);
-        _q.multiplyQuaternions(_qSwing, _qDrop).normalize();
-        return [_q.x, _q.y, _q.z, _q.w];
-    };
-
-    const lowerArmQuat = (
-        side: "left" | "right",
-        flexForwardRad: number,
-    ): [number, number, number, number] => {
-        const bend = Math.max(0, flexForwardRad);
-        if (!isTPose) {
-            return eulerQuatTuple(-bend, 0, 0);
-        }
-        const sign = side === "left" ? 1 : -1;
-        return eulerQuatTuple(0, -sign * bend, 0);
-    };
-
-    const worldDeltaToLocal = (
-        key: HumanoidBoneName,
-        worldTuple: [number, number, number, number],
-    ): [number, number, number, number] => {
-        const bone = bones[key];
-        if (!bone) return worldTuple;
-        _qDelta.set(worldTuple[0], worldTuple[1], worldTuple[2], worldTuple[3]);
-        bone.getWorldQuaternion(_qBoneWorld);
-        if (bone.parent) {
-            bone.parent.getWorldQuaternion(_qParentInv).invert();
-            _q.copy(_qParentInv).multiply(_qDelta).multiply(_qBoneWorld).normalize();
-        } else {
-            _q.copy(_qDelta).multiply(_qBoneWorld).normalize();
-        }
-        return [_q.x, _q.y, _q.z, _q.w];
-    };
+    const upperArmQuat = (side: "left" | "right", swingX: number, abductOut: number) =>
+        computeUpperArmDeltaQuat(isTPose, side, swingX, abductOut);
+    const lowerArmQuat = (side: "left" | "right", flexForwardRad: number) =>
+        computeLowerArmDeltaQuat(isTPose, side, flexForwardRad);
+    const worldDeltaToLocal = (key: HumanoidBoneName, worldTuple: [number, number, number, number]) =>
+        worldDeltaToLocalBoneQuat(bones, key, worldTuple);
 
     const buildClip = (
         clipName: EcctrlLocomotionClipName,
@@ -346,48 +356,12 @@ export function generateHumanoidDrivingClip(
     bones: Partial<Record<HumanoidBoneName, THREE.Bone>>,
 ): THREE.AnimationClip {
     const isTPose = detectHorizontalTPose(bones);
-    const upperArmQuat = (
-        side: "left" | "right",
-        swingX: number,
-        abductOut = 0.14,
-    ): [number, number, number, number] => {
-        const sign = side === "left" ? 1 : -1;
-        if (!isTPose) {
-            return eulerQuatTuple(swingX, 0, sign * abductOut);
-        }
-        const dropZ = -sign * (Math.PI * 0.5 - abductOut);
-        _qDrop.setFromEuler(_e.set(0, 0, dropZ, "XYZ"));
-        _qSwing.setFromEuler(_e.set(swingX, 0, 0, "XYZ"));
-        _q.multiplyQuaternions(_qSwing, _qDrop).normalize();
-        return [_q.x, _q.y, _q.z, _q.w];
-    };
-    const lowerArmQuat = (
-        side: "left" | "right",
-        flexForwardRad: number,
-    ): [number, number, number, number] => {
-        const bend = Math.max(0, flexForwardRad);
-        if (!isTPose) {
-            return eulerQuatTuple(-bend, 0, 0);
-        }
-        const sign = side === "left" ? 1 : -1;
-        return eulerQuatTuple(0, -sign * bend, 0);
-    };
-    const worldDeltaToLocal = (
-        key: HumanoidBoneName,
-        worldTuple: [number, number, number, number],
-    ): [number, number, number, number] => {
-        const bone = bones[key];
-        if (!bone) return worldTuple;
-        _qDelta.set(worldTuple[0], worldTuple[1], worldTuple[2], worldTuple[3]);
-        bone.getWorldQuaternion(_qBoneWorld);
-        if (bone.parent) {
-            bone.parent.getWorldQuaternion(_qParentInv).invert();
-            _q.copy(_qParentInv).multiply(_qDelta).multiply(_qBoneWorld).normalize();
-        } else {
-            _q.copy(_qDelta).multiply(_qBoneWorld).normalize();
-        }
-        return [_q.x, _q.y, _q.z, _q.w];
-    };
+    const upperArmQuat = (side: "left" | "right", swingX: number, abductOut = 0.14) =>
+        computeUpperArmDeltaQuat(isTPose, side, swingX, abductOut);
+    const lowerArmQuat = (side: "left" | "right", flexForwardRad: number) =>
+        computeLowerArmDeltaQuat(isTPose, side, flexForwardRad);
+    const worldDeltaToLocal = (key: HumanoidBoneName, worldTuple: [number, number, number, number]) =>
+        worldDeltaToLocalBoneQuat(bones, key, worldTuple);
 
     const steps = 12;
     const duration = 2.0;

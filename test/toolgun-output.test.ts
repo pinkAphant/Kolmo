@@ -3,7 +3,7 @@ import { test } from "node:test";
 import * as THREE from "three";
 import RAPIER from "@dimforge/rapier3d-compat";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
-import { computeToolgunSnapPose, type ToolgunSnapPose } from "../src/Toolgun.tsx";
+import { computeToolgunSnapPose, sampleToolgunGround, type ToolgunSnapPose } from "../src/Toolgun.tsx";
 
 function createPose(): ToolgunSnapPose {
     return {
@@ -30,21 +30,6 @@ test("computeToolgunSnapPose writes into an optional output without changing its
 });
 
 test("sampleToolgunGround reuses preview output, filters through Rapier, and keeps placement results owned", async () => {
-    const toolgunModule = await import("../src/Toolgun.tsx");
-    const sampleToolgunGround = (
-        toolgunModule as unknown as {
-            sampleToolgunGround?: (
-                actorRef: { current: EcctrlHandle | null },
-                camera: THREE.Camera | undefined,
-                rapier: typeof RAPIER,
-                rapierWorld: RAPIER.World,
-                kind: "vehicle" | "prop",
-                out?: ToolgunSnapPose,
-            ) => ToolgunSnapPose;
-        }
-    ).sampleToolgunGround;
-    assert.equal(typeof sampleToolgunGround, "function", "sampleToolgunGround should expose its real sampling behavior");
-
     await RAPIER.init();
     const rapierWorld = new RAPIER.World({ x: 0, y: 0, z: 0 });
     const actorBody = rapierWorld.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0, 0.72, 0));

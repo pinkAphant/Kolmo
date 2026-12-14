@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import {
-  boxPart,
   extrudeProfile,
   filletedPlate,
   makePlaneBasis3D,
@@ -10,7 +9,7 @@ import {
   type VehicleMaterialPalette,
 } from '../carSurface.ts';
 import type { IndexedHull } from '../indexedHull.ts';
-import { r3, type VehicleBuildContext } from './buildContext.ts';
+import { makeChamferBoxPart, r3, type VehicleBuildContext } from './buildContext.ts';
 import { VEHICLE_GAUGE } from '../vehicleSpecs.ts';
 
 /**
@@ -235,7 +234,7 @@ export function buildCabAssembly(ctx: VehicleBuildContext): void {
     const moonroof = new THREE.Group();
     moonroof.name = 'moonroof';
     moonroof.position.set(0, roofY + 0.008, mrCenterZ);
-    moonroof.add(boxPart('moonroof_glass', [mrHalfW * 1.96, 0.014, mrHalfLen * 1.96], [0, 0, 0], mats.glass, false));
+    moonroof.add(makeChamferBoxPart('moonroof_glass', [mrHalfW * 1.96, 0.014, mrHalfLen * 1.96], [0, 0, 0], mats.glass, false, 0.002));
     chassisGroup.add(moonroof);
     registerPart('moonroof', moonroof, 9, [0, roofY, mrCenterZ], true);
     joints.push({

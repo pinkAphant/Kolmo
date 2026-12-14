@@ -112,7 +112,7 @@ export function setPartVisibility(root: THREE.Object3D, ids: string[], visible: 
   });
 }
 
-/** Return a non-indexed copy with zero-area faces removed; all vertex attributes are retained. */
+/** Return a non-indexed copy with zero-area faces removed; all vertex attributes, typed arrays, `.normalized` flags, and material groups are retained. */
 export function cleanDegenerateTriangles(geometry: THREE.BufferGeometry): THREE.BufferGeometry {
   const position = geometry.getAttribute('position');
   const output = new THREE.BufferGeometry();
@@ -124,6 +124,7 @@ export function cleanDegenerateTriangles(geometry: THREE.BufferGeometry): THREE.
     values: [] as number[],
   }));
   const index = geometry.index;
+  const totalVerts = index ? index.count : position.count;
   const triangleCount = countBufferGeometryTriangles(geometry);
   const a = new THREE.Vector3();
   const b = new THREE.Vector3();
@@ -131,37 +132,64 @@ export function cleanDegenerateTriangles(geometry: THREE.BufferGeometry): THREE.
   const ab = new THREE.Vector3();
   const ac = new THREE.Vector3();
 
-  const readComponent = (
+  const readRawComponent = (
     attribute: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
     vertex: number,
     component: number,
-  ) => {
-    if (component === 0) return attribute.getX(vertex);
-    if (component === 1) return attribute.getY(vertex);
-    if (component === 2) return attribute.getZ(vertex);
-    return attribute.getW(vertex);
+  ): number => {
+    if (attribute instanceof THREE.InterleavedBufferAttribute) {
+      return attribute.data.array[vertex * attribute.data.stride + attribute.offset + component] ?? 0;
+    }
+    return attribute.array[vertex * attribute.itemSize + component] ?? 0;
   };
 
-  for (let triangle = 0; triangle < triangleCount; triangle++) {
-    const corners = [0, 1, 2].map((corner) => (index ? index.getX(triangle * 3 + corner) : triangle * 3 + corner));
-    a.fromBufferAttribute(position, corners[0]!);
-    b.fromBufferAttribute(position, corners[1]!);
-    c.fromBufferAttribute(position, corners[2]!);
-    ab.subVectors(b, a);
-    ac.subVectors(c, a);
-    if (ab.cross(ac).lengthSq() <= 1e-16) continue;
+  let outVertCount = 0;
+  const processTriangleRange = (startTri: number, endTri: number): void => {
+    for (let triangle = startTri; triangle < endTri; triangle++) {
+      const i0 = index ? index.getX(triangle * 3) : triangle * 3;
+      const i1 = index ? index.getX(triangle * 3 + 1) : triangle * 3 + 1;
+      const i2 = index ? index.getX(triangle * 3 + 2) : triangle * 3 + 2;
+      a.fromBufferAttribute(position, i0);
+      b.fromBufferAttribute(position, i1);
+      c.fromBufferAttribute(position, i2);
+      ab.subVectors(b, a);
+      ac.subVectors(c, a);
+      if (ab.cross(ac).lengthSq() <= 1e-16) continue;
 
-    for (const vertex of corners) {
       for (const entry of attributes) {
-        for (let component = 0; component < entry.attribute.itemSize; component++) {
-          entry.values.push(readComponent(entry.attribute, vertex, component));
-        }
+        const { attribute, values } = entry;
+        const size = attribute.itemSize;
+        for (let component = 0; component < size; component++) values.push(readRawComponent(attribute, i0, component));
+        for (let component = 0; component < size; component++) values.push(readRawComponent(attribute, i1, component));
+        for (let component = 0; component < size; component++) values.push(readRawComponent(attribute, i2, component));
+      }
+      outVertCount += 3;
+    }
+  };
+
+  if (geometry.groups.length > 0) {
+    for (const grp of geometry.groups) {
+      const startVert = Math.max(0, grp.start);
+      const endVert = Math.min(totalVerts, startVert + (Number.isFinite(grp.count) ? grp.count : totalVerts));
+      const startTri = Math.floor(startVert / 3);
+      const endTri = Math.min(triangleCount, Math.floor(endVert / 3));
+      const outStart = outVertCount;
+      processTriangleRange(startTri, endTri);
+      if (outVertCount > outStart) {
+        output.addGroup(outStart, outVertCount - outStart, grp.materialIndex);
       }
     }
+  } else {
+    processTriangleRange(0, triangleCount);
   }
 
   for (const entry of attributes) {
-    output.setAttribute(entry.name, new THREE.Float32BufferAttribute(entry.values, entry.attribute.itemSize));
+    const src = entry.attribute;
+    const srcArray = src instanceof THREE.InterleavedBufferAttribute ? src.data.array : src.array;
+    const TypedCtor = srcArray.constructor as new (length: number) => THREE.TypedArray;
+    const typed = new TypedCtor(entry.values.length);
+    for (let i = 0; i < entry.values.length; i++) typed[i] = entry.values[i]!;
+    output.setAttribute(entry.name, new THREE.BufferAttribute(typed, src.itemSize, src.normalized));
   }
   if (!output.getAttribute('normal') && output.getAttribute('position')?.count) output.computeVertexNormals();
   output.computeBoundingBox();
@@ -203,7 +231,13 @@ export function simplifyStaticScene(root: THREE.Object3D, ratio: number): Simpli
     }
 
     const removeCount = Math.floor(position.count * (1 - keepRatio));
-    if (removeCount < 3) return;
+    if (removeCount < 3) {
+      if (object.geometry !== original) {
+        object.geometry.dispose();
+        object.geometry = original;
+      }
+      return;
+    }
     const simplified = modifier.modify(original, removeCount);
     const cleaned = cleanDegenerateTriangles(simplified);
     simplified.dispose();

@@ -33,13 +33,13 @@ export function createKolmoImpactDecalTexture(accentHex = "#38bdf8"): THREE.Data
                 continue;
             }
             if (r < 0.28) {
-                writeDitheredPixel(data, x, y, S, ar, ag, ab);
+                writeDitheredPixel(data, idx, x, y, ar, ag, ab);
                 data[idx + 3] = 245;
             } else if (r < 0.62) {
-                writeDitheredPixel(data, x, y, S, 20, 24, 31);
+                writeDitheredPixel(data, idx, x, y, 20, 24, 31);
                 data[idx + 3] = 225;
             } else {
-                writeDitheredPixel(data, x, y, S, 42, 48, 58);
+                writeDitheredPixel(data, idx, x, y, 42, 48, 58);
                 data[idx + 3] = Math.round((1 - (r - 0.62) / 0.30) * 190);
             }
         }
@@ -521,8 +521,9 @@ export function isDecalSurfaceEligible(target: THREE.Object3D | null | undefined
     while (cur) {
         if (
             (cur as THREE.Camera).isCamera ||
+            cur instanceof DecalRingMesh ||
             cur.name === "KhrBody_ViewModel" ||
-            cur.name.startsWith("Kolmo_Decal_") ||
+            cur.name.startsWith("Kolmo_Decal") ||
             "properties" in cur ||
             "panelMaterial" in cur
         ) {

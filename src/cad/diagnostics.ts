@@ -123,14 +123,47 @@ export function ensureOutwardWinding(geometry: THREE.BufferGeometry): THREE.Buff
       }
       indexBuffer.needsUpdate = true;
     } else {
-      for (let index = 0; index + 2 < pos.count; index += 3) {
-        const x = pos.getX(index + 1);
-        const y = pos.getY(index + 1);
-        const z = pos.getZ(index + 1);
-        pos.setXYZ(index + 1, pos.getX(index + 2), pos.getY(index + 2), pos.getZ(index + 2));
-        pos.setXYZ(index + 2, x, y, z);
+      for (const attr of Object.values(geometry.attributes)) {
+        if (!attr || attr.count < 3) continue;
+        const itemSize = attr.itemSize;
+        const tmp = new Float64Array(itemSize);
+        for (let index = 0; index + 2 < attr.count; index += 3) {
+          const v1 = index + 1;
+          const v2 = index + 2;
+          if (itemSize === 1) {
+            const a = attr.getX(v1);
+            attr.setX(v1, attr.getX(v2));
+            attr.setX(v2, a);
+          } else if (itemSize === 2) {
+            const a = attr.getX(v1), b = attr.getY(v1);
+            attr.setXY(v1, attr.getX(v2), attr.getY(v2));
+            attr.setXY(v2, a, b);
+          } else if (itemSize === 3) {
+            const a = attr.getX(v1), b = attr.getY(v1), c = attr.getZ(v1);
+            attr.setXYZ(v1, attr.getX(v2), attr.getY(v2), attr.getZ(v2));
+            attr.setXYZ(v2, a, b, c);
+          } else if (itemSize === 4) {
+            const a = attr.getX(v1), b = attr.getY(v1), c = attr.getZ(v1), d = attr.getW(v1);
+            attr.setXYZW(v1, attr.getX(v2), attr.getY(v2), attr.getZ(v2), attr.getW(v2));
+            attr.setXYZW(v2, a, b, c, d);
+          } else {
+            const arr = attr.array as THREE.TypedArray;
+            const o1 = v1 * itemSize;
+            const o2 = v2 * itemSize;
+            for (let k = 0; k < itemSize; k++) tmp[k] = arr[o1 + k]!;
+            for (let k = 0; k < itemSize; k++) arr[o1 + k] = arr[o2 + k]!;
+            for (let k = 0; k < itemSize; k++) arr[o2 + k] = tmp[k]!;
+          }
+        }
+        attr.needsUpdate = true;
       }
-      pos.needsUpdate = true;
+    }
+    const tangent = geometry.getAttribute('tangent');
+    if (tangent && tangent.itemSize >= 4) {
+      for (let i = 0; i < tangent.count; i++) {
+        tangent.setW(i, -tangent.getW(i));
+      }
+      tangent.needsUpdate = true;
     }
     if (geometry.getAttribute('normal')) {
       geometry.computeVertexNormals();

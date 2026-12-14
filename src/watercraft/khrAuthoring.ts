@@ -3,7 +3,6 @@ import {
   ATTACHED_PANEL_INTERACTION_GROUPS,
   assertSceneIdentityWorldScale,
   disposeKhrBundle,
-  disposeSceneGpuResources,
   ensureHeadlessFileReader,
   exportKhrGlb,
   extractMeshColliderShape,
@@ -17,9 +16,17 @@ import {
   type KhrSocketPose,
 } from "@khr3/core";
 import { validateSiScene } from "../gate.ts";
-import { makeExportStandardMaterial, snapMacroVec3, type Vec3 } from "../cad/index.ts";
+import {
+  enforceFlatOpaqueMaterials,
+  makeExportStandardMaterial,
+  patchGlbJsonChunk,
+  snapMacroVec3,
+  type Vec3,
+} from "../cad/index.ts";
 export { makeExportStandardMaterial };
 import { equilibriumLocalWaterline } from "./vesselPhysics.ts";
+import { convexGeometry } from "./vessels/hullLoft.ts";
+import { getAllocatedVesselMaterials } from "./vessels/materials.ts";
 import { createVesselRig } from "./vessels/registry.ts";
 import type { VesselId, VesselLoadout, VesselPart, VesselRig } from "./vessels/types.ts";
 
@@ -82,7 +89,7 @@ function selectPrimaryArticulatedParts(rig: VesselRig): Set<string> {
   }
   for (const part of rig.parts) {
     if (!part.actuation) continue;
-    if (part.actuation.kind === "helm-wheel") {
+    if (part.actuation.kind === "steer-roll" && part.kitTag === "steering") {
       selected.add(part.id);
     } else if (
       part.actuation.kind === "steer-yaw" &&
@@ -130,12 +137,14 @@ export function vesselRigToKhrBundle(
     return cloned;
   };
 
+  const usedActiveMats = consumeRig ? new Set<THREE.Material>() : null;
   for (const part of rig.parts) {
     let mesh: THREE.Mesh;
     if (consumeRig) {
       mesh = part.mesh;
-      if (part.harlequinMaterial !== part.mesh.material) {
-        part.harlequinMaterial.dispose();
+      const activeMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const m of activeMats) {
+        if (m) usedActiveMats!.add(m);
       }
     } else {
       const geo = part.mesh.geometry.clone();
@@ -151,17 +160,27 @@ export function vesselRigToKhrBundle(
       mesh.receiveShadow = part.mesh.receiveShadow;
     }
     mesh.scale.set(1, 1, 1);
-    const activeMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-    for (const m of activeMats) {
-      if (m && !m.transparent && "flatShading" in m) {
-        (m as THREE.MeshStandardMaterial).flatShading = true;
-      }
-    }
     chassisObj.add(mesh);
   }
+  enforceFlatOpaqueMaterials(scene);
 
-  if (consumeRig && rig.waterMaskGeometry) {
-    rig.waterMaskGeometry.dispose();
+  if (consumeRig) {
+    const candidateMats = new Set<THREE.Material>();
+    for (const part of rig.parts) {
+      candidateMats.add(part.marineMaterial);
+      candidateMats.add(part.harlequinMaterial);
+    }
+    for (const mat of getAllocatedVesselMaterials(rig.spec)) {
+      candidateMats.add(mat);
+    }
+    for (const mat of candidateMats) {
+      if (!usedActiveMats!.has(mat)) {
+        mat.dispose();
+      }
+    }
+    if (rig.waterMaskGeometry) {
+      rig.waterMaskGeometry.dispose();
+    }
   }
 
   const sockets: Record<string, [number, number, number]> = Object.create(null);
@@ -319,7 +338,6 @@ export function vesselRigToKhrBundle(
     });
   }
 
-  const inertiaSource = rig.mass.inertiaDiagonal ?? rig.mass.principalAngularInertia;
   const centerOfMass: [number, number, number] = [
     rig.mass.centerOfMass[0],
     rig.mass.centerOfMass[1],
@@ -329,16 +347,12 @@ export function vesselRigToKhrBundle(
     nodeName: chassisName,
     isKinematic: false,
     hasExplicitMotion: true,
-    hasExplicitCom: true,
-    hasExplicitInertia: true,
-    hasExplicitInertiaOrientation: true,
+    hasExplicitCom: false,
+    hasExplicitInertia: false,
+    hasExplicitInertiaOrientation: false,
     mass: rig.mass.massKg,
     centerOfMass,
-    inertiaDiagonal: [
-      Math.max(0.05, inertiaSource[0]),
-      Math.max(0.05, inertiaSource[1]),
-      Math.max(0.05, inertiaSource[2]),
-    ],
+    inertiaDiagonal: [0, 0, 0],
     inertiaOrientation: [...IDENTITY_QUAT],
     localPosition: [0, 0, 0],
     localQuaternion: [...IDENTITY_QUAT],
@@ -393,25 +407,18 @@ export async function exportAndValidateVesselKhrGlb(rig: VesselRig): Promise<Khr
   const articulatedIds = selectPrimaryArticulatedParts(rig);
   let articulatedMassSum = 0;
   for (const part of rig.parts) {
-    if (articulatedIds.has(part.id)) {
+    if (articulatedIds.has(part.id) && part.actuation) {
       articulatedMassSum += Math.max(0.25, part.massKg);
     }
   }
 
   const rootMassKg = Math.max(1, rig.mass.massKg - articulatedMassSum);
-  const inertiaSource = rig.mass.inertiaDiagonal ?? rig.mass.principalAngularInertia;
   const specs: KhrExportNodeSpec[] = [
     {
       nodeName: rootName,
       motion: {
         isKinematic: false,
         mass: Number(rootMassKg.toFixed(3)),
-        centerOfMass: [...rig.mass.centerOfMass],
-        inertiaDiagonal: [
-          Math.max(0.05, inertiaSource[0]),
-          Math.max(0.05, inertiaSource[1]),
-          Math.max(0.05, inertiaSource[2]),
-        ],
       },
       extras: {
         marinaArchetype: rig.spec.id,
@@ -421,230 +428,354 @@ export async function exportAndValidateVesselKhrGlb(rig: VesselRig): Promise<Khr
     },
   ];
 
+  const ownedGeos: THREE.BufferGeometry[] = [];
+  const ownedMats: THREE.Material[] = [];
+  const exportMatCache = new Map<THREE.Material, THREE.MeshStandardMaterial>();
+  const getExportMaterial = (source: THREE.Material, fallbackName: string): THREE.MeshStandardMaterial => {
+    const cached = exportMatCache.get(source);
+    if (cached) return cached;
+    const candidate = makeExportStandardMaterial(source, fallbackName, true);
+    const owned = candidate === source ? candidate.clone() : candidate;
+    owned.name = source.name || fallbackName;
+    exportMatCache.set(source, owned);
+    ownedMats.push(owned);
+    return owned;
+  };
+
   let colliderCount = 0;
   let jointCount = 0;
+  let socketCount = 0;
+  let thrusterCount = 0;
 
-  for (const part of rig.parts) {
-    const cleanGeo = part.mesh.geometry.clone();
-    cleanGeo.deleteAttribute("_cadBary");
-    cleanGeo.deleteAttribute("_cadEdge");
-    const posAttr = cleanGeo.getAttribute("position");
-    if (!posAttr || posAttr.count < 3) {
-      cleanGeo.dispose();
-      continue;
+  try {
+    const usedNames = new Set<string>([rootName]);
+    const hasDisplacementCells = rig.displacementCells.some((c) => c.vertices.length >= 4);
+
+    for (const part of rig.parts) {
+      const cleanGeo = part.mesh.geometry.clone();
+      cleanGeo.deleteAttribute("_cadBary");
+      cleanGeo.deleteAttribute("_cadEdge");
+      const posAttr = cleanGeo.getAttribute("position");
+      if (!posAttr || posAttr.count < 3) {
+        cleanGeo.dispose();
+        continue;
+      }
+      ownedGeos.push(cleanGeo);
+
+      const cleanMat = getExportMaterial(part.marineMaterial, `Mat_${part.id}`);
+      const mesh = new THREE.Mesh(cleanGeo, cleanMat);
+      mesh.name = part.id;
+      mesh.position.copy(part.mesh.position);
+      mesh.quaternion.copy(part.mesh.quaternion);
+      mesh.scale.set(1, 1, 1);
+      exportRoot.add(mesh);
+      usedNames.add(part.id);
+
+      if (articulatedIds.has(part.id) && part.actuation) {
+        const limitRad = Math.max(0.18, Math.min(Math.PI, Math.abs(part.actuation.gain ?? 0.5)));
+        const partMass = Number(Math.max(0.25, part.massKg).toFixed(3));
+        const articulatedCollider: NonNullable<KhrExportNodeSpec["collider"]> =
+          posAttr.count >= 4
+            ? {
+                meshNodeName: part.id,
+                convexHull: true,
+                friction: 0.45,
+                restitution: 0.08,
+              }
+            : {
+                shape: {
+                  type: "box",
+                  size: [
+                    Math.max(0.02, part.size[0]),
+                    Math.max(0.02, part.size[1]),
+                    Math.max(0.02, part.size[2]),
+                  ],
+                },
+                friction: 0.45,
+                restitution: 0.08,
+              };
+        specs.push({
+          nodeName: part.id,
+          motion: {
+            isKinematic: false,
+            mass: partMass,
+          },
+          collider: articulatedCollider,
+          joint: {
+            connectedNodeName: rootName,
+            kind: "revolute",
+            axis: axisVector(part),
+            limits: [-limitRad, limitRad],
+            enableCollision: false,
+            drive: {
+              type: "angular",
+              mode: "acceleration",
+              positionTarget: 0,
+              velocityTarget: 0,
+              stiffness: 120,
+              damping: 18,
+            },
+          },
+          extras: {
+            role: part.kitTag ?? part.role,
+            kitTag: part.kitTag ?? part.role,
+            actuationKind: part.actuation.kind,
+          },
+        });
+        jointCount += 1;
+        colliderCount += 1;
+      } else if (part.collider && (part.role !== "hull" || !hasDisplacementCells) && posAttr.count >= 4) {
+        specs.push({
+          nodeName: part.id,
+          collider: {
+            meshNodeName: part.id,
+            convexHull: !part.trimesh,
+            friction: 0.55,
+            restitution: 0.06,
+          },
+          extras: {
+            role: part.role,
+            kitTag: part.kitTag ?? part.role,
+            walkable: Boolean(part.walkable),
+          },
+        });
+        colliderCount += 1;
+      } else {
+        specs.push({
+          nodeName: part.id,
+          extras: {
+            role: part.role,
+            kitTag: part.kitTag ?? part.role,
+          },
+        });
+      }
     }
 
-    const cleanMat = makeExportStandardMaterial(part.marineMaterial, `Mat_${part.id}`);
-    const mesh = new THREE.Mesh(cleanGeo, cleanMat);
-    mesh.name = part.id;
-    mesh.position.copy(part.mesh.position);
-    mesh.quaternion.copy(part.mesh.quaternion);
-    mesh.scale.set(1, 1, 1);
-    exportRoot.add(mesh);
+    const colliderOnlyNodes = new Set<string>();
+    let cellColMat: THREE.MeshStandardMaterial | null = null;
+    const ensureCellColMat = (): THREE.MeshStandardMaterial => {
+      if (!cellColMat) {
+        cellColMat = new THREE.MeshStandardMaterial({
+          name: "Mat_ColliderCell",
+          color: 0x808080,
+          roughness: 1,
+          metalness: 0,
+          flatShading: true,
+        });
+        ownedMats.push(cellColMat);
+      }
+      return cellColMat;
+    };
 
-    if (articulatedIds.has(part.id) && part.actuation) {
-      const limitRad = Math.max(0.18, Math.min(Math.PI, Math.abs(part.actuation.gain ?? 0.5)));
-      const partMass = Number(Math.max(0.25, part.massKg).toFixed(3));
-      const localCom: [number, number, number] = [
-        Number((part.centerOfMass[0] - part.homePosition[0]).toFixed(4)),
-        Number((part.centerOfMass[1] - part.homePosition[1]).toFixed(4)),
-        Number((part.centerOfMass[2] - part.homePosition[2]).toFixed(4)),
-      ];
+    const addCellColliderNode = (
+      rawId: string,
+      vertices: readonly Vec3[],
+      friction: number,
+      restitution: number,
+      extras: Record<string, unknown>,
+    ): void => {
+      if (vertices.length < 4) return;
+      let nodeName = rawId;
+      for (let suffix = 2; usedNames.has(nodeName); suffix += 1) {
+        nodeName = `${rawId}_Col_${suffix}`;
+      }
+      usedNames.add(nodeName);
+      const geo = convexGeometry(vertices);
+      ownedGeos.push(geo);
+      const colMesh = new THREE.Mesh(geo, ensureCellColMat());
+      colMesh.name = nodeName;
+      colMesh.scale.set(1, 1, 1);
+      exportRoot.add(colMesh);
+      colliderOnlyNodes.add(nodeName);
       specs.push({
-        nodeName: part.id,
-        motion: {
-          isKinematic: false,
-          mass: partMass,
-          centerOfMass: localCom,
-        },
-        joint: {
-          connectedNodeName: rootName,
-          kind: "revolute",
-          axis: axisVector(part),
-          limits: [-limitRad, limitRad],
-          enableCollision: false,
-          drive: {
-            type: "angular",
-            mode: "acceleration",
-            positionTarget: 0,
-            velocityTarget: 0,
-            stiffness: 120,
-            damping: 18,
-          },
-        },
-        extras: {
-          role: part.kitTag ?? part.role,
-          kitTag: part.kitTag ?? part.role,
-          actuationKind: part.actuation.kind,
-        },
-      });
-      jointCount += 1;
-    } else if (part.collider && posAttr.count >= 4) {
-      specs.push({
-        nodeName: part.id,
+        nodeName,
         collider: {
-          meshNodeName: part.id,
-          convexHull: !part.trimesh,
-          friction: 0.45,
-          restitution: 0.08,
+          meshNodeName: nodeName,
+          convexHull: true,
+          friction,
+          restitution,
         },
-        extras: {
-          role: part.role,
-          kitTag: part.kitTag ?? part.role,
-          walkable: Boolean(part.walkable),
-        },
+        extras,
       });
       colliderCount += 1;
-    } else {
-      specs.push({
-        nodeName: part.id,
-        extras: {
-          role: part.role,
-          kitTag: part.kitTag ?? part.role,
-        },
+    };
+
+    for (const cell of rig.displacementCells) {
+      addCellColliderNode(cell.id, cell.vertices, 0.42, 0.08, {
+        role: "displacementCell",
+        cellId: cell.id,
       });
     }
-  }
-
-  let socketCount = 0;
-  const usedNames = new Set<string>(exportRoot.children.map((c) => c.name));
-  usedNames.add(rootName);
-
-  const addExportSocketNode = (
-    rawName: string,
-    khrSocketId: string,
-    kind: string,
-    clearanceM: number,
-    position: Vec3,
-  ): void => {
-    const nodeName = usedNames.has(rawName) ? `${rawName}_Node` : rawName;
-    usedNames.add(nodeName);
-
-    const sockObj = new THREE.Object3D();
-    sockObj.name = nodeName;
-    const snapped = snapMacroVec3(position);
-    sockObj.position.set(snapped[0], snapped[1], snapped[2]);
-    exportRoot.add(sockObj);
-
-    specs.push({
-      nodeName,
-      extras: {
-        khrSocket: khrSocketId,
-        socketKind: kind,
-        clearanceM,
-      },
-    });
-    socketCount += 1;
-  };
-
-  for (const socket of rig.sockets) {
-    const rawName =
-      socket.id.startsWith("Socket_") || socket.id.startsWith("IK_") ? socket.id : `Socket_${socket.id}`;
-    addExportSocketNode(rawName, socket.id, socket.kind, socket.clearanceM, socket.position);
-  }
-
-  const { seatPos, exitPos } = resolveCanonicalDriverSockets(rig);
-  if (!usedNames.has("Socket_DriverSeat")) {
-    addExportSocketNode("Socket_DriverSeat", "driverSeat", "helm", 0.02, seatPos);
-  }
-  if (!usedNames.has("Socket_DriverExit")) {
-    addExportSocketNode("Socket_DriverExit", "driverExit", "door", 0.08, exitPos);
-  }
-
-  let thrusterCount = 0;
-  const forwardThrusters = rig.thrusters.filter((t) => !t.reverse && (t.direction ?? [0, 0, 1])[2] > 0);
-  for (const thruster of forwardThrusters) {
-    const nodeName = `Thruster_${thruster.id}`;
-    usedNames.add(nodeName);
-    const thrObj = new THREE.Object3D();
-    thrObj.name = nodeName;
-    const snapped = snapMacroVec3(thruster.position);
-    thrObj.position.set(snapped[0], snapped[1], snapped[2]);
-    thrObj.rotation.set(thruster.rotation[0], thruster.rotation[1], thruster.rotation[2]);
-    exportRoot.add(thrObj);
-
-    const maxGimbal = rig.rudders[0]?.maxDeflectionRad ?? 0.35;
-    specs.push({
-      nodeName,
-      thruster: {
-        maxForce: thruster.maxThrust,
-        maxGimbalAngle: maxGimbal,
-      },
-    });
-    thrusterCount += 1;
-  }
-
-  exportRoot.updateMatrixWorld(true);
-  const maxSpan = Math.max(
-    rig.spec.dimensions.length,
-    rig.spec.dimensions.width,
-    rig.spec.dimensions.height,
-  );
-  const siReport = validateSiScene(exportRoot, {
-    min: Math.max(0.3, maxSpan * 0.45),
-    max: Math.max(4, maxSpan * 1.85),
-  });
-
-  const glbBytes = await exportKhrGlb(exportRoot, specs, {
-    marinaWatercraftVersion: 1,
-    archetypeId: rig.spec.id,
-    loadoutKey: rig.loadoutKey,
-    displacementCells: rig.displacementCells.length,
-    rudders: rig.rudders.map((r) => ({
-      id: r.id,
-      partId: r.partId,
-      position: r.position,
-      areaM2: Number(r.areaM2.toFixed(4)),
-      aspectRatio: Number(r.aspectRatio.toFixed(3)),
-      maxDeflectionRad: Number(r.maxDeflectionRad.toFixed(3)),
-    })),
-  });
-
-  const khrValidation = validateKhrGlb(glbBytes);
-  const issues: string[] = [...siReport.issues, ...khrValidation.issues];
-
-  let dynamicBodyCount = 0;
-  let loadedMass = 0;
-  if (khrValidation.valid) {
-    try {
-      const bundle = await loadKhrGlb(glbBytes, { dracoDecoderPath: false });
-      dynamicBodyCount = bundle.bodies.filter((b) => !b.isKinematic).length;
-      loadedMass = bundle.totalDynamicMass;
-      if (dynamicBodyCount < 1) {
-        issues.push("KHR physics bundle contains zero dynamic rigid bodies.");
-      }
-      if (bundle.bodies.every((b) => b.colliders.length === 0)) {
-        issues.push("KHR physics bundle contains zero collision shapes.");
-      }
-      disposeKhrBundle(bundle);
-    } catch (err) {
-      issues.push(`loadKhrGlb round-trip failed: ${err instanceof Error ? err.message : String(err)}`);
+    for (const cell of rig.collisionCells) {
+      addCellColliderNode(cell.id, cell.vertices, 0.65, 0.05, {
+        role: "collisionCell",
+        cellId: cell.id,
+        walkable: Boolean(cell.walkable),
+      });
     }
-  }
 
-  const eqWaterline = equilibriumLocalWaterline(rig);
-  if (!Number.isFinite(eqWaterline)) {
-    issues.push("Hydrostatic equilibrium waterline failed to converge.");
-  }
-  if (rig.displacementCells.length === 0) {
-    issues.push("Watercraft has zero hydrostatic displacement cells.");
-  }
+    const addExportSocketNode = (
+      rawName: string,
+      khrSocketId: string,
+      kind: string,
+      clearanceM: number,
+      position: Vec3,
+    ): void => {
+      const nodeName = usedNames.has(rawName) ? `${rawName}_Node` : rawName;
+      usedNames.add(nodeName);
 
-  disposeSceneGpuResources([exportRoot]);
+      const sockObj = new THREE.Object3D();
+      sockObj.name = nodeName;
+      const snapped = snapMacroVec3(position);
+      sockObj.position.set(snapped[0], snapped[1], snapped[2]);
+      exportRoot.add(sockObj);
 
-  return {
-    valid: siReport.valid && khrValidation.valid && issues.length === 0,
-    siValid: siReport.valid,
-    issues,
-    glbBytes,
-    byteLength: glbBytes.byteLength,
-    extensionsUsed: khrValidation.gltf.extensionsUsed ?? [],
-    dynamicBodyCount,
-    colliderCount,
-    jointCount,
-    thrusterCount,
-    socketCount,
-    totalMassKg: loadedMass > 0 ? loadedMass : rig.mass.massKg,
-    equilibriumWaterlineM: eqWaterline,
-  };
+      specs.push({
+        nodeName,
+        extras: {
+          khrSocket: khrSocketId,
+          socketKind: kind,
+          clearanceM,
+        },
+      });
+      socketCount += 1;
+    };
+
+    for (const socket of rig.sockets) {
+      const rawName =
+        socket.id.startsWith("Socket_") || socket.id.startsWith("IK_") ? socket.id : `Socket_${socket.id}`;
+      addExportSocketNode(rawName, socket.id, socket.kind, socket.clearanceM, socket.position);
+    }
+
+    const { seatPos, exitPos } = resolveCanonicalDriverSockets(rig);
+    if (!usedNames.has("Socket_DriverSeat")) {
+      addExportSocketNode("Socket_DriverSeat", "driverSeat", "helm", 0.02, seatPos);
+    }
+    if (!usedNames.has("Socket_DriverExit")) {
+      addExportSocketNode("Socket_DriverExit", "driverExit", "door", 0.08, exitPos);
+    }
+
+    const forwardThrusters = rig.thrusters.filter((t) => !t.reverse && (t.direction ?? [0, 0, 1])[2] > 0);
+    for (const thruster of forwardThrusters) {
+      const nodeName = `Thruster_${thruster.id}`;
+      usedNames.add(nodeName);
+      const thrObj = new THREE.Object3D();
+      thrObj.name = nodeName;
+      const snapped = snapMacroVec3(thruster.position);
+      thrObj.position.set(snapped[0], snapped[1], snapped[2]);
+      thrObj.rotation.set(thruster.rotation[0], thruster.rotation[1], thruster.rotation[2]);
+      exportRoot.add(thrObj);
+
+      const maxGimbal = rig.rudders[0]?.maxDeflectionRad ?? 0.35;
+      specs.push({
+        nodeName,
+        thruster: {
+          maxForce: thruster.maxThrust,
+          maxGimbalAngle: maxGimbal,
+        },
+      });
+      thrusterCount += 1;
+    }
+
+    enforceFlatOpaqueMaterials(exportRoot);
+    exportRoot.updateMatrixWorld(true);
+    const maxSpan = Math.max(
+      rig.spec.dimensions.length,
+      rig.spec.dimensions.width,
+      rig.spec.dimensions.height,
+    );
+    const siReport = validateSiScene(exportRoot, {
+      min: Math.max(0.3, maxSpan * 0.45),
+      max: Math.max(4, maxSpan * 1.85),
+    });
+
+    const rawGlbBytes = await exportKhrGlb(exportRoot, specs, {
+      marinaWatercraftVersion: 1,
+      archetypeId: rig.spec.id,
+      loadoutKey: rig.loadoutKey,
+      displacementCells: rig.displacementCells.length,
+      collisionCells: rig.collisionCells.length,
+      rudders: rig.rudders.map((r) => ({
+        id: r.id,
+        partId: r.partId,
+        position: r.position,
+        areaM2: Number(r.areaM2.toFixed(4)),
+        aspectRatio: Number(r.aspectRatio.toFixed(3)),
+        maxDeflectionRad: Number(r.maxDeflectionRad.toFixed(3)),
+      })),
+    });
+
+    const glbBytes =
+      colliderOnlyNodes.size > 0
+        ? patchGlbJsonChunk(rawGlbBytes, (gltf) => {
+            for (const node of gltf.nodes ?? []) {
+              if (!node.name || !colliderOnlyNodes.has(node.name)) continue;
+              if (typeof node.mesh !== "number") continue;
+              const phys = node.extensions?.KHR_physics_rigid_bodies as
+                | { collider?: { geometry?: Record<string, unknown> } }
+                | undefined;
+              if (phys?.collider?.geometry) {
+                phys.collider.geometry = { mesh: node.mesh, convexHull: true };
+                delete node.mesh;
+              }
+            }
+          })
+        : rawGlbBytes;
+
+    const khrValidation = validateKhrGlb(glbBytes);
+    const issues: string[] = [...siReport.issues, ...khrValidation.issues];
+
+    let dynamicBodyCount = 0;
+    let loadedMass = 0;
+    if (khrValidation.valid) {
+      let loadedBundle: KhrAssetBundle | null = null;
+      try {
+        loadedBundle = await loadKhrGlb(glbBytes, { dracoDecoderPath: false });
+        dynamicBodyCount = loadedBundle.bodies.filter((b) => !b.isKinematic).length;
+        loadedMass = loadedBundle.totalDynamicMass;
+        if (dynamicBodyCount < 1) {
+          issues.push("KHR physics bundle contains zero dynamic rigid bodies.");
+        }
+        if (loadedBundle.bodies.every((b) => b.colliders.length === 0)) {
+          issues.push("KHR physics bundle contains zero collision shapes.");
+        }
+        for (const body of loadedBundle.bodies) {
+          if (!body.isKinematic && body.colliders.length === 0) {
+            issues.push(`Dynamic body "${body.nodeName}" has zero colliders.`);
+          }
+        }
+      } catch (err) {
+        issues.push(`loadKhrGlb round-trip failed: ${err instanceof Error ? err.message : String(err)}`);
+      } finally {
+        if (loadedBundle) disposeKhrBundle(loadedBundle);
+      }
+    }
+
+    const eqWaterline = equilibriumLocalWaterline(rig);
+    if (!Number.isFinite(eqWaterline)) {
+      issues.push("Hydrostatic equilibrium waterline failed to converge.");
+    }
+    if (rig.displacementCells.length === 0) {
+      issues.push("Watercraft has zero hydrostatic displacement cells.");
+    }
+
+    return {
+      valid: siReport.valid && khrValidation.valid && issues.length === 0,
+      siValid: siReport.valid,
+      issues,
+      glbBytes,
+      byteLength: glbBytes.byteLength,
+      extensionsUsed: khrValidation.gltf.extensionsUsed ?? [],
+      dynamicBodyCount,
+      colliderCount,
+      jointCount,
+      thrusterCount,
+      socketCount,
+      totalMassKg: loadedMass > 0 ? loadedMass : rig.mass.massKg,
+      equilibriumWaterlineM: eqWaterline,
+    };
+  } finally {
+    for (const g of ownedGeos) g.dispose();
+    for (const m of ownedMats) m.dispose();
+  }
 }

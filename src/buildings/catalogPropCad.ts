@@ -1,20 +1,24 @@
 import * as THREE from 'three';
 import {
-  cadBox,
   cadChamferBox,
   cadCylinder,
   cadLathe,
   cadRing,
   cadStrut,
-  cloneForCleanGltfExport,
   mergeCadParts,
 } from './c12MeshOps.ts';
 import type { C12SkinPalette } from './c12Themes.ts';
-import { createC12GeometryLibrary } from './c12Geometries.ts';
+import { createC12SinglePieceGeometry } from './c12Geometries.ts';
 import type { GlbCatalogItem } from './glbCatalog.ts';
 
 function clampMin(val: number, min: number): number {
   return val > min ? val : min;
+}
+
+function stripCadCreaseAttributes(geo: THREE.BufferGeometry): THREE.BufferGeometry {
+  geo.deleteAttribute('_cadBary');
+  geo.deleteAttribute('_cadEdge');
+  return geo;
 }
 
 /**
@@ -36,10 +40,7 @@ export function buildCatalogPropCarcassGeometry(
   pal: C12SkinPalette,
 ): THREE.BufferGeometry {
   if (meta?.skinPieceKind) {
-    const lib = createC12GeometryLibrary(undefined, pal.id);
-    const chosen = cloneForCleanGltfExport(lib[meta.skinPieceKind]);
-    for (const g of Object.values(lib)) g.dispose();
-    return chosen;
+    return stripCadCreaseAttributes(createC12SinglePieceGeometry(meta.skinPieceKind, undefined, pal.id));
   }
 
   const slug = (meta?.slug ?? file.replace(/\.glb$/i, '')).toLowerCase();
@@ -145,7 +146,7 @@ export function buildCatalogPropCarcassGeometry(
         );
       }
     }
-    return cloneForCleanGltfExport(mergeCadParts(parts));
+    return stripCadCreaseAttributes(mergeCadParts(parts));
   }
 
   if (slot === 'seat') {
@@ -207,7 +208,7 @@ export function buildCatalogPropCarcassGeometry(
           pal.doorPanel,
         ),
       );
-      return cloneForCleanGltfExport(mergeCadParts(parts));
+      return stripCadCreaseAttributes(mergeCadParts(parts));
     }
 
     if (isOttoman) {
@@ -228,7 +229,7 @@ export function buildCatalogPropCarcassGeometry(
           );
         }
       }
-      return cloneForCleanGltfExport(mergeCadParts(parts));
+      return stripCadCreaseAttributes(mergeCadParts(parts));
     }
 
     const seatY = y0 + Math.min(0.46, Math.max(0.28, h * 0.48));
@@ -297,7 +298,7 @@ export function buildCatalogPropCarcassGeometry(
         );
       }
     }
-    return cloneForCleanGltfExport(mergeCadParts(parts));
+    return stripCadCreaseAttributes(mergeCadParts(parts));
   }
 
   if (slot === 'floor') {
@@ -305,10 +306,10 @@ export function buildCatalogPropCarcassGeometry(
       // Flat woven rug / mat with inset contrasting border trim
       const baseH = h * 0.65;
       const trimH = h - baseH;
-      parts.push(cadBox(w, baseH, d, cx, y0 + baseH * 0.5, cz, pal.wallExteriorAccent));
+      parts.push(cadChamferBox(w, baseH, d, cx, y0 + baseH * 0.5, cz, pal.wallExteriorAccent, Math.min(0.004, baseH * 0.2)));
       const border = Math.min(0.14, Math.min(w, d) * 0.14);
       parts.push(
-        cadBox(
+        cadChamferBox(
           clampMin(w - border * 2, 0.08),
           trimH,
           clampMin(d - border * 2, 0.08),
@@ -316,9 +317,10 @@ export function buildCatalogPropCarcassGeometry(
           y0 + baseH + trimH * 0.5,
           cz,
           pal.deckPrimary,
+          Math.min(0.003, trimH * 0.2),
         ),
       );
-      return cloneForCleanGltfExport(mergeCadParts(parts));
+      return stripCadCreaseAttributes(mergeCadParts(parts));
     }
 
     if (/(lamp|torchiere)/.test(slug)) {
@@ -358,7 +360,7 @@ export function buildCatalogPropCarcassGeometry(
           pal.wallTrim,
         ),
       );
-      return cloneForCleanGltfExport(mergeCadParts(parts));
+      return stripCadCreaseAttributes(mergeCadParts(parts));
     }
 
     // Tall freestanding floor fixture (e.g. jukebox / display kiosk)
@@ -369,7 +371,7 @@ export function buildCatalogPropCarcassGeometry(
     parts.push(cadChamferBox(w * 0.94, bodyH, d * 0.92, cx, y0 + plinthH + bodyH * 0.5, cz, pal.doorPanel, 0.024));
     parts.push(cadChamferBox(w * 0.86, crownH, d * 0.82, cx, yTop - crownH * 0.5, cz, pal.hardwareMetal, Math.min(0.06, crownH * 0.3)));
     parts.push(cadChamferBox(w * 0.64, bodyH * 0.34, 0.03, cx, y0 + plinthH + bodyH * 0.65, cz + d * 0.46, pal.glassTint, 0.006));
-    return cloneForCleanGltfExport(mergeCadParts(parts));
+    return stripCadCreaseAttributes(mergeCadParts(parts));
   }
 
   if (slot === 'top') {
@@ -398,7 +400,7 @@ export function buildCatalogPropCarcassGeometry(
             [0, h],
           ] as const);
       parts.push(cadLathe(profile, 12, cx, y0, cz, pal.wallExteriorAccent));
-      return cloneForCleanGltfExport(mergeCadParts(parts));
+      return stripCadCreaseAttributes(mergeCadParts(parts));
     }
 
     if (isLamp) {
@@ -424,7 +426,7 @@ export function buildCatalogPropCarcassGeometry(
       parts.push(
         cadChamferBox(w * 0.88, shadeH, d * 0.78, cx, yTop - shadeH * 0.5, cz, pal.wallExteriorAccent, Math.min(0.025, shadeH * 0.25)),
       );
-      return cloneForCleanGltfExport(mergeCadParts(parts));
+      return stripCadCreaseAttributes(mergeCadParts(parts));
     }
 
     // Stepped desktop appliance / instrument (clock, turntable, register, espresso, vise, hopper)
@@ -459,7 +461,7 @@ export function buildCatalogPropCarcassGeometry(
         ),
       );
     }
-    return cloneForCleanGltfExport(mergeCadParts(parts));
+    return stripCadCreaseAttributes(mergeCadParts(parts));
   }
 
   if (slot === 'mount') {
@@ -475,9 +477,11 @@ export function buildCatalogPropCarcassGeometry(
       parts.push(cadChamferBox(w, frameW, rimD, cx, y0 + frameW * 0.5, carcassZ + backingD * 0.5, pal.stairTread, 0.005));
       parts.push(cadChamferBox(frameW, innerH, rimD, cx - w * 0.5 + frameW * 0.5, y0 + h * 0.5, carcassZ + backingD * 0.5, pal.stairTread, 0.005));
       parts.push(cadChamferBox(frameW, innerH, rimD, cx + w * 0.5 - frameW * 0.5, y0 + h * 0.5, carcassZ + backingD * 0.5, pal.stairTread, 0.005));
-      parts.push(cadBox(innerW * 0.92, innerH * 0.92, 0.012, cx, y0 + h * 0.5, carcassZ + backingD * 0.15, pal.glassTint));
+      parts.push(
+        cadChamferBox(innerW * 0.92, innerH * 0.92, 0.012, cx, y0 + h * 0.5, carcassZ + backingD * 0.15, pal.glassTint, 0.002),
+      );
     }
-    return cloneForCleanGltfExport(mergeCadParts(parts));
+    return stripCadCreaseAttributes(mergeCadParts(parts));
   }
 
   // Default: slot === 'wall' (cabinets, credenzas, bookcases, fridges, lockers, arcade/pinball cabs, amp stacks)
@@ -508,7 +512,18 @@ export function buildCatalogPropCarcassGeometry(
           0.018,
         ),
       );
-      parts.push(cadBox(w * 0.84, 0.024, carcassD * 0.72, cx, y0 + legH + bodyH + 0.012, carcassZ + carcassD * 0.08, pal.glassTint));
+      parts.push(
+        cadChamferBox(
+          w * 0.84,
+          0.024,
+          carcassD * 0.72,
+          cx,
+          y0 + legH + bodyH + 0.012,
+          carcassZ + carcassD * 0.08,
+          pal.glassTint,
+          0.004,
+        ),
+      );
     } else {
       parts.push(cadChamferBox(w, legH, carcassD, cx, y0 + legH * 0.5, carcassZ, pal.plinthBase, 0.01));
       parts.push(cadChamferBox(w * 0.96, bodyH, carcassD * 0.94, cx, y0 + legH + bodyH * 0.5, carcassZ, pal.doorPanel, 0.018));
@@ -517,7 +532,7 @@ export function buildCatalogPropCarcassGeometry(
       parts.push(cadChamferBox(w * 0.8, bodyH * 0.36, 0.04, cx, y0 + legH + bodyH * 0.76, carcassZ + carcassD * 0.44, pal.glassTint, 0.008, { rx: -0.22 }));
       parts.push(cadChamferBox(w * 0.92, 0.07, 0.22, cx, y0 + legH + bodyH * 0.5, carcassZ + carcassD * 0.42, pal.hardwareMetal, 0.01));
     }
-    return cloneForCleanGltfExport(mergeCadParts(parts));
+    return stripCadCreaseAttributes(mergeCadParts(parts));
   }
 
   if (/(bookcase|bookshelf|rack|shelving)/.test(slug)) {
@@ -528,7 +543,18 @@ export function buildCatalogPropCarcassGeometry(
     const midH = clampMin(h - plinthH - capH, 0.15);
     parts.push(cadChamferBox(w, plinthH, carcassD, cx, y0 + plinthH * 0.5, carcassZ, pal.plinthBase, 0.006));
     parts.push(cadChamferBox(w, capH, carcassD + 0.02, cx, yTop - capH * 0.5, carcassZ, pal.stairTread, 0.008));
-    parts.push(cadBox(w - sideT * 2, midH, backT, cx, y0 + plinthH + midH * 0.5, carcassZ - carcassD * 0.5 + backT * 0.5, pal.plinthTrim));
+    parts.push(
+      cadChamferBox(
+        w - sideT * 2,
+        midH,
+        backT,
+        cx,
+        y0 + plinthH + midH * 0.5,
+        carcassZ - carcassD * 0.5 + backT * 0.5,
+        pal.plinthTrim,
+        Math.min(0.004, backT * 0.18),
+      ),
+    );
     for (const sx of [-1, 1]) {
       parts.push(
         cadChamferBox(sideT, midH, carcassD, cx + sx * (w * 0.5 - sideT * 0.5), y0 + plinthH + midH * 0.5, carcassZ, pal.doorFrame, 0.005),
@@ -539,7 +565,7 @@ export function buildCatalogPropCarcassGeometry(
       const sy = y0 + plinthH + (midH * s) / shelfCount;
       parts.push(cadChamferBox(w - sideT * 2, 0.028, carcassD - backT, cx, sy, carcassZ + backT * 0.5, pal.stairTread, 0.004));
     }
-    return cloneForCleanGltfExport(mergeCadParts(parts));
+    return stripCadCreaseAttributes(mergeCadParts(parts));
   }
 
   // Architectural casework carcass (credenza, wardrobe, dresser, fridge, sink counter, locker, vanity, amp stack)
@@ -607,7 +633,7 @@ export function buildCatalogPropCarcassGeometry(
     parts.push(cadChamferBox(0.028, 0.028, 0.12, cx, yTop + 0.14, carcassZ - carcassD * 0.18, pal.hardwareMetal, 0.004));
   }
 
-  return cloneForCleanGltfExport(mergeCadParts(parts));
+  return stripCadCreaseAttributes(mergeCadParts(parts));
 }
 
 /**
@@ -653,5 +679,5 @@ export function buildCatalogPropLeafGeometry(
       0.003,
     ),
   );
-  return cloneForCleanGltfExport(mergeCadParts(parts));
+  return stripCadCreaseAttributes(mergeCadParts(parts));
 }

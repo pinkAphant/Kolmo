@@ -1,23 +1,26 @@
 #!/usr/bin/env node
 /**
- * Visible headed Chrome QA harness for Kolmo on iPad Landscape (1024x768) & iPad Portrait (768x1024).
+ * Visual QA harness for Kolmo across iPad Landscape (1024x768), iPad Portrait (768x1024),
+ * iPhone Portrait (390x844), and iPhone Landscape (844x390).
  *
- * Drives and crashes a car, checks zero overlap between Radar and touch controls, exits the car to walk
- * and fire the Toolgun, and saves verification screenshots when SCREENSHOT_DIR is set.
+ * Drives a car, verifies zero overlap across header, radar, template HUD strip, and touch controls,
+ * exits the car to walk and fire the Toolgun, and asserts zero page & console errors.
  *
  * Usage:
- *   npm run test:visual                                      # opens visible Chrome against live URL
- *   TARGET_URL=http://localhost:4173/?touch=1 npm run test:visual
- *   HEADLESS=1 npm run test:visual
+ *   npm run site:preview -- --host 127.0.0.1 --port 4173
+ *   npm run test:visual
+ *   TARGET_URL=http://127.0.0.1:4173/?touch=1 HEADLESS=1 npm run test:visual
+ *   PLAYWRIGHT_CHANNEL=chrome npm run test:visual
  */
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { chromium } from "playwright-core";
 
-const TARGET_URL = process.env.TARGET_URL || "https://kolmo.optimuspi.workers.dev/?touch=1";
+const TARGET_URL = process.env.TARGET_URL || "http://127.0.0.1:4173/?touch=1";
 const HEADLESS = process.env.HEADLESS === "1";
 const SCREENSHOT_DIR = process.env.SCREENSHOT_DIR || "";
+const PLAYWRIGHT_CHANNEL = process.env.PLAYWRIGHT_CHANNEL || "";
 
 if (SCREENSHOT_DIR) {
     fs.mkdirSync(SCREENSHOT_DIR, { recursive: true });
@@ -26,6 +29,8 @@ if (SCREENSHOT_DIR) {
 const VIEWPORTS = [
     { slug: "ipad-landscape", name: "iPad Landscape", width: 1024, height: 768 },
     { slug: "ipad-portrait", name: "iPad Portrait", width: 768, height: 1024 },
+    { slug: "iphone-portrait", name: "iPhone Portrait", width: 390, height: 844 },
+    { slug: "iphone-landscape", name: "iPhone Landscape", width: 844, height: 390 },
 ];
 
 function rectsOverlap(a, b) {
@@ -40,9 +45,29 @@ function assertInsideViewport(box, vp, label) {
     );
 }
 
+function assertNoPairwiseOverlap(entries, vp) {
+    for (let i = 0; i < entries.length; i++) {
+        for (let j = i + 1; j < entries.length; j++) {
+            const a = entries[i];
+            const b = entries[j];
+            if (!a.box || !b.box) continue;
+            assert.equal(
+                rectsOverlap(a.box, b.box),
+                false,
+                `${vp.name}: "${a.label}" (${JSON.stringify(a.box)}) overlaps "${b.label}" (${JSON.stringify(b.box)})`,
+            );
+        }
+    }
+}
+
 async function maybeShot(page, filename) {
     if (!SCREENSHOT_DIR) return;
     await page.screenshot({ path: path.join(SCREENSHOT_DIR, filename) });
+}
+
+async function visibleBox(locator) {
+    if (!(await locator.isVisible().catch(() => false))) return null;
+    return await locator.boundingBox();
 }
 
 async function runViewport(browser, vp) {
@@ -72,7 +97,7 @@ async function runViewport(browser, vp) {
     await maybeShot(page, `${vp.slug}-1-menu.png`);
     console.log(`  ✓ Play button visible (${Math.round(startBox.width)}x${Math.round(startBox.height)})`);
 
-    // 2. Tap Play -> lands directly in the Group B Rally car on the Speedway grid!
+    // 2. Tap Play -> lands directly in the Group B Rally car on the Speedway grid
     await startBtn.tap();
     await page.waitForSelector("canvas", { state: "visible", timeout: 15_000 });
 
@@ -88,36 +113,44 @@ async function runViewport(browser, vp) {
     const brakeBox = await brake.boundingBox();
     const exitBox = await exitVeh.boundingBox();
     const stickBox = await stick.boundingBox();
+    const headerBox = await visibleBox(page.locator(".kolmo-mode-pill"));
+    const radarBox = await visibleBox(page.locator('canvas[title="Tap to minimize radar"]'));
+    const hudStripBox = await visibleBox(page.locator('button[data-kolmo-hud="true"]:has-text("Race")'));
+
     assertInsideViewport(gasBox, vp, "Accelerator pedal");
     assertInsideViewport(brakeBox, vp, "Brake pedal");
     assertInsideViewport(exitBox, vp, "Exit vehicle button");
     assertInsideViewport(stickBox, vp, "Steering thumbstick");
-    assert.equal(rectsOverlap(gasBox, brakeBox), false, `${vp.name}: Gas and Brake overlap!`);
+    if (headerBox) assertInsideViewport(headerBox, vp, "Mode header pill");
+    if (radarBox) assertInsideViewport(radarBox, vp, "Radar");
+    if (hudStripBox) assertInsideViewport(hudStripBox, vp, "Template HUD strip");
 
-    // Verify Radar (if expanded) never overlaps bottom-right pedals
-    const hideRadar = page.locator('[aria-label="Hide radar"]');
-    if (await hideRadar.isVisible().catch(() => false)) {
-        const radarCanvas = page.locator('canvas[title="Tap to minimize radar"]');
-        const radarBox = await radarCanvas.boundingBox();
-        if (radarBox) {
-            assert.equal(rectsOverlap(radarBox, gasBox), false, `${vp.name}: Radar overlaps Accelerator!`);
-            assert.equal(rectsOverlap(radarBox, exitBox), false, `${vp.name}: Radar overlaps Exit vehicle!`);
-        }
-    }
+    assertNoPairwiseOverlap(
+        [
+            { label: "Mode header", box: headerBox },
+            { label: "Template HUD strip", box: hudStripBox },
+            { label: "Radar", box: radarBox },
+            { label: "Accelerator", box: gasBox },
+            { label: "Brake", box: brakeBox },
+            { label: "Exit vehicle", box: exitBox },
+            { label: "Thumbstick", box: stickBox },
+        ],
+        vp,
+    );
 
     await page.waitForTimeout(1000);
     await maybeShot(page, `${vp.slug}-2-spawn-in-car.png`);
-    console.log(`  ✓ Spawned on road in car; pedals & radar non-overlapping`);
+    console.log(`  ✓ Spawned on road in car; header, HUD strip, radar & pedals non-overlapping`);
 
-    // 3. Floor Accelerator + steer into rival car / chicane so you can watch a real car crash!
+    // 3. Floor Accelerator so the vehicle drives down the grid
     await page.mouse.move(gasBox.x + gasBox.width * 0.5, gasBox.y + gasBox.height * 0.5);
     await page.mouse.down();
-    console.log("  → Flooring Accelerator for 3.2s (driving & crashing into grid rivals)...");
+    console.log("  → Flooring Accelerator for 3.2s...");
     await page.waitForTimeout(3200);
     await page.mouse.up();
     await maybeShot(page, `${vp.slug}-3-after-drive.png`);
 
-    // 4. Tap Exit vehicle -> verify on-foot touch controls (Jump, Fire/Toolgun) & zero Radar overlap
+    // 4. Tap Exit vehicle -> verify on-foot touch controls (Jump, Fire/Toolgun) & zero overlap
     await exitVeh.tap();
     const jump = page.locator('[aria-label="Jump"]');
     const fire = page.locator('[aria-label="Use tool or fire"]');
@@ -127,18 +160,28 @@ async function runViewport(browser, vp) {
     const fireBox = await fire.boundingBox();
     assertInsideViewport(jumpBox, vp, "Jump button");
     assertInsideViewport(fireBox, vp, "Fire/Toolgun button");
-    assert.equal(rectsOverlap(jumpBox, fireBox), false, `${vp.name}: Jump and Fire overlap!`);
+    assertNoPairwiseOverlap(
+        [
+            { label: "Mode header", box: headerBox },
+            { label: "Radar", box: await visibleBox(page.locator('canvas[title="Tap to minimize radar"]')) },
+            { label: "Jump", box: jumpBox },
+            { label: "Fire/Toolgun", box: fireBox },
+            { label: "Thumbstick", box: await visibleBox(stick) },
+        ],
+        vp,
+    );
     await page.waitForTimeout(600);
     await maybeShot(page, `${vp.slug}-4-on-foot.png`);
     console.log(`  ✓ Exited vehicle onto solid road; on-foot controls clean`);
 
     assert.equal(pageErrors.length, 0, `${vp.name}: uncaught page errors: ${pageErrors.join("; ")}`);
-    console.log(`  ✓ Zero page errors (console errors: ${consoleErrors.length})`);
+    assert.equal(consoleErrors.length, 0, `${vp.name}: console errors: ${consoleErrors.join("; ")}`);
+    console.log(`  ✓ Zero page errors and zero console errors`);
     await context.close();
 }
 
 const browser = await chromium.launch({
-    channel: "chrome",
+    ...(PLAYWRIGHT_CHANNEL ? { channel: PLAYWRIGHT_CHANNEL } : {}),
     headless: HEADLESS,
 });
 
@@ -146,7 +189,7 @@ try {
     for (const vp of VIEWPORTS) {
         await runViewport(browser, vp);
     }
-    console.log("\nALL IPAD VISUAL CHECKS PASSED.");
+    console.log("\nALL MULTI-VIEWPORT VISUAL CHECKS PASSED.");
 } finally {
     await browser.close();
 }

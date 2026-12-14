@@ -41,12 +41,13 @@ const _seatWorld = new THREE.Vector3();
 const _vehQuat = new THREE.Quaternion();
 const _targetPos = new THREE.Vector3();
 const _camUp = new THREE.Vector3(0, 1, 0);
-const _camFwd = new THREE.Vector3();
-const _camRight = new THREE.Vector3();
-const _camUpOrtho = new THREE.Vector3();
-const _camRotMat = new THREE.Matrix4();
-const _camQuat = new THREE.Quaternion();
 const _worldUp = new THREE.Vector3(0, 1, 0);
+
+let _maxSlipScratch = 0;
+function accumWheelSlip(wRef: { current: { slipStrength?: number } | null }): void {
+    const slip = wRef.current?.slipStrength ?? 0;
+    if (slip > _maxSlipScratch) _maxSlipScratch = slip;
+}
 
 const _footInput: MovementInput = {
     forward: false,
@@ -257,6 +258,7 @@ export function syncPostStepWorldKinematics(
     if (vehicles.length > 0) {
         const xfStore = getStore(world, TransformTrait);
         const velStore = getStore(world, VelocityTrait);
+        let telStore: ReturnType<typeof getStore<typeof VehicleTelemetryTrait>> | null = null;
         for (let i = 0; i < vehicles.length; i++) {
             const ent = vehicles[i]!;
             const handle = ent.get(VehicleTrait)?.handle;
@@ -279,7 +281,7 @@ export function syncPostStepWorldKinematics(
             velStore.speedKmh[entityId] = Math.hypot(v.x, v.y, v.z) * 3.6;
 
             if (ent.has(VehicleTelemetryTrait)) {
-                const telStore = getStore(world, VehicleTelemetryTrait);
+                telStore ??= getStore(world, VehicleTelemetryTrait);
                 telStore.rpm[entityId] = Number.isFinite(handle.engineRPM) ? handle.engineRPM : 0;
                 telStore.gear[entityId] = Number.isFinite(handle.gearIndex) ? handle.gearIndex : 0;
                 const inp = handle.input;
@@ -290,14 +292,11 @@ export function syncPostStepWorldKinematics(
                           ? 1
                           : Math.abs(inp?.joystickL?.y ?? 0);
                 telStore.throttle[entityId] = Math.min(1, Math.max(0, thr));
-                let maxSlip = 0;
+                _maxSlipScratch = 0;
                 if (handle.wheelsInfo) {
-                    for (const wRef of handle.wheelsInfo.values()) {
-                        const slip = wRef.current?.slipStrength ?? 0;
-                        if (slip > maxSlip) maxSlip = slip;
-                    }
+                    handle.wheelsInfo.forEach(accumWheelSlip);
                 }
-                telStore.slip[entityId] = maxSlip;
+                telStore.slip[entityId] = _maxSlipScratch;
             }
         }
     }
@@ -335,13 +334,15 @@ export interface PostStepRigPoseOptions {
     readonly world: World;
     readonly rapierWorld: RAPIER.World | null | undefined;
     readonly actorHandle: EcctrlHandle | null | undefined;
+    readonly actorEntity?: Entity | null;
     readonly cam: EcctrlCameraControlsHandle | null | undefined;
     readonly camera: THREE.Camera;
     readonly delta: number;
     readonly paused?: boolean;
     readonly footEyeOffsetY: number;
     readonly smoothedCamUp: THREE.Vector3;
-    readonly cockpitState: { veh: Entity | null; prevAzimuth: number };
+    /** @deprecated Unused; retained as optional for backwards compatibility. */
+    readonly cockpitState?: { veh: Entity | null; prevAzimuth: number };
     /** Set true when caller already ran `syncPostStepWorldKinematics` earlier in the same post-step pass. */
     readonly skipKinematicsSync?: boolean;
 }
@@ -362,20 +363,22 @@ export function syncPostStepRigPose({
     world,
     rapierWorld,
     actorHandle,
+    actorEntity,
     cam,
     camera,
     delta,
     paused = false,
     footEyeOffsetY,
     smoothedCamUp,
-    cockpitState,
     skipKinematicsSync = false,
 }: PostStepRigPoseOptions): void {
     if (rapierWorld && !skipKinematicsSync) {
         syncPostStepWorldKinematics(world, rapierWorld, actorHandle);
     }
 
-    const actorEnt = world.queryFirst(ActorTrait);
+    const actorEnt =
+        (actorEntity && actorEntity.isAlive() ? actorEntity : undefined) ??
+        world.queryFirst(ActorTrait);
     const session =
         (actorEnt?.isAlive() ? actorEnt.get(ActorSessionTrait) : undefined) ??
         world.get(WorldSessionTrait);
@@ -421,13 +424,7 @@ export function syncPostStepRigPose({
         const up = vData?.handle?.upAxis ?? _worldUp;
         _camUp.copy(up).normalize();
         hasTarget = true;
-
-        if (cockpitState.veh !== vehEnt) {
-            cockpitState.veh = vehEnt;
-            cockpitState.prevAzimuth = cam?.azimuthAngle ?? 0;
-        }
     } else {
-        cockpitState.veh = null;
         const resolvedActorHandle = actorHandle ?? (actorEnt?.isAlive() ? actorEnt.get(ActorTrait)?.handle : null);
         const aBody = resolvedActorHandle?.body;
         if (aBody && rapierWorld && isLiveRapierBody(rapierWorld, aBody)) {
@@ -525,10 +522,6 @@ export function usePilotDriver({
     }, []);
     const gamepadRef = useRef<StandardGamepadSnapshot>(createGamepadSnapshot());
     const smoothedUpRef = useRef(new THREE.Vector3(0, 1, 0));
-    const cockpitStateRef = useRef<{ veh: Entity | null; prevAzimuth: number }>({
-        veh: null,
-        prevAzimuth: 0,
-    });
 
     useFrame((state, rawDt) => {
         const dt = Math.min(Math.max(rawDt, 0), 0.1);
@@ -536,6 +529,7 @@ export function usePilotDriver({
         if (!actor || !actor.isAlive()) return;
 
         const xfStore = getStore(world, TransformTrait);
+        let telStore: ReturnType<typeof getStore<typeof VehicleTelemetryTrait>> | null = null;
 
         // 1. Auto-board defaultPiloted vehicle once on spawn + tick SoA door auto-close timers
         const vehicles = world.query(vehicleSimQuery);
@@ -548,7 +542,7 @@ export function usePilotDriver({
                 actions.boardVehicle(rapierWorld, actor, ve);
             }
             if (ve.has(VehicleTelemetryTrait)) {
-                const telStore = getStore(world, VehicleTelemetryTrait);
+                telStore ??= getStore(world, VehicleTelemetryTrait);
                 const { entityId: vid } = unpackEntity(ve);
                 const rem = telStore.doorAutoCloseSec[vid] ?? 0;
                 if (rem > 0) {
@@ -607,22 +601,33 @@ export function usePilotDriver({
             if (flipEdge) actions.flipVehicleUpright(rapierWorld, pilotedVeh);
             if (interactEdge) {
                 actions.exitVehicle(rapierWorld, actor);
-                return;
-            }
-            const vData = pilotedVeh.get(VehicleTrait);
-            const vHandle = vData?.handle;
-            if (vHandle) {
-                if (vData.isFlight) {
-                    vHandle.setMovement(
-                        buildFlightVehicleInput({ keys, buttons: btnState, joyL, joyR, gamepad: gp }, _flightInput),
-                    );
-                } else {
-                    vHandle.setMovement(
-                        buildCarVehicleInput({ keys, buttons: btnState, joyL, joyR, gamepad: gp }, _carInput),
-                    );
+            } else {
+                const vData = pilotedVeh.get(VehicleTrait);
+                const vHandle = vData?.handle;
+                if (vHandle) {
+                    if (vData.isFlight) {
+                        vHandle.setMovement(
+                            buildFlightVehicleInput({ keys, buttons: btnState, joyL, joyR, gamepad: gp }, _flightInput),
+                        );
+                    } else {
+                        vHandle.setMovement(
+                            buildCarVehicleInput({ keys, buttons: btnState, joyL, joyR, gamepad: gp }, _carInput),
+                        );
+                    }
                 }
             }
         } else {
+            // Recover automatically if a piloted vehicle was destroyed out from under the actor
+            const curSession = actor.get(ActorSessionTrait);
+            const aHandle = ecctrlRef.current;
+            const aBody = aHandle?.body;
+            if (
+                (curSession && (curSession.mode !== "foot" || curSession.pilotedVehicleId !== null)) ||
+                (aBody && rapierWorld && isLiveRapierBody(rapierWorld, aBody) && !aBody.isEnabled())
+            ) {
+                actions.exitVehicle(rapierWorld, actor);
+            }
+
             // Foot mode: scan nearest vehicle & nearest jointed assembly
             const { entityId: aid } = unpackEntity(actor);
             const ax = xfStore.x[aid] ?? 0;
@@ -648,40 +653,48 @@ export function usePilotDriver({
             }
 
             const bestVData = bestVeh?.get(VehicleTrait);
-            commitActorSession(world, actor, {
-                nearVehicleId: bestVData?.id ?? null,
-                nearVehicleLabel: bestVData?.label ?? null,
-            });
+            const nextNearId = bestVData?.id ?? null;
+            const nextNearLabel = bestVData?.label ?? null;
+            const latestSession = actor.get(ActorSessionTrait);
+            if (
+                latestSession?.nearVehicleId !== nextNearId ||
+                latestSession?.nearVehicleLabel !== nextNearLabel
+            ) {
+                commitActorSession(world, actor, {
+                    nearVehicleId: nextNearId,
+                    nearVehicleLabel: nextNearLabel,
+                });
+            }
 
+            let boardedThisFrame = false;
             if (interactEdge) {
                 if (bestVeh) {
-                    actions.boardVehicle(rapierWorld, actor, bestVeh);
-                    return;
-                }
-                const assemblies = world.query(assemblySimQuery);
-                let bestAsm: Entity | null = null;
-                let bestAsmDistSq = 3.2 * 3.2;
-                for (let i = 0; i < assemblies.length; i++) {
-                    const ae = assemblies[i]!;
-                    const aHandle = ae.get(AssemblyTrait)?.handle;
-                    if (!aHandle || aHandle.jointNames.length === 0) continue;
-                    const { entityId: asmid } = unpackEntity(ae);
-                    const dx = (xfStore.x[asmid] ?? 0) - ax;
-                    const dy = (xfStore.y[asmid] ?? 0) - ay;
-                    const dz = (xfStore.z[asmid] ?? 0) - az;
-                    const dSq = dx * dx + dy * dy + dz * dz;
-                    if (dSq < bestAsmDistSq) {
-                        bestAsmDistSq = dSq;
-                        bestAsm = ae;
+                    boardedThisFrame = actions.boardVehicle(rapierWorld, actor, bestVeh);
+                } else {
+                    const assemblies = world.query(assemblySimQuery);
+                    let bestAsm: Entity | null = null;
+                    let bestAsmDistSq = 3.2 * 3.2;
+                    for (let i = 0; i < assemblies.length; i++) {
+                        const ae = assemblies[i]!;
+                        const aAsmHandle = ae.get(AssemblyTrait)?.handle;
+                        if (!aAsmHandle || aAsmHandle.jointNames.length === 0) continue;
+                        const { entityId: asmid } = unpackEntity(ae);
+                        const dx = (xfStore.x[asmid] ?? 0) - ax;
+                        const dy = (xfStore.y[asmid] ?? 0) - ay;
+                        const dz = (xfStore.z[asmid] ?? 0) - az;
+                        const dSq = dx * dx + dy * dy + dz * dz;
+                        if (dSq < bestAsmDistSq) {
+                            bestAsmDistSq = dSq;
+                            bestAsm = ae;
+                        }
                     }
-                }
-                if (bestAsm) {
-                    actions.toggleAssemblyJoints(bestAsm);
+                    if (bestAsm) {
+                        actions.toggleAssemblyJoints(bestAsm);
+                    }
                 }
             }
 
-            const aHandle = ecctrlRef.current;
-            if (aHandle) {
+            if (!boardedThisFrame && aHandle) {
                 const footCmd = buildFootMovementInput({ keys, buttons: btnState, joyL, gamepad: gp }, _footInput);
                 if (jumpPulse) footCmd.jump = true;
                 aHandle.setMovement(footCmd);
@@ -694,12 +707,12 @@ export function usePilotDriver({
                 world,
                 rapierWorld,
                 actorHandle: ecctrlRef.current,
+                actorEntity: actor,
                 cam: camCtrlRef.current,
                 camera: state.camera,
                 delta: dt,
                 footEyeOffsetY,
                 smoothedCamUp: smoothedUpRef.current,
-                cockpitState: cockpitStateRef.current,
             });
         }
     }, -2);

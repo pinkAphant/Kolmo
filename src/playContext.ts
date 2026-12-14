@@ -2,6 +2,7 @@ import React, { createContext, useContext, useEffect, useMemo, useRef, type Ref 
 import * as THREE from "three";
 import type { RapierRigidBody } from "@react-three/rapier";
 import { trait, type World } from "koota";
+import { createStore, useStore, type StoreApi } from "zustand";
 import { cloneKhrBundle, disposeKhrBundle, type KhrAssetBundle } from "@khr3/core";
 import type { BodySocketId } from "./people/bodySi.ts";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
@@ -9,13 +10,6 @@ import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import type { KolmoDriverKeys } from "./ecs/index.ts";
 import type { ToolgunStudioProps } from "./ToolgunStudio.tsx";
-import {
-    compileKolmogorovCarBundle,
-    compileKolmogorovRecipeBundle,
-    compileKolmogorovSpacecraftBundle,
-    type CarRecipe,
-    type CompileKolmogorovCarOptions,
-} from "./cars/compiler.ts";
 import type { WaterSurface } from "./water/index.ts";
 import { useBuoyancy, type PhysicsClock } from "./water/react.ts";
 
@@ -39,6 +33,76 @@ export interface ActiveWaterState {
     readonly clock: PhysicsClock;
 }
 
+export interface KolmoRuntimeOverlayState {
+    readonly actorOverrideBundle: KhrAssetBundle | null;
+    readonly bundleOverrides: Readonly<Record<string, KhrAssetBundle>>;
+    readonly toolgunStudioProps: ToolgunStudioProps | null;
+    readonly setActorOverrideBundle: (bundle: KhrAssetBundle | null) => void;
+    readonly setBundleOverride: (id: string, bundle: KhrAssetBundle) => void;
+    readonly clearBundleOverride: (id: string) => void;
+    readonly setToolgunStudioProps: (props: ToolgunStudioProps | null) => void;
+    readonly disposeAll: () => void;
+}
+
+function scheduleBundleDispose(bundle: KhrAssetBundle | null | undefined): void {
+    if (!bundle) return;
+    queueMicrotask(() => {
+        disposeKhrBundle(bundle);
+    });
+}
+
+/**
+ * Per-`<Game>` Zustand store holding volatile Toolgun Studio props and live bundle overrides so
+ * leaf components (`<Actor>`, `<Vehicle>`, `<Prop>`, `<ToolgunStudioHost>`) subscribe surgically
+ * without churning `PlayContext` or re-rendering `<Game>` / `<Canvas>`.
+ */
+export function createKolmoRuntimeOverlayStore(): StoreApi<KolmoRuntimeOverlayState> {
+    return createStore<KolmoRuntimeOverlayState>((set, get) => ({
+        actorOverrideBundle: null,
+        bundleOverrides: {},
+        toolgunStudioProps: null,
+        setActorOverrideBundle: (bundle) => {
+            const prev = get().actorOverrideBundle;
+            if (prev === bundle) return;
+            set({ actorOverrideBundle: bundle });
+            scheduleBundleDispose(prev);
+        },
+        setBundleOverride: (id, bundle) => {
+            const prev = get().bundleOverrides[id];
+            if (prev === bundle) return;
+            set((state) => ({
+                bundleOverrides: { ...state.bundleOverrides, [id]: bundle },
+            }));
+            scheduleBundleDispose(prev);
+        },
+        clearBundleOverride: (id) => {
+            const prev = get().bundleOverrides[id];
+            if (!prev) return;
+            set((state) => {
+                const next = { ...state.bundleOverrides };
+                delete next[id];
+                return { bundleOverrides: next };
+            });
+            scheduleBundleDispose(prev);
+        },
+        setToolgunStudioProps: (props) => {
+            set({ toolgunStudioProps: props });
+        },
+        disposeAll: () => {
+            const state = get();
+            const prevActor = state.actorOverrideBundle;
+            const prevOverrides = Object.values(state.bundleOverrides);
+            set({ actorOverrideBundle: null, bundleOverrides: {}, toolgunStudioProps: null });
+            if (prevActor) disposeKhrBundle(prevActor);
+            for (const b of prevOverrides) {
+                disposeKhrBundle(b);
+            }
+        },
+    }));
+}
+
+const FALLBACK_RUNTIME_OVERLAY_STORE = createKolmoRuntimeOverlayStore();
+
 export interface PlayContextValue {
     readonly getKeys: () => KolmoDriverKeys;
     readonly actorRef: React.MutableRefObject<EcctrlHandle | null>;
@@ -51,13 +115,11 @@ export interface PlayContextValue {
     /** Mutable array passed directly to `<EcctrlCameraControls colliderMeshes={...} />` so terrain/roads block camera ground-clipping. */
     readonly cameraColliderMeshes: THREE.Object3D[];
     readonly registerCameraCollider: (obj: THREE.Object3D | null) => (() => void) | void;
-    /** DOM container mounted right outside `<Canvas>` so `<ToolgunStudio>` overlays cleanly. */
-    readonly overlayHostRef: React.RefObject<HTMLDivElement | null>;
+    /** Per-`<Game>` Zustand store for volatile Studio props & live actor/vehicle bundle overrides. */
+    readonly runtimeStore?: StoreApi<KolmoRuntimeOverlayState>;
     /** Allows `[Tab]` `<ToolgunStudio>` Asset Gate to swap the live `<Actor>` `.glb` bundle on the fly. */
-    readonly actorOverrideBundle: KhrAssetBundle | null;
     readonly setActorOverrideBundle: (bundle: KhrAssetBundle | null) => void;
-    /** Live in-scene Toolgun wheel/chassis bundle overrides keyed by `<Vehicle id>` / `<Prop id>`. */
-    readonly bundleOverrides?: Readonly<Record<string, KhrAssetBundle>>;
+    /** Live in-scene Toolgun wheel/chassis bundle override setter keyed by `<Vehicle id>` / `<Prop id>`. */
     readonly setBundleOverride?: (id: string, bundle: KhrAssetBundle) => void;
     /** Mounts `<ToolgunStudio>` in `Game.tsx`'s `react-dom` tree outside R3F's `<Canvas>` reconciler. */
     readonly setToolgunStudioProps: (props: ToolgunStudioProps | null) => void;
@@ -73,6 +135,14 @@ export function usePlay(): PlayContextValue {
         throw new Error("Kolmo Actor, Vehicle, Prop, Terrain, Water, and Toolgun must render inside <Game>.");
     }
     return play;
+}
+
+/**
+ * Surgical leaf selector into `<Game>`'s per-mount runtime overlay store (actor/vehicle bundle overrides & Studio props).
+ */
+export function usePlayRuntimeSelector<T>(selector: (state: KolmoRuntimeOverlayState) => T): T {
+    const play = usePlay();
+    return useStore(play.runtimeStore ?? FALLBACK_RUNTIME_OVERLAY_STORE, selector);
 }
 
 export function assignHandle<T>(ref: Ref<T> | undefined, value: T | null): (() => void) | void {
@@ -132,10 +202,6 @@ function disposeClonedKhrBundle(bundle: KhrAssetBundle): void {
     disposeKhrBundle(bundle);
 }
 
-function disposeTemplateKhrBundle(bundle: KhrAssetBundle): void {
-    disposeKhrBundle(bundle, { disposeTemplate: true });
-}
-
 /**
  * StrictMode-safe `cloneKhrBundle` wrapper: disposes superseded clones on prop change or unmount
  * while keeping React 19 StrictMode's synchronous remount alive.
@@ -143,49 +209,6 @@ function disposeTemplateKhrBundle(bundle: KhrAssetBundle): void {
 export function useClonedKhrBundle(raw: KhrAssetBundle): KhrAssetBundle {
     const bundle = useMemo(() => cloneKhrBundle(raw), [raw]);
     useStrictModeDispose(bundle, disposeClonedKhrBundle);
-    return bundle;
-}
-
-/**
- * StrictMode-safe hook that compiles and disposes a procedural `[1, 1, 1]` SI Kolmogorov KHR car bundle.
- */
-export function useKolmogorovCarBundle(
-    gene: number,
-    options?: CompileKolmogorovCarOptions,
-): KhrAssetBundle {
-    const bundle = useMemo(
-        () => compileKolmogorovCarBundle(gene, options),
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [gene],
-    );
-    useStrictModeDispose(bundle, disposeTemplateKhrBundle);
-    return bundle;
-}
-
-/**
- * StrictMode-safe hook that compiles and disposes a procedural `[1, 1, 1]` SI Kolmogorov KHR car bundle
- * from a named `CAR_RECIPE_PRESETS` slug (e.g. `"drift-coupe"`, `"group-b-rally"`, `"baja-trophy"`) or `CarRecipe`.
- */
-export function useKolmogorovRecipeBundle(
-    recipe: string | CarRecipe,
-    options?: CompileKolmogorovCarOptions,
-): KhrAssetBundle {
-    const recipeKey = typeof recipe === "string" ? recipe : JSON.stringify(recipe);
-    const bundle = useMemo(
-        () => compileKolmogorovRecipeBundle(recipe, options),
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-        [recipeKey],
-    );
-    useStrictModeDispose(bundle, disposeTemplateKhrBundle);
-    return bundle;
-}
-
-/**
- * StrictMode-safe hook that compiles and disposes a procedural `[1, 1, 1]` SI 6DOF spacecraft bundle.
- */
-export function useKolmogorovSpacecraftBundle(seed = 0x59ace01): KhrAssetBundle {
-    const bundle = useMemo(() => compileKolmogorovSpacecraftBundle(seed), [seed]);
-    useStrictModeDispose(bundle, disposeTemplateKhrBundle);
     return bundle;
 }
 

@@ -183,7 +183,6 @@ function verifyCandidates(destination) {
 function publishAllFromDir(destination) {
   const manifest = verifyCandidates(destination);
   for (const candidate of manifest.packages) {
-    verifyCandidates(destination);
     console.log(`Publishing ${candidate.name}@${candidate.version} from ${candidate.filename} (${candidate.sha256})`);
     runPublish(candidate, path.join(destination, candidate.filename));
   }

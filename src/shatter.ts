@@ -10,6 +10,7 @@ import {
 } from "@khr3/core";
 import { inspectAndNormalizeSiAsset } from "./gate.ts";
 import { preserveNearestTextures } from "./textures.ts";
+import { disposeObjectTree } from "./cad/dispose.ts";
 
 export const MAX_GLASS_CRACKS = 8;
 export const GLASS_GASKET_CLING_M = 0.038;
@@ -687,6 +688,7 @@ export function fractureGlassPaneVoronoi(options: FractureGlassPaneOptions = {})
 export class GlassShardPool {
     readonly maxShards: number;
     readonly meshes: readonly THREE.Mesh[];
+    private readonly ownedMaterial: THREE.Material | null;
     private cursor = 0;
 
     constructor(maxShards = 48, material?: THREE.Material) {
@@ -699,6 +701,7 @@ export class GlassShardPool {
             transparent: true,
             opacity: 0.78,
         });
+        this.ownedMaterial = material ? null : sharedMat;
         const list: THREE.Mesh[] = [];
         for (let i = 0; i < this.maxShards; i++) {
             const geo = new THREE.BufferGeometry();
@@ -730,6 +733,7 @@ export class GlassShardPool {
             mesh.parent?.remove(mesh);
             mesh.geometry.dispose();
         }
+        this.ownedMaterial?.dispose();
     }
 }
 
@@ -887,126 +891,135 @@ export async function splitGlbSheetToBundles(glbBytes: ArrayBuffer | Uint8Array,
     const density = Math.max(50, options.densityKgPerM3 ?? 420);
 
     const gltf = await createSheetGltfLoader().parseAsync(ab, "");
-    preserveNearestTextures(gltf.scene, false);
-    gltf.scene.updateMatrixWorld(true);
+    const tempRoots: THREE.Object3D[] = [];
+    try {
+        preserveNearestTextures(gltf.scene, false);
+        gltf.scene.updateMatrixWorld(true);
 
-    const candidates: THREE.Object3D[] = [];
-    const topWithGeo = gltf.scene.children.filter((child) => {
-        let hasMesh = false;
-        child.traverse((n) => {
-            if ((n as THREE.Mesh).isMesh) hasMesh = true;
+        const candidates: THREE.Object3D[] = [];
+        const topWithGeo = gltf.scene.children.filter((child) => {
+            let hasMesh = false;
+            child.traverse((n) => {
+                if ((n as THREE.Mesh).isMesh) hasMesh = true;
+            });
+            return hasMesh;
         });
-        return hasMesh;
-    });
 
-    if (topWithGeo.length > 1) {
-        for (const child of topWithGeo) {
-            const wrapper = new THREE.Group();
-            wrapper.name = child.name || `item_${candidates.length}`;
-            const cloned = child.clone(true);
-            cloned.applyMatrix4(gltf.scene.matrixWorld);
-            wrapper.add(cloned);
-            candidates.push(wrapper);
-        }
-    } else {
-        const meshes: THREE.Mesh[] = [];
-        gltf.scene.traverse((n) => {
-            if ((n as THREE.Mesh).isMesh) meshes.push(n as THREE.Mesh);
-        });
-        if (meshes.length > 1) {
-            for (const m of meshes) {
+        if (topWithGeo.length > 1) {
+            for (const child of topWithGeo) {
                 const wrapper = new THREE.Group();
-                wrapper.name = m.name || `item_${candidates.length}`;
-                const cm = m.clone();
-                cm.geometry = m.geometry.clone();
-                cm.position.set(0, 0, 0);
-                cm.quaternion.set(0, 0, 0, 1);
-                cm.scale.set(1, 1, 1);
-                cm.geometry.applyMatrix4(m.matrixWorld);
-                wrapper.add(cm);
+                wrapper.name = child.name || `item_${candidates.length}`;
+                const cloned = child.clone(true);
+                cloned.applyMatrix4(gltf.scene.matrixWorld);
+                wrapper.add(cloned);
                 candidates.push(wrapper);
             }
-        } else if (meshes.length === 1) {
-            const islands = splitDisconnectedMeshIslands(meshes[0]!);
-            for (const isl of islands) {
-                const wrapper = new THREE.Group();
-                wrapper.name = isl.name;
-                wrapper.add(isl);
-                candidates.push(wrapper);
+        } else {
+            const meshes: THREE.Mesh[] = [];
+            gltf.scene.traverse((n) => {
+                if ((n as THREE.Mesh).isMesh) meshes.push(n as THREE.Mesh);
+            });
+            if (meshes.length > 1) {
+                for (const m of meshes) {
+                    const wrapper = new THREE.Group();
+                    wrapper.name = m.name || `item_${candidates.length}`;
+                    const cm = m.clone();
+                    cm.geometry = m.geometry.clone();
+                    cm.position.set(0, 0, 0);
+                    cm.quaternion.set(0, 0, 0, 1);
+                    cm.scale.set(1, 1, 1);
+                    cm.geometry.applyMatrix4(m.matrixWorld);
+                    wrapper.add(cm);
+                    candidates.push(wrapper);
+                }
+            } else if (meshes.length === 1) {
+                const islands = splitDisconnectedMeshIslands(meshes[0]!);
+                for (const isl of islands) {
+                    const wrapper = new THREE.Group();
+                    wrapper.name = isl.name;
+                    wrapper.add(isl);
+                    candidates.push(wrapper);
+                }
             }
         }
-    }
 
-    const results: SplitGlbItem[] = [];
-    for (let i = 0; i < candidates.length; i++) {
-        const cand = candidates[i]!;
-        const root = new THREE.Group();
-        const safeName = (cand.name || `Junk_${i}`).replace(/[^a-zA-Z0-9_.-]/g, "_");
-        root.name = `${safeName}_Root`;
+        const results: SplitGlbItem[] = [];
+        for (let i = 0; i < candidates.length; i++) {
+            const cand = candidates[i]!;
+            const root = new THREE.Group();
+            tempRoots.push(root);
+            const safeName = (cand.name || `Junk_${i}`).replace(/[^a-zA-Z0-9_.-]/g, "_");
+            root.name = `${safeName}_Root`;
 
-        const bodyGroup = new THREE.Group();
-        bodyGroup.name = `${safeName}_Body`;
-        while (cand.children.length > 0) {
-            bodyGroup.add(cand.children[0]!);
-        }
-        root.add(bodyGroup);
-
-        const gate = inspectAndNormalizeSiAsset(root, { min: minSpanM, max: maxSpanM }, {
-            bake: true,
-            groundAndCenter: true,
-            flattenHierarchy: true,
-        });
-        if (!(Math.max(...gate.sizeM) > 0)) continue;
-
-        let primaryMeshName: string | null = null;
-        let idx = 0;
-        bodyGroup.traverse((n) => {
-            if ((n as THREE.Mesh).isMesh) {
-                n.name = `${safeName}_Mesh_${idx}`;
-                if (!primaryMeshName) primaryMeshName = n.name;
-                idx += 1;
+            const bodyGroup = new THREE.Group();
+            bodyGroup.name = `${safeName}_Body`;
+            while (cand.children.length > 0) {
+                bodyGroup.add(cand.children[0]!);
             }
-        });
+            root.add(bodyGroup);
 
-        const sx = Math.max(0.05, gate.sizeM[0]);
-        const sy = Math.max(0.05, gate.sizeM[1]);
-        const sz = Math.max(0.05, gate.sizeM[2]);
-        const massKg = Math.max(0.5, Math.round(sx * sy * sz * 0.45 * density * 100) / 100);
+            const gate = inspectAndNormalizeSiAsset(root, { min: minSpanM, max: maxSpanM }, {
+                bake: true,
+                groundAndCenter: true,
+                flattenHierarchy: true,
+            });
+            if (!(Math.max(...gate.sizeM) > 0)) continue;
 
-        const specs: KhrExportNodeSpec[] = [
-            {
-                nodeName: bodyGroup.name,
-                motion: {
-                    mass: massKg,
+            let primaryMeshName: string | null = null;
+            let idx = 0;
+            bodyGroup.traverse((n) => {
+                if ((n as THREE.Mesh).isMesh) {
+                    n.name = `${safeName}_Mesh_${idx}`;
+                    if (!primaryMeshName) primaryMeshName = n.name;
+                    idx += 1;
+                }
+            });
+
+            const sx = Math.max(0.05, gate.sizeM[0]);
+            const sy = Math.max(0.05, gate.sizeM[1]);
+            const sz = Math.max(0.05, gate.sizeM[2]);
+            const massKg = Math.max(0.5, Math.round(sx * sy * sz * 0.45 * density * 100) / 100);
+
+            const specs: KhrExportNodeSpec[] = [
+                {
+                    nodeName: bodyGroup.name,
+                    motion: {
+                        mass: massKg,
+                    },
+                    ...(primaryMeshName
+                        ? {
+                              collider: {
+                                  meshNodeName: primaryMeshName,
+                                  convexHull: true,
+                                  friction: 0.65,
+                                  restitution: 0.14,
+                              },
+                          }
+                        : {
+                              collider: {
+                                  shape: { type: "box", size: [sx, sy, sz] },
+                                  friction: 0.65,
+                                  restitution: 0.14,
+                              },
+                          }),
                 },
-                ...(primaryMeshName
-                    ? {
-                          collider: {
-                              meshNodeName: primaryMeshName,
-                              convexHull: true,
-                              friction: 0.65,
-                              restitution: 0.14,
-                          },
-                      }
-                    : {
-                          collider: {
-                              shape: { type: "box", size: [sx, sy, sz] },
-                              friction: 0.65,
-                              restitution: 0.14,
-                          },
-                      }),
-            },
-        ];
+            ];
 
-        const glb = await exportKhrGlb(root, specs);
-        const bundle = await loadKhrGlb(glb);
-        results.push({
-            name: safeName,
-            glb,
-            bundle,
-            sizeM: gate.sizeM,
-        });
+            const glb = await exportKhrGlb(root, specs);
+            const bundle = await loadKhrGlb(glb);
+            results.push({
+                name: safeName,
+                glb,
+                bundle,
+                sizeM: gate.sizeM,
+            });
+        }
+
+        return results;
+    } finally {
+        for (const root of tempRoots) {
+            disposeObjectTree(root, { disposeTextures: true });
+        }
+        disposeObjectTree(gltf.scene, { disposeTextures: true });
     }
-
-    return results;
 }

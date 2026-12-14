@@ -10,10 +10,10 @@
  *    (`nozzleSubmergedByName`) to `EcctrlVehicle.setWaterState`.
  * 3. `<TimeControl>` steps Rapier (`step(dt)`) at the end of the frame.
  */
-import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import { useRapier, type RapierRigidBody } from "@react-three/rapier";
+import { useAfterPhysicsStep, useRapier, type RapierRigidBody } from "@react-three/rapier";
 import { useCustomGravity } from "@pinkaphant/ecctrl/gravity";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import { isLiveRapierBody } from "@khr3/core";
@@ -39,7 +39,7 @@ export function usePhysicsClock(start = 0): PhysicsClock {
         if (world.timestep > 0) {
             clock.time += world.timestep;
         }
-    });
+    }, -1);
     return clock;
 }
 
@@ -60,7 +60,12 @@ const _probe = new THREE.Vector3();
 const _propWorldPos = new THREE.Vector3();
 const _vehQuat = new THREE.Quaternion();
 const _surfaceSample = new WaterSurfaceSample();
-const _nozzleSubmergedScratch: Record<string, number> = {};
+
+interface MutableWaterState {
+    submergedFraction: number;
+    nozzleSubmerged: number;
+    nozzleSubmergedByName?: Record<string, number>;
+}
 
 const customGravity: GravityFn = (x, y, z, out) => {
     const g = useCustomGravity.getState().gravityField(_probe.set(x, y, z));
@@ -84,10 +89,15 @@ function syncVehicleWaterState(
     submergedFraction: number,
     surface: BuoyancyControllerOptions["surface"],
     waterTime: number,
+    nozzleMap: Record<string, number>,
+    waterState: MutableWaterState,
 ): void {
     if (typeof vh.setWaterState !== "function") return;
     if (vh.propellersInfo.size === 0) {
-        vh.setWaterState({ submergedFraction, nozzleSubmerged: submergedFraction });
+        waterState.submergedFraction = submergedFraction;
+        waterState.nozzleSubmerged = submergedFraction;
+        waterState.nozzleSubmergedByName = undefined;
+        vh.setWaterState(waterState);
         return;
     }
 
@@ -95,9 +105,6 @@ function syncVehicleWaterState(
     const r = body.rotation();
     _vehQuat.set(r.x, r.y, r.z, r.w).normalize();
 
-    for (const prevKey of Object.keys(_nozzleSubmergedScratch)) {
-        delete _nozzleSubmergedScratch[prevKey];
-    }
     let sumImmersion = 0;
     let count = 0;
     for (const [mapKey, propRef] of vh.propellersInfo.entries()) {
@@ -122,17 +129,16 @@ function syncVehicleWaterState(
             diskImmersion = Math.max(0, Math.min(1, 0.5 - distAbove / (2 * diskRadius)));
         }
         const key = p.name || p.id || mapKey;
-        _nozzleSubmergedScratch[key] = diskImmersion;
-        if (p.id && p.id !== key) _nozzleSubmergedScratch[p.id] = diskImmersion;
+        nozzleMap[key] = diskImmersion;
+        if (p.id && p.id !== key) nozzleMap[p.id] = diskImmersion;
         sumImmersion += diskImmersion;
         count += 1;
     }
 
-    vh.setWaterState({
-        submergedFraction,
-        nozzleSubmerged: count > 0 ? sumImmersion / count : submergedFraction,
-        nozzleSubmergedByName: _nozzleSubmergedScratch,
-    });
+    waterState.submergedFraction = submergedFraction;
+    waterState.nozzleSubmerged = count > 0 ? sumImmersion / count : submergedFraction;
+    waterState.nozzleSubmergedByName = nozzleMap;
+    vh.setWaterState(waterState);
 }
 
 /**
@@ -144,31 +150,51 @@ export function useBuoyancy(
 ): BuoyancyController {
     const { world } = useRapier();
     const enabled = options.enabled ?? true;
-    const config = toControllerOptions(options);
+    const config = useMemo(
+        () => toControllerOptions(options),
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+        [
+            options.surface,
+            options.clock,
+            options.gravity,
+            options.timeStep,
+            options.fluidDensity,
+            options.drag?.linear,
+            options.drag?.quadratic,
+            options.drag?.angular,
+            options.slamming,
+            options.addedMass,
+            options.buoyancyDirection,
+            options.implicit,
+            options.cells?.sides,
+            options.cells?.capRings,
+            options.cells?.slices,
+        ],
+    );
     const ref = useRef<BuoyancyController | null>(null);
     const controller = (ref.current ??= new BuoyancyController(config));
     const heldBodyRef = useRef<RapierRigidBody | null>(null);
+    const nozzleMapRef = useRef<Record<string, number>>({});
+    const nozzleVehicleRef = useRef<EcctrlVehicleHandle | null>(null);
+    const nozzlePropCountRef = useRef(-1);
+    const waterStateRef = useRef<MutableWaterState>({
+        submergedFraction: 0,
+        nozzleSubmerged: 0,
+        nozzleSubmergedByName: undefined,
+    });
 
     useLayoutEffect(() => {
         controller.configure(config);
-    }, [
-        controller,
-        options.surface,
-        options.clock,
-        options.gravity,
-        options.timeStep,
-        options.fluidDensity,
-        options.drag?.linear,
-        options.drag?.quadratic,
-        options.drag?.angular,
-        options.slamming,
-        options.addedMass,
-        options.buoyancyDirection,
-        options.implicit,
-        options.cells?.sides,
-        options.cells?.capRings,
-        options.cells?.slices,
-    ]);
+    }, [controller, config]);
+
+    useAfterPhysicsStep((steppedWorld) => {
+        const prevBody = heldBodyRef.current;
+        if (!prevBody) return;
+        heldBodyRef.current = null;
+        if (isLiveRapierBody(steppedWorld, prevBody)) {
+            controller.afterStep(steppedWorld, prevBody);
+        }
+    });
 
     useEffect(() => {
         return () => {
@@ -201,8 +227,21 @@ export function useBuoyancy(
                 ? options.vehicle()
                 : options.vehicle?.current ?? null;
         if (vh) {
+            if (nozzleVehicleRef.current !== vh || nozzlePropCountRef.current !== vh.propellersInfo.size) {
+                nozzleMapRef.current = {};
+                nozzleVehicleRef.current = vh;
+                nozzlePropCountRef.current = vh.propellersInfo.size;
+            }
             const tNow = typeof options.clock === "function" ? options.clock() : options.clock.time;
-            syncVehicleWaterState(vh, body, controller.stats.submergedFraction, options.surface, tNow);
+            syncVehicleWaterState(
+                vh,
+                body,
+                controller.stats.submergedFraction,
+                options.surface,
+                tNow,
+                nozzleMapRef.current,
+                waterStateRef.current,
+            );
         }
     });
 

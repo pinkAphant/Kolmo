@@ -12,7 +12,6 @@ import {
 import {
   buildWeaponRig,
   compileArmoryWeaponBundle,
-  computePrincipalInertiaDiagonal,
   createArmoryMaterials,
   DEFAULT_LOADOUT,
   DEFAULT_TUNING,
@@ -158,26 +157,23 @@ test("compileArmoryWeaponBundle compiles [1, 1, 1] SI KhrAssetBundle across all 
   }
 });
 
-test("computePrincipalInertiaDiagonal matches exact solid box, cylinder, and capsule analytical formulas", () => {
-  const m = 2.0;
-
-  const boxI = computePrincipalInertiaDiagonal(m, [0.1, 0.2, 0.4], "box");
-  assert.ok(Math.abs(boxI[0] - (m / 12) * (0.04 + 0.16)) < 1e-6);
-  assert.ok(Math.abs(boxI[1] - (m / 12) * (0.01 + 0.16)) < 1e-6);
-  assert.ok(Math.abs(boxI[2] - (m / 12) * (0.01 + 0.04)) < 1e-6);
-
-  const r = 0.05;
-  const h = 0.4;
-  const cylI = computePrincipalInertiaDiagonal(m, [2 * r, h, 2 * r], "cylinder");
-  assert.ok(Math.abs(cylI[1] - 0.5 * m * r * r) < 1e-6);
-  assert.ok(Math.abs(cylI[0] - (m / 12) * (3 * r * r + h * h)) < 1e-6);
-  assert.equal(cylI[0], cylI[2]);
-
-  const capI = computePrincipalInertiaDiagonal(m, [2 * r, h, 2 * r], "capsule");
-  assert.ok(capI[0] > 0 && capI[1] > 0 && capI[2] > 0);
-  assert.equal(capI[0], capI[2]);
-  assert.ok(capI[0] + capI[1] >= capI[2] - 1e-6);
-  assert.ok(capI[1] < computePrincipalInertiaDiagonal(m, [2 * r, h, 2 * r], "box")[1]);
+test("compiled firearm bundles delegate principal inertia natively to Rapier and align +Z cylinder/capsule colliders", () => {
+  const revolver = compileArmoryWeaponBundle("revolver");
+  try {
+    for (const body of revolver.bodies) {
+      assert.equal(body.hasExplicitInertia, false, `${body.nodeName} must let Rapier compute inertia natively`);
+      assert.equal(body.hasExplicitCom, false, `${body.nodeName} must let Rapier compute CoM natively`);
+    }
+    const cylinder = revolver.bodies.find((b) => b.nodeName === "Slide");
+    assert.ok(cylinder && cylinder.colliders.length > 0);
+    assert.ok(
+      Math.abs(cylinder.colliders[0]!.localQuaternion[0] - Math.SQRT1_2) < 1e-4 &&
+      Math.abs(cylinder.colliders[0]!.localQuaternion[3] - Math.SQRT1_2) < 1e-4,
+      "revolver +Z cylinder collider must rotate +90 deg around X",
+    );
+  } finally {
+    disposeKhrBundle(revolver, { disposeTemplate: true });
+  }
 });
 
 test("validateJointGraph accepts DAG weapon joint hierarchies and rejects self-links, duplicate names, and cycles", () => {

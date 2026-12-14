@@ -594,12 +594,15 @@ export function parseKolmogorovByte(input: string | number): number | null {
 }
 
 export function parseKolmogorovGene(input: string | number): number | null {
-  if (typeof input === 'number') return Number.isSafeInteger(input) && input >= 0 && input < 5 * GENE_WORD ? input : null;
+  const maxGene = (EXTENDED_ARCHETYPES.length + 1) * GENE_WORD;
+  if (typeof input === 'number') return Number.isSafeInteger(input) && input >= 0 && input < maxGene ? input : null;
   const trimmed = input.trim();
-  const compact = /^v([1-4]):(.)$/u.exec(trimmed);
+  const compact = /^v([1-9]):(.)$/u.exec(trimmed);
   if (compact) {
+    const variant = Number(compact[1]);
+    if (variant > EXTENDED_ARCHETYPES.length) return null;
     const byte = decodeKolmogorovChar(compact[2]);
-    return byte === null ? null : Number(compact[1]) * GENE_WORD + byteToKolmogorovGene(byte);
+    return byte === null ? null : variant * GENE_WORD + byteToKolmogorovGene(byte);
   }
   if (!trimmed) return null;
   // Support 1-byte (`0xXX` 2-hex-digit) or 1-char (`@X` or single non-decimal glyph) micro-genes

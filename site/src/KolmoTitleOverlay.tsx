@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useRef } from "react";
 import { SITE_MODES, getSiteModeMeta, type TemplateId } from "./modeState.ts";
 
 export interface KolmoTitleOverlayProps {
@@ -10,10 +10,20 @@ export interface KolmoTitleOverlayProps {
   readonly onOpenStudio: (tab: "catalog" | "import" | "tools" | "person") => void;
 }
 
+const INTERACTIVE_TAGS = new Set(["BUTTON", "A", "INPUT", "TEXTAREA", "SELECT"]);
+
+function getFocusableElements(root: HTMLElement): HTMLElement[] {
+  const selector =
+    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+  return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(
+    (el) => el.offsetParent !== null && !el.hasAttribute("aria-hidden"),
+  );
+}
+
 /**
  * Minimal sandbox launcher over the live 3D diorama:
  * - Zero marketing copy or CLI clutter.
- * - Clean map picker ("Map") where every map opens the same unified sandbox with live Toolgun & Studio.
+ * - Accessible modal dialog with initial focus, Tab focus trap, and roving radiogroup arrows.
  * - Fits 100dvh in both portrait and landscape with zero vertical scroll.
  */
 export function KolmoTitleOverlay({
@@ -24,15 +34,47 @@ export function KolmoTitleOverlay({
   onStart,
   onOpenStudio,
 }: KolmoTitleOverlayProps): React.JSX.Element | null {
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const startBtnRef = useRef<HTMLButtonElement>(null);
+  const radioRefs = useRef<Array<HTMLButtonElement | null>>([]);
+
+  useEffect(() => {
+    if (!open) return;
+    startBtnRef.current?.focus();
+  }, [open]);
+
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      const tag = document.activeElement?.tagName;
-      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
-      if (e.code === "Enter" || e.code === "Space") {
+      const dialog = dialogRef.current;
+      if (e.key === "Tab" && dialog) {
+        const focusables = getFocusableElements(dialog);
+        if (focusables.length > 0) {
+          const first = focusables[0]!;
+          const last = focusables[focusables.length - 1]!;
+          const activeEl = document.activeElement as HTMLElement | null;
+          if (e.shiftKey) {
+            if (!activeEl || !dialog.contains(activeEl) || activeEl === first) {
+              e.preventDefault();
+              last.focus();
+            }
+          } else if (!activeEl || !dialog.contains(activeEl) || activeEl === last) {
+            e.preventDefault();
+            first.focus();
+          }
+        }
+        return;
+      }
+
+      if (e.code === "Escape" && isPauseMenu) {
         e.preventDefault();
         onStart(activeView);
-      } else if (e.code === "Escape" && isPauseMenu) {
+        return;
+      }
+
+      const activeTag = document.activeElement?.tagName ?? "";
+      if (INTERACTIVE_TAGS.has(activeTag)) return;
+      if (e.code === "Enter" || e.code === "Space") {
         e.preventDefault();
         onStart(activeView);
       }
@@ -45,8 +87,28 @@ export function KolmoTitleOverlay({
 
   const activeMeta = getSiteModeMeta(activeView);
 
+  const handleRadioKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>, idx: number) => {
+    let nextIdx: number | null = null;
+    if (e.key === "ArrowDown" || e.key === "ArrowRight") {
+      nextIdx = (idx + 1) % SITE_MODES.length;
+    } else if (e.key === "ArrowUp" || e.key === "ArrowLeft") {
+      nextIdx = (idx - 1 + SITE_MODES.length) % SITE_MODES.length;
+    } else if (e.key === "Home") {
+      nextIdx = 0;
+    } else if (e.key === "End") {
+      nextIdx = SITE_MODES.length - 1;
+    }
+    if (nextIdx !== null) {
+      e.preventDefault();
+      const target = SITE_MODES[nextIdx]!;
+      onSelectView(target.id);
+      radioRefs.current[nextIdx]?.focus();
+    }
+  };
+
   return (
     <div
+      ref={dialogRef}
       role="dialog"
       aria-modal="true"
       aria-label="Kolmo Main Menu"
@@ -105,16 +167,21 @@ export function KolmoTitleOverlay({
           aria-label="Select map"
           className="kolmo-mode-rail"
         >
-          {SITE_MODES.map((m) => {
+          {SITE_MODES.map((m, idx) => {
             const selected = activeView === m.id;
             return (
               <button
                 key={m.id}
+                ref={(el) => {
+                  radioRefs.current[idx] = el;
+                }}
                 type="button"
                 role="radio"
+                tabIndex={selected ? 0 : -1}
                 aria-checked={selected}
                 onClick={() => onSelectView(m.id)}
                 onDoubleClick={() => onStart(m.id)}
+                onKeyDown={(e) => handleRadioKeyDown(e, idx)}
                 className="kolmo-rail-item"
               >
                 <span className="kolmo-rail-label">{m.label}</span>
@@ -126,10 +193,11 @@ export function KolmoTitleOverlay({
 
         <div className="kolmo-cta-row">
           <button
+            ref={startBtnRef}
             type="button"
             data-start="true"
             onClick={(e) => {
-              e.currentTarget.blur();
+              if (e.detail !== 0) e.currentTarget.blur();
               onStart(activeView);
             }}
             className="kolmo-primary-cta"
@@ -137,34 +205,38 @@ export function KolmoTitleOverlay({
             {isPauseMenu ? `Resume · ${activeMeta.shortLabel}` : `Play · ${activeMeta.shortLabel}`}
           </button>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onOpenStudio("catalog");
-            }}
-            className="kolmo-secondary-cta"
-          >
-            Studio
-          </button>
+          {activeMeta.supportsToolgun && (
+            <>
+              <button
+                type="button"
+                onClick={(e) => {
+                  if (e.detail !== 0) e.currentTarget.blur();
+                  onOpenStudio("catalog");
+                }}
+                className="kolmo-secondary-cta"
+              >
+                Studio
+              </button>
 
-          <button
-            type="button"
-            onClick={(e) => {
-              e.currentTarget.blur();
-              onOpenStudio("import");
-            }}
-            className="kolmo-secondary-cta kolmo-gate-cta"
-          >
-            Import .glb
-          </button>
+              <button
+                type="button"
+                onClick={(e) => {
+                  if (e.detail !== 0) e.currentTarget.blur();
+                  onOpenStudio("import");
+                }}
+                className="kolmo-secondary-cta kolmo-gate-cta"
+              >
+                Import .glb
+              </button>
+            </>
+          )}
         </div>
       </div>
 
       <div className="kolmo-launcher-footer">
         <span className="kolmo-desktop-only">{activeMeta.controlsHint}</span>
         <span className="kolmo-footer-links">
-          <a href="./wheel-lab.html">Wheel Lab</a>
+          <a href="/wheel-lab.html">Wheel Lab</a>
           <a href="https://github.com/pinkAphant/Kolmo" target="_blank" rel="noreferrer">
             GitHub ↗
           </a>

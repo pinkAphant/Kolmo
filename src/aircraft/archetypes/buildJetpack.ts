@@ -364,19 +364,6 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
   return {
     chassisBoxSize,
     chassisBoxCenter,
-    droneTune: {
-      controlMode: 'VELOCITY',
-      maxYawRate: 3.0,
-      maxHorizSpeed: 28,
-      maxVertSpeed: 12,
-      maxTiltAngle: 0.65,
-      airDragFactor: 0.18,
-      TILT_P: 15,
-      TILT_D: 3.2,
-      YAW_VEL_P: 4.5,
-      HORIZ_VEL_P: 1.4,
-      VERT_VEL_P: 2.5,
-    },
     flightTune: { ...spec.flightTune },
   };
 }

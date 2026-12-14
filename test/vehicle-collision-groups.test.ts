@@ -3,7 +3,7 @@ import { test } from "node:test";
 import React, { createRef } from "react";
 import { act, create } from "@react-three/test-renderer";
 import { CuboidCollider, RigidBody, useRapier } from "@react-three/rapier";
-import RAPIER from "@dimforge/rapier3d-compat";
+import type RAPIER from "@dimforge/rapier3d-compat";
 import { disposeKhrBundle } from "@khr3/core";
 import { PhysicsWorld } from "@khr3/core/react";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
@@ -21,7 +21,6 @@ function RapierBridge({ out }: { readonly out: React.MutableRefObject<RAPIER.Wor
 }
 
 test("two remixed trucks keep distinct runtime groups and make real cross-truck contact", async () => {
-    await RAPIER.init();
     const bundleA = remix({ kind: "vehicle", body: "extended-cab-truck", paint: "#14532d" });
     const bundleB = remix({ kind: "vehicle", body: "extended-cab-truck", paint: "#d8c3a5" });
     const refA = createRef<EcctrlVehicleHandle>();
@@ -29,18 +28,19 @@ test("two remixed trucks keep distinct runtime groups and make real cross-truck 
     const rapierWorld: React.MutableRefObject<RAPIER.World | null> = { current: null };
     const spawnA = -computeBundleLowestTireY(bundleA) + 0.03;
     const spawnB = -computeBundleLowestTireY(bundleB) + 0.03;
-    const tree = React.createElement(
-        PhysicsWorld,
-        { gravity: [0, -9.81, 0] },
-        React.createElement(RapierBridge, { out: rapierWorld }),
-        React.createElement(
-            RigidBody,
-            { type: "fixed", colliders: false, position: [0, -0.5, 5] },
-            React.createElement(CuboidCollider, { args: [100, 0.5, 100], friction: 0.9 }),
-        ),
-        React.createElement(Vehicle, { bundle: bundleA, vehicleRef: refA, position: [0, spawnA, 0], canSleep: false }),
-        React.createElement(Vehicle, { bundle: bundleB, vehicleRef: refB, position: [0, spawnB, 4.2], canSleep: false }),
-    );
+    const tree = React.createElement(PhysicsWorld, {
+        gravity: [0, -9.81, 0],
+        children: [
+            React.createElement(RapierBridge, { key: "bridge", out: rapierWorld }),
+            React.createElement(
+                RigidBody,
+                { key: "ground", type: "fixed", colliders: false, position: [0, -0.5, 5] },
+                React.createElement(CuboidCollider, { args: [100, 0.5, 100], friction: 0.9 }),
+            ),
+            React.createElement(Vehicle, { key: "vehA", bundle: bundleA, vehicleRef: refA, position: [0, spawnA, 0], canSleep: false }),
+            React.createElement(Vehicle, { key: "vehB", bundle: bundleB, vehicleRef: refB, position: [0, spawnB, 4.2], canSleep: false }),
+        ],
+    });
 
     let renderer: Awaited<ReturnType<typeof create>> | undefined;
     try {

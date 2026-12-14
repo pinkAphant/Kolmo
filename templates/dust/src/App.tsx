@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
-import { effect, signal } from "@preact/signals-core";
+import { effect, signal, type Signal } from "@preact/signals-core";
 import {
   ACTOR_GROUND_CLEARANCE,
   Actor,
@@ -39,8 +39,11 @@ import { instanceBatches, planSettlement } from "@khr3/c12";
 import { frontage, roadFromPoints, type V3 } from "@khr3/roads";
 
 const TOTAL_SALVAGE = 6;
-const salvageSignal = signal(0);
-const peakSpeedSignal = signal("0 km/h");
+
+interface IslandSignals {
+  readonly salvage: Signal<number>;
+  readonly peakSpeed: Signal<string>;
+}
 
 interface SalvageTargetSpec {
   readonly id: string;
@@ -51,7 +54,13 @@ interface SalvageTargetSpec {
   readonly buoyant: boolean;
 }
 
-function IslandSalvageDirector({ carPose }: { readonly carPose: SurfaceSpawnPose }) {
+function IslandSalvageDirector({
+  carPose,
+  signals,
+}: {
+  readonly carPose: SurfaceSpawnPose;
+  readonly signals: IslandSignals;
+}) {
   const world = useWorld();
   const { world: rapierWorld } = useRapier();
   const scratch = useRef<PilotLiveTelemetry>({
@@ -87,6 +96,7 @@ function IslandSalvageDirector({ carPose }: { readonly carPose: SurfaceSpawnPose
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.documentElement.dataset.kolmoMenuOpen === "true") return;
       if (e.code !== "KeyR" || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -106,8 +116,8 @@ function IslandSalvageDirector({ carPose }: { readonly carPose: SurfaceSpawnPose
     if (tel.mode !== "foot" && tel.speedKmh > peakRef.current) {
       peakRef.current = tel.speedKmh;
       const nextPeak = `${Math.round(peakRef.current)} km/h`;
-      if (peakSpeedSignal.value !== nextPeak) {
-        peakSpeedSignal.value = nextPeak;
+      if (signals.peakSpeed.value !== nextPeak) {
+        signals.peakSpeed.value = nextPeak;
       }
     }
   });
@@ -115,7 +125,7 @@ function IslandSalvageDirector({ carPose }: { readonly carPose: SurfaceSpawnPose
   return null;
 }
 
-function IslandSalvageHud() {
+function IslandSalvageHud({ signals }: { readonly signals: IslandSignals }) {
   const [hidden, setHidden] = useState(false);
   const lineRef = useRef<HTMLSpanElement>(null);
 
@@ -123,11 +133,11 @@ function IslandSalvageHud() {
     return effect(() => {
       const el = lineRef.current;
       if (!el) return;
-      const count = Math.min(TOTAL_SALVAGE, salvageSignal.value);
+      const count = Math.min(TOTAL_SALVAGE, signals.salvage.value);
       const cleared = count >= TOTAL_SALVAGE ? " · Cleared" : "";
-      el.textContent = `Salvage ${count}/${TOTAL_SALVAGE}${cleared} · ${peakSpeedSignal.value}`;
+      el.textContent = `Salvage ${count}/${TOTAL_SALVAGE}${cleared} · ${signals.peakSpeed.value}`;
     });
-  }, [hidden]);
+  }, [signals]);
 
   return (
     <div
@@ -136,7 +146,7 @@ function IslandSalvageHud() {
         position: "fixed",
         top: "calc(max(10px, env(safe-area-inset-top)) + 48px)",
         right: "max(10px, env(safe-area-inset-right))",
-        maxWidth: "calc(100vw - 96px)",
+        maxWidth: "calc(100vw - 124px)",
         zIndex: 110,
         display: "flex",
         alignItems: "center",
@@ -151,32 +161,43 @@ function IslandSalvageHud() {
         whiteSpace: "nowrap",
       }}
     >
-      {hidden ? null : (
-        <>
-          <span ref={lineRef} style={{ color: "oklch(80% 0.165 78)", overflow: "hidden", textOverflow: "ellipsis" }}>
-            {`Salvage 0/${TOTAL_SALVAGE} · 0 km/h`}
-          </span>
-          <button
-            type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent("kolmo:dust-reset"))}
-            style={{
-              minHeight: 24,
-              padding: "2px 8px",
-              borderRadius: 4,
-              border: "1px solid oklch(27% 0.010 265)",
-              background: "oklch(21% 0.009 265)",
-              color: "oklch(94% 0.008 85)",
-              font: "600 10.5px/1.2 ui-monospace, monospace",
-              cursor: "pointer",
-            }}
-          >
-            Reset
-          </button>
-        </>
-      )}
+      <span
+        ref={lineRef}
+        style={{
+          display: hidden ? "none" : undefined,
+          color: "oklch(80% 0.165 78)",
+          overflow: "hidden",
+          textOverflow: "ellipsis",
+        }}
+      >
+        {`Salvage 0/${TOTAL_SALVAGE} · 0 km/h`}
+      </span>
       <button
         type="button"
-        onClick={() => setHidden((h) => !h)}
+        onClick={(e) => {
+          if (e.detail !== 0) e.currentTarget.blur();
+          window.dispatchEvent(new CustomEvent("kolmo:dust-reset"));
+        }}
+        style={{
+          display: hidden ? "none" : undefined,
+          minHeight: 24,
+          padding: "2px 8px",
+          borderRadius: 4,
+          border: "1px solid oklch(27% 0.010 265)",
+          background: "oklch(21% 0.009 265)",
+          color: "oklch(94% 0.008 85)",
+          font: "600 10.5px/1.2 ui-monospace, monospace",
+          cursor: "pointer",
+        }}
+      >
+        Reset
+      </button>
+      <button
+        type="button"
+        onClick={(e) => {
+          if (e.detail !== 0) e.currentTarget.blur();
+          setHidden((h) => !h);
+        }}
         style={{
           minHeight: 24,
           padding: "2px 6px",
@@ -196,6 +217,13 @@ function IslandSalvageHud() {
 
 export default function App() {
   const actorRef = useRef<EcctrlHandle>(null);
+  const signals = useMemo<IslandSignals>(
+    () => ({
+      salvage: signal(0),
+      peakSpeed: signal("0 km/h"),
+    }),
+    [],
+  );
   const scrapCarBundle = useKolmogorovRecipeBundle("baja-trophy");
   const scrapLowestTireY = useMemo(() => computeBundleLowestTireY(scrapCarBundle), [scrapCarBundle]);
 
@@ -255,9 +283,6 @@ export default function App() {
     const actor: [number, number, number] = [6, ground(6, 10) + ACTOR_GROUND_CLEARANCE, 10];
     const lots = frontage(road, { spacing: 24, setback: 6 });
     const depotLot = lots[0];
-    const canopy: [number, number, number] = depotLot
-      ? [depotLot.front[0], depotLot.groundY, depotLot.front[2]]
-      : [-24, ground(-24, -6), -6];
     const pump: [number, number, number] = depotLot
       ? [depotLot.front[0] + depotLot.facing[0] * 2.2, depotLot.groundY, depotLot.front[2] + depotLot.facing[2] * 2.2]
       : [-21, ground(-21, -6), -6];
@@ -285,7 +310,6 @@ export default function App() {
       heights,
       actor,
       carPose,
-      canopy,
       pump,
       salvageTargets,
       radarSpec,
@@ -320,16 +344,16 @@ export default function App() {
             seed={item.seed}
             buoyant={item.buoyant}
             onBreak={() => {
-              salvageSignal.value += 1;
+              signals.salvage.value += 1;
             }}
           />
         ))}
-        <IslandSalvageDirector carPose={world.carPose} />
+        <IslandSalvageDirector carPose={world.carPose} signals={signals} />
         <Firearm />
         <Toolgun actorRef={actorRef} />
         <Hud />
       </Game>
-      <IslandSalvageHud />
+      <IslandSalvageHud signals={signals} />
       <Radar spec={world.radarSpec} />
     </>
   );

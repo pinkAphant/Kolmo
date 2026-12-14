@@ -1,5 +1,7 @@
 import * as THREE from "three";
+import { ConvexGeometry } from "three/addons/geometries/ConvexGeometry.js";
 import {
+  analyzeGeometry,
   buildLoftedSolid,
   buildLatticeQuadShellGeometry as buildQuadShellGeometry,
   buildLatticeShellOffsetMap as buildSharedShellOffsetMap,
@@ -13,9 +15,21 @@ import {
   type Vec3,
 } from "../../cad/index.ts";
 import type { VesselAssembly } from "./assembly.ts";
-import type { VesselMaterials } from "./materials.ts";
-import { convexCell } from "./primitives.ts";
+import type { VesselMaterials, VesselMaterialSlot } from "./materials.ts";
 import type { DisplacementCell } from "./types.ts";
+
+export function convexGeometry(vertices: readonly Vec3[]): THREE.BufferGeometry {
+  const geometry = new ConvexGeometry(vertices.map((point) => new THREE.Vector3(...point)));
+  geometry.computeVertexNormals();
+  return geometry;
+}
+
+export function convexCell(id: string, vertices: readonly Vec3[]): DisplacementCell {
+  const geometry = convexGeometry(vertices);
+  const volume = Math.abs(analyzeGeometry(geometry).signedVolume);
+  geometry.dispose();
+  return { id, vertices: [...vertices], volume };
+}
 
 export interface HullStation {
   z: number;
@@ -65,10 +79,10 @@ export interface HullLoft {
   panels: HullPanel[];
   faces: ShellFace[];
   offsets: Map<string, Vec3>;
-  geometry: THREE.BufferGeometry;
+  geometry: THREE.BufferGeometry | null;
   pieceGeometries: Partial<Record<HullPieceZone, THREE.BufferGeometry>>;
   waterMaskGeometry: THREE.BufferGeometry;
-  displacement: DisplacementCell;
+  displacement: DisplacementCell | null;
   displacementCells: DisplacementCell[];
   bounds: THREE.Box3;
   thickness: number;
@@ -262,10 +276,10 @@ export function buildHullWaterMaskGeometry(
 
 function segmentZone(segIndex: number): HullPieceZone {
   if (segIndex === 6) return "deck";
-  if (segIndex === 3) return "strake-stbd";
-  if (segIndex === 9) return "strake-port";
-  if (segIndex === 4 || segIndex === 5) return "topside-stbd";
-  if (segIndex === 7 || segIndex === 8) return "topside-port";
+  if (segIndex === 3) return "strake-port";
+  if (segIndex === 9) return "strake-stbd";
+  if (segIndex === 4 || segIndex === 5) return "topside-port";
+  if (segIndex === 7 || segIndex === 8) return "topside-stbd";
   return "bottom";
 }
 
@@ -278,11 +292,15 @@ export function buildHullLoft({
   stations: input,
   thickness = 0.045,
   subdivisions = 3,
+  includeCombinedGeometry = false,
+  includeSingleDisplacement = false,
 }: {
   id: string;
   stations: readonly HullStation[];
   thickness?: number;
   subdivisions?: number;
+  includeCombinedGeometry?: boolean;
+  includeSingleDisplacement?: boolean;
 }): HullLoft {
   if (input.length < 2) throw new Error("Hull loft needs at least two stations");
   const controlStations = [...input].sort((a, b) => a.z - b.z).map(snapStation);
@@ -338,8 +356,11 @@ export function buildHullLoft({
       offsets.set(key, [ox, oy, oz]);
     }
   }
-  const geometry = buildQuadShellGeometry(faces, thickness, offsets);
-  geometry.name = `${id}-fitted-shell`;
+  let geometry: THREE.BufferGeometry | null = null;
+  if (includeCombinedGeometry) {
+    geometry = buildQuadShellGeometry(faces, thickness, offsets);
+    geometry.name = `${id}-fitted-shell`;
+  }
 
   const byZone = new Map<HullPieceZone, ShellFace[]>();
   for (const panel of panels) {
@@ -358,7 +379,7 @@ export function buildHullLoft({
   const waterMaskGeometry = buildHullWaterMaskGeometry(stations, thickness);
 
   const allVertices = sections.flat();
-  const displacement = computeConvexDisplacement(`${id}-displacement`, allVertices);
+  const displacement = includeSingleDisplacement ? computeConvexDisplacement(`${id}-displacement`, allVertices) : null;
 
   const cellBands = Math.min(4, Math.max(1, sections.length - 1));
   const displacementCells: DisplacementCell[] = [];
@@ -412,7 +433,7 @@ export function addModularHull(
   totalHullMassKg: number,
   options: AddModularHullOptions = {},
 ): void {
-  loft.geometry.dispose();
+  loft.geometry?.dispose();
   if (options.waterMask !== false) {
     assembly.setWaterMask(loft.waterMaskGeometry);
   } else {
@@ -424,7 +445,7 @@ export function addModularHull(
     zone: HullPieceZone;
     partId: string;
     kitTag: string;
-    mat: THREE.Material;
+    matSlot: VesselMaterialSlot;
     role: "hull" | "deck";
     massFrac: number;
     explode: Vec3;
@@ -434,7 +455,7 @@ export function addModularHull(
       zone: "bottom",
       partId: `${loft.id}-keel-bottom`,
       kitTag: "keel_bottom",
-      mat: materials.lower,
+      matSlot: "lower",
       role: "hull",
       massFrac: 0.36,
       explode: [0, -0.44, 0],
@@ -444,47 +465,47 @@ export function addModularHull(
       zone: "strake-port",
       partId: `${loft.id}-port-bootstripe`,
       kitTag: "port_bootstripe",
-      mat: materials.bootstripe,
-      role: "hull",
-      massFrac: 0.08,
-      explode: [-0.36, -0.14, 0],
-      collider: false,
-    },
-    {
-      zone: "strake-stbd",
-      partId: `${loft.id}-stbd-bootstripe`,
-      kitTag: "stbd_bootstripe",
-      mat: materials.bootstripe,
+      matSlot: "bootstripe",
       role: "hull",
       massFrac: 0.08,
       explode: [0.36, -0.14, 0],
       collider: false,
     },
     {
+      zone: "strake-stbd",
+      partId: `${loft.id}-stbd-bootstripe`,
+      kitTag: "stbd_bootstripe",
+      matSlot: "bootstripe",
+      role: "hull",
+      massFrac: 0.08,
+      explode: [-0.36, -0.14, 0],
+      collider: false,
+    },
+    {
       zone: "topside-port",
       partId: `${loft.id}-port-topside`,
       kitTag: "port_topside",
-      mat: materials.hull,
-      role: "hull",
-      massFrac: 0.17,
-      explode: [-0.52, 0.08, 0],
-      collider: true,
-    },
-    {
-      zone: "topside-stbd",
-      partId: `${loft.id}-stbd-topside`,
-      kitTag: "stbd_topside",
-      mat: materials.hull,
+      matSlot: "hull",
       role: "hull",
       massFrac: 0.17,
       explode: [0.52, 0.08, 0],
       collider: true,
     },
     {
+      zone: "topside-stbd",
+      partId: `${loft.id}-stbd-topside`,
+      kitTag: "stbd_topside",
+      matSlot: "hull",
+      role: "hull",
+      massFrac: 0.17,
+      explode: [-0.52, 0.08, 0],
+      collider: true,
+    },
+    {
       zone: "transom",
       partId: `${loft.id}-transom-module`,
       kitTag: "transom",
-      mat: materials.hullSecondary,
+      matSlot: "hullSecondary",
       role: "hull",
       massFrac: 0.06,
       explode: [0, 0.04, -0.5],
@@ -494,7 +515,7 @@ export function addModularHull(
       zone: "bow",
       partId: `${loft.id}-bow-stem`,
       kitTag: "bow_stem",
-      mat: materials.hullSecondary,
+      matSlot: "hullSecondary",
       role: "hull",
       massFrac: 0.03,
       explode: [0, 0.08, 0.5],
@@ -504,7 +525,7 @@ export function addModularHull(
       zone: "deck",
       partId: `${loft.id}-deck-cap`,
       kitTag: "deck",
-      mat: materials.deck,
+      matSlot: "deck",
       role: "deck",
       massFrac: 0.05,
       explode: [0, 0.46, 0.14],
@@ -517,7 +538,7 @@ export function addModularHull(
 
   for (const spec of activeSpecs) {
     const geo = loft.pieceGeometries[spec.zone]!;
-    assembly.add(spec.partId, geo, spec.mat, spec.role, totalHullMassKg * (spec.massFrac / totalFrac), {
+    assembly.add(spec.partId, geo, materials[spec.matSlot], spec.role, totalHullMassKg * (spec.massFrac / totalFrac), {
       kitTag: spec.kitTag,
       collider: spec.collider,
       trimesh: spec.collider ? trimesh : false,
@@ -532,7 +553,7 @@ export function addModularHull(
       const pts: Vec3[] = loft.stations.map((st) =>
         snapMacroVec3([side * (st.width + r * 0.45), st.sheerY - r * 0.25, st.z]),
       );
-      const tag = side < 0 ? "port" : "stbd";
+      const tag = side > 0 ? "port" : "stbd";
       assembly.add(
         `${loft.id}-${tag}-rubrail`,
         makeSweptTube(pts, r, { tubularSegments: Math.max(14, pts.length * 2), radialSegments: 7 }),
@@ -579,7 +600,13 @@ export function addModularHull(
   if (options.multiCellHydro !== false && loft.displacementCells.length > 0) {
     loft.displacementCells.forEach((cell) => assembly.displacement(cell));
   } else {
-    assembly.displacement(loft.displacement);
+    const single =
+      loft.displacement ??
+      computeConvexDisplacement(
+        `${loft.id}-displacement`,
+        loft.stations.flatMap((st) => stationSection(st)),
+      );
+    assembly.displacement(single);
   }
 }
 

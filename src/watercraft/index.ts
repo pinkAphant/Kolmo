@@ -35,6 +35,8 @@ export {
   addModularHull,
   buildHullLoft,
   buildHullWaterMaskGeometry,
+  convexCell,
+  convexGeometry,
   createMarineHullSurface,
   resampleHullStations,
   stationOutline,
@@ -69,19 +71,6 @@ export {
   wallXY,
   wallYZ,
 } from "./vessels/interiors.ts";
-
-export {
-  convexCell,
-  convexGeometry,
-  shapedBoardVertices,
-} from "./vessels/primitives.ts";
-
-export {
-  assemblyCoincidentTriangles,
-  type CoincidentTriangle,
-} from "./vessels/diagnostics.ts";
-
-export { compositeMassProperties } from "../cad/index.ts";
 
 export {
   WATER_DT,

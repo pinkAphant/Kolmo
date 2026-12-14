@@ -1,4 +1,4 @@
-import { Component, useEffect, useSyncExternalStore, type ReactNode } from "react";
+import { Component, useEffect, useState, useSyncExternalStore, type ReactNode } from "react";
 import { Game as KolmoGame } from "@pinkaphant/kolmo";
 import { Hud } from "./components/Hud.js";
 import { Scene } from "./components/Scene.js";
@@ -29,16 +29,44 @@ class CanvasBoundary extends Component<{ children: ReactNode }, { failed: boolea
     }
 }
 
-export function App({ game, helm }: { game: Game; helm: Helm }) {
+export interface TuglineAppProps {
+    readonly game: Game;
+    readonly helm: Helm;
+    /** Skip the inner Tugline title screen when launched from an outer hub launcher. */
+    readonly autoStart?: boolean;
+}
+
+export function App({ game, helm, autoStart = false }: TuglineAppProps) {
     const snap = useSyncExternalStore(game.subscribe, game.getSnapshot);
+    const [hubMenuOpen, setHubMenuOpen] = useState(
+        () => typeof document !== "undefined" && document.documentElement.dataset.kolmoMenuOpen === "true",
+    );
+
     useEffect(() => attachKeyboard(helm), [helm]);
+
+    useEffect(() => {
+        if (autoStart && game.phase === "menu") {
+            game.start(game.getSnapshot().sea);
+        }
+    }, [autoStart, game]);
+
+    useEffect(() => {
+        const onMenu = (ev: Event) => {
+            const open = Boolean((ev as CustomEvent<{ open?: boolean }>).detail?.open);
+            setHubMenuOpen(open);
+            if (open) helm.releaseAll();
+        };
+        window.addEventListener("kolmo:menu-state", onMenu);
+        return () => window.removeEventListener("kolmo:menu-state", onMenu);
+    }, [helm]);
+
     return (
-        <>
+        <div className="tugline-root">
             <div className="stage">
                 <CanvasBoundary>
                     <KolmoGame
                         skybox="day"
-                        paused={snap.paused}
+                        paused={snap.paused || hubMenuOpen}
                         gravity={[0, -GRAVITY, 0]}
                         cameraRig={false}
                         dropSpawn={false}
@@ -49,10 +77,10 @@ export function App({ game, helm }: { game: Game; helm: Helm }) {
                 </CanvasBoundary>
             </div>
             <Hud game={game} helm={helm} />
-        </>
+        </div>
     );
 }
 
-export default function TuglineDefaultApp() {
-    return <App game={defaultGame} helm={defaultHelm} />;
+export default function TuglineDefaultApp({ autoStart = false }: { readonly autoStart?: boolean } = {}) {
+    return <App game={defaultGame} helm={defaultHelm} autoStart={autoStart} />;
 }

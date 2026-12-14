@@ -210,7 +210,9 @@ test("useVehicleEntity updates metadata props in-place without respawning entity
         return null;
     }
 
-    const renderer = await create(React.createElement(WorldProvider, { world }, React.createElement(Harness)));
+    const renderer = await create(
+        React.createElement(WorldProvider, { world, children: React.createElement(Harness) }),
+    );
     try {
         const vehEnt = world.queryFirst(VehicleTrait)!;
         assert.ok(vehEnt && vehEnt.isAlive());

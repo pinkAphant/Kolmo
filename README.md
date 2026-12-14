@@ -28,11 +28,13 @@ npm run dev
 ```
 
 All 5 templates live in [`./templates/`](./templates/) and are playable live at https://kolmo.optimuspi.workers.dev/:
-- [`road`](./templates/road) (default) — Mile High Speedway driving sandbox, C12 paddock with Rapier revolute-hinged doors, UIKit HUD, `[Tab]` `<ToolgunStudio>`, and MCP Studio.
-- [`longline`](./templates/longline) — Endless `+Z` desert highway chunk streamer (`--template lonedrive` alias) — frame-1 driver's seat, roadside swap cars, C12 stops, procedural `<Toolgun />`.
-- [`tugline`](./templates/tugline) — Gerstner ocean tugboat & 8-float tow-line arcade on `<Game>` + `<Water>`.
-- [`dust`](./templates/dust) — Coastal island, buoyant scrap vehicle (`defaultPiloted`), C12 coastal outpost, and buoyant `<BreakableJunk buoyant />` surf salvage.
-- [`demolition`](./templates/demolition) — `128 m` sunken bowl KHR destructible panel demolition derby with `6DOF` rocket boosters (`waterConfig: { airThrustScale: 1 }`).
+- [`road`](./templates/road) (default, alias `speedway`) — Mile High Speedway driving sandbox, C12 paddock with Rapier revolute-hinged doors, UIKit HUD, `[Tab]` `<ToolgunStudio>`, and MCP Studio.
+- [`longline`](./templates/longline) (alias `lonedrive`) — Endless `+Z` desert highway chunk streamer — frame-1 driver's seat, roadside swap cars, C12 stops, procedural `<Toolgun />`.
+- [`tugline`](./templates/tugline) (alias `marina`) — Gerstner ocean tugboat & 8-float tow-line arcade on `<Game>` + `<Water>`.
+- [`dust`](./templates/dust) (alias `island`) — Coastal island, buoyant Baja Trophy 4x4 (`defaultPiloted`), C12 coastal outpost, and buoyant `<BreakableJunk buoyant />` surf salvage.
+- [`demolition`](./templates/demolition) (alias `derby`) — `128 m` sunken bowl KHR destructible panel demolition derby with `6DOF` rocket boosters (`waterConfig: { airThrustScale: 1 }`).
+
+Controls across driving templates: `WASD` / Arrows move or drive · `[E]` / `[F]` board or exit vehicles · `Space` jump / brake · `V` toggle FPS/TPS camera · `L` headlights · `Tab` `<ToolgunStudio>`.
 
 ## Quickstart (`src/App.tsx`)
 
@@ -109,15 +111,15 @@ export function SpaceSuikaGame() {
 
 ## Modules
 
-- `@pinkaphant/kolmo` — `<Game>`, `<TouchControls>`, `<Actor>`, `<Vehicle defaultPiloted />`, `<Prop>`, `<BreakableJunk buoyant />`, `<Firearm>`, `<DiegeticScreen>`, `<SuikaCannon>`, `<SuikaBody>`, `useKolmogorovCarBundle`, `useKolmogorovPersonBundle`, `useKolmogorovSpacecraftBundle`, `useClonedKhrBundle`, `usePlay`, `usePlayBuoyancy`, `compileKolmogorovCarBundle`, `compilePersonBundle`, `compileScreenBundle`, `compileKolmogorovSpacecraftBundle`, `TEN_IDENTICAL_TUNE_BYTES`, `mutateTuneLineupAroundWinner`, `<Terrain>`, `<RoadRibbon>`, `<Settlement>`, `<C12HingedDoorLeaf>`, `<C12SinglePiece>`, `<Water>`, `<Toolgun>`, `<Hud actorId />`, `<Radar>`, `ECCTRL_EXCLUDE_RAY_USERDATA`, `shatterGeometryIntoOctants`, `cloneDeformableVehicleGeometries`, `deformVehicleSceneAndRefitDecals`, `flushDirtyVehicleDamage`.
+- `@pinkaphant/kolmo` — `<Game>`, `<TouchControls>`, `<Actor>`, `<Vehicle defaultPiloted />`, `<Prop>`, `<BreakableJunk buoyant />`, `<Firearm>`, `<DiegeticScreen>`, `<SuikaCannon>`, `<SuikaBody>`, `useKolmogorovCarBundle`, `useKolmogorovRecipeBundle`, `useKolmogorovSpacecraftBundle`, `useClonedKhrBundle`, `useStrictModeDispose`, `usePlay`, `usePlayBuoyancy`, `compileKolmogorovCarBundle`, `compileKolmogorovRecipeBundle`, `compileKolmogorovSpacecraftBundle`, `<Terrain>`, `<RoadRibbon>`, `<Settlement>`, `<C12HingedDoorLeaf>`, `<C12SinglePiece>`, `<Water>`, `<Toolgun>`, `<Hud actorId />`, `<Radar>`, `ECCTRL_EXCLUDE_RAY_USERDATA`, `shatterGeometryIntoOctants`, `cloneDeformableVehicleGeometries`, `deformVehicleSceneAndRefitDecals`, `flushDirtyVehicleDamage`.
 - `@pinkaphant/kolmo/ecs` (`./ecs` + pure headless `./ecs/headless`) — `ActorSessionTrait`, `commitActorSession`, `findActorById`, `readPilotTelemetry` (pose + velocity + telemetry), `kolmoActions` (`boardVehicle`, `exitVehicle`, `flipVehicleUpright`, `resetVehicle`, `toggleAssemblyJoints`), 20-byte `VehicleDamageTrait` + `DamageDirty` + `dirtyVehicleDamageQuery`, `PersistentPartTrait`, `syncPostStepWorldKinematics`, `syncPostStepRigPose`, `usePilotDriver`, `usePilotSession`.
 - `@pinkaphant/kolmo/cars`, `/aircraft`, `/watercraft`, `/buildings`, `/firearms`, `/blades`, `/people`, `/screens`, `/cad` — 8 headless `[1, 1, 1]` SI `KHR_physics_rigid_bodies` domain compilers (`compileKolmogorovCarBundle`, `compileAircraftBundle`, `compileVesselBundle`, `compileBuildingBundle`, `compileArmoryWeaponBundle`, `compileMeleeBundle`, `compilePersonBundle`, `fitWardrobeToPersonBundle`, `autoRigCharacterBundle`, `compileScreenBundle`, `stampScreenApertureSocket`).
 - `@pinkaphant/kolmo/decals` — `DecalRingMesh`, `getOrAttachDecalRingMesh`, `KolmoDecalPool`, `createKolmoImpactDecalTexture`.
 - `@pinkaphant/kolmo/shatter` — `applyLaminatedGlassShader`, `stampLaminatedGlassCrack`, `fractureGlassPaneVoronoi`, `GlassShardPool`, `shatterGeometryIntoOctants`, `splitGlbSheetToBundles`, `decimateClusterMesh`.
 - `@pinkaphant/kolmo/gate` — `[1, 1, 1]` SI Asset Gate (`bakeGateAssetGlb` with static character auto-rigging, `loadRawGatePreview`).
-- `@pinkaphant/kolmo/vault` — Live `@khr3/assets` R2 vault client (`createAssetVault`, `loadVaultGlbBundle`, `vaultAssetUrl`).
+- `@pinkaphant/kolmo/vault` — Live Cloudflare R2 vault client (`createAssetVault`, `loadVaultGlbBundle`, `loadVaultManifestGlbBundle`, `vaultAssetUrl`).
 - `@pinkaphant/kolmo/suika` — `<SuikaCannon>`, `<SuikaBody>`, `SuikaMergeArbiter`, `DEFAULT_SUIKA_TIERS`, `buildSuikaPolyhedronData`.
-- `@pinkaphant/kolmo/water`, `/water/react`, `/mcp`, `/mcp-server`, `/replay`, `/remix`, `/authoring`, `/radar`, `/world`, `/vite`.
+- `@pinkaphant/kolmo/net`, `/net/server`, `/water`, `/water/react`, `/mcp`, `/mcp-server`, `/replay`, `/remix`, `/authoring`, `/radar`, `/world`, `/vite`.
 
 ## Development & Single-Repo Publishing
 

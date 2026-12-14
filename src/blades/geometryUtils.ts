@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import {
-  buildLoftedSolid,
   countObjectTriangles,
   disposeObjectTree,
   ensureOutwardWinding,
   finalizeGeometry,
   geometryFromTriangles,
+  makeSweptTube,
   type Vec3,
 } from '../cad/index.ts';
 import { createAccentMaterial, createGripMaterial, createMetalMaterial } from './materials.ts';
@@ -31,43 +31,24 @@ export function namedMesh(
   return mesh;
 }
 
-/** Sweep a small N-gon along a YZ-plane path via `src/cad` `buildLoftedSolid`; X remains the stable lateral frame. */
+/** Sweep a capped N-gon tube along an arbitrary 3D path via `src/cad` `makeSweptTube` (Bishop parallel-transport frames). */
 export function buildRingSweepGeometry(
   points: readonly MeleeVec3[],
   radius: number,
   sides = 8,
 ): THREE.BufferGeometry {
-  const ringSides = Math.max(3, Math.round(sides));
-  const lateral = new THREE.Vector3(1, 0, 0);
-  const tangent = new THREE.Vector3();
-  const binormal = new THREE.Vector3();
-  const prevVec = new THREE.Vector3();
-  const nextVec = new THREE.Vector3();
-  const center = new THREE.Vector3();
-
-  const rings: Vec3[][] = points.map((point, index) => {
-    const previous = points[Math.max(0, index - 1)]!;
-    const next = points[Math.min(points.length - 1, index + 1)]!;
-    prevVec.set(previous[0], previous[1], previous[2]);
-    nextVec.set(next[0], next[1], next[2]);
-    tangent.subVectors(nextVec, prevVec).normalize();
-    if (tangent.lengthSq() < 0.5) tangent.set(0, 1, 0);
-    // Right-handed frame: (lateral, tangent, binormal) with lateral × tangent = binormal
-    binormal.crossVectors(lateral, tangent).normalize();
-    center.set(point[0], point[1], point[2]);
-    return Array.from({ length: ringSides }, (_, side) => {
-      const angle = (side / ringSides) * Math.PI * 2;
-      const ca = Math.cos(angle) * radius;
-      const sa = Math.sin(angle) * radius;
-      return [
-        center.x + lateral.x * ca + binormal.x * sa,
-        center.y + lateral.y * ca + binormal.y * sa,
-        center.z + lateral.z * ca + binormal.z * sa,
-      ] as Vec3;
-    });
+  const deduped: Vec3[] = [];
+  for (const pt of points) {
+    const prev = deduped[deduped.length - 1];
+    if (prev && Math.hypot(pt[0] - prev[0], pt[1] - prev[1], pt[2] - prev[2]) < 1e-6) continue;
+    deduped.push([pt[0], pt[1], pt[2]]);
+  }
+  return makeSweptTube(deduped, radius, {
+    tubularSegments: Math.max(12, deduped.length * 4),
+    radialSegments: Math.max(5, Math.round(sides)),
+    closed: false,
+    cad: { flatShading: true, uvTileM: 0.25, snapToLattice: false },
   });
-
-  return buildLoftedSolid(rings, { flatShading: true, uvTileM: 0.25, snapToLattice: false });
 }
 
 export function buildTriangularPyramidGeometry(

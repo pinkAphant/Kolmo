@@ -1,4 +1,4 @@
-import { getStore, type Entity, type World } from "koota";
+import { getStore, unpackEntity, type Entity, type World } from "koota";
 import {
     ActorTrait,
     AssemblyTrait,
@@ -10,8 +10,6 @@ import {
     assemblySimQuery,
     vehicleSimQuery,
 } from "./ecs/index.ts";
-
-const ENTITY_ID_MASK = (1 << 20) - 1;
 
 export type RadarBlipKind = 0 | 1 | 2 | 3;
 export const RADAR_BLIP_SELF: RadarBlipKind = 0;
@@ -277,7 +275,7 @@ export class KolmoRadar {
             : (actorEnt && world.has(actorEnt) && actorEnt.has(TransformTrait) ? actorEnt : undefined);
 
         if (centerEnt !== undefined && xf) {
-            const cid = (centerEnt as unknown as number) & ENTITY_ID_MASK;
+            const cid = unpackEntity(centerEnt).entityId;
             this.originX = xf.x[cid] ?? 0;
             this.originZ = xf.z[cid] ?? 0;
             this.headingRad = quatHeadingRad(
@@ -307,7 +305,7 @@ export class KolmoRadar {
                 const ent = vehicles[i]!;
                 if (ent === centerEnt || ent.has(PilotedTag))
                     continue;
-                const eid = (ent as unknown as number) & ENTITY_ID_MASK;
+                const eid = unpackEntity(ent).entityId;
                 const dx = (xf.x[eid] ?? 0) - this.originX;
                 const dz = (xf.z[eid] ?? 0) - this.originZ;
                 const u = (dx * rx + dz * rz) * invRange;
@@ -321,7 +319,7 @@ export class KolmoRadar {
             if (this.showProps) {
                 for (let i = 0; i < assemblies.length; i++) {
                     const ent = assemblies[i]!;
-                    const eid = (ent as unknown as number) & ENTITY_ID_MASK;
+                    const eid = unpackEntity(ent).entityId;
                     const dx = (xf.x[eid] ?? 0) - this.originX;
                     const dz = (xf.z[eid] ?? 0) - this.originZ;
                     const u = (dx * rx + dz * rz) * invRange;

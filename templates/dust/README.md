@@ -1,19 +1,19 @@
-# Dust
+# Dust (Coastal Island)
 
-Coastal island survival sandbox mounting `@pinkaphant/kolmo`'s `<Water />` Gerstner sea, a compact `@khr3/c12` coastal outpost (`<Settlement>`) + fuel depot registered in `<Radar>`, buoyant surf salvage props, a surface-tangent (`computeSurfaceSpawnPose`) buoyant scrap hatchback, and `<Game dropSpawn>` ([`./src/App.tsx`](./src/App.tsx)).
+Coastal island sandbox mounting `@pinkaphant/kolmo`'s `<Water />` Gerstner ocean, a `@khr3/c12` marine coastal outpost (`<Settlement skinTheme="marine">`) + `@khr3/roads` spur registered in `<Radar>`, buoyant surf and trail `<BreakableJunk>` salvage targets, a surface-tangent (`computeSurfaceSpawnPose`) buoyant `Baja Trophy 4x4` (`defaultPiloted`), `<Toolgun>`, `<Firearm>`, and `<Game dropSpawn>` ([`./src/App.tsx`](./src/App.tsx)).
 
 - **WASD** / **Arrows**: Walk or drive
 - **Shift**: Sprint (on foot) / boost (vehicle)
 - **Space**: Jump (on foot) / brake (vehicle)
 - **C**: Brake
-- **E** / **F**: Board or exit the scrap hatchback
-- **R**: Flip vehicle upright
+- **E** / **F**: Board or exit the Baja Trophy 4x4
+- **R**: Reset vehicle back to the coastal spur
 - **V**: Toggle FPS / TPS camera
 - **L**: Toggle vehicle headlights
 - **N**: Cycle day / dusk / night sky
-- **O** or **Drag & Drop `.glb`**: Auto-rig, spawn, and board any car `.glb`
-- **T** / **Right-Click**: Spawn armed vehicle
+- **1** / **2** / **0**: Equip Toolgun / Firearm / Holster
+- **Tab**: Open `<ToolgunStudio>` · **O** or **Drag & Drop `.glb`**: Import & spawn `.glb`
 
 ```bash
-npm create @pinkaphant/kolmo@latest my-dust -- --template dust
+npx create-kolmo@latest my-dust --template dust
 ```

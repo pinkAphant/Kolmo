@@ -1,6 +1,5 @@
 import * as THREE from 'three';
 import {
-  boxPart,
   extrudeProfile,
   filletedPlate,
   loftSections,
@@ -212,7 +211,9 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
   }
   chassisGroup.add(underbody);
   const chassisPan = chassisMeshes[0] ?? underbody;
-  registerPart('chassis', chassisPan, r3(spec.baseMassKg * 1.85), [0, floorY + floorT * 0.5, 0]);
+  // Nominal chassis shell allocation; `buildProceduralVehicle` calibrates this bucket so
+  // total vehicle mass (chassis + articulated body panels) matches `spec.baseMassKg`.
+  registerPart('chassis', chassisPan, r3(spec.baseMassKg * 0.55), [0, floorY + floorT * 0.5, 0]);
   if (chassisMeshes[1]) {
     registerPart('chassis_wheelhouses', chassisMeshes[1], 8, [0, (floorY + ySill) * 0.5, 0]);
   }
@@ -255,11 +256,12 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
   );
   for (const s of [-1, 1] as const) {
     bumperGroup.add(
-      boxPart(
+      filletedPlate(
         `bumper_duct_${s > 0 ? 'l' : 'r'}`,
         [0.22, Math.min(0.06, (yBumpTop - floorY) * 0.45), 0.02],
         [s * (W * 0.25), 0, 0.105],
         mats.trim,
+        0.18,
         flatShading,
       ),
     );
@@ -326,11 +328,12 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
       mats.panel('grille'),
       { flatShading },
     ),
-    boxPart(
+    filletedPlate(
       'grille_radiator_screen',
       [slotHalfW * 2.02, Math.max(0.04, grilleH - gRim * 1.6), lensT],
       [0, grilleMidY, zFront - fasciaDepth - lensT * 0.5 - 0.002],
       mats.trim,
+      0.12,
       flatShading,
     ),
   );

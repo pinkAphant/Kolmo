@@ -18,7 +18,7 @@ export function buildClassicShip(): VesselRig {
     label: "Classic ship",
     description: "A timber three-mast square rigger with twelve open gun ports, stepped masts, fighting tops, billowed square sails, and stern gallery.",
     dimensions: { length: 17, width: 4.8, height: 13.4 },
-    designMassKg: 68000,
+    designMassKg: 41320,
     boardable: false,
     palette: {
       ...DEFAULT_PALETTE,
@@ -90,7 +90,7 @@ export function buildClassicShip(): VesselRig {
   a.strut("bow-cutwater-knee", [0, 0.65, 7.85], [0, 1.98, 9.15], 0.15, m.accent, "hardware", 65, 0.075, 8);
   for (const side of [-1, 1] as const) {
     a.strut(
-      `anchor-cathead-${side < 0 ? "port" : "stbd"}`,
+      `anchor-cathead-${side > 0 ? "port" : "stbd"}`,
       [side * 0.92, 1.78, 5.3],
       [side * 1.72, 1.96, 5.85],
       0.085,
@@ -103,7 +103,7 @@ export function buildClassicShip(): VesselRig {
   }
 
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     for (const [level, yShift, mat] of [
       [0, -0.28, m.accent],
       [1, -0.68, m.hullSecondary],
@@ -140,7 +140,7 @@ export function buildClassicShip(): VesselRig {
     10,
   );
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     const holes = portZ.map((z) => rectangle(0.48, 0.54, [0, z + 1.25]));
     wallYZ(`gun-bulwark-${side}`, 0.98, 7.65, 0.12, [side * 2.08, 1.61, -1.25], holes, m.wood, a, 420, [side * 0.45, 0.25, 0]);
     a.box(`bulwark-rail-cap-${tag}`, [side * 2.08, 2.13, -1.25], [0.18, 0.07, 7.7], m.hullSecondary, "hardware", 34, {
@@ -187,7 +187,7 @@ export function buildClassicShip(): VesselRig {
   for (const side of [-1, 1] as const) {
     for (let step = 0; step < 5; step += 1) {
       a.box(
-        `quarterdeck-step-${side < 0 ? "port" : "stbd"}-${step}`,
+        `quarterdeck-step-${side > 0 ? "port" : "stbd"}-${step}`,
         [side * 1.42, 1.38 + step * 0.34, -4.42 - step * 0.12],
         [0.48, 0.06, 0.24],
         m.teak,

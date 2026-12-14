@@ -133,6 +133,10 @@ const VRM_DIGIT_MAP: Record<
     },
 };
 
+const SIDES = ["left", "right"] as const;
+const APPLY_SIDES = ["right", "left"] as const;
+const FINGER_NAMES: readonly FingerName[] = ["Thumb", "Index", "Middle", "Ring", "Pinky"];
+
 const _qCurl = new THREE.Quaternion();
 const _qSpread = new THREE.Quaternion();
 const _qTwist = new THREE.Quaternion();
@@ -320,41 +324,102 @@ export function createBodyFingerPoser(
 ): BodyFingerPoser {
     const calibrated: CalibratedPhalanx[] = [];
 
-    const upL = bones.leftUpperArm;
-    const loL = bones.leftLowerArm;
-    let isHorizontalTPose = Boolean(loL && Math.abs(loL.position.x) > Math.abs(loL.position.y) * 1.15);
-    if (upL && loL) {
-        upL.updateWorldMatrix(true, true);
-        const wUp = upL.getWorldPosition(new THREE.Vector3());
-        const wLo = loL.getWorldPosition(new THREE.Vector3());
-        isHorizontalTPose = Math.abs(wLo.x - wUp.x) > Math.abs(wLo.y - wUp.y) * 1.15;
+    // Update the full skeleton root matrix world so both left and right arms/hands have valid world transforms
+    let anyBone: THREE.Bone | undefined = bones.hips ?? bones.leftUpperArm ?? bones.rightUpperArm;
+    if (!anyBone) {
+        for (const b of Object.values(bones)) {
+            if (b) {
+                anyBone = b;
+                break;
+            }
+        }
+    }
+    let skelRoot: THREE.Object3D | undefined = anyBone;
+    if (anyBone) {
+        let topRoot: THREE.Object3D = anyBone;
+        while (topRoot.parent) topRoot = topRoot.parent;
+        topRoot.updateMatrixWorld(true);
+
+        let cur: THREE.Object3D = anyBone;
+        while (cur.parent && (cur.parent as THREE.Bone).isBone) cur = cur.parent;
+        skelRoot = cur.parent && !(cur.parent instanceof THREE.Scene) ? cur.parent : cur;
     }
 
-    const invWorldQ = new THREE.Quaternion();
-    for (const side of ["left", "right"] as const) {
+    // Compute character-frame world orientation so finger curl/spread/twist axes are invariant to root yaw/rotation
+    const rootWorldQ = new THREE.Quaternion();
+    const wLeftSh = new THREE.Vector3();
+    const wRightSh = new THREE.Vector3();
+    const wHips = new THREE.Vector3();
+    const wHead = new THREE.Vector3();
+    const charLeft = new THREE.Vector3();
+    const charUp = new THREE.Vector3(0, 1, 0);
+    const charFwd = new THREE.Vector3();
+    let basisBuilt = false;
+
+    if (bones.leftUpperArm && bones.rightUpperArm) {
+        bones.leftUpperArm.getWorldPosition(wLeftSh);
+        bones.rightUpperArm.getWorldPosition(wRightSh);
+        charLeft.subVectors(wLeftSh, wRightSh);
+        if (charLeft.lengthSq() > 1e-6) {
+            const topRef = bones.head ?? bones.neck ?? bones.upperChest ?? bones.chest;
+            if (bones.hips && topRef) {
+                bones.hips.getWorldPosition(wHips);
+                topRef.getWorldPosition(wHead);
+                charUp.subVectors(wHead, wHips);
+                if (charUp.lengthSq() > 1e-6) charUp.normalize();
+                else charUp.set(0, 1, 0);
+            }
+            charLeft.addScaledVector(charUp, -charLeft.dot(charUp));
+            if (charLeft.lengthSq() > 1e-6) {
+                charLeft.normalize();
+                charFwd.crossVectors(charLeft, charUp).normalize();
+                const basisMat = new THREE.Matrix4().makeBasis(charLeft, charUp, charFwd);
+                rootWorldQ.setFromRotationMatrix(basisMat).normalize();
+                basisBuilt = true;
+            }
+        }
+    }
+    if (!basisBuilt && skelRoot) {
+        skelRoot.getWorldQuaternion(rootWorldQ).normalize();
+    }
+    const rootWorldQInv = rootWorldQ.clone().invert();
+
+    const upArm = bones.leftUpperArm ?? bones.rightUpperArm;
+    const loArm = bones.leftUpperArm ? bones.leftLowerArm : bones.rightLowerArm;
+    let isHorizontalTPose = Boolean(loArm && Math.abs(loArm.position.x) > Math.abs(loArm.position.y) * 1.15);
+    if (upArm && loArm) {
+        const wUp = upArm.getWorldPosition(new THREE.Vector3());
+        const wLo = loArm.getWorldPosition(new THREE.Vector3());
+        const armLocal = wLo.sub(wUp).applyQuaternion(rootWorldQInv);
+        isHorizontalTPose = Math.abs(armLocal.x) > Math.abs(armLocal.y) * 1.15;
+    }
+
+    const boneWorldQ = new THREE.Quaternion();
+    const invRelQ = new THREE.Quaternion();
+    for (const side of SIDES) {
         const sign = side === "left" ? 1 : -1;
-        const fingerEntries = Object.entries(VRM_DIGIT_MAP[side]) as Array<
-            [FingerName, [VrmHumanoidBoneName, VrmHumanoidBoneName, VrmHumanoidBoneName]]
-        >;
-        for (const [finger, keys] of fingerEntries) {
-            keys.forEach((k, idx) => {
+        for (const finger of FINGER_NAMES) {
+            const keys = VRM_DIGIT_MAP[side][finger];
+            for (let idx = 0; idx < keys.length; idx++) {
+                const k = keys[idx]!;
                 const b = bones[k];
-                if (!b) return;
-                b.getWorldQuaternion(invWorldQ).invert();
-                const worldCurl = new THREE.Vector3(0, 0, -sign);
-                const worldSpread = isHorizontalTPose ? new THREE.Vector3(0, sign, 0) : new THREE.Vector3(1, 0, 0);
-                const worldTwist = isHorizontalTPose ? new THREE.Vector3(sign, 0, 0) : new THREE.Vector3(0, -1, 0);
+                if (!b) continue;
+                b.getWorldQuaternion(boneWorldQ);
+                invRelQ.multiplyQuaternions(rootWorldQInv, boneWorldQ).invert();
+                const charCurl = new THREE.Vector3(0, 0, -sign);
+                const charSpread = isHorizontalTPose ? new THREE.Vector3(0, sign, 0) : new THREE.Vector3(1, 0, 0);
+                const charTwist = isHorizontalTPose ? new THREE.Vector3(sign, 0, 0) : new THREE.Vector3(0, -1, 0);
                 calibrated.push({
                     bone: b,
                     side,
                     finger,
                     phalanx: idx as 0 | 1 | 2,
                     restQuat: b.quaternion.clone(),
-                    curlAxis: worldCurl.applyQuaternion(invWorldQ).normalize(),
-                    spreadAxis: worldSpread.applyQuaternion(invWorldQ).normalize(),
-                    twistAxis: worldTwist.applyQuaternion(invWorldQ).normalize(),
+                    curlAxis: charCurl.applyQuaternion(invRelQ).normalize(),
+                    spreadAxis: charSpread.applyQuaternion(invRelQ).normalize(),
+                    twistAxis: charTwist.applyQuaternion(invRelQ).normalize(),
                 });
-            });
+            }
         }
     }
 
@@ -403,10 +468,10 @@ export function createBodyFingerPoser(
 
         if (!anchors) return;
 
-        for (const side of ["right", "left"] as const) {
+        for (const side of APPLY_SIDES) {
             const handBone = side === "right" ? bones.rightHand : bones.leftHand;
             let hasContact = false;
-            for (const finger of Object.keys(FINGER_CONTACT_KEY[side]) as FingerName[]) {
+            for (const finger of FINGER_NAMES) {
                 if (resolveFingerContactAnchor(anchors, side, finger)) {
                     hasContact = true;
                     break;
@@ -415,13 +480,14 @@ export function createBodyFingerPoser(
             if (!hasContact || !handBone) continue;
             handBone.updateMatrixWorld(true);
 
-            for (const finger of Object.keys(FINGER_CONTACT_KEY[side]) as FingerName[]) {
+            for (const finger of FINGER_NAMES) {
                 const contactObj = resolveFingerContactAnchor(anchors, side, finger);
                 const chain = byDigit[side].get(finger);
                 if (!contactObj || !chain || chain.length === 0) continue;
 
                 const rootPhalanx = chain[0]!;
                 const tipPhalanx = chain[chain.length - 1]!;
+                contactObj.updateWorldMatrix(true, false);
                 contactObj.getWorldPosition(_targetWorld);
                 rootPhalanx.bone.getWorldPosition(_proxWorld);
                 tipPhalanx.bone.getWorldPosition(_distWorld);

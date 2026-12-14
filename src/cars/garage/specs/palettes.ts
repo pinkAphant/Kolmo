@@ -1,4 +1,4 @@
-import type { FinishPresetId, VehicleSemanticRole } from './types.ts';
+import type { FinishPresetId } from './types.ts';
 
 export const HARLEQUIN_PALETTE: Record<string, number> = {
   chassis: 0x5eead4,
@@ -57,29 +57,3 @@ export function resolvePanelColor(
   if (slot.startsWith('interior_')) return HARLEQUIN_PALETTE[slot];
   return customBody ?? 0x2563eb;
 }
-
-export const PAINT_ROLE_OPTIONS: { role: VehicleSemanticRole; label: string; colorHex: string }[] = [
-  { role: 'chassis', label: 'Chassis / Floorplate', colorHex: '#3f3f46' },
-  { role: 'hood', label: 'Hood (Revolute)', colorHex: '#3b6bc4' },
-  { role: 'fender', label: 'Fender (Breakaway)', colorHex: '#0ea5e9' },
-  { role: 'engine', label: 'Engine (Breakaway)', colorHex: '#b91c1c' },
-  { role: 'radiator', label: 'Radiator (Breakaway)', colorHex: '#64748b' },
-  { role: 'door_fl', label: 'Door FL (Revolute)', colorHex: '#d1322c' },
-  { role: 'door_fr', label: 'Door FR (Revolute)', colorHex: '#ef4444' },
-  { role: 'door_rl', label: 'Door RL (Revolute)', colorHex: '#ea580c' },
-  { role: 'door_rr', label: 'Door RR (Revolute)', colorHex: '#f97316' },
-  { role: 'door_slide_l', label: 'Sliding Door L (Prismatic)', colorHex: '#dc2626' },
-  { role: 'door_slide_r', label: 'Sliding Door R (Prismatic)', colorHex: '#b91c1c' },
-  { role: 'tailgate', label: 'Tailgate (Revolute)', colorHex: '#c93b98' },
-  { role: 'trunk', label: 'Trunk / Liftgate (Revolute)', colorHex: '#a855f7' },
-  { role: 'moonroof', label: 'Moonroof (Prismatic)', colorHex: '#38bdf8' },
-  { role: 'glass', label: 'Glass / Windshield', colorHex: '#7dd3fc' },
-  { role: 'wheel', label: 'Wheel (ShapeCastWheel)', colorHex: '#14b8a6' },
-  { role: 'thruster', label: 'Thruster (ThrustPropeller)', colorHex: '#f59e0b' },
-  { role: 'mirror', label: 'Mirror (with Plane AABB)', colorHex: '#ec4899' },
-  { role: 'steering_wheel', label: 'Steering Wheel (+IK)', colorHex: '#a16207' },
-  { role: 'shifter', label: 'Shifter (+IK)', colorHex: '#ca8a04' },
-  { role: 'seat', label: 'Seat (+IK)', colorHex: '#6b7280' },
-  { role: 'bumper', label: 'Bumper / Boom (Breakaway)', colorHex: '#e25aa8' },
-  { role: 'static_part', label: 'Static Body Panel', colorHex: '#2d8a4e' },
-];

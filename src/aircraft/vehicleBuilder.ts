@@ -12,7 +12,7 @@ import {
   type VehicleLoadout,
 } from './vehicleSpecs.ts';
 import { buildWheelPuckGroup, computeCompositeMass, disposeObjectTree, qMm, type PartMassItem } from '../cad/index.ts';
-import { applyRgb555ShaderToScene, createCraftMaterials } from './craftMaterials.ts';
+import { applyRgb555ShaderToScene, createCraftMaterials, getAllocatedCraftMaterials } from './craftMaterials.ts';
 import { beginHullAudit, endHullAudit, type IndexedCraftHull } from './craftHull.ts';
 import type { VehicleBuildContext } from './buildContext.ts';
 import { buildHelicopterArchetype } from './archetypes/buildHelicopter.ts';
@@ -111,8 +111,8 @@ export function buildProceduralVehicle(
     scaleR = 1.0
   ) => {
     if (!loadout.landingGear) return;
-    const r = qMm(loadout.wheelPuck.radius * scaleR);
-    const w = qMm(loadout.wheelPuck.width * scaleR);
+    const r = Math.max(0.05, qMm(loadout.wheelPuck.radius * scaleR));
+    const w = Math.max(0.04, qMm(loadout.wheelPuck.width * scaleR));
     const side: 1 | -1 = wx >= 0 ? 1 : -1;
     const wg = buildWheelPuckGroup({ ...loadout.wheelPuck, radius: r, width: w }, side, name, flat);
     applyRgb555ShaderToScene(wg, loadout.finish === 'studio-flat');
@@ -138,17 +138,22 @@ export function buildProceduralVehicle(
     });
   };
 
-  const addThrusterNode = (meta: EcctrlPropellerMeta, node: THREE.Object3D) => {
-    node.position.set(qMm(meta.position[0]), qMm(meta.position[1]), qMm(meta.position[2]));
-    node.rotation.set(meta.rotation[0], meta.rotation[1], meta.rotation[2]);
+  const addThrusterNode = (meta: EcctrlPropellerMeta, node: THREE.Object3D, parent: THREE.Object3D = chassisGroup) => {
     const off = offsets[meta.name];
-    if (off) {
-      node.position.x = qMm(node.position.x + off[0]);
-      node.position.y = qMm(node.position.y + off[1]);
-      node.position.z = qMm(node.position.z + off[2]);
-      meta.position = [node.position.x, node.position.y, node.position.z];
+    const wx = qMm(meta.position[0] + (off ? off[0] : 0));
+    const wy = qMm(meta.position[1] + (off ? off[1] : 0));
+    const wz = qMm(meta.position[2] + (off ? off[2] : 0));
+    meta.position = [wx, wy, wz];
+    if (parent !== chassisGroup) {
+      root.updateMatrixWorld(true);
+      const localPos = new THREE.Vector3(wx, wy, wz);
+      parent.worldToLocal(localPos);
+      node.position.set(qMm(localPos.x), qMm(localPos.y), qMm(localPos.z));
+    } else {
+      node.position.set(wx, wy, wz);
     }
-    chassisGroup.add(node);
+    node.rotation.set(meta.rotation[0], meta.rotation[1], meta.rotation[2]);
+    parent.add(node);
     partsByName.set(meta.name, node);
     thrusters.push(meta);
   };
@@ -200,6 +205,21 @@ export function buildProceduralVehicle(
     massItems.length > 0 ? massItems : [{ massKg: spec.baseMassKg, center: res.chassisBoxCenter }]
   );
 
+  const flightTune: Partial<KhrFlightConfig> | undefined = res.flightTune
+    ? {
+        ...res.flightTune,
+        ...(res.aeroCenter
+          ? {
+              aeroCenterOffset: [
+                qMm(res.aeroCenter[0] - mass.centerOfMass[0]),
+                qMm(res.aeroCenter[1] - mass.centerOfMass[1]),
+                qMm(res.aeroCenter[2] - mass.centerOfMass[2]),
+              ] as [number, number, number],
+            }
+          : {}),
+      }
+    : undefined;
+
   const findSocketPos = (...names: string[]): [number, number, number] | null => {
     for (const n of names) {
       const hit = ikDots.find((d) => d.name === n);
@@ -241,12 +261,21 @@ export function buildProceduralVehicle(
     chassisColliders,
     ...(res.aeroCenter ? { aeroCenter: res.aeroCenter } : {}),
     ...(res.droneTune ? { droneTune: res.droneTune } : {}),
-    ...(res.flightTune ? { flightTune: res.flightTune } : {}),
+    ...(flightTune ? { flightTune } : {}),
     ikDots,
     vacantSockets,
     hulls: builtHulls,
     dispose: () => {
+      const disposedOnTree = new Set<THREE.Material>();
+      root.traverse((obj) => {
+        if (!(obj instanceof THREE.Mesh)) return;
+        const ms = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of ms) if (m) disposedOnTree.add(m);
+      });
       disposeObjectTree(root, { disposeTextures: false });
+      for (const mat of getAllocatedCraftMaterials(mats)) {
+        if (!disposedOnTree.has(mat)) mat.dispose();
+      }
     },
   };
 }

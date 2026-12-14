@@ -71,9 +71,6 @@ export {
 } from "./materials.ts";
 
 export {
-  buildKhr6DofJoint,
-  buildKhrPhysicsManifest,
-  computePrincipalInertiaDiagonal,
   DEFAULT_AMMO_CRAFTER,
   DEFAULT_LOADOUT,
   DEFAULT_TUNING,

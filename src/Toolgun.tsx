@@ -9,6 +9,7 @@ import { damp } from "maath/easing";
 import {
     assertSceneIdentityWorldScale,
     cloneKhrBundle,
+    disposeKhrBundle,
     isLiveRapierBody,
     solveWheelLoads,
     type EcctrlWheelTag,
@@ -39,10 +40,11 @@ import {
     vehicleSimQuery,
 } from "./ecs/index.ts";
 import { ACTOR_GROUND_CLEARANCE } from "./Actor.tsx";
+import { strikeBreakableJunk } from "./BreakableJunk.tsx";
 import { Vehicle } from "./Vehicle.tsx";
 import { Prop } from "./Prop.tsx";
 import { C12SinglePiece } from "./Settlement.tsx";
-import { KolmoDecalPool, isDecalSurfaceEligible } from "./decals.ts";
+import { DecalRingMesh, KolmoDecalPool, isDecalSurfaceEligible } from "./decals.ts";
 import {
     ECCTRL_EXCLUDE_RAY_USERDATA,
     applyLaminatedGlassShader,
@@ -64,6 +66,7 @@ import {
     poseToFloat,
     snapToolgunC12Placement,
     type KolmoC12PieceKind,
+    type PlacementIndex,
 } from "./world.ts";
 import {
     HandheldSlotTrait,
@@ -72,6 +75,8 @@ import {
     typingTarget,
     useClonedKhrBundle,
     usePlay,
+    usePlayRuntimeSelector,
+    useStrictModeDispose,
 } from "./playContext.ts";
 import { DiegeticScreen } from "./DiegeticScreen.tsx";
 import { buildWheelPuckGroup, makeChamferBox } from "./cad/index.ts";
@@ -425,6 +430,7 @@ interface SpawnedSuikaItem {
 interface ActiveShardItem {
     readonly key: string;
     readonly shard: ShatterShard | GlassVoronoiShard;
+    readonly hullArgs: [Float32Array];
     readonly material: THREE.Material;
     readonly position: [number, number, number];
     readonly quaternion: [number, number, number, number];
@@ -474,22 +480,21 @@ const _spawnFireQuat = new THREE.Quaternion();
 const MAX_ACTIVE_SHARDS = 32;
 const SUIKA_MAX_BODIES = 36;
 
+const GHOST_UNIT_PLANE_ARGS: [number, number] = [1, 1];
+const _tapNdcVec = new THREE.Vector2();
+
 function readEnabled(enabled: boolean | { readonly value: boolean } | undefined): boolean {
     if (enabled === undefined) return true;
     return typeof enabled === "boolean" ? enabled : Boolean(enabled.value);
 }
 
-function appendCappedShards(
-    prev: readonly ActiveShardItem[],
-    added: readonly ActiveShardItem[],
-): readonly ActiveShardItem[] {
-    const combined = [...prev, ...added];
-    if (combined.length <= MAX_ACTIVE_SHARDS) return combined;
-    const evictCount = combined.length - MAX_ACTIVE_SHARDS;
-    for (let i = 0; i < evictCount; i++) {
-        combined[i]!.shard.geometry.dispose();
-    }
-    return combined.slice(evictCount);
+function scheduleShardGeometriesDispose(items: readonly ActiveShardItem[]): void {
+    if (items.length === 0) return;
+    queueMicrotask(() => {
+        for (let i = 0; i < items.length; i++) {
+            items[i]!.shard.geometry.dispose();
+        }
+    });
 }
 
 class SuikaItemStore {
@@ -764,6 +769,7 @@ function MountedVisualHeldToolgun({
         light.name = "Kolmo_MuzzleFlash";
         return light;
     }, []);
+    useStrictModeDispose(muzzleLight, (l) => l.dispose());
 
     const drivenJoints = useMemo<DrivenVisualJoint[]>(() => {
         const out: DrivenVisualJoint[] = [];
@@ -812,7 +818,6 @@ function MountedVisualHeldToolgun({
         return () => {
             bundle.scene.remove(muzzleLight);
             gripHolder.remove(bundle.scene);
-            muzzleLight.dispose();
         };
     }, [bundle, gripHolder, muzzleLight]);
 
@@ -1039,7 +1044,7 @@ export function compileKolmogorovToolgunBundle(): KhrAssetBundle {
         receiver.add(fin);
     }
 
-    // Machined lower chassis + trigger guard frame
+    // Machined lower chassis + trigger guard frame (`rotateY(-PI/2)` has det = +1 and maps shape +X -> +Z, outward winding preserved)
     const lowerShape = new THREE.Shape();
     lowerShape.moveTo(-0.042, 0.008);
     lowerShape.lineTo(0.095, 0.008);
@@ -1047,10 +1052,8 @@ export function compileKolmogorovToolgunBundle(): KhrAssetBundle {
     lowerShape.lineTo(-0.048, 0.028);
     lowerShape.closePath();
     const lowerGeo = new THREE.ExtrudeGeometry(lowerShape, { depth: 0.028, bevelEnabled: false });
-    lowerGeo.rotateY(Math.PI * 0.5);
-    lowerGeo.translate(-0.014, 0, 0);
-    // ExtrudeGeometry after +90 deg Y maps shape X -> -Z; mirror shape X into +Z:
-    lowerGeo.scale(1, 1, -1);
+    lowerGeo.rotateY(-Math.PI * 0.5);
+    lowerGeo.translate(0.014, 0, 0);
     lowerGeo.computeVertexNormals();
     const lowerMesh = new THREE.Mesh(lowerGeo, frameMat);
     receiver.add(lowerMesh);
@@ -1159,9 +1162,12 @@ export function compileKolmogorovToolgunBundle(): KhrAssetBundle {
         nodeName: "Receiver",
         object: receiver,
         isKinematic: false,
+        hasExplicitCom: false,
+        hasExplicitInertia: false,
+        hasExplicitInertiaOrientation: false,
         mass: 0.85,
-        centerOfMass: [0, 0.02, 0.04],
-        inertiaDiagonal: [0.0042, 0.0048, 0.0012],
+        centerOfMass: [0, 0, 0],
+        inertiaDiagonal: [0, 0, 0],
         inertiaOrientation: idQuat,
         linearVelocity: [0, 0, 0],
         angularVelocity: [0, 0, 0],
@@ -1200,16 +1206,27 @@ export function compileKolmogorovToolgunBundle(): KhrAssetBundle {
         nodeName: "Slide",
         object: slide,
         isKinematic: false,
+        hasExplicitCom: false,
+        hasExplicitInertia: false,
+        hasExplicitInertiaOrientation: false,
         mass: 0.22,
-        centerOfMass: [0, 0.046, 0.02],
-        inertiaDiagonal: [0.0005, 0.0006, 0.0002],
+        centerOfMass: [0, 0, 0],
+        inertiaDiagonal: [0, 0, 0],
         inertiaOrientation: idQuat,
         linearVelocity: [0, 0, 0],
         angularVelocity: [0, 0, 0],
         gravityFactor: 1,
         localPosition: [0, 0, 0],
         localQuaternion: idQuat,
-        colliders: [],
+        colliders: [
+            {
+                shape: { type: "box", size: [0.034, 0.037, 0.145] },
+                localPosition: [0, 0.046, 0.0175],
+                localQuaternion: idQuat,
+                friction: 0.5,
+                restitution: 0.08,
+            },
+        ],
         joint: slideJoint,
         role: "slide",
     };
@@ -1365,6 +1382,7 @@ function FloatingTirePopover3D({
     );
 
     const play = usePlay();
+    const { world: rapierWorld } = useRapier();
     const { camera } = useThree();
     const wheelRef = useRef(wheel);
     wheelRef.current = wheel;
@@ -1377,9 +1395,10 @@ function FloatingTirePopover3D({
         const vehs = world.query(vehicleSimQuery);
         for (let i = 0; i < vehs.length; i++) {
             const vd = vehs[i]!.get(VehicleTrait);
-            if (vd?.id === selection.entityId && vd.handle?.body) {
-                const t = vd.handle.body.translation();
-                const r = vd.handle.body.rotation();
+            const body = vd?.id === selection.entityId ? vd.handle?.body : null;
+            if (body && isLiveRapierBody(rapierWorld, body)) {
+                const t = body.translation();
+                const r = body.rotation();
                 _tireCardPos.set(t.x, t.y, t.z);
                 _tireCardQuat.set(r.x, r.y, r.z, r.w);
                 foundPose = true;
@@ -1402,7 +1421,7 @@ function FloatingTirePopover3D({
         _tireLookMat.lookAt(_tireCamPos, g.position, _UP_Y);
         g.quaternion.setFromRotationMatrix(_tireLookMat);
         g.scale.set(1, 1, 1);
-    }, [camera, selection.entityId, world]);
+    }, [camera, rapierWorld, selection.entityId, world]);
 
     useEffect(() => {
         const callbacks = play.afterCameraRef?.current;
@@ -1544,6 +1563,7 @@ export function Toolgun({
         () => defaultArmedAsset ?? getDefaultArmedVehicleAsset(),
     );
     const [heldOverrideBundle, setHeldOverrideBundle] = useState<KhrAssetBundle | null>(null);
+    useStrictModeDispose(heldOverrideBundle, (b) => disposeKhrBundle(b, { disposeTemplate: true }));
     const [c12Piece, setC12Piece] = useState<KolmoC12PieceKind>("Wall");
     const [yawStep, setYawStep] = useState(0);
     const [suikaTier, setSuikaTier] = useState(0);
@@ -1558,11 +1578,72 @@ export function Toolgun({
     const spawnedRef = useRef(spawned);
     spawnedRef.current = spawned;
 
+    const liveShardsRef = useRef<readonly ActiveShardItem[]>([]);
+    const patchedGlassMatsRef = useRef<Set<THREE.Material>>(new Set());
+    const ownedSpawnBundlesRef = useRef<Set<KhrAssetBundle>>(new Set());
+    const ownedArmedBundlesRef = useRef<Set<KhrAssetBundle>>(new Set());
+    const cleanupToken = useMemo(() => ({}), []);
+
+    useStrictModeDispose(cleanupToken, () => {
+        for (const s of liveShardsRef.current) {
+            s.shard.geometry.dispose();
+        }
+        liveShardsRef.current = [];
+        for (const m of patchedGlassMatsRef.current) {
+            m.dispose();
+        }
+        patchedGlassMatsRef.current.clear();
+        for (const b of ownedSpawnBundlesRef.current) {
+            disposeKhrBundle(b);
+        }
+        ownedSpawnBundlesRef.current.clear();
+        for (const b of ownedArmedBundlesRef.current) {
+            disposeKhrBundle(b);
+        }
+        ownedArmedBundlesRef.current.clear();
+    });
+
+    const handleArmStudioAsset = useCallback((nextAsset: KolmoArmedAsset) => {
+        if (nextAsset.bundle) {
+            ownedArmedBundlesRef.current.add(nextAsset.bundle);
+        }
+        const prevBundle = stateRef.current.armedAsset?.bundle;
+        setArmedAsset(nextAsset);
+        if (
+            prevBundle &&
+            prevBundle !== nextAsset.bundle &&
+            ownedArmedBundlesRef.current.has(prevBundle) &&
+            !spawnedRef.current.some((s) => s.asset.bundle === prevBundle)
+        ) {
+            ownedArmedBundlesRef.current.delete(prevBundle);
+            queueMicrotask(() => {
+                disposeKhrBundle(prevBundle);
+            });
+        }
+    }, []);
+
+    const pushCappedShards = useCallback((added: readonly ActiveShardItem[]) => {
+        const combined = [...liveShardsRef.current, ...added];
+        if (combined.length > MAX_ACTIVE_SHARDS) {
+            const evictCount = combined.length - MAX_ACTIVE_SHARDS;
+            const evicted = combined.slice(0, evictCount);
+            const kept = combined.slice(evictCount);
+            liveShardsRef.current = kept;
+            setShards(kept);
+            scheduleShardGeometriesDispose(evicted);
+        } else {
+            liveShardsRef.current = combined;
+            setShards(combined);
+        }
+    }, []);
+
     const suikaStore = useMemo(() => new SuikaItemStore(), []);
     const suikaItems = useSyncExternalStore(suikaStore.subscribe, suikaStore.getSnapshot);
     const suikaArbiter = useMemo(() => new SuikaMergeArbiter(), []);
     const decalPool = useMemo(() => new KolmoDecalPool(64), []);
-    useEffect(() => () => decalPool.dispose(), [decalPool]);
+    useStrictModeDispose(decalPool, (p) => p.dispose());
+
+    const isSuikaBodyLive = useCallback((b: RAPIER.RigidBody) => isLiveRapierBody(rapierWorld, b), [rapierWorld]);
 
     // Sync caller updates when defaultArmedAsset changes
     useEffect(() => {
@@ -1599,7 +1680,11 @@ export function Toolgun({
         return mode.charAt(0).toUpperCase() + mode.slice(1);
     }, [mode, armedAsset, c12Piece, suikaTier]);
 
-    const c12IndexRef = useRef(createPlacementIndex());
+    const c12IndexRef = useRef<PlacementIndex | null>(null);
+    const getC12Index = useCallback((): PlacementIndex => {
+        c12IndexRef.current ??= createPlacementIndex();
+        return c12IndexRef.current;
+    }, []);
 
     const hudLabelRef = useRef(hudLabel);
     hudLabelRef.current = hudLabel;
@@ -1613,22 +1698,38 @@ export function Toolgun({
     });
 
     const clearWorldSpawns = useCallback(() => {
+        const ownedToDispose = [...ownedSpawnBundlesRef.current];
+        ownedSpawnBundlesRef.current.clear();
+        const activeArmedBundle = stateRef.current.armedAsset?.bundle ?? null;
+        for (const b of ownedArmedBundlesRef.current) {
+            if (b !== activeArmedBundle) {
+                ownedArmedBundlesRef.current.delete(b);
+                ownedToDispose.push(b);
+            }
+        }
         setSpawned([]);
+        if (ownedToDispose.length > 0) {
+            queueMicrotask(() => {
+                for (let i = 0; i < ownedToDispose.length; i++) {
+                    disposeKhrBundle(ownedToDispose[i]!);
+                }
+            });
+        }
         setSelectedTire(null);
         setPlacedC12([]);
-        c12IndexRef.current = createPlacementIndex();
+        c12IndexRef.current = null;
         suikaStore.clear();
-        setShards((prev) => {
-            for (const s of prev) s.shard.geometry.dispose();
-            return [];
-        });
+        const prevShards = liveShardsRef.current;
+        liveShardsRef.current = [];
+        setShards([]);
+        scheduleShardGeometriesDispose(prevShards);
         suikaArbiter.clear();
         decalPool.clear();
     }, [suikaStore, suikaArbiter, decalPool]);
 
     useFrame(() => {
         if (suikaArbiter.size >= 2) {
-            const merges = suikaArbiter.step(DEFAULT_SUIKA_TIERS, (b) => isLiveRapierBody(rapierWorld, b));
+            const merges = suikaArbiter.step(DEFAULT_SUIKA_TIERS, isSuikaBodyLive);
             if (merges.length > 0) {
                 suikaStore.applyMerges(merges, SUIKA_MAX_BODIES);
             }
@@ -1678,7 +1779,7 @@ export function Toolgun({
                 const sp = spawnedRef.current.find((it) => it.key === entityId);
                 if (sp?.asset.bundle) return sp.asset.bundle;
             } else {
-                const ov = play.bundleOverrides?.[entityId];
+                const ov = play.runtimeStore?.getState().bundleOverrides[entityId];
                 if (ov) return ov;
             }
             const vehs = world.query(vehicleSimQuery);
@@ -1693,7 +1794,7 @@ export function Toolgun({
             }
             return null;
         },
-        [play.bundleOverrides, world],
+        [play.runtimeStore, world],
     );
 
     const commitEntityBundle = useCallback(
@@ -1704,6 +1805,9 @@ export function Toolgun({
             livePose?: { pos: [number, number, number]; quat: [number, number, number, number] },
         ): void => {
             if (targetSource === "spawn") {
+                ownedSpawnBundlesRef.current.add(nextBundle);
+                const prevItem = spawnedRef.current.find((it) => it.key === entityId);
+                const prevBundle = prevItem?.asset.bundle;
                 setSpawned((prev) =>
                     prev.map((item) => {
                         if (item.key !== entityId) return item;
@@ -1721,6 +1825,12 @@ export function Toolgun({
                         };
                     }),
                 );
+                if (prevBundle && prevBundle !== nextBundle && ownedSpawnBundlesRef.current.has(prevBundle)) {
+                    ownedSpawnBundlesRef.current.delete(prevBundle);
+                    queueMicrotask(() => {
+                        disposeKhrBundle(prevBundle);
+                    });
+                }
             } else {
                 play.setBundleOverride?.(entityId, nextBundle);
             }
@@ -1728,17 +1838,22 @@ export function Toolgun({
         [play],
     );
 
+    const selectedOverrideBundle = usePlayRuntimeSelector((state) =>
+        selectedTire && selectedTire.targetSource === "override"
+            ? state.bundleOverrides[selectedTire.entityId]
+            : undefined,
+    );
+
     const selectedTireBundle = useMemo(() => {
         if (!selectedTire) return null;
         if (selectedTire.targetSource === "spawn") {
             const sp = spawned.find((it) => it.key === selectedTire.entityId);
             if (sp?.asset.bundle) return sp.asset.bundle;
-        } else {
-            const ov = play.bundleOverrides?.[selectedTire.entityId];
-            if (ov) return ov;
+        } else if (selectedOverrideBundle) {
+            return selectedOverrideBundle;
         }
         return resolveEntityBaseBundle(selectedTire.targetSource, selectedTire.entityId);
-    }, [selectedTire, spawned, play.bundleOverrides, resolveEntityBaseBundle]);
+    }, [selectedTire, spawned, selectedOverrideBundle, resolveEntityBaseBundle]);
 
     const handlePatchSelectedTire = useCallback(
         (patch: UpdateWheelOnBundlePatch) => {
@@ -1807,11 +1922,12 @@ export function Toolgun({
                     snap.ghostPosition[1] - 0.025,
                     snap.ghostPosition[2],
                 ];
-                const exactPose = snapToolgunC12Placement(c12IndexRef.current, st.c12Piece, targetPt, st.yawStep);
+                const c12Idx = getC12Index();
+                const exactPose = snapToolgunC12Placement(c12Idx, st.c12Piece, targetPt, st.yawStep);
                 const floatPose = poseToFloat(exactPose);
                 const n = ++serialRef.current;
                 const key = `c12-${Date.now().toString(36)}-${n}`;
-                addPieceToPlacementIndex(c12IndexRef.current, {
+                addPieceToPlacementIndex(c12Idx, {
                     id: key,
                     kind: st.c12Piece,
                     pose: exactPose,
@@ -1854,7 +1970,8 @@ export function Toolgun({
 
             // Raycast scene meshes for `wheel`, `decal`, `shatter`, or `inspect`
             if (tapNdc) {
-                _raycaster.setFromCamera(new THREE.Vector2(tapNdc.x, tapNdc.y), camera);
+                _tapNdcVec.set(tapNdc.x, tapNdc.y);
+                _raycaster.setFromCamera(_tapNdcVec, camera);
                 _aimOrigin.copy(_raycaster.ray.origin);
                 _aimDir.copy(_raycaster.ray.direction);
             } else {
@@ -1873,7 +1990,9 @@ export function Toolgun({
             }
             const hit = hits.find((h) => {
                 const m = h.object as THREE.Mesh;
-                if (!m.isMesh || m.name === "Kolmo_GhostSnapPreview" || m.name.startsWith("Kolmo_Decal_")) return false;
+                if (!m.isMesh || m instanceof DecalRingMesh || m.name === "Kolmo_GhostSnapPreview" || m.name.startsWith("Kolmo_Decal")) {
+                    return false;
+                }
                 if (!isDecalSurfaceEligible(m)) return false;
                 if ((m.userData as { ecctrl?: { excludeRay?: boolean } } | undefined)?.ecctrl?.excludeRay) return false;
                 return true;
@@ -2039,7 +2158,7 @@ export function Toolgun({
                     hitMesh.worldToLocal(_shatterLocalHit);
 
                     if (glassState > 0 && glassState < 3) {
-                        // Stage 1: laminated glass cobweb SDF crack in tangent-meter uv2
+                        // Stage 1: laminated glass cobweb SDF crack in tangent-meter uv2 (clone mat so shared siblings stay intact)
                         ensureMeterTangentUv2(hitMesh.geometry);
                         let uniforms = _glassUniformsByMesh.get(hitMesh);
                         if (!uniforms) {
@@ -2049,7 +2168,16 @@ export function Toolgun({
                                 mat instanceof THREE.MeshStandardMaterial ||
                                 mat instanceof THREE.MeshPhysicalMaterial
                             ) {
-                                applyLaminatedGlassShader(mat, uniforms);
+                                const clonedMat = mat.clone();
+                                patchedGlassMatsRef.current.add(clonedMat);
+                                if (Array.isArray(hitMesh.material)) {
+                                    const nextArr = [...hitMesh.material];
+                                    nextArr[0] = clonedMat;
+                                    hitMesh.material = nextArr;
+                                } else {
+                                    hitMesh.material = clonedMat;
+                                }
+                                applyLaminatedGlassShader(clonedMat, uniforms);
                             }
                         }
                         stampLaminatedGlassCrack(uniforms, _shatterLocalHit.x, _shatterLocalHit.y, 0.28, 1.0);
@@ -2073,6 +2201,8 @@ export function Toolgun({
                         });
                         if (voronoi.shards.length === 0) return;
                         hitMesh.visible = false;
+                        const shardMat =
+                            (Array.isArray(hitMesh.material) ? hitMesh.material[0] : hitMesh.material) ?? _shatterFallbackMat;
                         const newShards: ActiveShardItem[] = new Array(voronoi.shards.length);
                         for (let i = 0; i < voronoi.shards.length; i++) {
                             const sh = voronoi.shards[i]!;
@@ -2083,7 +2213,8 @@ export function Toolgun({
                             newShards[i] = {
                                 key: `shard-${n}`,
                                 shard: sh,
-                                material: mat,
+                                hullArgs: [sh.hullVertices],
+                                material: shardMat,
                                 position: [
                                     _shatterWorldPos.x + _shatterOffset.x,
                                     _shatterWorldPos.y + _shatterOffset.y,
@@ -2102,7 +2233,36 @@ export function Toolgun({
                                 ],
                             };
                         }
-                        setShards((prev) => appendCappedShards(prev, newShards));
+                        pushCappedShards(newShards);
+                        return;
+                    }
+                }
+
+                // Route through BreakableJunk if the hit Rapier body is registered junk, or disable standalone shattered collider
+                const rapierRay = new rapier.Ray(
+                    { x: _aimOrigin.x, y: _aimOrigin.y, z: _aimOrigin.z },
+                    { x: _aimDir.x, y: _aimDir.y, z: _aimDir.z },
+                );
+                const actorBody = actorRef.current?.body ?? undefined;
+                const physicsHit = rapierWorld.castRay(
+                    rapierRay,
+                    Math.min(48, hit.distance + 0.35),
+                    true,
+                    undefined,
+                    undefined,
+                    undefined,
+                    actorBody,
+                );
+                const hitCollider = physicsHit?.collider ?? null;
+                const hitRigidBody = hitCollider?.parent() ?? null;
+                if (hitRigidBody && isLiveRapierBody(rapierWorld, hitRigidBody)) {
+                    if (
+                        strikeBreakableJunk(hitRigidBody.handle, [
+                            _aimDir.x * 12,
+                            _aimDir.y * 12 + 2,
+                            _aimDir.z * 12,
+                        ])
+                    ) {
                         return;
                     }
                 }
@@ -2110,6 +2270,33 @@ export function Toolgun({
                 const octants = shatterGeometryIntoOctants(hitMesh.geometry, { decimateCellM: 0.08 });
                 if (octants.length === 0) return;
                 hitMesh.visible = false;
+
+                // Disable shattered collider/body so no invisible solid obstacle remains (preserving live vehicle chassis bodies)
+                if (hitCollider && hitRigidBody && isLiveRapierBody(rapierWorld, hitRigidBody)) {
+                    const vehs = world.query(vehicleSimQuery);
+                    let isVehicleChassis = false;
+                    for (let i = 0; i < vehs.length; i++) {
+                        const vb = vehs[i]!.get(VehicleTrait)?.handle?.body;
+                        if (vb && vb.handle === hitRigidBody.handle) {
+                            isVehicleChassis = true;
+                            break;
+                        }
+                    }
+                    if (!isVehicleChassis && hitCollider.shapeType() !== rapier.ShapeType.HeightField) {
+                        hitCollider.setEnabled(false);
+                        let anyEnabled = false;
+                        for (let ci = 0; ci < hitRigidBody.numColliders(); ci++) {
+                            if (hitRigidBody.collider(ci).isEnabled()) {
+                                anyEnabled = true;
+                                break;
+                            }
+                        }
+                        if (!anyEnabled) {
+                            hitRigidBody.setEnabled(false);
+                        }
+                    }
+                }
+
                 const newShards: ActiveShardItem[] = new Array(octants.length);
                 for (let i = 0; i < octants.length; i++) {
                     const sh = octants[i]!;
@@ -2120,6 +2307,7 @@ export function Toolgun({
                     newShards[i] = {
                         key: `shard-${n}`,
                         shard: sh,
+                        hullArgs: [sh.hullVertices],
                         material: mat,
                         position: [
                             _shatterWorldPos.x + _shatterOffset.x,
@@ -2139,7 +2327,7 @@ export function Toolgun({
                         ],
                     };
                 }
-                setShards((prev) => appendCappedShards(prev, newShards));
+                pushCappedShards(newShards);
                 return;
             }
 
@@ -2200,7 +2388,8 @@ export function Toolgun({
             if (!readEnabled(enabledRef.current) && !stateRef.current.studioOpen) return;
             if (event.metaKey || event.ctrlKey || event.altKey) return;
             if (event.code === "Tab") {
-                if (typingTarget() && !stateRef.current.studioOpen) return;
+                if (stateRef.current.studioOpen) return;
+                if (typingTarget()) return;
                 event.preventDefault();
                 toggleStudioFromEvent();
                 return;
@@ -2272,6 +2461,11 @@ export function Toolgun({
                 }
             }
         };
+        const onPointerCancel = (event: PointerEvent): void => {
+            if (touchTapStart && event.pointerId === touchTapStart.id) {
+                touchTapStart = null;
+            }
+        };
         let prevTouchFireBtn = Boolean(useButtonStore.getState().buttons.fire);
         const unsubTouchFire = useButtonStore.subscribe((st) => {
             const next = Boolean(st.buttons.fire);
@@ -2291,6 +2485,7 @@ export function Toolgun({
         window.addEventListener("kolmo:open-menu", closeStudioOnMenu);
         gl.domElement.addEventListener("pointerdown", onPointerDown);
         gl.domElement.addEventListener("pointerup", onPointerUp);
+        gl.domElement.addEventListener("pointercancel", onPointerCancel);
         gl.domElement.addEventListener("contextmenu", onContext);
         return () => {
             unsubTouchFire();
@@ -2301,6 +2496,7 @@ export function Toolgun({
             window.removeEventListener("kolmo:open-menu", closeStudioOnMenu);
             gl.domElement.removeEventListener("pointerdown", onPointerDown);
             gl.domElement.removeEventListener("pointerup", onPointerUp);
+            gl.domElement.removeEventListener("pointercancel", onPointerCancel);
             gl.domElement.removeEventListener("contextmenu", onContext);
         };
     }, [
@@ -2311,6 +2507,8 @@ export function Toolgun({
         rapier,
         rapierWorld,
         decalPool,
+        getC12Index,
+        pushCappedShards,
         play.cameraColliderMeshes,
         play.camRef,
         session.mode,
@@ -2322,6 +2520,29 @@ export function Toolgun({
     ]);
 
     const closeStudio = useCallback(() => setStudioOpen(false), []);
+
+    useEffect(() => {
+        if (typeof document === "undefined" || typeof window === "undefined") return;
+        const root = document.documentElement;
+        if (studioOpen) {
+            root.dataset.kolmoStudioOpen = "true";
+        } else {
+            delete root.dataset.kolmoStudioOpen;
+        }
+        window.dispatchEvent(
+            new CustomEvent("kolmo:menu-state", {
+                detail: { open: studioOpen || root.dataset.kolmoMenuOpen === "true" },
+            }),
+        );
+        return () => {
+            delete root.dataset.kolmoStudioOpen;
+            window.dispatchEvent(
+                new CustomEvent("kolmo:menu-state", {
+                    detail: { open: root.dataset.kolmoMenuOpen === "true" },
+                }),
+            );
+        };
+    }, [studioOpen]);
 
     useEffect(() => {
         if (!studioOpen) {
@@ -2336,7 +2557,7 @@ export function Toolgun({
             mode,
             onModeChange: setMode,
             armedAsset,
-            onArmAsset: setArmedAsset,
+            onArmAsset: handleArmStudioAsset,
             onMountActorBundle: play.setActorOverrideBundle,
             onEquipHeldBundle: setHeldOverrideBundle,
             c12Piece,
@@ -2354,6 +2575,7 @@ export function Toolgun({
         world,
         mode,
         armedAsset,
+        handleArmStudioAsset,
         play.setActorOverrideBundle,
         play.setToolgunStudioProps,
         c12Piece,
@@ -2366,6 +2588,15 @@ export function Toolgun({
 
     const effectiveHeldBundle = heldOverrideBundle ?? initialHeldBundle ?? (src ? null : getDefaultToolgunBundle());
     const isVehGhost = mode === "spawn" && armedAsset?.kind === "vehicle";
+    const ghostScale = useMemo<[number, number, number]>(
+        () =>
+            isVehGhost
+                ? [1.85, 4.2, 1]
+                : mode === "c12"
+                  ? [C12_MODULE_METRES, C12_MODULE_METRES, 1]
+                  : [1.4, 1.4, 1],
+        [isVehGhost, mode],
+    );
 
     const effectiveHeldEnabled = slotActive && readEnabled(enabled);
 
@@ -2375,18 +2606,11 @@ export function Toolgun({
                 <mesh
                     ref={ghostRef}
                     name="Kolmo_GhostSnapPreview"
+                    scale={ghostScale}
                     visible={effectiveHeldEnabled && session.mode === "foot" && (mode === "spawn" || mode === "c12")}
                     raycast={NOOP_RAYCAST}
                 >
-                    <planeGeometry
-                        args={
-                            isVehGhost
-                                ? [1.85, 4.2]
-                                : mode === "c12"
-                                  ? [C12_MODULE_METRES, C12_MODULE_METRES]
-                                  : [1.4, 1.4]
-                        }
-                    />
+                    <planeGeometry args={GHOST_UNIT_PLANE_ARGS} />
                     <meshBasicMaterial color="#38bdf8" transparent opacity={0.2} depthWrite={false} side={THREE.DoubleSide} />
                 </mesh>
             ) : null}
@@ -2464,7 +2688,7 @@ export function Toolgun({
                     userData={ECCTRL_EXCLUDE_RAY_USERDATA}
                 >
                     <ConvexHullCollider
-                        args={[item.shard.hullVertices]}
+                        args={item.hullArgs}
                         density={1200}
                         friction={0.68}
                         restitution={0.18}
@@ -2472,6 +2696,7 @@ export function Toolgun({
                     <mesh
                         geometry={item.shard.geometry}
                         material={item.material}
+                        dispose={null}
                         userData={ECCTRL_EXCLUDE_RAY_USERDATA}
                         castShadow
                         receiveShadow

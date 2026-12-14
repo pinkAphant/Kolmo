@@ -15,10 +15,11 @@ import {
     floor,
     mod,
     modelViewMatrix,
+    output,
     positionLocal,
     screenCoordinate,
+    select,
     vec2,
-    vec3,
     vec4,
 } from "three/tsl";
 import {
@@ -138,10 +139,10 @@ export function createClipSpaceSnapNode(gridX = 320, gridY = 240): Node<"vec4"> 
     const gy = Math.max(16, gridY);
     return Fn(() => {
         const clip = cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(positionLocal, 1.0)));
-        const safeW = clip.w;
+        const safeW = select(abs(clip.w).lessThan(1e-5), float(1e-5), clip.w);
         const ndc = clip.xy.div(safeW);
-        const grid = vec2(gx, gy);
-        const snappedNdc = floor(ndc.mul(grid).add(0.5)).div(grid);
+        const halfGrid = vec2(gx * 0.5, gy * 0.5);
+        const snappedNdc = floor(ndc.mul(halfGrid).add(0.5)).div(halfGrid);
         return vec4(snappedNdc.mul(safeW), clip.z, safeW);
     })();
 }
@@ -188,8 +189,7 @@ export function createCrispRetroNodeMaterial(
     }
 
     if (options.bitsPerChannel != null) {
-        const baseRgb = vec3(baseColor.r, baseColor.g, baseColor.b);
-        material.colorNode = quantizeRgbBayerNode(baseRgb, {
+        material.outputNode = applyRgbBayerPostNode(output, {
             bitsPerChannel: options.bitsPerChannel,
             ditherMix: options.ditherMix ?? 1.0,
         });

@@ -492,8 +492,9 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     chassisGroup.add(skid);
   }
   const skidWheelScale = 0.36;
-  const skidWheelY = qMm(loadout.wheelPuck.radius * skidWheelScale);
-  const skidWheelW = qMm(loadout.wheelPuck.width * skidWheelScale);
+  const skidWheelR = Math.max(0.05, qMm(loadout.wheelPuck.radius * skidWheelScale));
+  const skidWheelY = skidWheelR;
+  const skidWheelW = Math.max(0.04, qMm(loadout.wheelPuck.width * skidWheelScale));
   const skidRunnerX = qMm(0.82 * wS);
   const skidRunnerY = qMm(0.04 + 0.036);
   const skidWheelX = qMm(skidRunnerX + 0.036 + skidWheelW * 0.5 + 0.012);
@@ -629,7 +630,8 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
       idleSpin: 32,
       roleTag: 'tail_rotor',
     },
-    tailRotor
+    tailRotor,
+    tailBoom
   );
 
   // Keep HeliCabin_Col cleanly inboard of hinged door_fl/door_fr & pylon_pod_l/r and forward of tail_boom

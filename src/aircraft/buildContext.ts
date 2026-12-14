@@ -44,7 +44,7 @@ export interface VehicleBuildContext {
     drive: boolean,
     scaleR?: number
   ) => void;
-  addThrusterNode: (meta: EcctrlPropellerMeta, node: THREE.Object3D) => void;
+  addThrusterNode: (meta: EcctrlPropellerMeta, node: THREE.Object3D, parent?: THREE.Object3D) => void;
 }
 
 export interface ArchetypeGeometryResult {

@@ -114,6 +114,7 @@ export function buildCadPropellerGeometry(opts: CadPropellerOptions): THREE.Buff
       [0, hubLen * 0.68],
     ],
     12,
+    { skipFinalize: true },
   );
   hub.rotateX(Math.PI / 2);
 
@@ -135,6 +136,7 @@ export function buildCadPropellerGeometry(opts: CadPropellerOptions): THREE.Buff
       spanSteps: 3,
       chordSamples: 6,
       upward: true,
+      cad: { skipFinalize: true },
     });
     blade.rotateY(pitchRad);
     blade.translate(0, hubRadiusM * 0.62, 0);
@@ -142,12 +144,8 @@ export function buildCadPropellerGeometry(opts: CadPropellerOptions): THREE.Buff
     pieces.push(blade);
   }
 
-  const cleaned = pieces.map((g) => {
-    g.deleteAttribute('_cadBary');
-    g.deleteAttribute('_cadEdge');
-    return g;
-  });
-  const merged = mergeGeometries(cleaned, false);
-  cleaned.forEach((g) => g.dispose());
+  const merged = mergeGeometries(pieces, false);
+  pieces.forEach((g) => g.dispose());
+  if (!merged) throw new Error('buildCadPropellerGeometry: mergeGeometries failed');
   return finalizeCadGeometry(merged);
 }

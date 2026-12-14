@@ -27,12 +27,14 @@ export interface SharedCadOptions {
   snapToLattice?: boolean;
   /** Weld shared vertices into a compact indexed BufferGeometry (`index` buffer + hardware `flatShading`). */
   sharedVertices?: boolean;
+  /** Skip normal/UV/crease finalization when building intermediate parts to be merged once by a parent builder. */
+  skipFinalize?: boolean;
 }
 
-export type ResolvedCadOptions = Required<Omit<SharedCadOptions, 'rotate' | 'translate'>> &
-  Pick<SharedCadOptions, 'rotate' | 'translate'>;
+export type ResolvedCadOptions = Required<Omit<SharedCadOptions, 'rotate' | 'translate' | 'skipFinalize'>> &
+  Pick<SharedCadOptions, 'rotate' | 'translate' | 'skipFinalize'>;
 
-export const DEFAULT_CAD_OPTIONS: Required<Omit<SharedCadOptions, 'rotate' | 'translate'>> = {
+export const DEFAULT_CAD_OPTIONS: Required<Omit<SharedCadOptions, 'rotate' | 'translate' | 'skipFinalize'>> = {
   flatShading: true,
   creaseDeg: 34,
   edgeInkDeg: 18,
@@ -61,5 +63,6 @@ export function resolveCadOptions(opts?: SharedCadOptions): ResolvedCadOptions {
     sharedVertices: opts?.sharedVertices ?? DEFAULT_CAD_OPTIONS.sharedVertices,
     rotate: opts?.rotate,
     translate: opts?.translate,
+    skipFinalize: opts?.skipFinalize,
   };
 }

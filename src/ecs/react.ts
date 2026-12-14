@@ -1,9 +1,9 @@
-import { WorldProvider, useTrait, useWorld } from "koota/react";
+import { WorldProvider, useQuery, useTrait, useWorld } from "koota/react";
 import {
     ActorSessionTrait,
+    ActorTrait,
     DEFAULT_PILOT_SESSION,
     WorldSessionTrait,
-    findActorById,
     type PilotSessionSnapshot,
 } from "./traits.ts";
 
@@ -11,10 +11,13 @@ export { WorldProvider, useWorld };
 
 export function usePilotSession(actorId?: string): PilotSessionSnapshot {
     const world = useWorld();
-    const actorEnt = actorId ? findActorById(world, actorId) : undefined;
+    const actors = useQuery(ActorTrait);
+    const actorEnt = actorId
+        ? actors.find((ent) => ent.get(ActorTrait)?.id === actorId)
+        : undefined;
     const actorSnap = useTrait(actorEnt, ActorSessionTrait);
-    const worldSnap = useTrait(world, WorldSessionTrait);
-    return (actorId ? actorSnap : undefined) ?? worldSnap ?? DEFAULT_PILOT_SESSION;
+    const worldSnap = useTrait(actorId ? undefined : world, WorldSessionTrait);
+    return (actorId ? actorSnap : worldSnap) ?? DEFAULT_PILOT_SESSION;
 }
 
 export {

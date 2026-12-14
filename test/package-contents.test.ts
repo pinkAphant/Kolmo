@@ -11,7 +11,15 @@ const templateNames = ["demolition", "dust", "longline", "road", "tugline"];
 const forbiddenPath = /(?:^|\/)(?:node_modules|coverage|\.git|\.cache|\.vite|\.wrangler)(?:\/|$)/;
 const forbiddenTemplateBuildPath = /^templates\/.*\/dist(?:\/|$)/;
 
-function packDryRun() {
+interface PackedTarball {
+  readonly filename: string;
+  readonly entryCount: number;
+  readonly size: number;
+  readonly unpackedSize: number;
+  readonly files: ReadonlyArray<{ readonly path: string; readonly size: number }>;
+}
+
+function packDryRun(): PackedTarball {
   const result = spawnSync("npm", ["pack", "--dry-run", "--ignore-scripts", "--json"], {
     cwd: repoRoot,
     encoding: "utf8",
@@ -19,9 +27,9 @@ function packDryRun() {
   });
   assert.equal(result.status, 0, result.stderr);
   const raw = JSON.parse(result.stdout);
-  if (Array.isArray(raw)) return raw[0];
-  if (raw && typeof raw === "object" && typeof raw.entryCount === "number") return raw;
-  return Object.values(raw)[0];
+  if (Array.isArray(raw)) return raw[0] as PackedTarball;
+  if (raw && typeof raw === "object" && typeof raw.entryCount === "number") return raw as PackedTarball;
+  return Object.values(raw)[0] as PackedTarball;
 }
 
 test("root package stays within entry and byte budgets and retains every template", () => {
@@ -35,7 +43,7 @@ test("root package stays within entry and byte budgets and retains every templat
     assert.doesNotMatch(file.path, forbiddenTemplateBuildPath, file.path);
     assert.ok(file.size <= 1_048_576, `unallowlisted large asset: ${file.path} (${file.size} bytes)`);
   }
-  const paths = new Set(packed.files.map((file) => file.path));
+  const paths = new Set<string>(packed.files.map((file) => file.path));
   for (const template of templateNames) {
     assert.ok(paths.has(`templates/${template}/package.json`), template);
     assert.ok(paths.has(`templates/${template}/tsconfig.json`), `${template} tsconfig`);

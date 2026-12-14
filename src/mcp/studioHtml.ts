@@ -1,12 +1,22 @@
 import { DEFAULT_VAULT_URL } from "../vault/client.ts";
 import { KOLMO_STUDIO_RESOURCE_URI } from "./types.ts";
 
+function escapeHtmlAttr(value: string): string {
+    return value
+        .replace(/&/g, "&amp;")
+        .replace(/"/g, "&quot;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;");
+}
+
 /**
  * Self-contained interactive Kolmo Studio MCP App (`ui://kolmo/studio.html`).
  * Communicates with the MCP host via the `@modelcontextprotocol/ext-apps` JSON-RPC 2.0
  * `postMessage` bridge (`ui/initialize`, `tools/call`, `ui/notifications/tool-result`).
  */
-export function buildKolmoStudioHtml(): string {
+export function buildKolmoStudioHtml(explicitTargetOrigin?: string): string {
+    const safeDefaultVault = escapeHtmlAttr(DEFAULT_VAULT_URL);
+    const serializedOrigin = JSON.stringify(explicitTargetOrigin ?? "");
     return `<!doctype html>
 <html lang="en">
 <head>
@@ -126,7 +136,7 @@ export function buildKolmoStudioHtml(): string {
 <main>
   <section id="tab-vault" class="panel active">
     <div class="row">
-      <input id="vaultBaseUrl" type="text" placeholder="Vault origin (e.g. https://your-game.workers.dev)" value="${DEFAULT_VAULT_URL}" style="flex:1" />
+      <input id="vaultBaseUrl" type="text" placeholder="Vault origin (e.g. https://your-game.workers.dev)" value="${safeDefaultVault}" style="flex:1" />
       <input id="vaultPrefix" type="text" placeholder="Prefix (e.g. cars/)" value="cars/" style="width:120px" />
       <button class="btn primary" id="queryVaultBtn">Query Live Vault</button>
     </div>
@@ -152,10 +162,14 @@ export function buildKolmoStudioHtml(): string {
       <label>Piece <select id="c12Kind">
         <option>FoundationSquare</option>
         <option>FoundationTriangle</option>
+        <option>Street</option>
         <option>Wall</option>
         <option>Doorway</option>
+        <option>DoorLeaf</option>
         <option>Floor</option>
+        <option>FloorTriangle</option>
         <option>Roof</option>
+        <option>RoofTriangle</option>
         <option>Stairs</option>
       </select></label>
       <label>X <input id="c12X" type="number" step="1.5" value="0" style="width:68px" /></label>
@@ -180,11 +194,42 @@ export function buildKolmoStudioHtml(): string {
 let nextRpcId = 1;
 const pending = new Map();
 
+function resolveInitialTargetOrigin() {
+  const configured = ${serializedOrigin};
+  if (configured) {
+    try {
+      const parsed = new URL(configured);
+      if (parsed.origin && parsed.origin !== "null") return parsed.origin;
+    } catch {}
+  }
+  try {
+    if (document.referrer) {
+      const refUrl = new URL(document.referrer);
+      if (refUrl.origin && refUrl.origin !== "null") return refUrl.origin;
+    }
+  } catch {}
+  try {
+    const ancestors = window.location && window.location.ancestorOrigins;
+    if (ancestors && ancestors.length > 0 && ancestors[0] && ancestors[0] !== "null") {
+      return ancestors[0];
+    }
+  } catch {}
+  if (window.location && window.location.origin && window.location.origin !== "null") {
+    return window.location.origin;
+  }
+  return "";
+}
+
+let targetOrigin = resolveInitialTargetOrigin();
+
 function rpcRequest(method, params) {
+  if (!targetOrigin) {
+    return Promise.reject(new Error("Missing explicit parent targetOrigin for MCP bridge"));
+  }
   const id = nextRpcId++;
   return new Promise((resolve, reject) => {
     pending.set(id, { resolve, reject });
-    window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, "*");
+    window.parent.postMessage({ jsonrpc: "2.0", id, method, params }, targetOrigin);
     setTimeout(() => {
       if (pending.has(id)) {
         pending.delete(id);
@@ -195,10 +240,16 @@ function rpcRequest(method, params) {
 }
 
 function rpcNotify(method, params) {
-  window.parent.postMessage({ jsonrpc: "2.0", method, params }, "*");
+  if (!targetOrigin) return;
+  window.parent.postMessage({ jsonrpc: "2.0", method, params }, targetOrigin);
 }
 
 window.addEventListener("message", (ev) => {
+  if (ev.source !== window.parent) return;
+  if (targetOrigin && ev.origin && ev.origin !== targetOrigin) return;
+  if (!targetOrigin && ev.origin && ev.origin !== "null") {
+    targetOrigin = ev.origin;
+  }
   const msg = ev.data;
   if (!msg || msg.jsonrpc !== "2.0") return;
   if (msg.id !== undefined && pending.has(msg.id)) {
@@ -247,20 +298,48 @@ async function callTool(name, args) {
 
 function renderVaultItems(items, baseUrl) {
   const grid = document.getElementById("vaultGrid");
-  grid.innerHTML = "";
+  grid.replaceChildren();
   for (const item of items) {
+    const keyStr = typeof item?.key === "string" ? item.key : "";
+    if (!keyStr) continue;
     const card = document.createElement("div");
     card.className = "card";
-    const kb = item.size ? (item.size / 1024).toFixed(1) + " KB" : "R2 .glb";
-    card.innerHTML =
-      '<div class="card-title">' + item.key + '</div>' +
-      '<div class="card-meta">' + kb + '</div>' +
-      '<div class="row"><button class="btn primary" data-kind="vehicle">Vehicle</button><button class="btn" data-kind="prop">Prop</button></div>';
-    card.querySelectorAll("button").forEach((b) => {
-      b.addEventListener("click", () => {
-        callTool("spawn_vault_asset", { key: item.key, kind: b.dataset.kind, baseUrl });
-      });
+
+    const title = document.createElement("div");
+    title.className = "card-title";
+    title.textContent = keyStr;
+    title.title = keyStr;
+
+    const meta = document.createElement("div");
+    meta.className = "card-meta";
+    meta.textContent = typeof item.size === "number" && Number.isFinite(item.size) && item.size > 0
+      ? (item.size / 1024).toFixed(1) + " KB"
+      : "R2 .glb";
+
+    const actions = document.createElement("div");
+    actions.className = "row";
+
+    const vehBtn = document.createElement("button");
+    vehBtn.type = "button";
+    vehBtn.className = "btn primary";
+    vehBtn.textContent = "Vehicle";
+    vehBtn.addEventListener("click", () => {
+      callTool("spawn_vault_asset", { key: keyStr, kind: "vehicle", baseUrl });
     });
+
+    const propBtn = document.createElement("button");
+    propBtn.type = "button";
+    propBtn.className = "btn";
+    propBtn.textContent = "Prop";
+    propBtn.addEventListener("click", () => {
+      callTool("spawn_vault_asset", { key: keyStr, kind: "prop", baseUrl });
+    });
+
+    actions.appendChild(vehBtn);
+    actions.appendChild(propBtn);
+    card.appendChild(title);
+    card.appendChild(meta);
+    card.appendChild(actions);
     grid.appendChild(card);
   }
 }

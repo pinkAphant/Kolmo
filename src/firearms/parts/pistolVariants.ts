@@ -24,8 +24,6 @@ export interface PistolBuildResult {
   railBridgeNode: THREE.Group | null;
   effectiveMuzzlePos: [number, number, number];
   boreRadius: number;
-  portDoorPos: [number, number, number];
-  portDoorSize: [number, number];
 }
 
 export function buildPistolVariantAssembly(
@@ -488,7 +486,5 @@ export function buildPistolVariantAssembly(
     railBridgeNode,
     effectiveMuzzlePos: [0, barrelY, barrelEndZ],
     boreRadius: isHandcannon ? 0.0095 : 0.007,
-    portDoorPos: [-(halfW + 0.0002), barrelY - 0.0065, 0.019],
-    portDoorSize: [0.04, 0.013],
   };
 }

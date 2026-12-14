@@ -53,6 +53,7 @@ export class Helm {
 export function attachKeyboard(helm: Helm, target: Window = window): () => void {
     const handled = new Set([...AHEAD, ...ASTERN, ...STARBOARD, ...PORT]);
     const down = (e: KeyboardEvent): void => {
+        if (typeof document !== "undefined" && document.documentElement.dataset.kolmoMenuOpen === "true") return;
         if (!handled.has(e.code)) return;
         e.preventDefault();
         helm.press(e.code);

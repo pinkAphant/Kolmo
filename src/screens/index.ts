@@ -4,16 +4,18 @@
  * Pure Three.js + `three-mesh-bvh` + `@khr3/core`. Zero React, DOM, Rapier, or frame-loop imports at module scope.
  */
 export {
-    SCREEN_ARCHETYPE_IDS,
     attachScreenSocketNode,
-    compileScreenBundle,
-    exportScreenKhrGlb,
     readScreenSocketSizeM,
     readScreenSocketTech,
-    type CompileScreenOptions,
-    type ScreenArchetypeId,
     type ScreenDisplayTech,
     type ScreenSocketMetadata,
+} from "./meta.ts";
+export {
+    SCREEN_ARCHETYPE_IDS,
+    compileScreenBundle,
+    exportScreenKhrGlb,
+    type CompileScreenOptions,
+    type ScreenArchetypeId,
 } from "./compiler.ts";
 export {
     stampScreenApertureAtHit,

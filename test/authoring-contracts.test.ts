@@ -523,13 +523,13 @@ test("scene placement commands enforce target identity, expected revision, and e
     const wrongVersion = {
         ...sceneCommand(DELETE_SCENE_ENTITY_COMMAND_TYPE, { entityId: "entity.skimmer.1" }),
         schemaVersion: 2,
-    } as AuthoringCommandEnvelope;
+    } as unknown as AuthoringCommandEnvelope;
     assert.throws(() => applyDeleteSceneEntityCommand(validScene, wrongVersion));
 
     const wrongSchema = {
         ...sceneCommand(DELETE_SCENE_ENTITY_COMMAND_TYPE, { entityId: "entity.skimmer.1" }),
         schema: "kolmo.other-command",
-    } as AuthoringCommandEnvelope;
+    } as unknown as AuthoringCommandEnvelope;
     assert.throws(() => applyDeleteSceneEntityCommand(validScene, wrongSchema));
 });
 
@@ -621,7 +621,7 @@ test("scene validation rejects missing and duplicate serialized asset documents"
 });
 
 test("deterministic entity allocation uses current IDs across repeat, delete, restore, and reset", () => {
-    let scene = { ...clone(validScene), revision: 1, entities: [] };
+    let scene: SceneDocument = { ...clone(validScene), revision: 1, entities: [] };
     const spawnAllocated = () => {
         const entityId = allocateSceneEntityId(scene);
         scene = applySpawnSceneEntityCommand(

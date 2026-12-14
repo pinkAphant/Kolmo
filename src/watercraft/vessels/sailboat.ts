@@ -17,7 +17,7 @@ export function buildSailboat(): VesselRig {
     label: "Sailboat",
     description: "Ballasted 7 m sloop with NACA fin keel, torpedo bulb, coachroof cabin, cambered working sails, and auxiliary prop.",
     dimensions: { length: 7, width: 2.45, height: 10.2 },
-    designMassKg: 2650,
+    designMassKg: 2644,
     boardable: false,
     palette: {
       ...DEFAULT_PALETTE,
@@ -49,7 +49,7 @@ export function buildSailboat(): VesselRig {
 
   a.box("cockpit-sole", [0, -0.03, -1.78], [1.14, 0.055, 1.92], m.teak, "deck", 28, { collider: true, walkable: true });
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     a.box(`cockpit-bench-${tag}`, [side * 0.52, 0.22, -1.78], [0.36, 0.26, 1.84], m.teak, "furniture", 18, {
       kitTag: "seat",
       collider: true,
@@ -91,7 +91,7 @@ export function buildSailboat(): VesselRig {
   });
   a.box("companionway-washboard", [0, 0.78, -0.64], [0.54, 0.44, 0.04], m.wood, "interior", 5, { collider: false });
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     for (const [idx, pz] of [-0.15, 0.68].entries()) {
       a.box(`cabin-portlight-frame-${tag}-${idx}`, [side * 0.66, 0.82, pz], [0.035, 0.16, 0.46], m.anodized, "hardware", 1.1, {
         collider: false,
@@ -183,8 +183,8 @@ export function buildSailboat(): VesselRig {
     [0, 4.45, 0.88],
     [1, 6.85, 0.62],
   ] as const) {
-    a.strut(`spreader-port-${tier}`, [-span, sy, 0.44], [-0.05, sy, 0.5], 0.016, m.metal, "rigging", 1.1, 0.022, 8, { kitTag: "mast" });
-    a.strut(`spreader-stbd-${tier}`, [0.05, sy, 0.5], [span, sy, 0.44], 0.022, m.metal, "rigging", 1.1, 0.016, 8, { kitTag: "mast" });
+    a.strut(`spreader-port-${tier}`, [0.05, sy, 0.5], [span, sy, 0.44], 0.022, m.metal, "rigging", 1.1, 0.016, 8, { kitTag: "mast" });
+    a.strut(`spreader-stbd-${tier}`, [-span, sy, 0.44], [-0.05, sy, 0.5], 0.016, m.metal, "rigging", 1.1, 0.022, 8, { kitTag: "mast" });
   }
   a.box("masthead-lamp", [0, 9.34, 0.5], [0.09, 0.11, 0.09], m.lampMast, "glazing", 0.5, { kitTag: "glazing", collider: false });
 
@@ -253,7 +253,7 @@ export function buildSailboat(): VesselRig {
   );
 
   for (const side of [-1, 1] as const) {
-    const tag = side < 0 ? "port" : "stbd";
+    const tag = side > 0 ? "port" : "stbd";
     const winch = makeLathe(
       [
         [0, 0],
@@ -274,7 +274,7 @@ export function buildSailboat(): VesselRig {
     a.cleat(`stern-cleat-${tag}`, [side * 0.68, 0.48, -3.18], m.metal, 0.17);
     a.cleat(`bow-cleat-${tag}`, [side * 0.34, 0.68, 2.72], m.metal, 0.17);
   }
-  a.navLamps([-0.26, 0.72, 2.96], [0.26, 0.72, 2.96], m, 0.8);
+  a.navLamps([0.26, 0.72, 2.96], [-0.26, 0.72, 2.96], m, 0.8);
 
   a.add("aux-folding-prop", makeKitPropellerGeometry(3, 0.14, 0.038), m.brass, "propulsion", 2.4, {
     kitTag: "propeller",

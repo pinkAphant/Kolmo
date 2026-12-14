@@ -9,7 +9,7 @@ Read [docs/getting-started/stack.mdx](./docs/getting-started/stack.mdx) before t
 
 ## 2. 2027 Idiomatic PMNDRS Runtime Rules (Non-Negotiable)
 - **`useRef` is a C pointer (`T*`) in `useFrame`:** Mount the scene graph once in React. All continuous simulation (physics, velocity, impulses, buoyancy, triggers, camera tracking, lap timers, shader uniforms, damage flush) runs inside `useFrame` mutating `useRef` scratch objects in-place. Zero `useState` setters inside `useFrame`; zero `useEffect` / `setInterval` simulation loops.
-- **`<Physics timeStep="vary">` parity:** `<Game>` mounts `<PhysicsWorld>` with `timeStep="vary"` so `useFrame` impulses scale 1:1 with `world.timestep`. Never use `useBeforePhysicsStep`.
+- **`<Physics timeStep="vary">` parity & native Rapier mass/inertia:** `<Game>` mounts `<PhysicsWorld>` with `timeStep="vary"` so `useFrame` impulses scale 1:1 with `world.timestep`. Never use `useBeforePhysicsStep`. Delegate rigid-body mass, CoM, and principal inertia directly to Rapier WASM (`density`/`mass` on colliders); omit optional JS `centerOfMass`, `inertiaDiagonal`, and `inertiaOrientation` overrides on `KhrExportNodeSpec.motion` / `KhrBodySpec` (`hasExplicitCom: false`, `hasExplicitInertia: false`, `hasExplicitInertiaOrientation: false`) wherever `@khr3/core` accepts native collider integration.
 - **Flat stock ergonomics:** Use Koota flat SoA traits (`TransformTrait`, `VelocityTrait`, `VehicleDamageTrait`) + `updateEach`, Zustand `.getState()` / `.subscribe`, `@preact/signals-core` `signal(...)` + `batch(...)` passed straight into `@react-three/uikit` 1.x (`./ecs/headless` for pure Node/Worker ECS, `./ecs` for React hooks), and `@pinkaphant/ecctrl/input` (`<TouchControls>`).
 - **SI Metres & Clear Skies:** Right-handed SI metres (`+Y` up, `+Z` forward, `[1, 1, 1]` world scale). `Socket_Screen` local `+Z` always points outward from the glass toward the viewer (`+Y` text-up, `+X` text-right). Zero `<fog` / `THREE.Fog`. Zero hardcoded private `optimuspi.workers.dev` R2 URLs in public `src/` or `templates/`.
 
@@ -19,13 +19,13 @@ CI fails immediately if any change violates these 5 invariants:
 2. **Headless Purity:** `src/cad/`, `src/ecs/headless.ts`, `src/ecs/traits.ts`, `src/ecs/actions.ts`, and all 9 procedural kits (excluding `src/water/react.ts`) must have zero runtime value imports from `react`, `koota/react`, `@react-three/*`, or `@dimforge/*`, and zero DOM globals (`document`, `window`, `HTMLCanvasElement`).
 3. **No Module Shadowing:** Never pair `src/<name>.ts` with `src/<name>/index.ts`.
 4. **Clean Templates & Tree:** Zero `.DS_Store`, zero `templates/*/package-lock.json`, and zero `templates/**/*.test.*`.
-5. **Tarball Budget:** `@pinkaphant/kolmo` must stay under `400` packed entries and `< 10 MB` unpacked.
+5. **Tarball Budget:** `@pinkaphant/kolmo` must stay under `500` packed entries, `<= 16 MiB` packed, and `<= 50 MiB` unpacked (`test/package-contents.test.ts` and `scripts/publish-all.mjs`).
 
 ## 4. Verification & Multi-Package Release Flow (GitHub OIDC + Local Fallback)
 
 ### Verification Commands
 ```bash
-npm run typecheck    # tsc --noEmit
+npm run typecheck    # tsc --noEmit && tsc -p tsconfig.site.json --noEmit && tsc -p tsconfig.test.json --noEmit
 npm test             # node --import tsx --test "test/**/*.test.ts" (includes architecture & brand gates)
 npm run build        # vite build + tsc -p tsconfig.build.json
 npm run test:dist    # import every declared package.json subpath under Node

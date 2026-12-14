@@ -82,7 +82,10 @@ test("buildFootMovementInput and resolveLeftJoystick map ecctrl left stick to fo
 
     const world = createWorld(WorldSessionTrait);
     const footHtml = renderToStaticMarkup(
-        React.createElement(WorldProvider, { world }, React.createElement(TouchControls, { mode: true })),
+        React.createElement(WorldProvider, {
+            world,
+            children: React.createElement(TouchControls, { mode: true }),
+        }),
     );
     assert.ok(footHtml.includes("<svg"), "rendered TouchControls DOM must contain vector SVG glyphs");
     assert.equal(
@@ -96,10 +99,45 @@ test("buildFootMovementInput and resolveLeftJoystick map ecctrl left stick to fo
         nearVehicleLabel: "Group B Rally",
     });
     const nearCarHtml = renderToStaticMarkup(
-        React.createElement(WorldProvider, { world }, React.createElement(TouchControls, { mode: true })),
+        React.createElement(WorldProvider, {
+            world,
+            children: React.createElement(TouchControls, { mode: true }),
+        }),
     );
     assert.ok(
         nearCarHtml.includes('aria-label="Enter vehicle"'),
         "walking near a parked car must surface the contextual Enter vehicle button",
     );
+
+    world.set(WorldSessionTrait, {
+        ...world.get(WorldSessionTrait)!,
+        mode: "car",
+        nearVehicleLabel: "",
+    });
+    const carHtml = renderToStaticMarkup(
+        React.createElement(WorldProvider, {
+            world,
+            children: React.createElement(TouchControls, { mode: true }),
+        }),
+    );
+    assert.ok(carHtml.includes('aria-label="Accelerator"'), "car mode must render Accelerator pedal");
+    assert.ok(carHtml.includes('aria-label="Exit vehicle"'), "car mode must render Exit vehicle control");
+
+    world.set(WorldSessionTrait, {
+        ...world.get(WorldSessionTrait)!,
+        mode: "flight",
+    });
+    const flightHtml = renderToStaticMarkup(
+        React.createElement(WorldProvider, {
+            world,
+            children: React.createElement(TouchControls, { mode: true, disabledKeys: { toggleView: true } }),
+        }),
+    );
+    assert.ok(flightHtml.includes('aria-label="Exit aircraft"'), "flight mode must render Exit aircraft control");
+    assert.equal(
+        flightHtml.includes('aria-label="Toggle camera perspective"'),
+        false,
+        "disabledKeys.toggleView must suppress the camera toggle touch button",
+    );
+    world.destroy();
 });

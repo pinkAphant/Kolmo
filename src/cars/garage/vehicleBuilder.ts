@@ -18,7 +18,7 @@ import {
   type VehicleLoadout,
 } from './vehicleSpecs.ts';
 import { STATION_GAUGE } from './vehicleBlueprint.ts';
-import { computeCompositeMass, disposeObjectTree, volumeCentroid } from '../../cad/index.ts';
+import { cloneGeometryWithMatrix, computeCompositeMass, disposeObjectTree, volumeCentroid } from '../../cad/index.ts';
 import {
   archetypeSpecToTruckSpec,
   buildIndexedHull,
@@ -328,8 +328,10 @@ export function buildCustomShapeMesh(
   return { mesh, material };
 }
 
+const _mirrorXMat = new THREE.Matrix4().makeScale(-1, 1, 1);
+
 function attachCustomShapeParts(
-  rig: BuiltVehicleRig,
+  ctx: ReturnType<typeof createVehicleBuildContext>,
   customShapes: CustomShapePartSpec[] | undefined,
   offsets: PartOffsetMap,
   flatShading: boolean,
@@ -345,13 +347,27 @@ function attachCustomShapeParts(
       group.name = pName;
       const off = offsets[pName] ?? [0, 0, 0];
       group.position.set(s * Math.abs(cs.position[0]) + off[0], cs.position[1] + off[1], cs.position[2] + off[2]);
-      if (s < 0) group.scale.x = -1;
       const { mesh } = buildCustomShapeMesh(cs, `${pName}_mesh`, flatShading);
+      if (s < 0) {
+        const mirrored = cloneGeometryWithMatrix(mesh.geometry, _mirrorXMat);
+        mesh.geometry.dispose();
+        mesh.geometry = mirrored;
+      }
       group.add(mesh);
-      rig.chassisGroup.add(group);
-      rig.partsByName.set(pName, group);
-      if (cs.role !== 'static_part' && cs.role !== 'chassis') {
-        rig.joints.push({
+      ctx.chassisGroup.add(group);
+      ctx.partsByName.set(pName, group);
+      const isArticulated = cs.role !== 'static_part' && cs.role !== 'chassis';
+      ctx.massBuckets.push({
+        item: {
+          name: pName,
+          massKg: 6,
+          center: [group.position.x, group.position.y, group.position.z],
+          articulated: isArticulated,
+        },
+        node: group,
+      });
+      if (isArticulated) {
+        ctx.joints.push({
           nodeName: pName,
           connectedNodeName: 'Chassis',
           role: cs.role,
@@ -460,8 +476,23 @@ export function buildProceduralVehicle(
   buildDoorAssemblies(ctx);
   buildRearBodyAssembly(ctx);
   buildInteriorAssembly(ctx);
+  attachCustomShapeParts(ctx, loadout.customShapes, offsets, flatShading);
 
-  // Compute composite mass/CoM, then attach wheels & optional thrusters
+  // Calibrate chassis_pan mass so chassis + articulated joint bodies match spec.baseMassKg scaled by footprint area,
+  // keeping stock archetypes exact while scaling stretched/widebody genes with their real Rapier collider volume.
+  const footprintScale = THREE.MathUtils.clamp((grid.L * grid.W) / Math.max(1, spec.lengthM * spec.widthM), 0.7, 2.2);
+  const targetTotalMassKg = r3(spec.baseMassKg * footprintScale);
+  const chassisEntry = ctx.massBuckets.find((b) => b.item.name === 'chassis');
+  if (chassisEntry) {
+    let otherStaticMass = 0;
+    for (const b of ctx.massBuckets) {
+      if (b !== chassisEntry && !b.item.articulated) otherStaticMass += b.item.massKg;
+    }
+    let jointBodiesMass = 0;
+    for (const j of ctx.joints) jointBodiesMass += j.massKg;
+    chassisEntry.item.massKg = Math.max(250, r3(targetTotalMassKg - otherStaticMass - jointBodiesMass));
+  }
+
   ctx.root.updateMatrixWorld(true);
   const mass = computeCompositeMass(ctx.massBuckets.map(({ item, node }) => {
     const center = volumeCentroid(node, ctx.root);
@@ -472,7 +503,7 @@ export function buildProceduralVehicle(
   const { W, L, roofY, floorY } = grid;
   const fullBodyColW = r3(W * 0.96 + ctx.flareExtraW);
 
-  const built: BuiltVehicleRig = {
+  return {
     root: ctx.root,
     chassisGroup: ctx.chassisGroup,
     partsByName: ctx.partsByName,
@@ -486,7 +517,4 @@ export function buildProceduralVehicle(
     ikDots: ctx.ikDots,
     dispose: () => disposeObjectTree(ctx.root),
   };
-
-  attachCustomShapeParts(built, loadout.customShapes, offsets, flatShading);
-  return built;
 }

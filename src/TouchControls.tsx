@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useState } from "react";
 import { Joystick, VirtualButton } from "@pinkaphant/ecctrl/input";
 import { useTrait } from "koota/react";
-import { usePilotSession, useWorld } from "./ecs/index.ts";
+import { usePilotSession, useWorld, type KolmoDriverKeys } from "./ecs/index.ts";
 import { HandheldSlotTrait, PlayContext, ToolgunTrait } from "./playContext.ts";
 
 export interface TouchControlsProps {
@@ -11,6 +11,8 @@ export interface TouchControlsProps {
      * Pass `true` to force-show or `false` to disable.
      */
     readonly mode?: "auto" | boolean;
+    /** Optional disabled key map (forwarded from `<Game disabledKeys>`) so disabled actions are hidden on touch. */
+    readonly disabledKeys?: Partial<Record<keyof KolmoDriverKeys, boolean>>;
 }
 
 function detectTouchCapable(): boolean {
@@ -29,7 +31,11 @@ function detectTouchCapable(): boolean {
 }
 
 function readMenuOpen(): boolean {
-    return typeof document !== "undefined" && document.documentElement.dataset.kolmoMenuOpen === "true";
+    if (typeof document === "undefined") return false;
+    return (
+        document.documentElement.dataset.kolmoMenuOpen === "true" ||
+        document.documentElement.dataset.kolmoStudioOpen === "true"
+    );
 }
 
 function detectWideDesktopBar(): boolean {
@@ -322,7 +328,7 @@ const IconExitVehicle = () => (
  * Mutates `useJoystickStore` / `useButtonStore` imperatively so `usePilotDriver`, `<Firearm>`, `<SuikaCannon>`, and `<Toolgun>`
  * consume touch input at 60/120 Hz with zero React re-renders per frame, plus drag-through thumb camera aiming on `Fire`.
  */
-export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React.JSX.Element | null {
+export function TouchControls({ mode = "auto", disabledKeys }: TouchControlsProps): React.JSX.Element | null {
     const play = useContext(PlayContext);
     const world = useWorld();
     const session = usePilotSession();
@@ -349,12 +355,15 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
     useEffect(() => {
         const syncMenu = (): void => setMenuOpen(readMenuOpen());
         const syncWidth = (): void => setWideDesktop(detectWideDesktopBar());
+        const onToggleHud = (): void => setControlsHidden((h) => !h);
         syncMenu();
         syncWidth();
         window.addEventListener("kolmo:menu-state", syncMenu);
+        window.addEventListener("kolmo:toggle-hud", onToggleHud);
         window.addEventListener("resize", syncWidth);
         return () => {
             window.removeEventListener("kolmo:menu-state", syncMenu);
+            window.removeEventListener("kolmo:toggle-hud", onToggleHud);
             window.removeEventListener("resize", syncWidth);
         };
     }, []);
@@ -363,13 +372,16 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
 
     useEffect(() => {
         if (typeof document === "undefined") return;
+        const root = document.documentElement;
         if (visible && controlsHidden) {
-            document.documentElement.dataset.kolmoHudHidden = "true";
+            root.dataset.kolmoHudHidden = "true";
         } else {
-            delete document.documentElement.dataset.kolmoHudHidden;
+            delete root.dataset.kolmoHudHidden;
         }
+        root.style.setProperty("--kolmo-right-utility-height", visible ? "46px" : "0px");
         return () => {
-            delete document.documentElement.dataset.kolmoHudHidden;
+            delete root.dataset.kolmoHudHidden;
+            root.style.setProperty("--kolmo-right-utility-height", "0px");
         };
     }, [visible, controlsHidden]);
 
@@ -399,7 +411,6 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
                 data-kolmo-hud-restore="true"
                 aria-label="Show HUD"
                 onClick={() => {
-                    setControlsHidden(false);
                     window.dispatchEvent(new CustomEvent("kolmo:toggle-hud"));
                 }}
                 style={makeUtilityWrapper(topAnchor, 0)}
@@ -412,7 +423,7 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
     const inVehicle = session.mode !== "foot";
     const isFlight = session.mode === "flight";
     const nearVehicle = !inVehicle && Boolean(session.nearVehicleLabel || session.nearVehicleId);
-    const nearInteractable = nearVehicle;
+    const nearInteractable = nearVehicle && !disabledKeys?.interact;
     const activeSlot = handheld?.active ?? "toolgun";
     const showRotatePill = !inVehicle && activeSlot === "toolgun" && Boolean(toolgun?.armedName);
     const hasHandheld = world.has(HandheldSlotTrait);
@@ -426,10 +437,10 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
     };
 
     const hideOffset = nextRightOffset();
-    const viewOffset = nextRightOffset();
+    const viewOffset = disabledKeys?.toggleView ? -1 : nextRightOffset();
     const studioOffset = nextRightOffset();
-    const lightsOffset = inVehicle ? nextRightOffset() : -1;
-    const flipOffset = inVehicle && !isFlight ? nextRightOffset() : -1;
+    const lightsOffset = inVehicle && !disabledKeys?.toggleLights ? nextRightOffset() : -1;
+    const flipOffset = inVehicle && !isFlight && !disabledKeys?.flip ? nextRightOffset() : -1;
     const slotOffset = !inVehicle && hasHandheld ? nextRightOffset() : -1;
     const rotateOffset = showRotatePill ? nextRightOffset() : -1;
 
@@ -440,7 +451,6 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
                 type="button"
                 aria-label="Hide HUD"
                 onClick={() => {
-                    setControlsHidden(true);
                     window.dispatchEvent(new CustomEvent("kolmo:toggle-hud"));
                 }}
                 style={makeUtilityWrapper(topAnchor, hideOffset)}
@@ -448,13 +458,15 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
                 <IconEye off />
             </button>
 
-            <VirtualButton
-                id="view"
-                aria-label="Toggle camera perspective"
-                label={<IconCamera fps={session.perspective === "fps"} />}
-                buttonWrapperStyle={makeUtilityWrapper(topAnchor, viewOffset)}
-                buttonCapStyle={UTILITY_CAP_STYLE}
-            />
+            {viewOffset >= 0 ? (
+                <VirtualButton
+                    id="view"
+                    aria-label="Toggle camera perspective"
+                    label={<IconCamera fps={session.perspective === "fps"} />}
+                    buttonWrapperStyle={makeUtilityWrapper(topAnchor, viewOffset)}
+                    buttonCapStyle={UTILITY_CAP_STYLE}
+                />
+            ) : null}
 
             {inVehicle && lightsOffset >= 0 ? (
                 <VirtualButton
@@ -650,18 +662,20 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
                         )}
                         buttonCapStyle={makeRoundCap(48, false)}
                     />
-                    <VirtualButton
-                        id="interact"
-                        aria-label="Exit aircraft"
-                        label={<IconExitVehicle />}
-                        buttonWrapperStyle={makeRoundWrapper(
-                            44,
-                            "calc(max(14px, env(safe-area-inset-right)) + 114px)",
-                            "calc(max(14px, env(safe-area-inset-bottom)) + 154px)",
-                            false,
-                        )}
-                        buttonCapStyle={makeRoundCap(44, false)}
-                    />
+                    {!disabledKeys?.interact ? (
+                        <VirtualButton
+                            id="interact"
+                            aria-label="Exit aircraft"
+                            label={<IconExitVehicle />}
+                            buttonWrapperStyle={makeRoundWrapper(
+                                44,
+                                "calc(max(14px, env(safe-area-inset-right)) + 114px)",
+                                "calc(max(14px, env(safe-area-inset-bottom)) + 154px)",
+                                false,
+                            )}
+                            buttonCapStyle={makeRoundCap(44, false)}
+                        />
+                    ) : null}
                 </>
             ) : (
                 <>
@@ -741,18 +755,20 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
                         )}
                         buttonCapStyle={makeRoundCap(46, false)}
                     />
-                    <VirtualButton
-                        id="interact"
-                        aria-label="Exit vehicle"
-                        label={<IconExitVehicle />}
-                        buttonWrapperStyle={makeRoundWrapper(
-                            44,
-                            "calc(max(14px, env(safe-area-inset-right)) + 68px)",
-                            "calc(max(14px, env(safe-area-inset-bottom)) + 110px)",
-                            false,
-                        )}
-                        buttonCapStyle={makeRoundCap(44, false)}
-                    />
+                    {!disabledKeys?.interact ? (
+                        <VirtualButton
+                            id="interact"
+                            aria-label="Exit vehicle"
+                            label={<IconExitVehicle />}
+                            buttonWrapperStyle={makeRoundWrapper(
+                                44,
+                                "calc(max(14px, env(safe-area-inset-right)) + 68px)",
+                                "calc(max(14px, env(safe-area-inset-bottom)) + 110px)",
+                                false,
+                            )}
+                            buttonCapStyle={makeRoundCap(44, false)}
+                        />
+                    ) : null}
                 </>
             )}
         </div>

@@ -3,8 +3,15 @@ import type { KhrAssetBundle } from "@khr3/core";
 import { KhrAssembly, useKhrGlb, type KhrAssemblyHandle } from "@khr3/core/react";
 import { useAssemblyEntity } from "./ecs/index.ts";
 import { preserveNearestTextures } from "./textures.ts";
-import { KolmoAssetBoundary, useClonedKhrBundle, usePlay, usePlayBuoyancy } from "./playContext.ts";
+import {
+    KolmoAssetBoundary,
+    useClonedKhrBundle,
+    usePlayBuoyancy,
+    usePlayRuntimeSelector,
+} from "./playContext.ts";
 import { Vehicle } from "./Vehicle.tsx";
+
+const DEFAULT_ORIGIN: [number, number, number] = Object.freeze([0, 0, 0]) as [number, number, number];
 
 export interface PropProps {
     readonly src?: string;
@@ -19,7 +26,7 @@ export interface PropProps {
 
 function MountedProp({
     bundle,
-    position = [0, 0, 0],
+    position = DEFAULT_ORIGIN,
     rotation,
     quaternion,
     fixed = false,
@@ -28,6 +35,25 @@ function MountedProp({
 }: Omit<PropProps, "src" | "bundle"> & { readonly bundle: KhrAssetBundle }): React.JSX.Element {
     useMemo(() => preserveNearestTextures(bundle.scene, false), [bundle]);
     const assemblyRef = useRef<KhrAssemblyHandle | null>(null);
+    const px = position[0];
+    const py = position[1];
+    const pz = position[2];
+    const stablePos = useMemo<[number, number, number]>(() => [px, py, pz], [px, py, pz]);
+    const rx = rotation?.[0];
+    const ry = rotation?.[1];
+    const rz = rotation?.[2];
+    const stableRot = useMemo<[number, number, number] | undefined>(
+        () => (rx !== undefined && ry !== undefined && rz !== undefined ? [rx, ry, rz] : undefined),
+        [rx, ry, rz],
+    );
+    const qx = quaternion?.[0];
+    const qy = quaternion?.[1];
+    const qz = quaternion?.[2];
+    const qw = quaternion?.[3];
+    const stableQuat = useMemo<[number, number, number, number] | undefined>(
+        () => (qx !== undefined && qy !== undefined && qz !== undefined && qw !== undefined ? [qx, qy, qz, qw] : undefined),
+        [qx, qy, qz, qw],
+    );
     const rootBodyName = useMemo(
         () => bundle.bodies.find((b) => b.joint === null)?.nodeName ?? bundle.bodies[0]?.nodeName ?? "body",
         [bundle],
@@ -38,7 +64,7 @@ function MountedProp({
         rootBodyName,
         assemblyRef,
         fixed,
-        position,
+        position: stablePos,
     });
     const getRootBody = useCallback(() => assemblyRef.current?.getBody(rootBodyName) ?? null, [rootBodyName]);
     usePlayBuoyancy(buoyant && !fixed, getRootBody);
@@ -57,14 +83,18 @@ function MountedProp({
     );
 
     const propId = id ?? rootBodyName;
+    const entityUserData = useMemo(
+        () => ({ kolmoEntityKind: "prop" as const, kolmoEntityId: propId }),
+        [propId],
+    );
     return (
-        <group name={`KolmoEntity_prop_${propId}`} userData={{ kolmoEntityKind: "prop", kolmoEntityId: propId }}>
+        <group name={`KolmoEntity_prop_${propId}`} userData={entityUserData}>
             <KhrAssembly
                 ref={handleAssemblyRef}
                 bundle={bundle}
-                position={position}
-                {...(rotation ? { rotation } : {})}
-                {...(quaternion ? { quaternion } : {})}
+                position={stablePos}
+                {...(stableRot ? { rotation: stableRot } : {})}
+                {...(stableQuat ? { quaternion: stableQuat } : {})}
                 fixedRoot={fixed}
             />
         </group>
@@ -83,9 +113,8 @@ function LoadedProp({ src, id, ...rest }: Omit<PropProps, "bundle"> & { readonly
 }
 
 export function Prop(props: PropProps): React.JSX.Element {
-    const play = usePlay();
     const overrideKey = props.id ?? props.src;
-    const override = overrideKey ? play.bundleOverrides?.[overrideKey] : undefined;
+    const override = usePlayRuntimeSelector((state) => (overrideKey ? state.bundleOverrides[overrideKey] : undefined));
     const effectiveBundle = override !== undefined ? override : props.bundle;
     if (effectiveBundle) {
         const { bundle: _b, src: _src, fixed, ...rest } = props;

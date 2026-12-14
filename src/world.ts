@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { createC12GeometryLibrary } from "./buildings/c12Geometries.ts";
 import {
     PIECE_KINDS,
     SIDE_METRES,
@@ -158,9 +158,53 @@ export interface HousePadGradeOptions {
 const padSmooth = (t: number): number => t * t * (3 - 2 * t);
 const PAD_SHOULDER_K = 1.5;
 
-function distanceToRoadXZ(road: KolmoRoadLike, samples: readonly KolmoRoadSample[], x: number, z: number): number {
+export interface RoadSpatialIndex {
+    readonly closed: boolean;
+    readonly samples: readonly KolmoRoadSample[];
+    readonly minX: number;
+    readonly maxX: number;
+    readonly minZ: number;
+    readonly maxZ: number;
+}
+
+/**
+ * Pre-extracts road samples and their XZ bounding box once so terrain/pad loops run in `O(1)`
+ * outside the road corridor instead of re-sampling the spline per vertex.
+ */
+export function buildRoadSpatialIndex(road: KolmoRoadLike, fallbackStep = 2): RoadSpatialIndex {
+    const samples = extractRoadSamples(road, fallbackStep);
+    let minX = Infinity;
+    let maxX = -Infinity;
+    let minZ = Infinity;
+    let maxZ = -Infinity;
+    for (let i = 0; i < samples.length; i++) {
+        const p = samples[i]!.pos;
+        if (p[0] < minX) minX = p[0];
+        if (p[0] > maxX) maxX = p[0];
+        if (p[2] < minZ) minZ = p[2];
+        if (p[2] > maxZ) maxZ = p[2];
+    }
+    return {
+        closed: Boolean(road.closed),
+        samples,
+        minX,
+        maxX,
+        minZ,
+        maxZ,
+    };
+}
+
+export function distanceToRoadIndexXZ(index: RoadSpatialIndex, x: number, z: number, maxDist = Infinity): number {
+    const samples = index.samples;
+    if (samples.length < 2) return Infinity;
+    if (
+        Number.isFinite(maxDist) &&
+        (x < index.minX - maxDist || x > index.maxX + maxDist || z < index.minZ - maxDist || z > index.maxZ + maxDist)
+    ) {
+        return Infinity;
+    }
     let bestSq = Infinity;
-    const segmentCount = samples.length - 1 + (road.closed ? 1 : 0);
+    const segmentCount = samples.length - 1 + (index.closed ? 1 : 0);
     for (let i = 0; i < segmentCount; i++) {
         const a = samples[i]!;
         const b = samples[(i + 1) % samples.length]!;
@@ -172,7 +216,8 @@ function distanceToRoadXZ(road: KolmoRoadLike, samples: readonly KolmoRoadSample
             : 0;
         const px = a.pos[0] + dx * t;
         const pz = a.pos[2] + dz * t;
-        bestSq = Math.min(bestSq, (x - px) ** 2 + (z - pz) ** 2);
+        const distSq = (x - px) * (x - px) + (z - pz) * (z - pz);
+        if (distSq < bestSq) bestSq = distSq;
     }
     return Math.sqrt(bestSq);
 }
@@ -180,9 +225,8 @@ function distanceToRoadXZ(road: KolmoRoadLike, samples: readonly KolmoRoadSample
 export const C12_FOUNDATION_PLINTH_DEPTH_M = 0.22;
 
 export function distanceToRoadSplineXZ(road: KolmoRoadLike, x: number, z: number): number {
-    const samples = extractRoadSamples(road, 2);
-    if (samples.length < 2) return Infinity;
-    return distanceToRoadXZ(road, samples, x, z);
+    const index = buildRoadSpatialIndex(road, 2);
+    return distanceToRoadIndexXZ(index, x, z);
 }
 
 /**
@@ -224,13 +268,13 @@ export function heightWithHousePads(
     const minBlend = Math.max(1, options.minBlend ?? 8);
     const tanMax = Math.tan(options.maxSlope ?? 0.45);
     const road = options.road;
-    const roadSamples = road ? extractRoadSamples(road, 2) : null;
+    const roadIndex = road ? buildRoadSpatialIndex(road, 2) : null;
     const roadWidth = road
         ? road.halfWidth + road.halfWidth * (road.halfWidth > 4.5 ? 0.24 : 0.36)
         : 0;
     return (x, z) => {
         const base = baseHeight(x, z);
-        if (road && roadSamples && distanceToRoadXZ(road, roadSamples, x, z) <= roadWidth) return base;
+        if (roadIndex && distanceToRoadIndexXZ(roadIndex, x, z, roadWidth) <= roadWidth) return base;
         if (pads.length === 0) return base;
         let bestOutside = Infinity;
         let bestY = base;
@@ -458,196 +502,17 @@ export function createC12TrianglePrismPoints(bottom: number, top: number): Float
     return points;
 }
 
-function toMergeablePart(geo: THREE.BufferGeometry): THREE.BufferGeometry {
-    const nonIdx = geo.index ? geo.toNonIndexed() : geo;
-    if (!nonIdx.getAttribute("normal"))
-        nonIdx.computeVertexNormals();
-    if (!nonIdx.getAttribute("uv")) {
-        const pos = nonIdx.getAttribute("position");
-        const uvs = new Float32Array(pos.count * 2);
-        for (let i = 0; i < pos.count; i++) {
-            uvs[i * 2] = (pos.getX(i) + C12_MODULE_METRES * 0.5) / C12_MODULE_METRES;
-            uvs[i * 2 + 1] = pos.getY(i) / C12_STOREY_METRES;
-        }
-        nonIdx.setAttribute("uv", new THREE.BufferAttribute(uvs, 2));
-    }
-    if (nonIdx !== geo)
-        geo.dispose();
-    return nonIdx;
-}
-
-function mergeParts(parts: THREE.BufferGeometry[]): THREE.BufferGeometry {
-    const prepared = parts.map(toMergeablePart);
-    const merged = mergeGeometries(prepared, false);
-    for (const p of prepared)
-        p.dispose();
-    merged.computeBoundingSphere();
-    return merged;
-}
-
-function buildEquilateralPrism(height: number, yBottom: number): THREE.BufferGeometry {
-    const shape = new THREE.Shape();
-    shape.moveTo(TRI_CORNERS_METRES[0]![0], TRI_CORNERS_METRES[0]![2]);
-    shape.lineTo(TRI_CORNERS_METRES[1]![0], TRI_CORNERS_METRES[1]![2]);
-    shape.lineTo(TRI_CORNERS_METRES[2]![0], TRI_CORNERS_METRES[2]![2]);
-    shape.closePath();
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: height, bevelEnabled: false });
-    geo.rotateX(Math.PI * 0.5);
-    geo.translate(0, yBottom + height, 0);
-    geo.computeVertexNormals();
-    return toMergeablePart(geo);
-}
-
 /**
- * Builds crisp architectural `THREE.BufferGeometry` for any `@khr3/c12` `PieceKind` on the `3.0 m` C12 lattice.
+ * Builds crisp architectural `THREE.BufferGeometry` for any `@khr3/c12` `PieceKind` on the `3.0 m` C12 lattice
+ * by delegating directly to the canonical CAD geometry library (`createC12GeometryLibrary`).
  */
 export function createC12PieceGeometry(kind: KolmoC12PieceKind): THREE.BufferGeometry {
-    const S = C12_MODULE_METRES;
-    const H = C12_STOREY_METRES;
-    switch (kind) {
-        case "FoundationSquare": {
-            // Top surface sits flush at exact y = 0.00 m (no +0.22 m protrusion into doorways!).
-            const base = new THREE.BoxGeometry(S - 0.02, 0.54, S - 0.02);
-            base.translate(0, -0.33, 0);
-            const cap = new THREE.BoxGeometry(S + 0.04, 0.06, S + 0.04);
-            cap.translate(0, -0.03, 0);
-            return mergeParts([base, cap]);
-        }
-        case "FoundationTriangle":
-            return buildEquilateralPrism(0.60, -0.60);
-        case "Street": {
-            const slab = new THREE.BoxGeometry(S - 0.02, 0.24, S - 0.02);
-            slab.translate(0, -0.12, 0);
-            return toMergeablePart(slab);
-        }
-        case "Wall": {
-            // Real 3D punched window aperture (1.30 m x 1.20 m, y in [0.90, 2.10]) through the 0.22 m wall.
-            const w = S * 0.5;
-            const wx = C12_WINDOW_WIDTH * 0.5;
-            const wy0 = C12_WINDOW_SILL_Y;
-            const wy1 = C12_WINDOW_SILL_Y + C12_WINDOW_HEIGHT;
-            const shape = new THREE.Shape();
-            shape.moveTo(-w, 0);
-            shape.lineTo(w, 0);
-            shape.lineTo(w, H);
-            shape.lineTo(-w, H);
-            shape.closePath();
-
-            const winHole = new THREE.Path();
-            winHole.moveTo(-wx, wy0);
-            winHole.lineTo(-wx, wy1);
-            winHole.lineTo(wx, wy1);
-            winHole.lineTo(wx, wy0);
-            winHole.closePath();
-            shape.holes.push(winHole);
-
-            const panel = new THREE.ExtrudeGeometry(shape, { depth: 0.22, bevelEnabled: false });
-            panel.translate(0, 0, -0.11);
-            panel.computeVertexNormals();
-            const pos = panel.getAttribute("position");
-            const uv = panel.getAttribute("uv");
-            if (uv) {
-                for (let i = 0; i < pos.count; i++) {
-                    uv.setXY(i, (pos.getX(i) + w) / S, pos.getY(i) / H);
-                }
-            }
-            const sill = new THREE.BoxGeometry(C12_WINDOW_WIDTH + 0.12, 0.05, 0.28);
-            sill.translate(0, wy0 - 0.015, 0);
-            const lintel = new THREE.BoxGeometry(C12_WINDOW_WIDTH + 0.10, 0.06, 0.26);
-            lintel.translate(0, wy1 + 0.02, 0);
-            const mullionV = new THREE.BoxGeometry(0.032, C12_WINDOW_HEIGHT, 0.045);
-            mullionV.translate(0, wy0 + C12_WINDOW_HEIGHT * 0.5, 0);
-            const cornice = new THREE.BoxGeometry(S + 0.06, 0.12, 0.28);
-            cornice.translate(0, H - 0.06, 0);
-            const baseTrim = new THREE.BoxGeometry(S + 0.02, 0.10, 0.25);
-            baseTrim.translate(0, 0.05, 0);
-            return mergeParts([panel, sill, lintel, mullionV, cornice, baseTrim]);
-        }
-        case "Doorway": {
-            const w = S * 0.5;
-            const dw = C12_DOOR_OPENING_WIDTH * 0.5;
-            const dh = C12_DOOR_OPENING_HEIGHT;
-            const shape = new THREE.Shape();
-            shape.moveTo(-w, 0);
-            shape.lineTo(-dw, 0);
-            shape.lineTo(-dw, dh);
-            shape.lineTo(dw, dh);
-            shape.lineTo(dw, 0);
-            shape.lineTo(w, 0);
-            shape.lineTo(w, H);
-            shape.lineTo(-w, H);
-            shape.closePath();
-
-            const wall = new THREE.ExtrudeGeometry(shape, { depth: 0.22, bevelEnabled: false });
-            wall.translate(0, 0, -0.11);
-            wall.computeVertexNormals();
-            const pos = wall.getAttribute("position");
-            const uv = wall.getAttribute("uv");
-            if (uv) {
-                for (let i = 0; i < pos.count; i++) {
-                    uv.setXY(i, (pos.getX(i) + w) / S, pos.getY(i) / H);
-                }
-            }
-            const jambL = new THREE.BoxGeometry(0.04, dh + 0.04, 0.25);
-            jambL.translate(-dw - 0.02, (dh + 0.04) * 0.5, 0);
-            const jambR = new THREE.BoxGeometry(0.04, dh + 0.04, 0.25);
-            jambR.translate(dw + 0.02, (dh + 0.04) * 0.5, 0);
-            const headTrim = new THREE.BoxGeometry(C12_DOOR_OPENING_WIDTH + 0.12, 0.05, 0.25);
-            headTrim.translate(0, dh + 0.025, 0);
-            const canopy = new THREE.BoxGeometry(1.48, 0.09, 0.48);
-            canopy.translate(0, dh + 0.14, 0.18);
-            const cornice = new THREE.BoxGeometry(S + 0.06, 0.12, 0.28);
-            cornice.translate(0, H - 0.06, 0);
-            return mergeParts([wall, jambL, jambR, headTrim, canopy, cornice]);
-        }
-        case "DoorLeaf": {
-            // 4 mm architectural reveal on all 4 sides inside the 1.00 m x 2.15 m Doorway (zero bottom/top/side gaps!).
-            const leafW = C12_DOOR_OPENING_WIDTH - 0.008;
-            const leafH = C12_DOOR_OPENING_HEIGHT - 0.008;
-            const leaf = new THREE.BoxGeometry(leafW, leafH, 0.048);
-            leaf.translate(0, 0.004 + leafH * 0.5, 0);
-            const handle = new THREE.BoxGeometry(0.036, 0.20, 0.12);
-            handle.translate(leafW * 0.38, 1.02, 0.02);
-            return mergeParts([leaf, handle]);
-        }
-        case "Floor": {
-            // Finished upper floor top sits flush at exact y = 0.00 m in storey-local coordinates.
-            const g = new THREE.BoxGeometry(S, 0.16, S);
-            g.translate(0, -0.08, 0);
-            return toMergeablePart(g);
-        }
-        case "FloorTriangle":
-            return buildEquilateralPrism(0.16, -0.16);
-        case "Roof": {
-            const deck = new THREE.BoxGeometry(S + 0.16, 0.18, S + 0.16);
-            deck.translate(0, 0.09, 0);
-            const pSpan = S + 0.14;
-            const pOff = pSpan * 0.5 - 0.09;
-            const pN = new THREE.BoxGeometry(pSpan, 0.22, 0.18);
-            pN.translate(0, 0.28, pOff);
-            const pS = new THREE.BoxGeometry(pSpan, 0.22, 0.18);
-            pS.translate(0, 0.28, -pOff);
-            const pE = new THREE.BoxGeometry(0.18, 0.22, pSpan - 0.36);
-            pE.translate(pOff, 0.28, 0);
-            const pW = new THREE.BoxGeometry(0.18, 0.22, pSpan - 0.36);
-            pW.translate(-pOff, 0.28, 0);
-            return mergeParts([deck, pN, pS, pE, pW]);
-        }
-        case "RoofTriangle":
-            return buildEquilateralPrism(0.28, 0);
-        case "Stairs": {
-            const steps: THREE.BufferGeometry[] = [];
-            const nSteps = 10;
-            const treadD = S / nSteps;
-            const riseH = H / nSteps;
-            for (let i = 0; i < nSteps; i++) {
-                const tread = new THREE.BoxGeometry(S * 0.82, riseH * 1.05, treadD * 1.08);
-                tread.translate(0, (i + 0.5) * riseH, -S * 0.5 + (i + 0.5) * treadD);
-                steps.push(tread);
-            }
-            return mergeParts(steps);
-        }
+    const lib = createC12GeometryLibrary();
+    const chosen = lib[kind];
+    for (const [k, geo] of Object.entries(lib)) {
+        if (k !== kind) geo.dispose();
     }
+    return chosen;
 }
 
 export interface SurfaceSpawnPose {

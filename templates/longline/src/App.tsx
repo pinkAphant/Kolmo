@@ -23,6 +23,7 @@ import {
   radarRoadFromSpline,
   readPilotTelemetry,
   useKolmogorovRecipeBundle,
+  useStrictModeDispose,
   useWorld,
   type EcctrlHandle,
   type KolmoRoadLike,
@@ -33,6 +34,7 @@ import {
   CHUNK_SEGMENTS,
   CHUNK_SIZE,
   HighwayChunkCache,
+  SWAP_VEHICLES,
   buildActiveHighwayWindow,
   buildSectorRoad,
   type HighwayStopSpec,
@@ -81,6 +83,7 @@ function HighwayDirector({
   stops,
   starterLowestTireY,
   sectorZRef,
+  onSectorChange,
   hudRef,
 }: {
   startZ: number;
@@ -88,6 +91,7 @@ function HighwayDirector({
   stops: readonly HighwayStopSpec[];
   starterLowestTireY: number;
   sectorZRef: React.RefObject<number>;
+  onSectorChange: (sectorZ: number) => void;
   hudRef: React.RefObject<HTMLSpanElement | null>;
 }) {
   const world = useWorld();
@@ -144,6 +148,7 @@ function HighwayDirector({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
+      if (document.documentElement.dataset.kolmoMenuOpen === "true") return;
       if (e.code !== "KeyR" || e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -166,7 +171,7 @@ function HighwayDirector({
     const nextSectorZ = Math.floor(z / CHUNK_SIZE);
     if (nextSectorZ !== sectorZRef.current) {
       sectorZRef.current = nextSectorZ;
-      window.dispatchEvent(new CustomEvent("kolmo:highway-sector", { detail: nextSectorZ }));
+      onSectorChange(nextSectorZ);
     }
 
     if (tel.mode !== "foot" && tel.speedKmh > statsRef.current.peakKmh) {
@@ -234,39 +239,26 @@ export default function App() {
   const [stripHidden, setStripHidden] = useState(false);
   const sectorZRef = useRef(sectorZ);
 
-  useEffect(() => {
-    const onSector = (event: Event) => {
-      const next = (event as CustomEvent<number>).detail;
-      if (typeof next === "number") {
-        setSectorZ(next);
-      }
-    };
-    window.addEventListener("kolmo:highway-sector", onSector);
-    return () => window.removeEventListener("kolmo:highway-sector", onSector);
-  }, []);
-
-  const swapBundlesRef = useRef<Map<string, KhrAssetBundle>>(new Map());
-  useEffect(() => {
-    const map = swapBundlesRef.current;
-    return () => {
-      for (const b of map.values()) disposeKhrBundle(b, { disposeTemplate: true });
-      map.clear();
-    };
-  }, []);
-
-  const getSwapBundle = (gene: number): KhrAssetBundle => {
-    const key = `${gene}`;
-    let existing = swapBundlesRef.current.get(key);
-    if (!existing) {
-      existing = compileKolmogorovCarBundle(gene);
-      swapBundlesRef.current.set(key, existing);
+  const precompiledSwaps = useMemo(() => {
+    const bundlesByGene = new Map<number, KhrAssetBundle>();
+    const lowestTireYByGene = new Map<number, number>();
+    for (const spec of SWAP_VEHICLES) {
+      const bundle = compileKolmogorovCarBundle(spec.gene);
+      bundlesByGene.set(spec.gene, bundle);
+      lowestTireYByGene.set(spec.gene, computeBundleLowestTireY(bundle));
     }
-    return existing;
-  };
+    return { bundlesByGene, lowestTireYByGene };
+  }, []);
+
+  useStrictModeDispose(precompiledSwaps, (stale) => {
+    for (const b of stale.bundlesByGene.values()) {
+      disposeKhrBundle(b, { disposeTemplate: true });
+    }
+  });
 
   const activeWindow = useMemo(
-    () => buildActiveHighwayWindow(sectorZ, cacheRef.current!),
-    [sectorZ],
+    () => buildActiveHighwayWindow(sectorZ, cacheRef.current!, precompiledSwaps.lowestTireYByGene),
+    [sectorZ, precompiledSwaps.lowestTireYByGene],
   );
 
   const radarSpec = useMemo(
@@ -287,6 +279,7 @@ export default function App() {
           stops={activeWindow.stops}
           starterLowestTireY={starterLowestTireY}
           sectorZRef={sectorZRef}
+          onSectorChange={setSectorZ}
           hudRef={hudRef}
         />
         {activeWindow.chunks.map((chunk) => (
@@ -301,18 +294,23 @@ export default function App() {
           />
         ))}
         <RoadRibbon road={activeWindow.corridorRoad} />
-        {activeWindow.stops.map((stop) => (
-          <Fragment key={stop.key}>
-            <Settlement batches={stop.batches} buildings={stop.buildings} skinTheme="diner" />
-            <Vehicle
-              id={stop.swapVehicle.id}
-              label={stop.swapVehicle.label}
-              bundle={getSwapBundle(stop.swapVehicle.gene)}
-              position={stop.swapVehicle.pose.position}
-              quaternion={stop.swapVehicle.pose.quaternion}
-            />
-          </Fragment>
-        ))}
+        {activeWindow.stops.map((stop) => {
+          const swapBundle = precompiledSwaps.bundlesByGene.get(stop.swapVehicle.gene);
+          return (
+            <Fragment key={stop.key}>
+              <Settlement batches={stop.batches} buildings={stop.buildings} skinTheme="diner" />
+              {swapBundle && (
+                <Vehicle
+                  id={stop.swapVehicle.id}
+                  label={stop.swapVehicle.label}
+                  bundle={swapBundle}
+                  position={stop.swapVehicle.pose.position}
+                  quaternion={stop.swapVehicle.pose.quaternion}
+                />
+              )}
+            </Fragment>
+          );
+        })}
         <Vehicle
           id="gt"
           label="Group B Rally"
@@ -332,7 +330,7 @@ export default function App() {
           position: "fixed",
           top: "calc(max(10px, env(safe-area-inset-top)) + 48px)",
           right: "max(10px, env(safe-area-inset-right))",
-          maxWidth: "calc(100vw - 96px)",
+          maxWidth: "calc(100vw - 124px)",
           zIndex: 110,
           display: "flex",
           alignItems: "center",
@@ -347,32 +345,43 @@ export default function App() {
           whiteSpace: "nowrap",
         }}
       >
-        {stripHidden ? null : (
-          <>
-            <span ref={hudRef} style={{ color: "oklch(80% 0.165 78)", overflow: "hidden", textOverflow: "ellipsis" }}>
-              Highway +Z · 000.0 km · Peak 0 km/h
-            </span>
-            <button
-              type="button"
-              onClick={() => window.dispatchEvent(new CustomEvent("kolmo:highway-recover"))}
-              style={{
-                minHeight: 24,
-                padding: "2px 8px",
-                borderRadius: 4,
-                border: "1px solid oklch(27% 0.010 265)",
-                background: "oklch(21% 0.009 265)",
-                color: "oklch(94% 0.008 85)",
-                font: "600 10.5px/1.2 ui-monospace, monospace",
-                cursor: "pointer",
-              }}
-            >
-              Recover
-            </button>
-          </>
-        )}
+        <span
+          ref={hudRef}
+          style={{
+            display: stripHidden ? "none" : undefined,
+            color: "oklch(80% 0.165 78)",
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+          }}
+        >
+          Highway +Z · 000.0 km · Peak 0 km/h
+        </span>
         <button
           type="button"
-          onClick={() => setStripHidden((h) => !h)}
+          onClick={(e) => {
+            if (e.detail !== 0) e.currentTarget.blur();
+            window.dispatchEvent(new CustomEvent("kolmo:highway-recover"));
+          }}
+          style={{
+            display: stripHidden ? "none" : undefined,
+            minHeight: 24,
+            padding: "2px 8px",
+            borderRadius: 4,
+            border: "1px solid oklch(27% 0.010 265)",
+            background: "oklch(21% 0.009 265)",
+            color: "oklch(94% 0.008 85)",
+            font: "600 10.5px/1.2 ui-monospace, monospace",
+            cursor: "pointer",
+          }}
+        >
+          Recover
+        </button>
+        <button
+          type="button"
+          onClick={(e) => {
+            if (e.detail !== 0) e.currentTarget.blur();
+            setStripHidden((h) => !h);
+          }}
           style={{
             minHeight: 24,
             padding: "2px 6px",

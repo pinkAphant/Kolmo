@@ -1,22 +1,20 @@
 import * as THREE from 'three';
-import {
-  buildLoftedSolid,
-  ensureOutwardWinding,
-  finalizeGeometry,
-  type Vec3,
-} from '../cad/index.ts';
+import { buildLoftedSolid, type Vec3 } from '../cad/index.ts';
 import type { KolmoParams } from './types.ts';
 
-/** Faceted blade: base at Y=0, tip +Y, cutting edge/curve +Z, flats ±X. */
+/** Faceted blade lofted through `buildLoftedSolid`: base at Y=0, tip +Y, cutting edge/curve +Z, flats ±X. */
 export function buildBladeGeometry(p: KolmoParams): THREE.BufferGeometry {
-  if (p.kind === 'hatchet') return buildHatchetHead(p);
+  if (p.kind === 'hatchet' || p.bladeStyle === 'hatchet') return buildHatchetHead(p);
 
   const segments = THREE.MathUtils.clamp(Math.round(p.bladeSegments), 2, 16);
-  const tipLength = Math.min(Math.max(0.015, p.tipLength), p.bladeLength * 0.45);
-  const bodyLength = Math.max(0.04, p.bladeLength - tipLength);
-  const singleEdged = p.kind === 'scimitar';
+  const bladeLength = Math.max(0.02, p.bladeLength);
+  const tipLength = Math.min(Math.max(0.005, p.tipLength), bladeLength * 0.45);
+  const bodyLength = Math.max(0.01, bladeLength - tipLength);
+  const singleEdged = p.kind === 'scimitar' || p.bladeStyle === 'scimitar';
+  const diamondProfile = p.kind === 'dagger' || p.bladeStyle === 'dagger';
+  const chiselProfile = p.bladeStyle === 'crowbar';
 
-  const makeRing = (t: number, y: number): number[][] => {
+  const makeRing = (t: number, y: number): Vec3[] => {
     const width = Math.max(0.006, p.bladeWidth * (1 - (1 - p.bladeTaper) * t));
     const halfWidth = width * 0.5;
     const bevel = Math.min(p.bladeBevel, halfWidth * 0.85);
@@ -33,6 +31,27 @@ export function buildBladeGeometry(p: KolmoParams): THREE.BufferGeometry {
       ];
     }
 
+    if (diamondProfile) {
+      return [
+        [0, y, halfWidth + curve],
+        [halfThickness, y, curve],
+        [0, y, -halfWidth + curve],
+        [-halfThickness, y, curve],
+      ];
+    }
+
+    if (chiselProfile) {
+      const flatZ = Math.max(0.001, halfWidth - bevel * 0.5);
+      return [
+        [halfThickness * 0.45, y, halfWidth + curve],
+        [halfThickness, y, flatZ + curve],
+        [halfThickness, y, -halfWidth + curve],
+        [-halfThickness, y, -halfWidth + curve],
+        [-halfThickness, y, flatZ + curve],
+        [-halfThickness * 0.45, y, halfWidth + curve],
+      ];
+    }
+
     return [
       [0, y, halfWidth + curve],
       [halfThickness, y, halfWidth - bevel + curve],
@@ -43,39 +62,23 @@ export function buildBladeGeometry(p: KolmoParams): THREE.BufferGeometry {
     ];
   };
 
-  const rings = Array.from({ length: segments + 1 }, (_, index) => {
+  const bodyRings: Vec3[][] = Array.from({ length: segments + 1 }, (_, index) => {
     const t = index / segments;
     return makeRing(t, t * bodyLength);
   });
-  const tip: number[] = [0, p.bladeLength, p.bladeCurve * 1.15 + (singleEdged ? p.bladeWidth * 0.25 : 0)];
-  const positions: number[] = [];
-  const uvs: number[] = [];
-  const pushTriangle = (a: number[], b: number[], c: number[]) => {
-    positions.push(...a, ...b, ...c);
-    uvs.push(a[2]! * 4, a[1]! * 2, b[2]! * 4, b[1]! * 2, c[2]! * 4, c[1]! * 2);
-  };
+  const tip: Vec3 = [
+    0,
+    bladeLength,
+    p.bladeCurve * 1.15 + (singleEdged ? p.bladeWidth * 0.25 : 0),
+  ];
+  const ringLen = bodyRings[0]!.length;
+  const tipRing: Vec3[] = Array.from({ length: ringLen }, () => tip);
 
-  const ringSize = rings[0]!.length;
-  for (let side = 1; side < ringSize - 1; side++) {
-    pushTriangle(rings[0]![0]!, rings[0]![side + 1]!, rings[0]![side]!);
-  }
-  for (let ring = 0; ring < rings.length - 1; ring++) {
-    for (let side = 0; side < ringSize; side++) {
-      const next = (side + 1) % ringSize;
-      pushTriangle(rings[ring]![side]!, rings[ring]![next]!, rings[ring + 1]![next]!);
-      pushTriangle(rings[ring]![side]!, rings[ring + 1]![next]!, rings[ring + 1]![side]!);
-    }
-  }
-  const last = rings[rings.length - 1]!;
-  for (let side = 0; side < ringSize; side++) {
-    pushTriangle(last[side]!, last[(side + 1) % ringSize]!, tip);
-  }
-
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  ensureOutwardWinding(geometry);
-  return finalizeGeometry(geometry, { flatShading: true, uvTileM: 0.25 });
+  return buildLoftedSolid([...bodyRings, tipRing], {
+    flatShading: true,
+    uvTileM: 0.25,
+    snapToLattice: false,
+  });
 }
 
 /**
@@ -118,6 +121,7 @@ export function buildSpearheadGeometry(p: KolmoParams): THREE.BufferGeometry {
   return buildBladeGeometry({
     ...p,
     kind: 'short_sword',
+    bladeStyle: 'slab_broadsword',
     bladeCurve: 0,
     bladeTaper: Math.min(p.bladeTaper, 0.35),
     bladeSegments: Math.min(p.bladeSegments, 5),

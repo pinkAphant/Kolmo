@@ -61,6 +61,53 @@ export interface LoadVaultGlbResult {
     readonly bundle: KhrAssetBundle;
 }
 
+const SCHEME_PATTERN = /^[A-Za-z][A-Za-z\d+.-]*:/;
+
+function resolveVaultGlbTarget(
+    raw: string,
+    options: LoadVaultGlbOptions,
+): { readonly key: string; readonly url: string } {
+    if (raw.startsWith("//")) {
+        throw new Error(`@pinkaphant/kolmo/vault: protocol-relative URLs are not allowed: ${raw}`);
+    }
+    if (/^https?:\/\//i.test(raw)) {
+        const parsed = new URL(raw);
+        if (parsed.username || parsed.password) {
+            throw new Error(`@pinkaphant/kolmo/vault: URL user-info is not allowed: ${raw}`);
+        }
+        return { key: raw, url: parsed.href };
+    }
+    if (SCHEME_PATTERN.test(raw)) {
+        throw new Error(`@pinkaphant/kolmo/vault: unsupported URL scheme in ${raw}`);
+    }
+    if (raw.startsWith("/")) {
+        if (/[\x00-\x1f\x7f\\]/.test(raw)) {
+            throw new Error(`@pinkaphant/kolmo/vault: invalid relative path ${raw}`);
+        }
+        const configuredBase = resolveConfiguredVaultUrl(options.baseUrl);
+        const browserOrigin =
+            typeof window !== "undefined" && /^https?:\/\//i.test(window.location?.origin ?? "")
+                ? window.location.origin
+                : undefined;
+        const originBase = configuredBase ?? browserOrigin;
+        if (originBase) {
+            const base = new URL(`${originBase.replace(/\/+$/, "")}/`);
+            const resolved = new URL(raw, base);
+            if (resolved.origin !== base.origin) {
+                throw new Error(`@pinkaphant/kolmo/vault: relative path escaped origin ${base.origin}: ${raw}`);
+            }
+            return { key: raw, url: options.baseUrl ? resolved.href : raw };
+        }
+        return { key: raw, url: raw };
+    }
+    const cleanKey = normalizeVaultKey(raw);
+    const url = createAssetVault({
+        baseUrl: options.baseUrl,
+        fetch: options.fetch,
+    }).url(cleanKey);
+    return { key: cleanKey, url };
+}
+
 /**
  * Fetches any `.glb` asset from a live `@khr3/assets` R2 vault (or direct HTTP/relative URL) and
  * returns a validated `[1, 1, 1]` SI `@khr3/core` `KhrAssetBundle` — with explicit timeout and
@@ -75,35 +122,30 @@ export async function loadVaultGlbBundle(
         throw new Error("@pinkaphant/kolmo/vault: keyOrUrl must be non-empty");
     }
 
-    const isDirectUrl = /^https?:\/\//i.test(raw) || raw.startsWith("/");
-    const cleanKey = isDirectUrl ? raw : normalizeVaultKey(raw);
-    const url = isDirectUrl
-        ? raw
-        : createAssetVault({
-              baseUrl: options.baseUrl,
-              fetch: options.fetch,
-          }).url(cleanKey);
+    const { key: cleanKey, url } = resolveVaultGlbTarget(raw, options);
 
     const timeoutMs = Math.max(1, options.timeoutMs ?? 8000);
     const fetchFn = options.fetch ?? globalThis.fetch;
+    const controller = typeof AbortController !== "undefined" ? new AbortController() : undefined;
     let timeoutHandle: ReturnType<typeof setTimeout> | undefined;
 
     let bytes: ArrayBuffer;
     try {
-        const signal =
-            typeof AbortSignal !== "undefined" && typeof AbortSignal.timeout === "function"
-                ? AbortSignal.timeout(timeoutMs)
-                : undefined;
         const timeoutPromise = new Promise<never>((_, reject) => {
             timeoutHandle = setTimeout(() => {
-                reject(new Error(`Timeout after ${timeoutMs}ms fetching ${url}`));
+                const err = new Error(`Timeout after ${timeoutMs}ms fetching ${url}`);
+                controller?.abort(err);
+                reject(err);
             }, timeoutMs);
         });
-        const res = await Promise.race([fetchFn(url, signal ? { signal } : undefined), timeoutPromise]);
-        if (!res.ok) {
-            throw new Error(`HTTP ${res.status} fetching ${url}`);
-        }
-        bytes = await res.arrayBuffer();
+        const downloadOperation = (async (): Promise<ArrayBuffer> => {
+            const res = await fetchFn(url, controller ? { signal: controller.signal } : undefined);
+            if (!res.ok) {
+                throw new Error(`HTTP ${res.status} fetching ${url}`);
+            }
+            return await res.arrayBuffer();
+        })();
+        bytes = await Promise.race([downloadOperation, timeoutPromise]);
     } finally {
         if (timeoutHandle !== undefined) {
             clearTimeout(timeoutHandle);

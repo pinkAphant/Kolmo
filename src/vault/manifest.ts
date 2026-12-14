@@ -102,6 +102,9 @@ function vaultBase(baseUrl: string | undefined): URL {
 function resolveManifestLocation(keyOrUrl: string, baseUrl: string | undefined): { key: string; url: URL } {
     const raw = keyOrUrl.trim();
     if (!raw) throw new Error("@pinkaphant/kolmo/vault: manifest keyOrUrl must be non-empty");
+    if (raw.startsWith("//")) {
+        throw new Error(`Invalid manifest URL ${JSON.stringify(raw)}: protocol-relative URLs are not allowed`);
+    }
     if (/^https?:\/\//i.test(raw)) {
         return { key: raw, url: safeHttpUrl(new URL(raw), "manifest URL") };
     }
@@ -110,7 +113,11 @@ function resolveManifestLocation(keyOrUrl: string, baseUrl: string | undefined):
     }
     if (raw.startsWith("/") || raw.startsWith("./") || raw.startsWith("../")) {
         const base = vaultBase(baseUrl);
-        return { key: raw, url: safeHttpUrl(new URL(raw, base), "manifest URL") };
+        const resolved = safeHttpUrl(new URL(raw, base), "manifest URL");
+        if (resolved.origin !== base.origin) {
+            throw new Error(`Invalid manifest URL ${JSON.stringify(raw)}: relative path escaped base origin ${base.origin}`);
+        }
+        return { key: raw, url: resolved };
     }
     const key = normalizeVaultKey(raw);
     const client = createAssetVault({ baseUrl });
@@ -118,8 +125,12 @@ function resolveManifestLocation(keyOrUrl: string, baseUrl: string | undefined):
 }
 
 function resolveArtifactUrl(uri: string, manifestUrl: URL): URL {
+    const trimmed = uri.trim();
+    if (trimmed.startsWith("//")) {
+        throw new Error(`Invalid GLB artifact URL ${JSON.stringify(uri)}: protocol-relative URLs are not allowed`);
+    }
     try {
-        return safeHttpUrl(new URL(uri, manifestUrl), "GLB artifact URL");
+        return safeHttpUrl(new URL(trimmed, manifestUrl), "GLB artifact URL");
     } catch (error) {
         if (error instanceof Error && error.message.startsWith("Invalid GLB artifact URL")) throw error;
         throw new Error(`Invalid GLB artifact URI ${JSON.stringify(uri)}: ${messageOf(error)}`, { cause: error });

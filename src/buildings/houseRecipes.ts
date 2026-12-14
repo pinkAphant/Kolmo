@@ -24,7 +24,6 @@ import {
   type PiecePose,
   type PlacedPiece,
   type PlacementIndex,
-  type RoadLike,
   type Socket,
 } from '@khr3/c12';
 import {
@@ -820,73 +819,6 @@ export function deserializeHouseRecipe(raw: unknown): {
   }
 
   return { name: raw.name.trim(), pieces: out, props: propsOut };
-}
-
-export function createSplineRoad(lengthM = 720, curveAmpM = 18, halfWidth = 4.5): RoadLike {
-  if (!Number.isFinite(lengthM) || lengthM <= 0) {
-    throw new RangeError('lengthM must be positive and finite.');
-  }
-  if (!Number.isFinite(curveAmpM)) {
-    throw new RangeError('curveAmpM must be finite.');
-  }
-  if (!Number.isFinite(halfWidth) || halfWidth <= 0) {
-    throw new RangeError('halfWidth must be positive and finite.');
-  }
-
-  const halfLen = lengthM * 0.5;
-  const k = (Math.PI * 2) / Math.max(120, lengthM);
-  const segments = 16384;
-  const dz = lengthM / segments;
-  const zValues = new Float64Array(segments + 1);
-  const distances = new Float64Array(segments + 1);
-  const speedAt = (z: number) => {
-    const slope = curveAmpM * k * Math.cos((z + halfLen) * k);
-    return Math.hypot(1, slope);
-  };
-
-  for (let i = 0; i <= segments; i++) zValues[i] = -halfLen + i * dz;
-  zValues[segments] = halfLen;
-  for (let i = 0; i < segments; i++) {
-    const z0 = zValues[i]!;
-    const z1 = zValues[i + 1]!;
-    const midpoint = (z0 + z1) * 0.5;
-    distances[i + 1] =
-      distances[i]! + ((z1 - z0) / 6) * (speedAt(z0) + 4 * speedAt(midpoint) + speedAt(z1));
-  }
-  const actualLength = curveAmpM === 0 ? lengthM : distances[segments]!;
-
-  return {
-    halfWidth,
-    length: actualLength,
-    at(s: number) {
-      if (!Number.isFinite(s)) throw new RangeError('Road distance s must be finite.');
-      const clamped = Math.max(0, Math.min(actualLength, s));
-      let lo = 0;
-      let hi = segments;
-      while (lo + 1 < hi) {
-        const mid = (lo + hi) >> 1;
-        if (distances[mid]! <= clamped) lo = mid;
-        else hi = mid;
-      }
-      const segmentLength = distances[hi]! - distances[lo]!;
-      const t = segmentLength > 0 ? (clamped - distances[lo]!) / segmentLength : 0;
-      let z = zValues[lo]! + (zValues[hi]! - zValues[lo]!) * t;
-      if (clamped === 0) z = -halfLen;
-      else if (clamped === actualLength) z = halfLen;
-      const theta = (z + halfLen) * k;
-      const x = curveAmpM * Math.sin(theta);
-      const dxdz = curveAmpM * k * Math.cos(theta);
-      const inv = 1 / Math.hypot(dxdz, 1);
-      const tx = dxdz * inv;
-      const tz = inv;
-      return {
-        s: clamped,
-        pos: [x === 0 ? 0 : x, 0, z],
-        tangent: [tx === 0 ? 0 : tx, 0, tz],
-        left: [tz, 0, tx === 0 ? 0 : -tx],
-      };
-    },
-  };
 }
 
 export interface ExposedSocketInfo {

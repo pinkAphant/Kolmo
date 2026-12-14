@@ -5,7 +5,10 @@ import { ConvexHullCollider, RigidBody, useRapier, type RapierRigidBody } from "
 import { isLiveRapierBody } from "@khr3/core";
 import { useButtonStore } from "@pinkaphant/ecctrl/input";
 import { ActorTrait, PilotLink, VehicleTrait, useWorld } from "./ecs/index.ts";
-import { typingTarget } from "./playContext.ts";
+import { typingTarget, useStrictModeDispose } from "./playContext.ts";
+
+const DEFAULT_SUIKA_ORIGIN: [number, number, number] = Object.freeze([0, 2, 0]) as [number, number, number];
+const EMPTY_SUIKA_MERGES: SuikaMergeEvent[] = Object.freeze([]) as unknown as SuikaMergeEvent[];
 
 export interface SuikaTierDefinition {
     readonly tier: number;
@@ -174,6 +177,9 @@ export interface SuikaMergeEvent {
 export class SuikaMergeArbiter {
     private readonly entries = new Map<string, SuikaBodyEntry>();
     private readonly contactPaddingM: number;
+    private readonly sortedCache: SuikaBodyEntry[] = [];
+    private readonly claimedScratch = new Set<string>();
+    private dirty = true;
 
     constructor(contactPaddingM = 0.045) {
         this.contactPaddingM = Math.max(0.005, contactPaddingM);
@@ -181,15 +187,19 @@ export class SuikaMergeArbiter {
 
     register(entry: SuikaBodyEntry): () => void {
         this.entries.set(entry.id, entry);
+        this.dirty = true;
         return () => {
             if (this.entries.get(entry.id) === entry) {
                 this.entries.delete(entry.id);
+                this.dirty = true;
             }
         };
     }
 
     unregister(id: string): void {
-        this.entries.delete(id);
+        if (this.entries.delete(id)) {
+            this.dirty = true;
+        }
     }
 
     get size(): number {
@@ -197,19 +207,33 @@ export class SuikaMergeArbiter {
     }
 
     clear(): void {
-        this.entries.clear();
+        if (this.entries.size > 0) {
+            this.entries.clear();
+            this.sortedCache.length = 0;
+            this.dirty = true;
+        }
     }
 
     step(
         tiers: readonly SuikaTierDefinition[] = DEFAULT_SUIKA_TIERS,
         isBodyLive?: (body: RapierRigidBody) => boolean,
     ): SuikaMergeEvent[] {
-        if (this.entries.size < 2 || tiers.length < 2) return [];
+        if (this.entries.size < 2 || tiers.length < 2) return EMPTY_SUIKA_MERGES;
+
+        if (this.dirty) {
+            this.sortedCache.length = 0;
+            this.entries.forEach((entry) => {
+                this.sortedCache.push(entry);
+            });
+            this.sortedCache.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+            this.dirty = false;
+        }
 
         const maxTier = tiers.length - 1;
-        const sorted = Array.from(this.entries.values()).sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-        const claimed = new Set<string>();
-        const merges: SuikaMergeEvent[] = [];
+        const sorted = this.sortedCache;
+        const claimed = this.claimedScratch;
+        claimed.clear();
+        let merges: SuikaMergeEvent[] | null = null;
 
         for (let i = 0; i < sorted.length; i++) {
             const a = sorted[i]!;
@@ -218,6 +242,8 @@ export class SuikaMergeArbiter {
             if (!bodyA || (isBodyLive && !isBodyLive(bodyA))) continue;
             const tierDef = getSuikaTierDefinition(a.tier, tiers);
             const pa = bodyA.translation();
+            const threshold = tierDef.radiusM * 2 + this.contactPaddingM;
+            const thresholdSq = threshold * threshold;
 
             for (let j = i + 1; j < sorted.length; j++) {
                 const b = sorted[j]!;
@@ -229,12 +255,12 @@ export class SuikaMergeArbiter {
                 const dx = pb.x - pa.x;
                 const dy = pb.y - pa.y;
                 const dz = pb.z - pa.z;
-                const threshold = tierDef.radiusM * 2 + this.contactPaddingM;
-                if (dx * dx + dy * dy + dz * dz <= threshold * threshold) {
+                if (dx * dx + dy * dy + dz * dz <= thresholdSq) {
                     claimed.add(a.id);
                     claimed.add(b.id);
                     const va = bodyA.linvel();
                     const vb = bodyB.linvel();
+                    if (!merges) merges = [];
                     merges.push({
                         removeIds: [a.id, b.id],
                         nextTier: a.tier + 1,
@@ -245,7 +271,7 @@ export class SuikaMergeArbiter {
                 }
             }
         }
-        return merges;
+        return merges ?? EMPTY_SUIKA_MERGES;
     }
 }
 
@@ -264,7 +290,7 @@ export function SuikaBody({
     tier,
     tiers = DEFAULT_SUIKA_TIERS,
     arbiter,
-    position = [0, 2, 0],
+    position = DEFAULT_SUIKA_ORIGIN,
     linearVelocity,
     seed,
 }: SuikaBodyProps): React.JSX.Element {
@@ -272,8 +298,21 @@ export function SuikaBody({
     const bodyRef = useRef<RapierRigidBody | null>(null);
     const tierDef = useMemo(() => getSuikaTierDefinition(tier, tiers), [tier, tiers]);
     const poly = useMemo(() => buildSuikaPolyhedronData(tierDef, seed), [tierDef, seed]);
+    const hullArgs = useMemo<[Float32Array]>(() => [poly.hullVertices], [poly.hullVertices]);
 
-    useEffect(() => () => poly.geometry.dispose(), [poly]);
+    const px = position[0];
+    const py = position[1];
+    const pz = position[2];
+    const stablePos = useMemo<[number, number, number]>(() => [px, py, pz], [px, py, pz]);
+    const vx = linearVelocity?.[0];
+    const vy = linearVelocity?.[1];
+    const vz = linearVelocity?.[2];
+    const stableVel = useMemo<[number, number, number] | undefined>(
+        () => (vx !== undefined && vy !== undefined && vz !== undefined ? [vx, vy, vz] : undefined),
+        [vx, vy, vz],
+    );
+
+    useStrictModeDispose(poly, (p) => p.geometry.dispose());
 
     const getLiveBody = useCallback((): RapierRigidBody | null => {
         const b = bodyRef.current;
@@ -291,18 +330,18 @@ export function SuikaBody({
             type="dynamic"
             colliders={false}
             ccd
-            position={position}
-            linearVelocity={linearVelocity}
+            position={stablePos}
+            linearVelocity={stableVel}
             linearDamping={0.18}
             angularDamping={0.28}
         >
             <ConvexHullCollider
-                args={[poly.hullVertices]}
+                args={hullArgs}
                 mass={tierDef.massKg}
                 friction={tierDef.friction ?? 0.72}
                 restitution={tierDef.restitution ?? 0.18}
             />
-            <mesh geometry={poly.geometry} castShadow receiveShadow>
+            <mesh geometry={poly.geometry} dispose={null} castShadow receiveShadow>
                 <meshStandardMaterial color={tierDef.color} roughness={0.78} metalness={0.16} flatShading />
             </mesh>
         </RigidBody>
@@ -430,7 +469,7 @@ export function SuikaCannon({
             carrierVz = lv.z;
         }
 
-        _cannonOrigin.copy(camera.position).addScaledVector(_cannonDir, muzzleOffsetM);
+        camera.getWorldPosition(_cannonOrigin).addScaledVector(_cannonDir, muzzleOffsetM);
         const tierCap = Math.max(0, Math.min(tiers.length - 1, maxSpawnTier));
         const tier = shotCursorRef.current++ % (tierCap + 1);
         store.spawn(
@@ -471,8 +510,10 @@ export function SuikaCannon({
         };
     }, [gl, fireKey, clickToFire, fireOrb]);
 
+    const isBodyLive = useCallback((b: RapierRigidBody) => isLiveRapierBody(rapierWorld, b), [rapierWorld]);
+
     useFrame(() => {
-        const merges = arbiter.step(tiers, (b) => isLiveRapierBody(rapierWorld, b));
+        const merges = arbiter.step(tiers, isBodyLive);
         if (merges.length > 0) {
             store.applyMerges(merges, maxBodies);
             onMerge?.(merges);

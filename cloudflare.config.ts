@@ -13,7 +13,17 @@ export default defineConfig({
     },
     assets: {
       notFoundHandling: "single-page-application",
-      runWorkerFirst: ["/api/*", "/assets/*", "/parties/*", "/manifest.webmanifest", "/icon.svg"],
+      runWorkerFirst: [
+        "/api/*",
+        "/parties/*",
+        "/assets/*",
+        "/manifest.webmanifest",
+        "/icon.svg",
+        "/icon-180.png",
+        "/icon-192.png",
+        "/icon-512.png",
+        "/wheel-lab",
+      ],
     },
     exports: {
       KolmoRoom: exports.durableObject({ storage: "sqlite" }),

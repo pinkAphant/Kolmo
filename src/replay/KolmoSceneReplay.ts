@@ -24,6 +24,9 @@ const kinematicsQuery = createQuery(TransformTrait, VelocityTrait);
 const _q0 = new THREE.Quaternion();
 const _q1 = new THREE.Quaternion();
 const _zeroVec = { x: 0, y: 0, z: 0 };
+const _scrubPos = { x: 0, y: 0, z: 0 };
+const _scrubQuat = { x: 0, y: 0, z: 0, w: 1 };
+const _scrubVel = { x: 0, y: 0, z: 0 };
 
 interface EntityTrackBuffer {
     readonly nodeName: string;
@@ -72,11 +75,13 @@ export class KolmoSceneReplay {
     private readonly entityKeys = new Map<Entity, string>();
     private readonly keyOwners = new Map<string, Entity>();
     private readonly initialCapacity: number;
+    private readonly maxFrames: number;
     private maxTime = 0;
     private lastCaptureTime = -1;
 
-    constructor(initialCapacityFrames = 1800) {
-        this.initialCapacity = Math.max(16, initialCapacityFrames);
+    constructor(initialCapacityFrames = 1800, maxFrames = 18_000) {
+        this.maxFrames = Math.max(16, Math.floor(maxFrames));
+        this.initialCapacity = Math.min(Math.max(16, Math.floor(initialCapacityFrames)), this.maxFrames);
     }
 
     get durationSec(): number {
@@ -116,6 +121,17 @@ export class KolmoSceneReplay {
         return key;
     }
 
+    private pruneDeadEntities(): void {
+        for (const [ent, key] of this.entityKeys) {
+            if (!ent.isAlive()) {
+                this.entityKeys.delete(ent);
+                if (this.keyOwners.get(key) === ent) {
+                    this.keyOwners.delete(key);
+                }
+            }
+        }
+    }
+
     private ensureTrack(nodeName: string): EntityTrackBuffer {
         let tr = this.tracks.get(nodeName);
         if (!tr) {
@@ -131,8 +147,8 @@ export class KolmoSceneReplay {
             };
             this.tracks.set(nodeName, tr);
         }
-        if (tr.length >= tr.times.length) {
-            const nextCap = tr.times.length * 2;
+        if (tr.length >= tr.times.length && tr.times.length < this.maxFrames) {
+            const nextCap = Math.min(this.maxFrames, tr.times.length * 2);
             const nextT = new Float32Array(nextCap);
             nextT.set(tr.times);
             tr.times = nextT;
@@ -163,6 +179,9 @@ export class KolmoSceneReplay {
             this.maxTime = timeSec;
 
         world.query(kinematicsQuery).useStores(([xf], entities) => {
+            if (this.entityKeys.size > entities.length) {
+                this.pruneDeadEntities();
+            }
             for (let i = 0; i < entities.length; i++) {
                 const ent = entities[i] as Entity;
                 const nodeName = this.keyFor(ent, true);
@@ -170,7 +189,18 @@ export class KolmoSceneReplay {
                     continue;
                 const { entityId } = unpackEntity(ent);
                 const tr = this.ensureTrack(nodeName);
-                const f = tr.length > 0 && timeSec <= tr.times[tr.length - 1] ? tr.length - 1 : tr.length++;
+                let f: number;
+                if (tr.length > 0 && timeSec <= tr.times[tr.length - 1]) {
+                    f = tr.length - 1;
+                } else if (tr.length >= this.maxFrames) {
+                    // Sliding cap: shift left by 1 frame to retain the latest maxFrames samples
+                    tr.times.copyWithin(0, 1, tr.length);
+                    tr.positions.copyWithin(0, 3, tr.length * 3);
+                    tr.quaternions.copyWithin(0, 4, tr.length * 4);
+                    f = tr.length - 1;
+                } else {
+                    f = tr.length++;
+                }
                 tr.times[f] = timeSec;
                 tr.positions[f * 3 + 0] = xf.x[entityId];
                 tr.positions[f * 3 + 1] = xf.y[entityId];
@@ -270,9 +300,19 @@ export class KolmoSceneReplay {
      * Scrubs Koota SoA stores and live Rapier `RigidBody` poses (`VehicleTrait`, `ActorTrait`, `AssemblyTrait`).
      */
     applyToWorld(world: World, rapierWorld: Pick<RAPIER.World, "getRigidBody"> | null | undefined, timeSec: number): void {
-        const pos = { x: 0, y: 0, z: 0 };
-        const quat = { x: 0, y: 0, z: 0, w: 1 };
-        const linVel = { x: 0, y: 0, z: 0 };
+        const pos = _scrubPos;
+        const quat = _scrubQuat;
+        const linVel = _scrubVel;
+        pos.x = 0;
+        pos.y = 0;
+        pos.z = 0;
+        quat.x = 0;
+        quat.y = 0;
+        quat.z = 0;
+        quat.w = 1;
+        linVel.x = 0;
+        linVel.y = 0;
+        linVel.z = 0;
 
         world.query(kinematicsQuery).useStores(([xf, vel], entities) => {
             for (let i = 0; i < entities.length; i++) {
@@ -396,10 +436,12 @@ export class KolmoSceneReplay {
                     }
                 }
             }
-            keyframeTracks.push(
-                new THREE.VectorKeyframeTrack(`${tr.nodeName}.position`, times, positions),
-                new THREE.QuaternionKeyframeTrack(`${tr.nodeName}.quaternion`, times, quaternions),
-            );
+            if (tr.hasPosition) {
+                keyframeTracks.push(new THREE.VectorKeyframeTrack(`${tr.nodeName}.position`, times, positions));
+            }
+            if (tr.hasRotation) {
+                keyframeTracks.push(new THREE.QuaternionKeyframeTrack(`${tr.nodeName}.quaternion`, times, quaternions));
+            }
         }
         if (missing.length > 0)
             throw new Error(`KolmoSceneReplay: scene has no node named ${missing.map((n) => `"${n}"`).join(", ")}`);
@@ -407,26 +449,47 @@ export class KolmoSceneReplay {
     }
 
     static fromAnimationClip(clip: THREE.AnimationClip): KolmoSceneReplay {
-        const replay = new KolmoSceneReplay(Math.max(16, Math.ceil(clip.duration * 60) + 2));
-        replay.maxTime = Math.max(0, clip.duration);
-
         const posByNode = new Map<string, THREE.KeyframeTrack>();
         const quatByNode = new Map<string, THREE.KeyframeTrack>();
+        let maxTrackTime = Math.max(0, Number.isFinite(clip.duration) ? clip.duration : 0);
         for (const track of clip.tracks) {
             const parsed = THREE.PropertyBinding.parseTrackName(track.name);
             if (!parsed.nodeName)
                 continue;
+            if (track.times.length > 0) {
+                const lastT = track.times[track.times.length - 1]!;
+                if (lastT > maxTrackTime) maxTrackTime = lastT;
+            }
             if (parsed.propertyName === "position")
                 posByNode.set(parsed.nodeName, track);
             else if (parsed.propertyName === "quaternion")
                 quatByNode.set(parsed.nodeName, track);
         }
 
+        const replay = new KolmoSceneReplay(Math.max(16, Math.ceil(maxTrackTime * 60) + 2));
+        replay.maxTime = maxTrackTime;
+
         const allNodes = new Set<string>([...posByNode.keys(), ...quatByNode.keys()]);
         for (const nodeName of allNodes) {
             const pt = posByNode.get(nodeName);
             const qt = quatByNode.get(nodeName);
-            const refTimes = pt?.times ?? qt?.times;
+            let refTimes: Float32Array | number[] | undefined;
+            if (pt && qt) {
+                const merged: number[] = [];
+                for (let i = 0; i < pt.times.length; i++) merged.push(pt.times[i]!);
+                for (let i = 0; i < qt.times.length; i++) merged.push(qt.times[i]!);
+                merged.sort((a, b) => a - b);
+                const unique: number[] = [];
+                for (let i = 0; i < merged.length; i++) {
+                    const t = merged[i]!;
+                    if (unique.length === 0 || t - unique[unique.length - 1]! > 1e-7) {
+                        unique.push(t);
+                    }
+                }
+                refTimes = unique;
+            } else {
+                refTimes = pt?.times ?? qt?.times;
+            }
             if (!refTimes || refTimes.length === 0)
                 continue;
 

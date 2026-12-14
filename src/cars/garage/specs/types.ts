@@ -9,8 +9,6 @@ export type VehicleArchetypeId = 'pickup' | 'pickup-ext' | 'car-2door-trunk' | '
 export const isPickupArchetype = (id: VehicleArchetypeId): boolean => id === 'pickup' || id === 'pickup-ext';
 
 export type FinishPresetId = 'cad-harlequin' | 'factory-gloss' | 'matte-primer' | 'kolmo-flat';
-export type ExportForwardAxis = '+Z' | '-Z';
-export type GarageMode = 'build' | 'trace' | 'paint' | 'test' | 'evolve';
 export type PartOffsetMap = Record<string, [number, number, number]>;
 
 export type VehicleSemanticRole =
@@ -136,35 +134,6 @@ export interface EcctrlPropellerMeta {
   boostMultiplier?: number;
   idleSpin?: number;
   parentJointNode?: string;
-}
-
-export interface GlbValidationReport {
-  valid: boolean;
-  errors: string[];
-}
-
-export interface ImportGateConfig {
-  fileName: string;
-  rawBuffer: ArrayBuffer;
-  rotDeg: [number, number, number];
-  targetLengthM: number;
-  useOriginalUv: boolean;
-  rawSizeM: [number, number, number];
-  rawTriCount?: number;
-  maxTargetTris?: number;
-  hasNativeKhr?: boolean;
-  nativeWheelCount?: number;
-  nativeJointCount?: number;
-}
-
-export interface PaintPartEntry {
-  id: number;
-  name: string;
-  role: VehicleSemanticRole;
-  colorHex: string;
-  visible: boolean;
-  locked?: boolean;
-  triCount: number;
 }
 
 export interface ArchetypeSpec {

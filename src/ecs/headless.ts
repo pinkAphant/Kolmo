@@ -44,6 +44,7 @@ export {
     readPilotTelemetry,
     recordPersistentPartDamage,
     registerPersistentPart,
+    removePersistentPart,
     resolveDriverDoorTargets,
     resolveVehicleSockets,
     restorePersistentParts,

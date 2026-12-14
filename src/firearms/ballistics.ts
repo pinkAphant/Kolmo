@@ -253,10 +253,26 @@ function normalizeVec3(v: Vec3Tuple, fallback: Vec3Tuple = [0, 0, 1]): Vec3Tuple
   return [v[0] / len, v[1] / len, v[2] / len];
 }
 
+function crossVec3(a: Vec3Tuple, b: Vec3Tuple): Vec3Tuple {
+  return [
+    a[1] * b[2] - a[2] * b[1],
+    a[2] * b[0] - a[0] * b[2],
+    a[0] * b[1] - a[1] * b[0],
+  ];
+}
+
 export function solveBallisticZero(input: BallisticZeroInput): BallisticZeroSolution {
   const fwd = normalizeVec3(input.sightForward, [0, 0, 1]);
-  const up = normalizeVec3(input.sightUp ?? [0, 1, 0], [0, 1, 0]);
-  const right = normalizeVec3(input.sightRight ?? [1, 0, 0], [1, 0, 0]);
+  const fallbackRefUp: Vec3Tuple = Math.abs(fwd[1]) < 0.999 ? [0, 1, 0] : [0, 0, -1];
+  const refUp = input.sightUp ? normalizeVec3(input.sightUp, fallbackRefUp) : fallbackRefUp;
+  const rawRight = crossVec3(fwd, refUp);
+  const defaultRight =
+    Math.hypot(rawRight[0], rawRight[1], rawRight[2]) > 1e-6
+      ? normalizeVec3(rawRight, [-1, 0, 0])
+      : normalizeVec3(crossVec3(fwd, fallbackRefUp), [-1, 0, 0]);
+  const right = input.sightRight ? normalizeVec3(input.sightRight, defaultRight) : defaultRight;
+  const defaultUp = normalizeVec3(crossVec3(right, fwd), [0, 1, 0]);
+  const up = input.sightUp ? normalizeVec3(input.sightUp, defaultUp) : defaultUp;
   const dist = Math.max(1, input.zeroDistanceM);
 
   const elevOffsetM = dist * (input.elevationMoa ?? 0) * MOA_TO_RAD;
@@ -327,7 +343,7 @@ export function computeTargetWorldAabb(
   const extY = Math.abs(cosA) * hy + Math.abs(sinA) * hz;
   const extZ = Math.abs(sinA) * hy + Math.abs(cosA) * hz;
 
-  const bullY = spec.pivotY + spec.bullRelY * cosA;
+  const bullY = spec.pivotY + spec.bullRelY * cosA + hz * sinA;
   const bullZ = spec.baseZ + spec.bullRelY * sinA - hz * cosA;
 
   return {
@@ -445,7 +461,7 @@ export function sweepProjectileStep(
     const res = intersectSegmentAabb(p0, p1, tgt.min, tgt.max);
     if (res.hit && res.t <= best.t) {
       let bullseye = false;
-      if (tgt.bullCenter && tgt.bullRadius !== undefined) {
+      if (res.normal[2] < 0 && tgt.bullCenter && tgt.bullRadius !== undefined) {
         const dx = res.point[0] - tgt.bullCenter[0];
         const dy = res.point[1] - tgt.bullCenter[1];
         bullseye = dx * dx + dy * dy <= tgt.bullRadius * tgt.bullRadius;
@@ -520,6 +536,19 @@ export function sweepProjectileStep(
         bullseye: false,
       };
     }
+  } else if (Math.abs(p0[2]) > maxRangeZ && (best.kind === "none" || best.t > 0)) {
+    const signZ = p0[2] >= 0 ? 1 : -1;
+    best = {
+      kind: "backstop",
+      t: 0,
+      point: [p0[0], p0[1], signZ * maxRangeZ],
+      normal: [0, 0, -signZ],
+      targetIndex: -1,
+      targetLabel: "",
+      targetDistM: 0,
+      material: "concrete",
+      bullseye: false,
+    };
   }
 
   return best;

@@ -140,6 +140,31 @@ export function formatVehicleGearBadge(gear: number): string {
     return `G${Math.round(gear)}`;
 }
 
+function readOverlayHidden(): boolean {
+    if (typeof document === "undefined") return false;
+    return (
+        document.documentElement.dataset.kolmoMenuOpen === "true" ||
+        document.documentElement.dataset.kolmoStudioOpen === "true"
+    );
+}
+
+function readViewportTopClearancePx(): number {
+    if (typeof window === "undefined" || typeof document === "undefined") return 0;
+    const style = window.getComputedStyle(document.documentElement);
+    const headerOffset = Number.parseFloat(style.getPropertyValue("--kolmo-header-offset")) || 0;
+    const explicitSafeTop = Number.parseFloat(style.getPropertyValue("--kolmo-safe-top")) || 0;
+    let measuredSafeTop = explicitSafeTop;
+    if (measuredSafeTop <= 0 && document.body) {
+        const probe = document.createElement("div");
+        probe.style.cssText =
+            "position:fixed;top:0;left:0;height:env(safe-area-inset-top,0px);width:0;visibility:hidden;pointer-events:none;";
+        document.body.appendChild(probe);
+        measuredSafeTop = probe.getBoundingClientRect().height || 0;
+        probe.remove();
+    }
+    return Math.max(0, Math.round(headerOffset + measuredSafeTop));
+}
+
 /**
  * Inside `<Game>` (`<Canvas>`): `@react-three/uikit` `<Fullscreen>` HUD driven directly by
  * `@preact/signals-core` `signal(...)` + `computed(...)` + `batch(...)`, explicit outer `<Container width>`,
@@ -147,7 +172,6 @@ export function formatVehicleGearBadge(gear: number): string {
  */
 function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?: string }): React.JSX.Element {
     const scratch = useMemo(createHudScratch, []);
-    const formatted = useMemo(createFormattedHudStrings, []);
     const smoothState = useRef({ speed: 0, rpm: 0, throttlePct: 0 });
     const prevKeyRef = useRef({
         speedInt: -1,
@@ -173,13 +197,19 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
                 ? window.innerWidth < 560 && window.innerHeight > window.innerWidth
                 : false,
         );
+        const topClearancePx = signal<number>(readViewportTopClearancePx());
         return {
             isCompact,
             isNarrowPortrait,
+            topClearancePx,
             fullscreenJustifySig: computed<"flex-start" | "flex-end">(() =>
                 isNarrowPortrait.value ? "flex-start" : "flex-end",
             ),
-            fullscreenPadTopSig: computed(() => (isNarrowPortrait.value ? 94 : 12)),
+            fullscreenPadTopSig: computed(() =>
+                isNarrowPortrait.value
+                    ? Math.max(126, topClearancePx.value + 124)
+                    : Math.max(12, topClearancePx.value + 12),
+            ),
             fullscreenPadBottomSig: computed(() => (isNarrowPortrait.value ? 12 : isCompact.value ? 12 : 18)),
             cardWidthSig: computed(() => (isCompact.value ? 220 : 324)),
             cardGapSig: computed(() => (isCompact.value ? 4 : 5)),
@@ -262,11 +292,12 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
         prev.gear = live.gear;
         prev.lights = lights;
 
-        const next = formatHudStrings(world, live, tab.speedInt, qRpm, formatted, actorId);
+        const effectiveMode = actorId ? live.mode : (session?.mode ?? "foot");
+        const showCrosshair = effectiveMode === "foot" && persp === "fps";
         const nextGear = formatVehicleGearBadge(live.gear);
         const nextControls = `V view · N ${sky} · L lights ${lights ? "on" : "off"}`;
         const nextBar: `${number}%` = `${qBar}%`;
-        const nextOpacity = next.showCrosshair ? 0.92 : 0;
+        const nextOpacity = showCrosshair ? 0.92 : 0;
         const nextCardDisplay: "flex" | "none" = live.mode === "foot" ? "none" : "flex";
 
         batch(() => {
@@ -288,28 +319,27 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
     useEffect(() => {
         let userHidden = false;
         const applyVisibility = (): void => {
-            const menuOpen =
-                typeof document !== "undefined" && document.documentElement.dataset.kolmoMenuOpen === "true";
-            signals.hudDisplaySig.value = userHidden || menuOpen ? "none" : "flex";
+            signals.hudDisplaySig.value = userHidden || readOverlayHidden() ? "none" : "flex";
         };
         applyVisibility();
-        const toggleHud = (): void => {
+        const onToggleHud = (): void => {
             userHidden = !userHidden;
             applyVisibility();
         };
         const onMenuState = (): void => applyVisibility();
         const onKey = (e: KeyboardEvent): void => {
             if (e.metaKey || e.ctrlKey || e.altKey) return;
+            if (readOverlayHidden()) return;
             if (e.code === "KeyH" && !e.repeat && !typingTarget()) {
-                toggleHud();
+                window.dispatchEvent(new CustomEvent("kolmo:toggle-hud"));
             }
         };
         window.addEventListener("keydown", onKey);
-        window.addEventListener("kolmo:toggle-hud", toggleHud);
+        window.addEventListener("kolmo:toggle-hud", onToggleHud);
         window.addEventListener("kolmo:menu-state", onMenuState);
         return () => {
             window.removeEventListener("keydown", onKey);
-            window.removeEventListener("kolmo:toggle-hud", toggleHud);
+            window.removeEventListener("kolmo:toggle-hud", onToggleHud);
             window.removeEventListener("kolmo:menu-state", onMenuState);
         };
     }, [signals]);
@@ -320,9 +350,11 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
             const nextCompact =
                 window.innerWidth < 768 || (navigator.maxTouchPoints > 0 && window.innerWidth < 1024);
             const nextNarrow = window.innerWidth < 560 && window.innerHeight > window.innerWidth;
+            const nextClearance = readViewportTopClearancePx();
             batch(() => {
                 if (signals.isCompact.value !== nextCompact) signals.isCompact.value = nextCompact;
                 if (signals.isNarrowPortrait.value !== nextNarrow) signals.isNarrowPortrait.value = nextNarrow;
+                if (signals.topClearancePx.value !== nextClearance) signals.topClearancePx.value = nextClearance;
             });
         };
         syncCompact();
@@ -455,9 +487,22 @@ function DomSignalHud({ world, actorId }: { readonly world: World; readonly acto
     const speedSig = useMemo(() => signal("0.0 KM/H"), []);
 
     useEffect(() => {
+        let userHidden = false;
         let frame = 0;
         let lastTs = performance.now();
+
+        const isHidden = (): boolean => userHidden || readOverlayHidden();
+
+        const stopLoop = (): void => {
+            if (frame !== 0) {
+                window.cancelAnimationFrame(frame);
+                frame = 0;
+            }
+        };
+
         const paint = (now: number): void => {
+            frame = 0;
+            if (isHidden()) return;
             const dt = Math.min(Math.max((now - lastTs) * 0.001, 0), 0.1);
             lastTs = now;
             const live = readPilotTelemetry(world, scratch, actorId);
@@ -473,8 +518,42 @@ function DomSignalHud({ world, actorId }: { readonly world: World; readonly acto
             }
             frame = window.requestAnimationFrame(paint);
         };
-        frame = window.requestAnimationFrame(paint);
-        return () => window.cancelAnimationFrame(frame);
+
+        const syncVisibility = (): void => {
+            const hidden = isHidden();
+            if (nodeRef.current) nodeRef.current.style.display = hidden ? "none" : "block";
+            if (xhairRef.current && hidden) xhairRef.current.style.display = "none";
+            if (hidden) {
+                stopLoop();
+            } else if (frame === 0) {
+                lastTs = performance.now();
+                frame = window.requestAnimationFrame(paint);
+            }
+        };
+
+        const onToggleHud = (): void => {
+            userHidden = !userHidden;
+            syncVisibility();
+        };
+        const onMenuState = (): void => syncVisibility();
+        const onKey = (e: KeyboardEvent): void => {
+            if (e.metaKey || e.ctrlKey || e.altKey) return;
+            if (readOverlayHidden()) return;
+            if (e.code === "KeyH" && !e.repeat && !typingTarget()) {
+                window.dispatchEvent(new CustomEvent("kolmo:toggle-hud"));
+            }
+        };
+
+        syncVisibility();
+        window.addEventListener("keydown", onKey);
+        window.addEventListener("kolmo:toggle-hud", onToggleHud);
+        window.addEventListener("kolmo:menu-state", onMenuState);
+        return () => {
+            stopLoop();
+            window.removeEventListener("keydown", onKey);
+            window.removeEventListener("kolmo:toggle-hud", onToggleHud);
+            window.removeEventListener("kolmo:menu-state", onMenuState);
+        };
     }, [world, actorId, scratch, formatted, speedSig]);
 
     return (

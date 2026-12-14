@@ -100,7 +100,7 @@ function decodePercentStrict(raw: string, label: string): string {
 
 export function normalizeVaultKey(key: string): string {
     const decoded = decodePercentStrict(key.trim(), "asset vault key");
-    if (!decoded || /[\x00-\x1f\x7f\\]/.test(decoded) || decoded.includes("//")) {
+    if (!decoded || /[\x00-\x1f\x7f\\?#]/.test(decoded) || decoded.includes("//")) {
         throw new Error(`Invalid asset vault key: ${key}`);
     }
     const withoutSlash = decoded.replace(/^\//, "");
@@ -118,7 +118,7 @@ export function normalizeVaultPrefix(prefix = ""): string {
     const trimmed = prefix.trim();
     if (!trimmed) return "";
     const decoded = decodePercentStrict(trimmed, "asset vault prefix");
-    if (/[\x00-\x1f\x7f\\]/.test(decoded) || decoded.includes("//") || decoded.includes("..")) {
+    if (/[\x00-\x1f\x7f\\?#]/.test(decoded) || decoded.includes("//") || decoded.includes("..")) {
         throw new Error(`Invalid asset vault prefix: ${prefix}`);
     }
     const withoutLead = decoded.replace(/^\//, "");
@@ -136,45 +136,88 @@ export function normalizeVaultPrefix(prefix = ""): string {
     return `${clean}/`;
 }
 
+function encodeVaultPath(normalizedKey: string): string {
+    return normalizedKey
+        .split("/")
+        .map((seg) => encodeURIComponent(seg))
+        .join("/");
+}
+
 export function vaultAssetUrl(key: string, baseUrl?: string): string {
-    return `${resolveVaultBaseUrl(baseUrl)}/assets/${normalizeVaultKey(key)}`;
+    return `${resolveVaultBaseUrl(baseUrl)}/assets/${encodeVaultPath(normalizeVaultKey(key))}`;
 }
 
 function authHeaders(token?: string, extra?: Record<string, string>): Record<string, string> {
     return { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...(extra ?? {}) };
 }
 
-function normalizeEntry(raw: unknown, urlFor: (key: string) => string, fallbackCategory?: string): VaultAssetEntry | null {
+function safeEntryUrl(rawUrl: unknown, fallbackUrl: string, baseOrigin: string): string {
+    if (typeof rawUrl !== "string") return fallbackUrl;
+    const trimmed = rawUrl.trim();
+    if (!trimmed || trimmed.startsWith("//")) return fallbackUrl;
+    try {
+        if (trimmed.startsWith("/")) {
+            const resolved = new URL(trimmed, baseOrigin);
+            if (resolved.origin !== baseOrigin) return fallbackUrl;
+            return resolved.href;
+        }
+        const parsed = new URL(trimmed);
+        if ((parsed.protocol !== "https:" && parsed.protocol !== "http:") || parsed.username || parsed.password) {
+            return fallbackUrl;
+        }
+        return parsed.href;
+    } catch {
+        return fallbackUrl;
+    }
+}
+
+function normalizeEntry(
+    raw: unknown,
+    urlFor: (key: string) => string,
+    baseOrigin: string,
+    fallbackCategory?: string,
+): VaultAssetEntry | null {
     if (typeof raw === "string") {
         const trimmed = raw.trim().replace(/^\//, "").replace(/^assets\//, "");
         if (!trimmed) return null;
-        const key = normalizeVaultKey(fallbackCategory && !trimmed.includes("/") ? `${fallbackCategory}/${trimmed}` : trimmed);
+        let key: string;
+        try {
+            key = normalizeVaultKey(fallbackCategory && !trimmed.includes("/") ? `${fallbackCategory}/${trimmed}` : trimmed);
+        } catch {
+            return null;
+        }
         const category = fallbackCategory ?? (key.includes("/") ? key.slice(0, key.indexOf("/")) : undefined);
         return { key, url: urlFor(key), ...(category ? { category } : {}) };
     }
-    if (!raw || typeof raw !== "object") return null;
+    if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
     const rec = raw as Record<string, unknown>;
     const candidate = rec.key ?? rec.path ?? rec.file ?? rec.name;
     if (typeof candidate !== "string" || !candidate.trim()) return null;
     const trimmed = candidate.trim().replace(/^\//, "").replace(/^assets\//, "");
-    const key = normalizeVaultKey(fallbackCategory && !trimmed.includes("/") ? `${fallbackCategory}/${trimmed}` : trimmed);
+    let key: string;
+    try {
+        key = normalizeVaultKey(fallbackCategory && !trimmed.includes("/") ? `${fallbackCategory}/${trimmed}` : trimmed);
+    } catch {
+        return null;
+    }
     const category =
         (typeof rec.category === "string" && rec.category) ||
         fallbackCategory ||
         (key.includes("/") ? key.slice(0, key.indexOf("/")) : undefined);
+    const fallbackUrl = urlFor(key);
     return {
         ...rec,
         key,
-        url: typeof rec.url === "string" && rec.url ? rec.url : urlFor(key),
+        url: safeEntryUrl(rec.url, fallbackUrl, baseOrigin),
         ...(category ? { category } : {}),
     };
 }
 
-function collectManifestAssets(raw: VaultManifest, urlFor: (key: string) => string): VaultAssetEntry[] {
+function collectManifestAssets(raw: VaultManifest, urlFor: (key: string) => string, baseOrigin: string): VaultAssetEntry[] {
     const byKey = new Map<string, VaultAssetEntry>();
     if (Array.isArray(raw.assets)) {
         for (const item of raw.assets) {
-            const entry = normalizeEntry(item, urlFor);
+            const entry = normalizeEntry(item, urlFor, baseOrigin);
             if (entry) byKey.set(entry.key, entry);
         }
     }
@@ -183,7 +226,7 @@ function collectManifestAssets(raw: VaultManifest, urlFor: (key: string) => stri
             if (!Array.isArray(list)) continue;
             const cleanCat = cat.trim().replace(/^\/+|\/+$/g, "");
             for (const item of list) {
-                const entry = normalizeEntry(item, urlFor, cleanCat || undefined);
+                const entry = normalizeEntry(item, urlFor, baseOrigin, cleanCat || undefined);
                 if (entry && !byKey.has(entry.key)) byKey.set(entry.key, entry);
             }
         }
@@ -194,14 +237,19 @@ function collectManifestAssets(raw: VaultManifest, urlFor: (key: string) => stri
 export function createAssetVault(baseUrlOrOpts?: string | AssetVaultOptions): AssetVaultClient {
     const opts = typeof baseUrlOrOpts === "string" ? { baseUrl: baseUrlOrOpts } : (baseUrlOrOpts ?? {});
     const root = resolveVaultBaseUrl(opts.baseUrl);
+    const baseOrigin = new URL(`${root}/`).origin;
     const fetchFn = opts.fetch ?? globalThis.fetch;
-    const url = (key: string) => `${root}/assets/${normalizeVaultKey(key)}`;
+    const url = (key: string) => `${root}/assets/${encodeVaultPath(normalizeVaultKey(key))}`;
 
     async function manifest(init?: RequestInit): Promise<VaultManifest> {
         const res = await fetchFn(`${root}/assets/manifest.json`, init);
         if (!res.ok) throw new Error(`HTTP ${res.status} fetching manifest from ${root}`);
-        const raw = (await res.json()) as VaultManifest;
-        return { ...raw, assets: collectManifestAssets(raw, url) };
+        const raw: unknown = await res.json();
+        if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+            throw new Error(`Invalid asset manifest JSON from ${root}: expected an object`);
+        }
+        const parsed = raw as VaultManifest;
+        return { ...parsed, assets: collectManifestAssets(parsed, url, baseOrigin) };
     }
 
     async function list(category?: string, init?: RequestInit): Promise<VaultAssetEntry[]> {
@@ -235,7 +283,7 @@ export function createAssetVault(baseUrlOrOpts?: string | AssetVaultOptions): As
         const src = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
         const body = new Uint8Array(new ArrayBuffer(src.byteLength));
         body.set(src);
-        return await fetchFn(`${root}/admin/assets/${clean}`, {
+        return await fetchFn(`${root}/admin/assets/${encodeVaultPath(clean)}`, {
             method: "PUT",
             headers: authHeaders(token, { "Content-Type": contentType }),
             body,
@@ -244,7 +292,7 @@ export function createAssetVault(baseUrlOrOpts?: string | AssetVaultOptions): As
 
     async function deleteKey(key: string, token?: string): Promise<Response> {
         const clean = normalizeVaultKey(key);
-        return await fetchFn(`${root}/admin/assets/${clean}`, { method: "DELETE", headers: authHeaders(token) });
+        return await fetchFn(`${root}/admin/assets/${encodeVaultPath(clean)}`, { method: "DELETE", headers: authHeaders(token) });
     }
 
     async function renameKey(params: RenameAssetParams, token?: string): Promise<Response> {

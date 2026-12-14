@@ -1,21 +1,20 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { resolveConfiguredVaultUrl, type VaultAssetEntry } from "./vault/client.ts";
-import { loadKhrGlb, type KhrAssetBundle } from "@khr3/core";
+import { disposeKhrBundle, loadKhrGlb, type KhrAssetBundle } from "@khr3/core";
 import type { World } from "koota";
 import { ARCHETYPE_SPECS as AIRCRAFT_SPECS, compileAircraftBundle, type VehicleArchetypeId as AircraftArchetypeId } from "./aircraft/index.ts";
 import { WEAPON_ARCHETYPES, compileArmoryWeaponBundle, type ArmorySupportedArchetypeId } from "./firearms/index.ts";
 import { HOUSE_PRESET_RECIPES, compileBuildingBundle } from "./buildings/index.ts";
+import { disposeObjectTree } from "./cad/dispose.ts";
 import {
     CAR_RECIPE_PRESETS,
-    GENE_WORD,
-    compileKolmogorovCarBundle,
     compileKolmogorovRecipeBundle,
     compileKolmogorovSpacecraftBundle,
 } from "./cars/index.ts";
 import { discoverHumanoidBones } from "./humanoidClips.ts";
 import { MELEE_PRESETS, compileMeleeBundle } from "./blades/index.ts";
-import { HandheldSlotTrait } from "./playContext.ts";
+import { HandheldSlotTrait, useStrictModeDispose } from "./playContext.ts";
 import {
     SCREEN_ARCHETYPE_IDS,
     compileScreenBundle,
@@ -443,6 +442,19 @@ function GatePreviewCanvas({
         holder: THREE.Group;
         overlay: THREE.Group;
     } | null>(null);
+    const holderOwnedGeosRef = useRef<Set<THREE.BufferGeometry>>(new Set());
+    const holderOwnedMatsRef = useRef<Set<THREE.Material>>(new Set());
+
+    const disposeHolderClones = useCallback(() => {
+        for (const geo of holderOwnedGeosRef.current) {
+            geo.dispose();
+        }
+        holderOwnedGeosRef.current.clear();
+        for (const mat of holderOwnedMatsRef.current) {
+            mat.dispose();
+        }
+        holderOwnedMatsRef.current.clear();
+    }, []);
 
     // Mount persistent WebGL context once (zero context churn on clicks/rotations)
     useEffect(() => {
@@ -489,9 +501,24 @@ function GatePreviewCanvas({
         renderer.render(scene, cam);
         return () => {
             glRef.current = null;
+            while (holder.children.length > 0) {
+                holder.remove(holder.children[0]!);
+            }
+            disposeHolderClones();
+            while (overlay.children.length > 0) {
+                const child = overlay.children[0]!;
+                overlay.remove(child);
+                disposeObjectTree(child, { disposeTextures: false });
+            }
+            grid.geometry.dispose();
+            const gridMats = Array.isArray(grid.material) ? grid.material : [grid.material];
+            for (const m of gridMats) m.dispose();
+            disposeObjectTree(fwdArrow, { disposeTextures: false });
+            amb.dispose();
+            sun.dispose();
             renderer?.dispose();
         };
-    }, []);
+    }, [disposeHolderClones]);
 
     // Update normalized preview mesh + camera framing without touching the WebGL context
     useEffect(() => {
@@ -501,8 +528,20 @@ function GatePreviewCanvas({
         while (holder.children.length > 0) {
             holder.remove(holder.children[0]!);
         }
+        disposeHolderClones();
 
         if (preview) {
+            const sourceGeos = new Set<THREE.BufferGeometry>();
+            const sourceMats = new Set<THREE.Material>();
+            preview.scene.traverse((obj) => {
+                const mesh = obj as THREE.Mesh;
+                if (mesh.geometry) sourceGeos.add(mesh.geometry);
+                if (mesh.material) {
+                    const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+                    for (const m of mats) sourceMats.add(m);
+                }
+            });
+
             const clone = preview.scene.clone(true);
             clone.rotation.set(
                 THREE.MathUtils.degToRad(rotDeg[0]),
@@ -532,6 +571,20 @@ function GatePreviewCanvas({
                         flattenHierarchy: gateKind === "building" || gateKind === "prop" || gateKind === "junk",
                     },
                 );
+                clone.traverse((obj) => {
+                    const mesh = obj as THREE.Mesh;
+                    if (mesh.geometry && !sourceGeos.has(mesh.geometry)) {
+                        holderOwnedGeosRef.current.add(mesh.geometry);
+                    }
+                    if (mesh.material) {
+                        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+                        for (const m of mats) {
+                            if (!sourceMats.has(m)) {
+                                holderOwnedMatsRef.current.add(m);
+                            }
+                        }
+                    }
+                });
                 holder.add(clone);
                 holder.updateMatrixWorld(true);
 
@@ -546,7 +599,7 @@ function GatePreviewCanvas({
         }
 
         renderer.render(scene, cam);
-    }, [preview, gateKind, rotDeg, sizeAxis, targetMetres]);
+    }, [preview, gateKind, rotDeg, sizeAxis, targetMetres, disposeHolderClones]);
 
     // Update live cyan Socket_Screen overlay quad in place (zero context churn)
     useEffect(() => {
@@ -710,6 +763,53 @@ export default function ToolgunStudio({
     const [gateStatus, setGateStatus] = useState<string>("");
     const [gateBusy, setGateBusy] = useState<boolean>(false);
     const bakeSeqRef = useRef(0);
+    const previewSeqRef = useRef(0);
+    const mountedRef = useRef(true);
+    const handedOffBundlesRef = useRef<WeakSet<KhrAssetBundle>>(new WeakSet());
+    const liveGarmentsRef = useRef<Set<KhrAssetBundle>>(new Set());
+    const appliedGarmentsRef = useRef<WeakSet<KhrAssetBundle>>(new WeakSet());
+
+    useEffect(() => {
+        mountedRef.current = true;
+        return () => {
+            mountedRef.current = false;
+        };
+    }, []);
+
+    const disposeBakeResult = useCallback((res: GateBakeResult) => {
+        const seen = new Set<KhrAssetBundle>();
+        if (!handedOffBundlesRef.current.has(res.bundle)) {
+            seen.add(res.bundle);
+            disposeKhrBundle(res.bundle, { disposeTemplate: true });
+        }
+        if (res.splitItems) {
+            for (const it of res.splitItems) {
+                if (seen.has(it.bundle) || handedOffBundlesRef.current.has(it.bundle)) continue;
+                seen.add(it.bundle);
+                disposeKhrBundle(it.bundle, { disposeTemplate: true });
+            }
+        }
+    }, []);
+
+    const disposeGarmentBundle = useCallback((bundle: KhrAssetBundle) => {
+        if (appliedGarmentsRef.current.has(bundle)) {
+            // `compilePersonBundle` clones garment materials while sharing loaded textures with the live avatar.
+            disposeObjectTree(bundle.scene, { disposeTextures: false });
+        } else {
+            disposeKhrBundle(bundle, { disposeTemplate: true });
+        }
+    }, []);
+
+    useStrictModeDispose(preview, (p) => {
+        disposeObjectTree(p.scene, { disposeTextures: true });
+    });
+    useStrictModeDispose(baked, disposeBakeResult);
+    useStrictModeDispose(liveGarmentsRef.current, (set) => {
+        for (const bundle of set) {
+            disposeGarmentBundle(bundle);
+        }
+        set.clear();
+    });
 
     // Cloud Catalog state
     const [vaultPrefix, setVaultPrefix] = useState<string>("");
@@ -775,7 +875,10 @@ export default function ToolgunStudio({
             screenSocketOverride: stampedScreen ?? undefined,
         })
             .then((res) => {
-                if (cancelled || seq !== bakeSeqRef.current) return;
+                if (cancelled || seq !== bakeSeqRef.current) {
+                    disposeBakeResult(res);
+                    return;
+                }
                 setBaked(res);
                 const r2 = (n: number): string => n.toFixed(2);
                 setGateStatus(
@@ -794,15 +897,20 @@ export default function ToolgunStudio({
         return () => {
             cancelled = true;
         };
-    }, [rawBytes, gateKind, rotDeg, sizeAxis, targetMetres, massKg, engineHp, stampedScreen, autoStampScreen]);
+    }, [rawBytes, gateKind, rotDeg, sizeAxis, targetMetres, massKg, engineHp, stampedScreen, autoStampScreen, disposeBakeResult]);
 
     const ingestRawFile = useCallback(async (name: string, bytes: ArrayBuffer) => {
+        const seq = ++previewSeqRef.current;
         setGateBusy(true);
         setGateStatus(`Reading ${name}...`);
         setBaked(null);
         setStampedScreen(null);
         try {
             const prev = await loadRawGatePreview(bytes);
+            if (!mountedRef.current || seq !== previewSeqRef.current) {
+                disposeObjectTree(prev.scene, { disposeTextures: true });
+                return;
+            }
             const cleanTitle = name.replace(/\.glb$/i, "");
             setRawName(cleanTitle);
             setPreview(prev);
@@ -813,6 +921,7 @@ export default function ToolgunStudio({
             setTargetMetres(def.targetMetres);
             setRawBytes(bytes);
         } catch (err) {
+            if (!mountedRef.current || seq !== previewSeqRef.current) return;
             setGateStatus(`Could not open model: ${err instanceof Error ? err.message : String(err)}`);
             setGateBusy(false);
         }
@@ -913,10 +1022,20 @@ export default function ToolgunStudio({
                     bundle = await loadKhrGlb(bytes);
                 } else {
                     const loaded = await loadKhrGlb(bytes).catch(() => null);
-                    bundle =
-                        loaded && loaded.bodies.length > 0
-                            ? loaded
-                            : (await bakeGateAssetGlb(bytes, { kind: "prop" })).bundle;
+                    if (loaded && loaded.bodies.length > 0) {
+                        bundle = loaded;
+                    } else {
+                        if (loaded) disposeKhrBundle(loaded, { disposeTemplate: true });
+                        const bakedRes = await bakeGateAssetGlb(bytes, { kind: "prop" });
+                        bundle = bakedRes.bundle;
+                        if (bakedRes.splitItems) {
+                            for (const it of bakedRes.splitItems) {
+                                if (it.bundle !== bundle) {
+                                    disposeKhrBundle(it.bundle, { disposeTemplate: true });
+                                }
+                            }
+                        }
+                    }
                 }
                 const label = entry.key.split("/").pop()?.replace(/\.glb$/i, "") || entry.key;
                 onArmAsset({
@@ -946,10 +1065,13 @@ export default function ToolgunStudio({
                 if (!res.ok) throw new Error(`HTTP ${res.status}`);
                 const bytes = await res.arrayBuffer();
                 const loaded = await loadKhrGlb(bytes).catch(() => null);
-                const bundle =
-                    loaded && discoverHumanoidBones(loaded.scene) !== null
-                        ? loaded
-                        : (await bakeGateAssetGlb(bytes, { kind: "character" })).bundle;
+                let bundle: KhrAssetBundle;
+                if (loaded && discoverHumanoidBones(loaded.scene) !== null) {
+                    bundle = loaded;
+                } else {
+                    if (loaded) disposeKhrBundle(loaded, { disposeTemplate: true });
+                    bundle = (await bakeGateAssetGlb(bytes, { kind: "character" })).bundle;
+                }
                 onMountActorBundle(bundle);
                 onClose();
             } catch (err) {
@@ -996,6 +1118,11 @@ export default function ToolgunStudio({
             try {
                 // Preserve authored SI body-space scale and elevation instead of forcing minY=0 & Y=personHeightM
                 const garmentBundle = await loadKhrGlb(ab);
+                if (!mountedRef.current) {
+                    disposeKhrBundle(garmentBundle, { disposeTemplate: true });
+                    return;
+                }
+                liveGarmentsRef.current.add(garmentBundle);
                 setCustomGarments((prev) => [
                     ...prev,
                     { name: fileName.replace(/\.glb$/i, ""), slot: customGarmentSlot, bundle: garmentBundle },
@@ -1029,6 +1156,7 @@ export default function ToolgunStudio({
             });
         }
         for (const cg of customGarments) {
+            appliedGarmentsRef.current.add(cg.bundle);
             layers.push({
                 slot: cg.slot,
                 bundle: cg.bundle,
@@ -1066,6 +1194,9 @@ export default function ToolgunStudio({
     useEffect(() => {
         if (!open || typeof document === "undefined") return;
         document.documentElement.dataset.kolmoStudioOpen = "true";
+        if (typeof window !== "undefined") {
+            window.dispatchEvent(new CustomEvent("kolmo:menu-state", { detail: { open: true } }));
+        }
         const onWindowKey = (e: KeyboardEvent) => {
             if (e.code === "Escape") {
                 e.preventDefault();
@@ -1076,6 +1207,10 @@ export default function ToolgunStudio({
         window.addEventListener("keydown", onWindowKey, true);
         return () => {
             delete document.documentElement.dataset.kolmoStudioOpen;
+            if (typeof window !== "undefined") {
+                const stillOpen = document.documentElement.dataset.kolmoMenuOpen === "true";
+                window.dispatchEvent(new CustomEvent("kolmo:menu-state", { detail: { open: stillOpen } }));
+            }
             window.removeEventListener("keydown", onWindowKey, true);
         };
     }, [open, onClose]);
@@ -1755,6 +1890,7 @@ export default function ToolgunStudio({
                                             type="button"
                                             style={S_BTN_ACTIVE}
                                             onClick={() => {
+                                                handedOffBundlesRef.current.add(baked.bundle);
                                                 onArmAsset({
                                                     id: `imported-${rawName || baked.kind}-${Date.now()}`,
                                                     name: rawName || baked.kind,
@@ -1773,6 +1909,7 @@ export default function ToolgunStudio({
                                                 type="button"
                                                 style={S_BTN_ACTIVE}
                                                 onClick={() => {
+                                                    handedOffBundlesRef.current.add(baked.bundle);
                                                     onMountActorBundle(baked.bundle);
                                                     onClose();
                                                 }}
@@ -1785,6 +1922,7 @@ export default function ToolgunStudio({
                                                 type="button"
                                                 style={S_BTN_ACTIVE}
                                                 onClick={() => {
+                                                    handedOffBundlesRef.current.add(baked.bundle);
                                                     onEquipHeldBundle(baked.bundle);
                                                     onClose();
                                                 }}
@@ -1828,6 +1966,7 @@ export default function ToolgunStudio({
                                                     type="button"
                                                     style={S_BTN}
                                                     onClick={() => {
+                                                        handedOffBundlesRef.current.add(it.bundle);
                                                         onArmAsset({
                                                             id: `part-${it.name}-${Date.now()}`,
                                                             name: it.name,
@@ -2164,9 +2303,11 @@ export default function ToolgunStudio({
                                     key={`${cg.name}-${idx}`}
                                     type="button"
                                     style={S_BTN}
-                                    onClick={() =>
-                                        setCustomGarments((prev) => prev.filter((_, i) => i !== idx))
-                                    }
+                                    onClick={() => {
+                                        liveGarmentsRef.current.delete(cg.bundle);
+                                        queueMicrotask(() => disposeGarmentBundle(cg.bundle));
+                                        setCustomGarments((prev) => prev.filter((_, i) => i !== idx));
+                                    }}
                                 >
                                     ✕ {cg.name} ({cg.slot})
                                 </button>

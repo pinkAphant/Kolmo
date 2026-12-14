@@ -110,6 +110,7 @@ test("failed asset validation is rejected before compatibility checks or GLB loa
         issues: [{ severity: "error", code: "BAD_COLLIDER", message: "Collider is inverted" }],
     };
     manifest.engine.minVersion = "99.0.0";
+    delete manifest.engine.maxVersion;
     const { fetchFn, requested } = stubFetch(manifest);
     await assert.rejects(
         () => loadVaultManifestGlbBundle(manifestKey, { baseUrl, fetch: fetchFn }),

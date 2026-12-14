@@ -1,5 +1,11 @@
 import * as THREE from 'three';
-import type { KhrAssetBundle, KhrColliderShape, KhrJointSpec } from '@khr3/core';
+import {
+  assertSceneIdentityWorldScale,
+  type KhrAssetBundle,
+  type KhrColliderShape,
+  type KhrJointSpec,
+} from '@khr3/core';
+import { finiteNumberArray, nearScalar } from '../cad/index.ts';
 
 export interface ExpectedBodyManifest {
   readonly nodeName: string;
@@ -31,13 +37,13 @@ export class HouseExportValidationError extends Error {
   }
 }
 
-function finiteTuple(value: readonly number[]): boolean {
-  return value.every(Number.isFinite);
+function isUnitQuaternion(q: readonly number[]): boolean {
+  return finiteNumberArray(q, 4) && nearScalar(Math.hypot(q[0]!, q[1]!, q[2]!, q[3]!), 1, 1e-3);
 }
 
 function validateShape(shape: KhrColliderShape, label: string, reasons: string[]): void {
   if (shape.type === 'box') {
-    if (shape.size.length !== 3 || !finiteTuple(shape.size) || shape.size.some((value) => value <= 0)) {
+    if (!finiteNumberArray(shape.size, 3) || shape.size.some((value) => value <= 0)) {
       reasons.push(`${label} has invalid box dimensions.`);
     }
     return;
@@ -47,23 +53,51 @@ function validateShape(shape: KhrColliderShape, label: string, reasons: string[]
     return;
   }
   if (shape.type === 'cylinder' || shape.type === 'capsule') {
-    const dimensions = [shape.height, shape.radiusTop, shape.radiusBottom];
-    if (!finiteTuple(dimensions) || dimensions.some((value) => value <= 0)) {
+    if (
+      !Number.isFinite(shape.height) ||
+      !Number.isFinite(shape.radiusTop) ||
+      !Number.isFinite(shape.radiusBottom) ||
+      shape.height <= 0 ||
+      shape.radiusTop <= 0 ||
+      shape.radiusBottom <= 0
+    ) {
       reasons.push(`${label} has invalid ${shape.type} dimensions.`);
     }
     return;
   }
   if (shape.type === 'plane') {
-    if (!finiteTuple([shape.sizeX, shape.sizeZ]) || shape.sizeX <= 0 || shape.sizeZ <= 0) {
+    if (!Number.isFinite(shape.sizeX) || !Number.isFinite(shape.sizeZ) || shape.sizeX <= 0 || shape.sizeZ <= 0) {
       reasons.push(`${label} has invalid plane dimensions.`);
     }
     return;
   }
-  if (shape.vertices.length < 9 || !Array.from(shape.vertices).every(Number.isFinite)) {
+  let verticesValid = shape.vertices.length >= 9 && shape.vertices.length % 3 === 0;
+  if (verticesValid) {
+    for (let i = 0; i < shape.vertices.length; i++) {
+      if (!Number.isFinite(shape.vertices[i])) {
+        verticesValid = false;
+        break;
+      }
+    }
+  }
+  if (!verticesValid) {
     reasons.push(`${label} has invalid mesh vertices.`);
   }
-  if (shape.type === 'trimesh' && (shape.indices.length < 3 || shape.indices.length % 3 !== 0)) {
-    reasons.push(`${label} has invalid triangle indices.`);
+  if (shape.type === 'trimesh') {
+    const vertCount = Math.floor(shape.vertices.length / 3);
+    let indicesValid = shape.indices.length >= 3 && shape.indices.length % 3 === 0;
+    if (indicesValid) {
+      for (let i = 0; i < shape.indices.length; i++) {
+        const idx = shape.indices[i]!;
+        if (!Number.isInteger(idx) || idx < 0 || idx >= vertCount) {
+          indicesValid = false;
+          break;
+        }
+      }
+    }
+    if (!indicesValid) {
+      reasons.push(`${label} has invalid triangle indices.`);
+    }
   }
 }
 
@@ -74,6 +108,11 @@ export function validateLoadedHouseBundle(
 ): void {
   const reasons: string[] = [];
   bundle.scene.updateMatrixWorld(true);
+  try {
+    assertSceneIdentityWorldScale(bundle.scene);
+  } catch (error) {
+    reasons.push(error instanceof Error ? error.message : String(error));
+  }
 
   for (const name of expectation.visualNodes) {
     const node = bundle.scene.getObjectByName(name);
@@ -132,22 +171,31 @@ export function validateLoadedHouseBundle(
     if (!Number.isFinite(actual.mass) || (!actual.isKinematic && actual.mass <= 0)) {
       reasons.push(`Body "${actual.nodeName}" has invalid mass ${actual.mass}.`);
     }
-    if (!finiteTuple(actual.centerOfMass) || !finiteTuple(actual.localPosition) || !finiteTuple(actual.localQuaternion)) {
+    if (!finiteNumberArray(actual.centerOfMass, 3) || !finiteNumberArray(actual.localPosition, 3)) {
       reasons.push(`Body "${actual.nodeName}" has non-finite transform or center of mass.`);
+    }
+    if (!isUnitQuaternion(actual.localQuaternion)) {
+      reasons.push(`Body "${actual.nodeName}" has a non-unit or non-finite transform quaternion.`);
     }
     if (
       actual.hasExplicitInertia &&
-      (!finiteTuple(actual.inertiaDiagonal) ||
+      (!finiteNumberArray(actual.inertiaDiagonal, 3) ||
         actual.inertiaDiagonal.some((value) => value < 0 || (!actual.isKinematic && value <= 0)))
     ) {
       reasons.push(`Body "${actual.nodeName}" has invalid inertia.`);
+    }
+    if (actual.hasExplicitInertiaOrientation && !isUnitQuaternion(actual.inertiaOrientation)) {
+      reasons.push(`Body "${actual.nodeName}" has a non-unit inertia orientation quaternion.`);
     }
     if (actual.gravityFactor !== undefined && !Number.isFinite(actual.gravityFactor)) {
       reasons.push(`Body "${actual.nodeName}" has non-finite gravity.`);
     }
     for (const [index, collider] of actual.colliders.entries()) {
-      if (!finiteTuple(collider.localPosition) || !finiteTuple(collider.localQuaternion)) {
-        reasons.push(`Collider ${index} on "${actual.nodeName}" has a non-finite local transform.`);
+      if (!finiteNumberArray(collider.localPosition, 3)) {
+        reasons.push(`Collider ${index} on "${actual.nodeName}" has a non-finite local position.`);
+      }
+      if (!isUnitQuaternion(collider.localQuaternion)) {
+        reasons.push(`Collider ${index} on "${actual.nodeName}" has a non-unit or non-finite local quaternion.`);
       }
       validateShape(collider.shape, `Collider ${index} on "${actual.nodeName}"`, reasons);
     }
@@ -189,17 +237,17 @@ export function validateLoadedHouseBundle(
       reasons.push(`Joint "${joint.nodeName}" references a missing endpoint.`);
     }
     if (joint.nodeName === joint.connectedNodeName) reasons.push(`Joint "${joint.nodeName}" cannot connect to itself.`);
-    if (!finiteTuple(joint.axis) || Math.abs(Math.hypot(...joint.axis) - 1) > 1e-4) {
+    if (!finiteNumberArray(joint.axis, 3) || !nearScalar(Math.hypot(...joint.axis), 1, 1e-4)) {
       reasons.push(`Joint "${joint.nodeName}" requires a unit non-zero axis.`);
     }
-    if (joint.limits && (!finiteTuple(joint.limits) || joint.limits[0] > joint.limits[1])) {
+    if (joint.limits && (!finiteNumberArray(joint.limits, 2) || joint.limits[0] > joint.limits[1])) {
       reasons.push(`Joint "${joint.nodeName}" has invalid limits.`);
     }
     const drives = joint.drives.length > 0 ? joint.drives : joint.drive ? [joint.drive] : [];
     for (const drive of drives) {
       const numeric = [drive.positionTarget, drive.velocityTarget, drive.stiffness, drive.damping, drive.maxForce]
         .filter((value): value is number => value !== undefined);
-      if (!finiteTuple(numeric)) reasons.push(`Joint "${joint.nodeName}" has a non-finite drive.`);
+      if (!finiteNumberArray(numeric)) reasons.push(`Joint "${joint.nodeName}" has a non-finite drive.`);
       if ([drive.stiffness, drive.damping, drive.maxForce].some((value) => value !== undefined && value < 0)) {
         reasons.push(`Joint "${joint.nodeName}" has negative drive coefficients.`);
       }

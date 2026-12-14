@@ -28,6 +28,7 @@ export interface Fleet {
 
 const IDENTITY: Quat = { x: 0, y: 0, z: 0, w: 1 };
 const ZERO: Vec3 = { x: 0, y: 0, z: 0 };
+const IDLE_INPUT: DriveInput = { throttle: 0, steer: 0 };
 
 /**
  * The rules of the round, one step at a time. `beforeStep` is the helm and the arena's edge; `afterStep` looks at where
@@ -45,6 +46,8 @@ export class Simulation {
     readonly crateXZ = new Float64Array(CRATE.count * 2);
     private readonly hits: number[] = [];
     private readonly push = { x: 0, z: 0 };
+    private readonly boundaryImpulse: Vec3 = { x: 0, y: 0, z: 0 };
+    private readonly respawnPos: Vec3 = { x: 0, y: 0, z: 0 };
     private readonly tow: Vec3 = { x: 0, y: 0, z: 0 };
     private readonly spawn = { x: 0, z: 0 };
     private readonly local: Vec3 = { x: BOAT.tow[0], y: BOAT.tow[1], z: BOAT.tow[2] };
@@ -72,13 +75,16 @@ export class Simulation {
     beforeStep(fleet: Fleet, input: DriveInput, submergedFraction: number, dt: number): void {
         const boat = fleet.boat;
         // the helm only answers during the round
-        const asked = this.game.phase === "playing" ? input : { throttle: 0, steer: 0 };
+        const asked = this.game.phase === "playing" ? input : IDLE_INPUT;
         driveBoat(boat, asked, wetGrip(submergedFraction), dt);
         const p = boat.translation();
         boundaryAcceleration(p.x, p.z, ARENA.radius, ARENA.push, this.push);
         if (this.push.x !== 0 || this.push.z !== 0) {
             const m = boat.mass();
-            boat.applyImpulse({ x: this.push.x * m * dt, y: 0, z: this.push.z * m * dt }, true);
+            this.boundaryImpulse.x = this.push.x * m * dt;
+            this.boundaryImpulse.y = 0;
+            this.boundaryImpulse.z = this.push.z * m * dt;
+            boat.applyImpulse(this.boundaryImpulse, true);
         }
     }
 
@@ -128,8 +134,10 @@ export class Simulation {
     /** Puts a crate back in at the upstream edge, afloat and at rest. */
     respawn(crate: CrateBody, time: number): void {
         upstreamSpawn(this.rand, ARENA.radius, ARENA.spawnBand, this.spawn);
-        const y = this.field.heightAt(this.spawn.x, this.spawn.z, time);
-        crate.setTranslation({ x: this.spawn.x, y, z: this.spawn.z }, true);
+        this.respawnPos.x = this.spawn.x;
+        this.respawnPos.y = this.field.heightAt(this.spawn.x, this.spawn.z, time);
+        this.respawnPos.z = this.spawn.z;
+        crate.setTranslation(this.respawnPos, true);
         crate.setRotation(IDENTITY, true);
         crate.setLinvel(ZERO, true);
         crate.setAngvel(ZERO, true);

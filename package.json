@@ -173,7 +173,7 @@
     "test:coverage": "node --import tsx --test --experimental-test-coverage --test-coverage-exclude=\"test/**\" \"test/**/*.test.ts\"",
     "test:visual": "node scripts/visual-ipad-test.mjs",
     "test:dist": "npm run build && node --test test/dist-exports.test.mjs",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc -p tsconfig.site.json --noEmit && tsc -p tsconfig.test.json --noEmit",
     "build": "node -e \"import('node:fs').then(fs => fs.rmSync('dist',{recursive:true,force:true}))\" && vite build --config vite.lib.config.ts && tsc -p tsconfig.build.json && node -e \"import('node:fs').then(fs => { fs.chmodSync('dist/mcp-server.js', 0o755); fs.chmodSync('bin/kolmo.mjs', 0o755); })\"",
     "dev": "cf dev",
     "deploy": "cf deploy",

@@ -45,7 +45,6 @@ test("FPS pointer rotation is immediate and the rig pins the camera to the eye",
         const initialPhi = pointerControls._sphericalEnd.phi;
         pointerControls._rotateInternal(24, -12);
         pointerControls._isUserControllingRotate = true;
-        assert.equal(pointerControls._isUserControllingRotate, true);
         controls.update(1 / 60);
         assert.ok(Math.abs(pointerControls._spherical.theta - pointerControls._sphericalEnd.theta) < 1e-4);
         assert.ok(Math.abs(pointerControls._spherical.phi - pointerControls._sphericalEnd.phi) < 1e-4);

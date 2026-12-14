@@ -29,7 +29,7 @@ export const MAX_CACHED_CHUNKS = 9;
 const CONTROL_STEP_Z = 72;
 const STOP_PERIOD_SECTORS = 3; // 864 m between roadside fuel/salvage stops
 
-const SWAP_VEHICLES = [
+export const SWAP_VEHICLES = [
   { id: "sedan-4d", label: "4-Door Sedan", gene: 3 * GENE_WORD + 0x3e91a4c2 },
   { id: "ext-pickup", label: "Crew Cab Pickup", gene: 2 * GENE_WORD + 0xbfa4d5ac },
   { id: "suv-4d", label: "Trail 4-Door SUV", gene: 5 * GENE_WORD + 0x7c2d8f11 },
@@ -143,6 +143,7 @@ export class HighwayChunkCache {
 export function buildActiveHighwayWindow(
   centerSectorZ: number,
   cache: HighwayChunkCache,
+  lowestTireYByGene?: ReadonlyMap<number, number>,
 ): {
   readonly corridorRoad: Road;
   readonly chunks: ReadonlyArray<{
@@ -218,7 +219,8 @@ export function buildActiveHighwayWindow(
     const stationBuilding = buildFootprint(`stop-station-${cz}`, stationPose, 2, 1, 1);
     const stationBatches = instanceBatches(stationBuilding.pieces);
     const swapSpec = SWAP_VEHICLES[Math.abs(cz) % SWAP_VEHICLES.length]!;
-    const swapTireLowestY = -(2 * unpackKolmogorovGene(swapSpec.gene).wheelPuck.radius);
+    const swapTireLowestY =
+      lowestTireYByGene?.get(swapSpec.gene) ?? -(2 * unpackKolmogorovGene(swapSpec.gene).wheelPuck.radius);
     const swapPose = computeSplineSpawnPose(
       stopRoad,
       Math.min(stopRoad.length - 12, midS + 11),

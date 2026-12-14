@@ -19,11 +19,17 @@ test("third-person Actor starts in the authored view and toggles on the first in
         getKeys: () => keys,
         postStepCameraRig: true,
     } as PlayContextValue;
-    const renderer = await create(createElement(WorldProvider, { world },
-        createElement(PlayContext.Provider, { value: play },
-            createElement(PhysicsWorld, {}, createElement(Actor, { view: "tps" })),
-        ),
-    ));
+    const renderer = await create(
+        createElement(WorldProvider, {
+            world,
+            children: createElement(PlayContext.Provider, {
+                value: play,
+                children: createElement(PhysicsWorld, {
+                    children: createElement(Actor, { view: "tps" }),
+                }),
+            }),
+        }),
+    );
     try {
         const deadline = Date.now() + 10000;
         while (!world.queryFirst(ActorTrait) && Date.now() < deadline) {

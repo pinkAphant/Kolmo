@@ -56,7 +56,14 @@ if (rawArgs[0] === "mcp") {
     process.exit(0);
   }
 
-  const requested = values.template === "lonedrive" ? "longline" : values.template;
+  const TEMPLATE_ALIASES = {
+    lonedrive: "longline",
+    marina: "tugline",
+    island: "dust",
+    speedway: "road",
+    derby: "demolition",
+  };
+  const requested = TEMPLATE_ALIASES[values.template] ?? values.template;
   if (!templates.includes(requested)) {
     console.error(`Error: Unknown template "${values.template}". Available templates: ${templates.join(", ")}.`);
     process.exit(1);
@@ -71,21 +78,34 @@ if (rawArgs[0] === "mcp") {
       .replace(/[^a-z0-9._-]+/g, "-")
       .replace(/^-+|-+$/g, "") || "kolmo-game";
 
-  if (fs.existsSync(root) && fs.readdirSync(root).length > 0) {
-    console.error(`Error: Target directory "${root}" already exists and is not empty.`);
-    process.exit(1);
+  if (fs.existsSync(root)) {
+    if (!fs.statSync(root).isDirectory()) {
+      console.error(`Error: Target path "${root}" already exists and is not a directory.`);
+      process.exit(1);
+    }
+    if (fs.readdirSync(root).length > 0) {
+      console.error(`Error: Target directory "${root}" already exists and is not empty.`);
+      process.exit(1);
+    }
   }
 
   copyTemplateTree(path.join(templatesDir, requested), root);
 
+  const cliPkg = JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, "../package.json"), "utf8"));
+  const cliVersion = typeof cliPkg.version === "string" && cliPkg.version.trim() ? cliPkg.version.trim() : undefined;
+
   const templatePkgPath = path.join(root, "package.json");
   const templatePkg = JSON.parse(fs.readFileSync(templatePkgPath, "utf8"));
   templatePkg.name = pkgName;
+  if (cliVersion && templatePkg.dependencies && "@pinkaphant/kolmo" in templatePkg.dependencies) {
+    templatePkg.dependencies["@pinkaphant/kolmo"] = `^${cliVersion}`;
+  }
   fs.writeFileSync(templatePkgPath, JSON.stringify(templatePkg, null, 2) + "\n");
 
   const indexHtmlPath = path.join(root, "index.html");
   if (fs.existsSync(indexHtmlPath)) {
-    const html = fs.readFileSync(indexHtmlPath, "utf8").replace(/<title>[^<]*<\/title>/, `<title>${pkgName}</title>`);
+    const safeTitle = pkgName.replace(/[&<>]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[ch] ?? ch));
+    const html = fs.readFileSync(indexHtmlPath, "utf8").replace(/<title>[^<]*<\/title>/, () => `<title>${safeTitle}</title>`);
     fs.writeFileSync(indexHtmlPath, html);
   }
 

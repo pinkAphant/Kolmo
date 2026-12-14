@@ -60,7 +60,7 @@ import {
   C12_PHYSICS_SPEC,
   ROOF_RIDGE_M,
   clampWallOpening,
-  createC12GeometryLibrary,
+  createC12SinglePieceGeometry,
   createJointLocalPanelGeo,
   createParametricCutoutWallGeo,
   createRoofGeo,
@@ -111,6 +111,7 @@ function cloneSkinSubtree(skinRoot: THREE.Group, prefix: string): ClonedSkinSubt
         : obj.material.clone();
       const geometry = cloneGeometryWithMatrix(obj.geometry, relative);
       if (geometry.getAttribute('_cadBary')) geometry.deleteAttribute('_cadBary');
+      if (geometry.getAttribute('_cadEdge')) geometry.deleteAttribute('_cadEdge');
       const mesh = new THREE.Mesh(geometry, clonedMaterial);
       mesh.name = `${prefix}_Skin_${k++}`;
       wrap.add(mesh);
@@ -165,33 +166,34 @@ function scaleImplicitShape(shape: KhrImplicitShape, s: number): KhrImplicitShap
   };
 }
 
-function createCleanExportMaterialLibrary(
+function createCleanExportMaterial(
+  kind: PieceKind | 'Interior',
   themeId: C12SkinThemeId,
-): Record<PieceKind | 'Interior', THREE.MeshStandardMaterial> {
+): THREE.MeshStandardMaterial {
   const pal = C12_SKIN_THEMES[themeId] ?? C12_SKIN_THEMES.rambler;
-  const make = (roughDelta: number, metalDelta: number) =>
-    new THREE.MeshStandardMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-      roughness: Math.min(0.95, Math.max(0.32, pal.roughness + roughDelta)),
-      metalness: Math.min(0.65, Math.max(0.02, pal.metalness + metalDelta)),
-      side: THREE.DoubleSide,
-      flatShading: true,
-    });
-  return {
-    FoundationSquare: make(0.04, 0),
-    FoundationTriangle: make(0.04, 0),
-    Street: make(0.08, 0),
-    Wall: make(0.02, 0),
-    Doorway: make(0.02, 0),
-    DoorLeaf: make(-0.12, 0.04),
-    Floor: make(0.02, 0),
-    FloorTriangle: make(0.02, 0),
-    Roof: make(-0.08, 0.12),
-    RoofTriangle: make(-0.08, 0.12),
-    Stairs: make(0, 0.02),
-    Interior: make(-0.06, 0.04),
+  const deltas: Record<PieceKind | 'Interior', readonly [number, number]> = {
+    FoundationSquare: [0.04, 0],
+    FoundationTriangle: [0.04, 0],
+    Street: [0.08, 0],
+    Wall: [0.02, 0],
+    Doorway: [0.02, 0],
+    DoorLeaf: [-0.12, 0.04],
+    Floor: [0.02, 0],
+    FloorTriangle: [0.02, 0],
+    Roof: [-0.08, 0.12],
+    RoofTriangle: [-0.08, 0.12],
+    Stairs: [0, 0.02],
+    Interior: [-0.06, 0.04],
   };
+  const [roughDelta, metalDelta] = deltas[kind];
+  return new THREE.MeshStandardMaterial({
+    color: 0xffffff,
+    vertexColors: true,
+    roughness: Math.min(0.95, Math.max(0.32, pal.roughness + roughDelta)),
+    metalness: Math.min(0.65, Math.max(0.02, pal.metalness + metalDelta)),
+    side: THREE.DoubleSide,
+    flatShading: true,
+  });
 }
 
 /**
@@ -290,7 +292,6 @@ export function synthesizeCatalogPropBundle(
           nodeName: leafGroup.name,
           motion: {
             mass: 2.5,
-            centerOfMass: [Number((leafW * 0.48).toFixed(4)), Number((leafH * 0.5).toFixed(4)), 0],
           },
           joint: {
             connectedNodeName: 'Structure_Static',
@@ -570,15 +571,32 @@ function buildC12HouseSceneGraph(
   const interiorStyle: InteriorStyleId =
     placedProps.length > 0 ? 'none' : (interiorStyleOption ?? 'none');
 
-  const rawGeos = createC12GeometryLibrary(undefined, skinTheme);
-  const geos = {} as Record<PieceKind, THREE.BufferGeometry>;
-  for (const k of Object.keys(rawGeos) as PieceKind[]) {
-    geos[k] = cloneForCleanGltfExport(rawGeos[k]);
-    rawGeos[k].dispose();
-  }
-  const mats = createCleanExportMaterialLibrary(skinTheme);
-  const disposableGeos: THREE.BufferGeometry[] = [...Object.values(geos)];
-  const disposableMats: THREE.Material[] = [...Object.values(mats)];
+  const geoCache = new Map<PieceKind, THREE.BufferGeometry>();
+  const matCache = new Map<PieceKind | 'Interior', THREE.MeshStandardMaterial>();
+  const disposableGeos: THREE.BufferGeometry[] = [];
+  const disposableMats: THREE.Material[] = [];
+
+  const getPieceGeo = (kind: PieceKind): THREE.BufferGeometry => {
+    let g = geoCache.get(kind);
+    if (!g) {
+      g = createC12SinglePieceGeometry(kind, undefined, skinTheme);
+      g.deleteAttribute('_cadBary');
+      g.deleteAttribute('_cadEdge');
+      geoCache.set(kind, g);
+      disposableGeos.push(g);
+    }
+    return g;
+  };
+  const getPieceMat = (kind: PieceKind | 'Interior'): THREE.MeshStandardMaterial => {
+    let m = matCache.get(kind);
+    if (!m) {
+      m = createCleanExportMaterial(kind, skinTheme);
+      matCache.set(kind, m);
+      disposableMats.push(m);
+    }
+    return m;
+  };
+
   const expectedVisualNodes: string[] = [];
   const expectedBodies: ExpectedBodyManifest[] = [];
   const expectedJoints: ExpectedJointManifest[] = [];
@@ -678,7 +696,7 @@ function buildC12HouseSceneGraph(
           const panelGeo = cloneForCleanGltfExport(rawPanel);
           rawPanel.dispose();
           disposableGeos.push(panelGeo);
-          const leafMesh = new THREE.Mesh(panelGeo, mats.DoorLeaf);
+          const leafMesh = new THREE.Mesh(panelGeo, getPieceMat('DoorLeaf'));
           leafMesh.name = `${nodeName}_Mesh`;
           group.add(leafMesh);
         }
@@ -716,11 +734,6 @@ function buildC12HouseSceneGraph(
           motion: {
             mass: Math.max(4, Number((leafW * leafH * 12).toFixed(2))),
             gravityFactor: isSash || isOverhead ? 0 : 1,
-            centerOfMass: isSash
-              ? [0, effColY, 0]
-              : isOverhead
-                ? [0, -leafH * 0.5, 0]
-                : [sideSign * leafW * 0.5, leafH * 0.5, 0],
           },
           ...(useDerivedCollider
             ? {
@@ -764,7 +777,7 @@ function buildC12HouseSceneGraph(
         cloned.root.rotation.y = yaw;
         staticBody.add(cloned.root);
       } else {
-        let geo = geos[p.kind];
+        let geo: THREE.BufferGeometry;
         if (p.kind === 'Doorway' && p.opening) {
           const rawCutout = createParametricCutoutWallGeo(p.opening, skinTheme);
           geo = cloneForCleanGltfExport(rawCutout);
@@ -779,8 +792,10 @@ function buildC12HouseSceneGraph(
           geo = cloneForCleanGltfExport(rawRoof);
           rawRoof.dispose();
           disposableGeos.push(geo);
+        } else {
+          geo = getPieceGeo(p.kind);
         }
-        const mesh = new THREE.Mesh(geo, mats[p.kind]);
+        const mesh = new THREE.Mesh(geo, getPieceMat(p.kind));
         mesh.name = meshName;
         mesh.position.set(px, py, pz);
         mesh.rotation.y = yaw;
@@ -928,7 +943,7 @@ function buildC12HouseSceneGraph(
         const s = Math.sin(cell.yaw);
 
         const furnName = `Interior_${idx}`;
-        const furnMesh = new THREE.Mesh(getStaticModuleGeo(cell.moduleKind), mats.Interior);
+        const furnMesh = new THREE.Mesh(getStaticModuleGeo(cell.moduleKind), getPieceMat('Interior'));
         furnMesh.name = furnName;
         furnMesh.position.set(cx, cy, cz);
         furnMesh.rotation.y = cell.yaw;
@@ -961,7 +976,7 @@ function buildC12HouseSceneGraph(
           rawDynGeo.dispose();
           disposableGeos.push(dynGeo);
 
-          const dynMesh = new THREE.Mesh(dynGeo, mats.Interior);
+          const dynMesh = new THREE.Mesh(dynGeo, getPieceMat('Interior'));
           dynMesh.name = `${dynName}_Mesh`;
           dynGroup.add(dynMesh);
           root.add(dynGroup);
@@ -980,7 +995,6 @@ function buildC12HouseSceneGraph(
               nodeName: dynName,
               motion: {
                 mass: dyn.mass,
-                centerOfMass: [dw * 0.5, dh * 0.5, 0],
               },
               joint: {
                 connectedNodeName: 'Structure_Static',
@@ -1010,7 +1024,6 @@ function buildC12HouseSceneGraph(
               nodeName: dynName,
               motion: {
                 mass: dyn.mass,
-                centerOfMass: [0, 0, 0],
               },
               collider: {
                 shape: { type: 'box', size: dyn.size },
@@ -1367,11 +1380,6 @@ function buildC12HouseSceneGraph(
             nodeName: dynGroup.name,
             motion: {
               mass: Math.max(0.05, Number((db.mass * Math.pow(effectiveScale, 3)).toFixed(3))),
-              centerOfMass: [
-                Number((db.centerOfMass[0] * effectiveScale).toFixed(4)),
-                Number((db.centerOfMass[1] * effectiveScale).toFixed(4)),
-                Number((db.centerOfMass[2] * effectiveScale).toFixed(4)),
-              ],
               ...(db.gravityFactor !== undefined ? { gravityFactor: db.gravityFactor } : null),
             },
             ...(singleMeshHullName
@@ -1392,9 +1400,9 @@ function buildC12HouseSceneGraph(
             if (ax.lengthSq() < 1e-8) ax.set(0, 1, 0);
             ax.normalize();
 
+            const scaleLim = db.joint.kind === 'prismatic' ? effectiveScale : 1;
             let limits: [number, number] | null = null;
             if (db.joint.kind !== 'fixed' && db.joint.limits) {
-              const scaleLim = db.joint.kind === 'prismatic' ? effectiveScale : 1;
               const l0 = Number((Math.min(db.joint.limits[0], db.joint.limits[1]) * scaleLim).toFixed(5));
               const l1 = Number((Math.max(db.joint.limits[0], db.joint.limits[1]) * scaleLim).toFixed(5));
               limits = [l0, l1];
@@ -1403,13 +1411,21 @@ function buildC12HouseSceneGraph(
             let sanitizedDrive = null;
             if (db.joint.kind !== 'fixed' && db.joint.drive) {
               const d = db.joint.drive;
-              let posTarget = d.positionTarget;
+              let posTarget =
+                d.positionTarget !== undefined
+                  ? Number((d.positionTarget * scaleLim).toFixed(5))
+                  : undefined;
               if (posTarget !== undefined && limits) {
                 posTarget = Math.min(limits[1], Math.max(limits[0], posTarget));
               }
+              const velTarget =
+                d.velocityTarget !== undefined
+                  ? Number((d.velocityTarget * scaleLim).toFixed(5))
+                  : undefined;
               sanitizedDrive = {
                 ...d,
                 ...(posTarget !== undefined ? { positionTarget: posTarget } : null),
+                ...(velTarget !== undefined ? { velocityTarget: velTarget } : null),
                 ...(d.stiffness !== undefined ? { stiffness: Math.max(0, d.stiffness) } : null),
                 ...(d.damping !== undefined ? { damping: Math.max(0, d.damping) } : null),
                 ...(d.maxForce !== undefined ? { maxForce: Math.max(0, d.maxForce) } : null),
@@ -1531,14 +1547,20 @@ export function compileBuildingBundle(
       props,
       propMap,
     );
-    const bundle = compileKhrSceneSpecsToBundle(built.root, built.specs);
-    validateLoadedHouseBundle(bundle, {
-      visualNodes: built.expectedVisualNodes,
-      bodies: built.expectedBodies,
-      joints: built.expectedJoints,
-      minimumStaticColliders: 1,
-    });
-    return bundle;
+    try {
+      const bundle = compileKhrSceneSpecsToBundle(built.root, built.specs);
+      validateLoadedHouseBundle(bundle, {
+        visualNodes: built.expectedVisualNodes,
+        bodies: built.expectedBodies,
+        joints: built.expectedJoints,
+        minimumStaticColliders: 1,
+      });
+      return bundle;
+    } catch (error) {
+      for (const geometry of new Set(built.disposableGeos)) geometry.dispose();
+      for (const material of new Set(built.disposableMats)) material.dispose();
+      throw error;
+    }
   } finally {
     for (const b of ownedPropBundles) disposeKhrBundle(b);
   }
@@ -1999,14 +2021,22 @@ export async function exportImportedHouseGlb(
     let jointCount = 0;
     let colSeq = 0;
 
+    const cloneMeshForExport = (src: THREE.Mesh): THREE.Mesh => {
+      const clonedMesh = src.clone();
+      clonedMesh.geometry = cloneForCleanGltfExport(src.geometry);
+      clonedMesh.material = Array.isArray(src.material)
+        ? src.material.map((m) => m.clone())
+        : src.material.clone();
+      return clonedMesh;
+    };
+
     const dynamicMeshes = new Map<string, THREE.Mesh>();
     for (const child of normalizedScene.children) {
       if (!(child instanceof THREE.Mesh)) continue;
       const tag = nodeTags[child.name];
       const isDynamic = Boolean(tag?.enabled && tag.bodyMode === 'dynamic');
       if (!isDynamic) {
-        const clonedMesh = child.clone();
-        clonedMesh.geometry = cloneForCleanGltfExport(child.geometry);
+        const clonedMesh = cloneMeshForExport(child);
         staticGroup.add(clonedMesh);
         if (!tag || tag.enabled) {
           const implicit = buildImplicitShapeForMesh(clonedMesh, tag?.colliderKind ?? 'box');
@@ -2043,8 +2073,7 @@ export async function exportImportedHouseGlb(
         continue;
       }
 
-      const clonedMesh = child.clone();
-      clonedMesh.geometry = cloneForCleanGltfExport(child.geometry);
+      const clonedMesh = cloneMeshForExport(child);
       dynamicMeshes.set(clonedMesh.name, clonedMesh);
     }
 
@@ -2093,7 +2122,6 @@ export async function exportImportedHouseGlb(
         nodeName: clonedMesh.name,
         motion: {
           mass: Math.max(0.05, tag.mass),
-          ...(implicit ? { centerOfMass: implicit.offset } : null),
         },
         ...(hasOffsetImplicit
           ? null

@@ -9,6 +9,8 @@ export type CadSeatKind = 'bucket' | 'bench' | 'saddle' | 'chair';
 export interface CadSeatOptions {
   kind: CadSeatKind;
   name?: string;
+  /** Optional explicit seat socket name (defaults to `Socket_Seat_${name}` when `name` is provided, else `Socket_Seat`). */
+  socketName?: string;
   width?: number;
   depth?: number;
   backHeight?: number;
@@ -26,7 +28,10 @@ export interface CadSeatResult {
 }
 
 function makeCadMesh(name: string, geo: THREE.BufferGeometry, mat: THREE.Material, pos?: Vec3, rot?: Vec3): THREE.Mesh {
-  const finalized = finalizeGeometry(geo, { flatShading: true, forceBoxUVs: true, creaseDeg: 23 });
+  const alreadyFinalized = Boolean(geo.getAttribute('_cadBary') && geo.getAttribute('_cadEdge'));
+  const finalized = alreadyFinalized
+    ? geo
+    : finalizeGeometry(geo, { flatShading: true, forceBoxUVs: true, creaseDeg: 23 });
   const mesh = new THREE.Mesh(finalized, mat);
   mesh.name = name;
   mesh.castShadow = true;
@@ -169,7 +174,8 @@ export function buildCadSeat(opts: CadSeatOptions): CadSeatResult {
   }
 
   const seatSocketLocal: Vec3 = [0, qMm(panY + panThick * 0.5 + 0.03), 0];
-  group.add(makeSocket('Socket_Seat', seatSocketLocal));
+  const socketName = opts.socketName ?? (opts.name ? `Socket_Seat_${opts.name}` : 'Socket_Seat');
+  group.add(makeSocket(socketName, seatSocketLocal));
   return { group, seatSocketLocal };
 }
 

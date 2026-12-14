@@ -84,11 +84,58 @@ export const VersionedIdentitySchema = z.strictObject({
     version: SemanticVersionSchema,
 });
 
-export const EngineCompatibilitySchema = z.strictObject({
-    name: z.literal("@pinkaphant/kolmo"),
-    minVersion: SemanticVersionSchema,
-    maxVersion: SemanticVersionSchema.optional(),
-});
+const numericIdentifierPattern = /^\d+$/;
+
+function compareSemVer(left: string, right: string): number {
+    const parse = (ver: string) => {
+        const withoutBuild = ver.split("+")[0]!;
+        const dashIdx = withoutBuild.indexOf("-");
+        const coreStr = dashIdx === -1 ? withoutBuild : withoutBuild.slice(0, dashIdx);
+        const preStr = dashIdx === -1 ? "" : withoutBuild.slice(dashIdx + 1);
+        const [maj, min, pat] = coreStr.split(".").map((n) => Number.parseInt(n, 10));
+        return { maj: maj ?? 0, min: min ?? 0, pat: pat ?? 0, pre: preStr ? preStr.split(".") : [] };
+    };
+    const a = parse(left);
+    const b = parse(right);
+    if (a.maj !== b.maj) return a.maj < b.maj ? -1 : 1;
+    if (a.min !== b.min) return a.min < b.min ? -1 : 1;
+    if (a.pat !== b.pat) return a.pat < b.pat ? -1 : 1;
+    if (a.pre.length === 0 && b.pre.length === 0) return 0;
+    if (a.pre.length === 0) return 1;
+    if (b.pre.length === 0) return -1;
+    const len = Math.min(a.pre.length, b.pre.length);
+    for (let i = 0; i < len; i += 1) {
+        const ai = a.pre[i]!;
+        const bi = b.pre[i]!;
+        if (ai === bi) continue;
+        const aNum = numericIdentifierPattern.test(ai);
+        const bNum = numericIdentifierPattern.test(bi);
+        if (aNum && bNum) {
+            const an = Number.parseInt(ai, 10);
+            const bn = Number.parseInt(bi, 10);
+            return an < bn ? -1 : 1;
+        }
+        if (aNum !== bNum) return aNum ? -1 : 1;
+        return ai < bi ? -1 : 1;
+    }
+    return a.pre.length === b.pre.length ? 0 : a.pre.length < b.pre.length ? -1 : 1;
+}
+
+export const EngineCompatibilitySchema = z
+    .strictObject({
+        name: z.literal("@pinkaphant/kolmo"),
+        minVersion: SemanticVersionSchema,
+        maxVersion: SemanticVersionSchema.optional(),
+    })
+    .superRefine((compat, ctx) => {
+        if (compat.maxVersion !== undefined && compareSemVer(compat.minVersion, compat.maxVersion) > 0) {
+            ctx.addIssue({
+                code: "custom",
+                path: ["maxVersion"],
+                message: `maxVersion (${compat.maxVersion}) must be greater than or equal to minVersion (${compat.minVersion})`,
+            });
+        }
+    });
 
 export const BlobReferenceSchema = z.strictObject({
     uri: NonEmptyStringSchema,
@@ -210,20 +257,14 @@ export const AssetDocumentSchema = z.strictObject({
     manifest: AssetManifestSchema,
 });
 
-export const AssetReferenceSchema = z.strictObject({
+const RevisionedReferenceSchema = z.strictObject({
     id: StableIdSchema,
     revision: RevisionSchema,
 });
 
-export const SceneReferenceSchema = z.strictObject({
-    id: StableIdSchema,
-    revision: RevisionSchema,
-});
-
-export const GameReferenceSchema = z.strictObject({
-    id: StableIdSchema,
-    revision: RevisionSchema,
-});
+export const AssetReferenceSchema = RevisionedReferenceSchema;
+export const SceneReferenceSchema = RevisionedReferenceSchema;
+export const GameReferenceSchema = RevisionedReferenceSchema;
 
 export const BehaviorConfigSchema = z.strictObject({
     type: StableIdSchema,
@@ -459,7 +500,8 @@ function canonicalJson(value: unknown): string {
     if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
     if (value !== null && typeof value === "object") {
         const entries = Object.entries(value as Record<string, unknown>)
-            .sort(([left], [right]) => left.localeCompare(right))
+            .filter(([, entry]) => entry !== undefined)
+            .sort(([left], [right]) => (left < right ? -1 : left > right ? 1 : 0))
             .map(([key, entry]) => `${JSON.stringify(key)}:${canonicalJson(entry)}`);
         return `{${entries.join(",")}}`;
     }

@@ -25,8 +25,19 @@ export function validateJointGraph(nodes: readonly JointGraphNode[]): string[] {
 
   nodes.forEach((node, index) => {
     const joint = jointOf(node);
-    const connected = joint?.connectedNode;
-    if (connected === undefined || !Number.isInteger(connected) || connected < 0 || connected >= nodes.length) return;
+    if (!joint) return;
+    const connected = joint.connectedNode;
+    if (
+      typeof connected !== "number" ||
+      !Number.isInteger(connected) ||
+      connected < 0 ||
+      connected >= nodes.length
+    ) {
+      errors.push(
+        `Node[${index}] "${node.name ?? ""}" joint has invalid connectedNode ${String(connected)} (expected integer in [0, ${nodes.length - 1}])`,
+      );
+      return;
+    }
     if (connected === index) {
       errors.push(`Node[${index}] "${node.name ?? ""}" joint cannot connect to itself`);
     }

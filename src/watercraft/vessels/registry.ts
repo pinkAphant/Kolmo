@@ -1,4 +1,5 @@
 import { buildClassicShip } from "./classicShip.ts";
+import { getAllocatedVesselMaterials } from "./materials.ts";
 import { buildPwc } from "./pwc.ts";
 import { buildFishingBoat, buildSpeedBoat } from "./motorBoats.ts";
 import { buildCanoe, buildKayak } from "./paddleCraft.ts";
@@ -82,6 +83,9 @@ export function disposeVesselRig(rig: VesselRig): void {
       return [...active, part.marineMaterial, part.harlequinMaterial];
     }),
   );
+  for (const mat of getAllocatedVesselMaterials(rig.spec)) {
+    materials.add(mat);
+  }
   geometries.forEach((geometry) => geometry.dispose());
   materials.forEach((material) => material.dispose());
 }

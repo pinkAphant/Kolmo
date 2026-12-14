@@ -23,6 +23,7 @@ const VERTEX_SNAP_PER_METRE = 5000;
 const CREASE_ANGLE_RAD = (28 * Math.PI) / 180;
 
 const _tmpColor = new THREE.Color();
+const _tmpRgb = { r: 0, g: 0, b: 0 };
 const _vA = new THREE.Vector3();
 const _vB = new THREE.Vector3();
 const _rotMat = new THREE.Matrix4();
@@ -42,9 +43,10 @@ export function snapCoord(meters: number): number {
 /** Quantize an sRGB hex color to 15-bit RGB555 (5 bits per channel, 0..31) in linear space. */
 export function rgb555Linear(hex: string | number, brightness = 1.0): [number, number, number] {
   _tmpColor.set(hex);
-  const sr = Math.min(1, Math.max(0, _tmpColor.r * brightness));
-  const sg = Math.min(1, Math.max(0, _tmpColor.g * brightness));
-  const sb = Math.min(1, Math.max(0, _tmpColor.b * brightness));
+  _tmpColor.getRGB(_tmpRgb, THREE.SRGBColorSpace);
+  const sr = Math.min(1, Math.max(0, _tmpRgb.r * brightness));
+  const sg = Math.min(1, Math.max(0, _tmpRgb.g * brightness));
+  const sb = Math.min(1, Math.max(0, _tmpRgb.b * brightness));
   const q5 = (c: number) => Math.round(c * 31) / 31;
   _tmpColor.setRGB(q5(sr), q5(sg), q5(sb), THREE.SRGBColorSpace);
   return [_tmpColor.r, _tmpColor.g, _tmpColor.b];
@@ -71,6 +73,32 @@ export interface CadPartOptions {
   readonly aoVertical?: readonly [number, number];
 }
 
+function bakeRgb555VertexColors(
+  geo: THREE.BufferGeometry,
+  colorHex: string | number,
+  options?: CadPartOptions,
+): void {
+  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
+  const norm = geo.getAttribute('normal') as THREE.BufferAttribute | undefined;
+  geo.computeBoundingBox();
+  const bb = geo.boundingBox;
+  const minY = bb ? bb.min.y : 0;
+  const spanY = bb ? Math.max(0.02, bb.max.y - bb.min.y) : 1;
+  const [aoBot, aoTop] = options?.aoVertical ?? [0.91, 1.04];
+
+  const colors = new Float32Array(pos.count * 3);
+  for (let i = 0; i < pos.count; i++) {
+    const tY = Math.min(1, Math.max(0, (pos.getY(i) - minY) / spanY));
+    const ny = norm ? norm.getY(i) : 0;
+    const shade = (aoBot + (aoTop - aoBot) * tY) * (ny < -0.6 ? 0.88 : ny > 0.6 ? 1.03 : 0.98);
+    const [r, g, b] = rgb555Linear(colorHex, shade);
+    colors[i * 3] = r;
+    colors[i * 3 + 1] = g;
+    colors[i * 3 + 2] = b;
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+}
+
 /**
  * Converts a solid primitive into a non-indexed, outward-wound, 0.2 mm vertex-snapped,
  * creased-normal, RGB555 vertex-colored CAD part ready for `mergeCadParts`, using Kolmo's
@@ -91,28 +119,35 @@ export function finalizeCadPart(
   snapGeometryPositions(geo);
   ensureOutwardWinding(geo);
   applyBoxUVs(geo, options?.uvTileM ?? 1.0);
-
-  const pos = geo.getAttribute('position') as THREE.BufferAttribute;
-  const norm = geo.getAttribute('normal') as THREE.BufferAttribute;
-  geo.computeBoundingBox();
-  const bb = geo.boundingBox;
-  const minY = bb ? bb.min.y : 0;
-  const spanY = bb ? Math.max(0.02, bb.max.y - bb.min.y) : 1;
-  const [aoBot, aoTop] = options?.aoVertical ?? [0.91, 1.04];
-
-  const colors = new Float32Array(pos.count * 3);
-  for (let i = 0; i < pos.count; i++) {
-    const tY = Math.min(1, Math.max(0, (pos.getY(i) - minY) / spanY));
-    const ny = norm ? norm.getY(i) : 0;
-    const shade = (aoBot + (aoTop - aoBot) * tY) * (ny < -0.6 ? 0.88 : ny > 0.6 ? 1.03 : 0.98);
-    const [r, g, b] = rgb555Linear(colorHex, shade);
-    colors[i * 3] = r;
-    colors[i * 3 + 1] = g;
-    colors[i * 3 + 2] = b;
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  bakeRgb555VertexColors(geo, colorHex, options);
   geo = applyCadCreaseAttributes(geo, THREE.MathUtils.radToDeg(creaseRad));
   return geo;
+}
+
+/**
+ * Finishes a geometry already finalized by `src/cad/` (`makeChamferBox`, `makeLathe`, `makeRing`,
+ * `makeTaperedStrut`, `makeHelmWheelGeometry`) without running a second crease/winding pass.
+ */
+export function colorizePreFinalizedCadPart(
+  geo: THREE.BufferGeometry,
+  colorHex: string | number,
+  options?: CadPartOptions,
+): THREE.BufferGeometry {
+  let out = geo.index ? geo.toNonIndexed() : geo;
+  if (out !== geo) geo.dispose();
+  snapGeometryPositions(out);
+  out.computeVertexNormals();
+  applyBoxUVs(out, options?.uvTileM ?? 1.0);
+  bakeRgb555VertexColors(out, colorHex, options);
+  if (
+    !out.getAttribute('_cadBary') ||
+    !out.getAttribute('_cadEdge') ||
+    options?.creaseAngleRad !== undefined
+  ) {
+    const creaseRad = options?.creaseAngleRad ?? CREASE_ANGLE_RAD;
+    out = applyCadCreaseAttributes(out, THREE.MathUtils.radToDeg(creaseRad));
+  }
+  return out;
 }
 
 /** Merge multiple finalized CAD parts into a single multi-colored BufferGeometry and dispose inputs. */
@@ -180,16 +215,6 @@ export function cloneForCleanGltfExport(source: THREE.BufferGeometry): THREE.Buf
   return clone;
 }
 
-/** Re-attaches shared `_cadBary` / `_cadEdge` crease attributes onto loaded KHR bundle meshes. */
-export function ensureSceneCadAttributes(root: THREE.Object3D): void {
-  root.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
-    if (!obj.geometry.getAttribute('_cadBary') || !obj.geometry.getAttribute('_cadEdge')) {
-      obj.geometry = applyCadCreaseAttributes(obj.geometry, 28);
-    }
-  });
-}
-
 function applyOptionalRotationAndTranslation(
   geometry: THREE.BufferGeometry,
   cx: number,
@@ -237,14 +262,14 @@ export function cadChamferBox(
   options?: CadPartOptions,
 ): THREE.BufferGeometry {
   const minDim = Math.min(w, h, d);
-  const g =
-    minDim >= 0.004
-      ? makeChamferBox([w, h, d], bevelM, { flatShading: true, snapToLattice: false })
-      : new THREE.BoxGeometry(w, h, d);
-  g.deleteAttribute('_cadBary');
-  g.deleteAttribute('_cadEdge');
+  if (minDim < 0.004) {
+    const g = new THREE.BoxGeometry(w, h, d);
+    applyOptionalRotationAndTranslation(g, cx, cy, cz, rot);
+    return finalizeCadPart(g, colorHex, options);
+  }
+  const g = makeChamferBox([w, h, d], bevelM, { flatShading: true, snapToLattice: false, edgeInkDeg: 28 });
   applyOptionalRotationAndTranslation(g, cx, cy, cz, rot);
-  return finalizeCadPart(g, colorHex, options);
+  return colorizePreFinalizedCadPart(g, colorHex, options);
 }
 
 /** Vertex-colored revolved CAD solid built directly on Kolmo's shared `makeLathe`. */
@@ -258,11 +283,9 @@ export function cadLathe(
   rot?: { rx?: number; ry?: number; rz?: number },
   options?: CadPartOptions,
 ): THREE.BufferGeometry {
-  const g = makeLathe(profile, sides, { flatShading: true, snapToLattice: false });
-  g.deleteAttribute('_cadBary');
-  g.deleteAttribute('_cadEdge');
+  const g = makeLathe(profile, sides, { flatShading: true, snapToLattice: false, edgeInkDeg: 28 });
   applyOptionalRotationAndTranslation(g, cx, cy, cz, rot);
-  return finalizeCadPart(g, colorHex, options);
+  return colorizePreFinalizedCadPart(g, colorHex, options);
 }
 
 /** Vertex-colored tapered structural strut built directly on Kolmo's shared `makeTaperedStrut`. */
@@ -275,10 +298,12 @@ export function cadStrut(
   colorHex: string | number,
   options?: CadPartOptions,
 ): THREE.BufferGeometry {
-  const g = makeTaperedStrut(start, end, startRadius, endRadius, sides, { flatShading: true, snapToLattice: false });
-  g.deleteAttribute('_cadBary');
-  g.deleteAttribute('_cadEdge');
-  return finalizeCadPart(g, colorHex, options);
+  const g = makeTaperedStrut(start, end, startRadius, endRadius, sides, {
+    flatShading: true,
+    snapToLattice: false,
+    edgeInkDeg: 28,
+  });
+  return colorizePreFinalizedCadPart(g, colorHex, options);
 }
 
 /** Vertex-colored ring built directly on Kolmo's shared `makeRing`. */
@@ -294,11 +319,13 @@ export function cadRing(
   rot?: { rx?: number; ry?: number; rz?: number },
   options?: CadPartOptions,
 ): THREE.BufferGeometry {
-  const g = makeRing(outerRadius, innerRadius, depth, sides, { flatShading: true, snapToLattice: false });
-  g.deleteAttribute('_cadBary');
-  g.deleteAttribute('_cadEdge');
+  const g = makeRing(outerRadius, innerRadius, depth, sides, {
+    flatShading: true,
+    snapToLattice: false,
+    edgeInkDeg: 28,
+  });
   applyOptionalRotationAndTranslation(g, cx, cy, cz, rot);
-  return finalizeCadPart(g, colorHex, options);
+  return colorizePreFinalizedCadPart(g, colorHex, options);
 }
 
 export function cadCylinder(

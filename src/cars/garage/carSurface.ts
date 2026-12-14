@@ -2,9 +2,14 @@ import * as THREE from 'three';
 import {
   attachRgb555CadShader,
   createCadMaterial as createSharedCadMaterial,
-  getRgb555SurfaceTextures,
   quantizeRgb555Bayer,
 } from '../../cad/index.ts';
+import {
+  createHullSkinEvaluator,
+  resolveHullShape,
+  type HullShapeSpec,
+  type IndexedHull,
+} from './indexedHull.ts';
 import {
   HARLEQUIN_PALETTE,
   resolvePanelColor,
@@ -12,23 +17,6 @@ import {
 } from './vehicleSpecs.ts';
 
 export { quantizeRgb555Bayer };
-
-export interface BayerGrimeTextureSet {
-  readonly roughnessMap: THREE.DataTexture;
-  readonly grimeMap: THREE.DataTexture;
-}
-
-/**
- * Shared deterministic, tileable 256x256 sheet-metal roughness and micro-grime DataTextures
- * backed directly by `src/cad/materials.ts`.
- */
-export function getBayerGrimeTextures(): BayerGrimeTextureSet {
-  const shared = getRgb555SurfaceTextures();
-  return {
-    roughnessMap: shared.roughnessMap,
-    grimeMap: shared.grainMap,
-  };
-}
 
 /**
  * Attaches exact `1px` `fwidth()` crease/panel-edge ink borders (`_cadBary` + `_cadEdge`) and
@@ -110,13 +98,20 @@ export function createVehicleMaterialPalette(
   const bodyMetal = glossy ? 0.42 : loadout.finish === 'cad-harlequin' ? 0.14 : 0.12;
   const bodyClearcoat = glossy ? 0.54 : coated ? 0.24 : 0;
 
-  const panel = (slot: keyof typeof HARLEQUIN_PALETTE) =>
-    createCadMaterial(`Mat_${slot}`, resolvePanelColor(slot, loadout.finish, loadout.bodyColorHex), flat, {
-      roughness: bodyRough,
-      metalness: bodyMetal,
-      clearcoat: bodyClearcoat,
-      clearcoatRoughness: glossy ? 0.18 : 0.3,
-    });
+  const panelCache = new Map<keyof typeof HARLEQUIN_PALETTE, THREE.MeshPhysicalMaterial>();
+  const panel = (slot: keyof typeof HARLEQUIN_PALETTE) => {
+    let mat = panelCache.get(slot);
+    if (!mat) {
+      mat = createCadMaterial(`Mat_${slot}`, resolvePanelColor(slot, loadout.finish, loadout.bodyColorHex), flat, {
+        roughness: bodyRough,
+        metalness: bodyMetal,
+        clearcoat: bodyClearcoat,
+        clearcoatRoughness: glossy ? 0.18 : 0.3,
+      });
+      panelCache.set(slot, mat);
+    }
+    return mat;
+  };
 
   const glass = createCadMaterial('Mat_Glass', 0x93c5fd, false, {
     roughness: 0.08,
@@ -168,12 +163,6 @@ export function createVehicleMaterialPalette(
   return { flatShading: flat, panel, glass, mirror, trim, headlight, amber, taillight, chmsl };
 }
 
-import type { IndexedHull, HullShapeSpec } from './indexedHull.ts';
-import { resolveHullShape } from './indexedHull.ts';
-
-const clamp = THREE.MathUtils.clamp;
-const lerp = THREE.MathUtils.lerp;
-
 /**
  * Exact continuous surface queries matching `IndexedHull`'s outer skin equations.
  * Every interior bulkhead, dashboard, jamb flange, mirror stalk, and roll-down window
@@ -209,109 +198,14 @@ export function createHullSurface(
 ): HullSurfaceQuery {
   const { spec, frame, planes, arches } = hull;
   const shape = shapeOverride ? resolveHullShape({ ...hull.shape, ...shapeOverride }) : hull.shape;
-  const halfW = spec.widthM * 0.5;
   const t = spec.panelThicknessM;
-  const minSkinBandM = 2 * t;
-
-  const halfL = Math.max(0.5, spec.lengthM * 0.5);
-  const xNoseOut = Math.max(0.28, halfW * (1 - clamp(spec.noseTaperRatio, 0, 0.35)));
-  const xTailOut = Math.max(0.28, halfW * (1 - clamp(spec.tailTaperRatio, 0, 0.35)));
-  const smoothTaper = (u: number): number => u * (0.35 + 0.65 * u);
-  const planBarrelAt = (z: number): number => 0.014 * Math.cos(Math.PI * 0.5 * clamp(z / halfL, -1, 1));
-
-  const xBeltAt = (z: number): number => {
-    const barrel = planBarrelAt(z);
-    if (z >= planes.zCowl) {
-      const u = clamp((z - planes.zCowl) / Math.max(0.05, planes.zFront - planes.zCowl), 0, 1);
-      return lerp(halfW, xNoseOut, smoothTaper(u)) + barrel * (1 - u);
-    }
-    if (z <= planes.zCabBack) {
-      const u = clamp((planes.zCabBack - z) / Math.max(0.05, planes.zCabBack - planes.zRear), 0, 1);
-      return lerp(halfW, xTailOut, smoothTaper(u)) + barrel * (1 - u);
-    }
-    return halfW + barrel;
-  };
-
-  const xSeamAt = (z: number): number => planes.xSeam * (xBeltAt(z) / Math.max(0.2, halfW));
-
-  const beltAt = (z: number): number => {
-    if (z >= planes.zCowl) {
-      return lerp(frame.beltY, frame.yNoseBelt, clamp((z - planes.zCowl) / Math.max(0.05, planes.zFront - planes.zCowl), 0, 1));
-    }
-    if (z <= planes.zCabBack) {
-      return lerp(frame.beltY, frame.yRearBelt, clamp((planes.zCabBack - z) / Math.max(0.05, planes.zCabBack - frame.zRearTop), 0, 1));
-    }
-    return frame.beltY;
-  };
-
-  const xOutAt = (z: number, y: number): number => {
-    const xb = xBeltAt(z);
-    if (y <= frame.beltY) {
-      const denom = Math.max(0.05, beltAt(z) - frame.ySill);
-      const tt = clamp((y - frame.ySill) / denom, 0, 1);
-      const belly = 0.014 * Math.sin(Math.PI * tt);
-      return xb - spec.rockerTuckM * (1 - tt) * (1 - 0.35 * tt) + belly;
-    }
-    const denom = Math.max(0.05, frame.roofY - frame.beltY);
-    const tt = clamp((y - frame.beltY) / denom, 0, 1);
-    return xb + (frame.xRoofOut - halfW) * tt;
-  };
-
-  const bottomAt = (z: number): number => {
-    let y = frame.ySill;
-    for (const a of arches) {
-      const dz = z - a.cz;
-      if (Math.abs(dz) < a.r) y = Math.max(y, a.cy + Math.sqrt(a.r * a.r - dz * dz));
-    }
-    return Math.min(y, beltAt(z) - minSkinBandM);
-  };
-
-  const falloff = (d: number, run: number): number =>
-    d <= 0 ? 1 : d >= run ? 0 : 0.5 * (1 + Math.cos((Math.PI * d) / run));
-
-  const flareAt = (z: number, y: number): number => {
-    let g = 0;
-    for (const a of arches) {
-      g = Math.max(
-        g,
-        falloff(Math.abs(z - a.cz) - a.r, shape.flareRunM) *
-          falloff(y - (a.cy + a.r), shape.flareRunM),
-      );
-    }
-    return shape.flareOutM * g;
-  };
-
-  const creaseAt = (z: number, y: number): number => {
-    const yc = frame.ySill + shape.characterLineY * (beltAt(z) - frame.ySill);
-    const u = (y - yc) / shape.characterLineWidthM;
-    return shape.characterLineDepthM * Math.exp(-u * u);
-  };
-
-  const wallXAt = (z: number, y: number): number => xOutAt(z, y) + creaseAt(z, y) + flareAt(z, y);
-
-  const rearDeckCrown = (spec.bodyKind ?? 'pickup') === 'pickup' ? 0 : shape.hoodCrownM * 0.65;
-  const crownAt = (z: number): number => {
-    if (z >= planes.zCowl) return shape.hoodCrownM;
-    if (z >= frame.zRoofFront) {
-      return lerp(shape.roofCrownM, shape.hoodCrownM, (z - frame.zRoofFront) / Math.max(0.05, planes.zCowl - frame.zRoofFront));
-    }
-    if (z >= frame.zRoofRear) return shape.roofCrownM;
-    if (z > planes.zCabBack) {
-      return lerp(rearDeckCrown, shape.roofCrownM, (z - planes.zCabBack) / Math.max(0.05, frame.zRoofRear - planes.zCabBack));
-    }
-    return rearDeckCrown;
-  };
-
-  const topAt = (z: number): number => {
-    if (z >= frame.zRoofRear && z <= frame.zRoofFront) return frame.roofY;
-    if (z > frame.zRoofFront && z < planes.zCowl) {
-      return lerp(frame.roofY, frame.beltY, (z - frame.zRoofFront) / Math.max(0.05, planes.zCowl - frame.zRoofFront));
-    }
-    if (z > planes.zCabBack && z < frame.zRoofRear) {
-      return lerp(frame.beltY, frame.roofY, (z - planes.zCabBack) / Math.max(0.05, frame.zRoofRear - planes.zCabBack));
-    }
-    return beltAt(z);
-  };
+  const { wallXAt, xSeamAt, beltAt, topAt, bottomAt, crownAt, xOutAt } = createHullSkinEvaluator(
+    spec,
+    shape,
+    frame,
+    planes,
+    arches,
+  );
 
   const safeInteriorHalfW = (z: number, y: number, clearanceM = t + 0.012): number => {
     const yBot = bottomAt(z);

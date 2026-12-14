@@ -170,6 +170,7 @@ export function Hud({ game, helm }: { game: Game; helm: Helm }) {
     useEffect(() => {
         const onKey = (e: KeyboardEvent): void => {
             if (e.repeat) return;
+            if (document.documentElement.dataset.kolmoMenuOpen === "true") return;
             const active = document.activeElement?.tagName;
             const onButton = active === "BUTTON" || active === "INPUT";
             if (snap.phase === "menu") {
@@ -276,19 +277,27 @@ export function Hud({ game, helm }: { game: Game; helm: Helm }) {
                 </div>
             </div>
 
-            {playing && snap.paused ? <div className="paused-banner">Paused</div> : null}
-
-            {playing && snap.lastHaul !== null ? (
-                <div className="toast" key={snap.lastHaul.id}>
-                    +{snap.lastHaul.points}
-                    {snap.lastHaul.combo > 1 ? ` ×${snap.lastHaul.combo}` : ""}
+            <div className="hud-stage">
+                <div className="hud-upper-row">
+                    <div className="hud-status-slot">
+                        {playing && snap.paused ? <div className="paused-banner">Paused</div> : null}
+                    </div>
+                    {playing ? <Radar /> : null}
                 </div>
-            ) : null}
 
-            {playing && coarse ? <TouchControls helm={helm} /> : null}
-            <Radar />
-            {snap.phase === "menu" ? <Title game={game} snap={snap} /> : null}
-            {snap.phase === "over" ? <Result game={game} snap={snap} /> : null}
+                <div className="hud-center-slot">
+                    {playing && snap.lastHaul !== null ? (
+                        <div className="toast" key={snap.lastHaul.id}>
+                            +{snap.lastHaul.points}
+                            {snap.lastHaul.combo > 1 ? ` ×${snap.lastHaul.combo}` : ""}
+                        </div>
+                    ) : null}
+                    {snap.phase === "menu" ? <Title game={game} snap={snap} /> : null}
+                    {snap.phase === "over" ? <Result game={game} snap={snap} /> : null}
+                </div>
+
+                {playing && coarse ? <TouchControls helm={helm} /> : null}
+            </div>
         </div>
     );
 }

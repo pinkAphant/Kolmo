@@ -31,27 +31,27 @@ function pruneDegenerateSnappedTriangles(rawGeo: THREE.BufferGeometry): THREE.Bu
     }
   }
   if (keepCount === triCount) return geo;
-  const outPos = new Float32Array(keepCount * 9);
-  const uv = geo.getAttribute('uv') as THREE.BufferAttribute | undefined;
-  const outUv = uv ? new Float32Array(keepCount * 6) : null;
-  let w = 0;
-  for (let t = 0; t < triCount; t += 1) {
-    if (!keep[t]) continue;
-    const src = t * 3;
-    for (let k = 0; k < 3; k += 1) {
-      outPos[w * 3] = pos.getX(src + k);
-      outPos[w * 3 + 1] = pos.getY(src + k);
-      outPos[w * 3 + 2] = pos.getZ(src + k);
-      if (outUv && uv) {
-        outUv[w * 2] = uv.getX(src + k);
-        outUv[w * 2 + 1] = uv.getY(src + k);
+
+  const clean = new THREE.BufferGeometry();
+  const outVertCount = keepCount * 3;
+  for (const [attrName, rawAttr] of Object.entries(geo.attributes)) {
+    const attr = rawAttr as THREE.BufferAttribute;
+    const itemSize = attr.itemSize;
+    const ArrayCtor = attr.array.constructor as new (length: number) => THREE.TypedArray;
+    const outArr = new ArrayCtor(outVertCount * itemSize);
+    const srcArr = attr.array as THREE.TypedArray;
+    let w = 0;
+    for (let t = 0; t < triCount; t += 1) {
+      if (!keep[t]) continue;
+      const srcBase = t * 3 * itemSize;
+      const dstBase = w * 3 * itemSize;
+      for (let k = 0; k < 3 * itemSize; k += 1) {
+        outArr[dstBase + k] = srcArr[srcBase + k]!;
       }
       w += 1;
     }
+    clean.setAttribute(attrName, new THREE.BufferAttribute(outArr, itemSize, attr.normalized));
   }
-  const clean = new THREE.BufferGeometry();
-  clean.setAttribute('position', new THREE.BufferAttribute(outPos, 3));
-  if (outUv) clean.setAttribute('uv', new THREE.BufferAttribute(outUv, 2));
   if (geo !== rawGeo) geo.dispose();
   return clean;
 }
@@ -76,6 +76,12 @@ export function finalizeCadGeometry(
   }
   if (opts.translate && (opts.translate[0] !== 0 || opts.translate[1] !== 0 || opts.translate[2] !== 0)) {
     rawGeo.translate(opts.translate[0], opts.translate[1], opts.translate[2]);
+  }
+  if (opts.skipFinalize) {
+    if (opts.snapToLattice) {
+      snapGeometryToLattice(rawGeo);
+    }
+    return rawGeo;
   }
   if (opts.snapToLattice) {
     snapGeometryToLattice(rawGeo);
@@ -104,10 +110,11 @@ export function finalizeCadGeometry(
     const welded = weldSharedVertices(geo);
     if (welded !== geo) geo.dispose();
     geo = welded;
+  } else if (opts.snapToLattice) {
+    snapGeometryToLattice(geo);
+    geo = applyCadCreaseAttributes(geo, opts.edgeInkDeg, VERTEX_LATTICE_STEPS_PER_M);
   } else {
-    geo = opts.snapToLattice
-      ? applyLatticeCadCreaseAttributes(geo, opts.edgeInkDeg)
-      : applyCadCreaseAttributes(geo, opts.edgeInkDeg);
+    geo = applyCadCreaseAttributes(geo, opts.edgeInkDeg);
   }
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
@@ -129,91 +136,6 @@ export function weldSharedVertices(
   welded.computeBoundingBox();
   welded.computeBoundingSphere();
   return welded;
-}
-
-function applyLatticeCadCreaseAttributes(
-  rawGeo: THREE.BufferGeometry,
-  edgeInkDeg = 18,
-): THREE.BufferGeometry {
-  const geo = rawGeo.index ? rawGeo.toNonIndexed() : rawGeo;
-  if (geo !== rawGeo) rawGeo.dispose();
-  snapGeometryToLattice(geo);
-  const pos = geo.getAttribute('position') as THREE.BufferAttribute | undefined;
-  if (!pos || pos.count < 3) return applyCadCreaseAttributes(geo, edgeInkDeg);
-
-  const triCount = Math.floor(pos.count / 3);
-  const faceNormals = new Float32Array(triCount * 3);
-  const vertKeys = new Array<string>(pos.count);
-  const quant = (v: number): number => Math.round(v * VERTEX_LATTICE_STEPS_PER_M);
-  for (let i = 0; i < pos.count; i += 1) {
-    vertKeys[i] = `${quant(pos.getX(i))},${quant(pos.getY(i))},${quant(pos.getZ(i))}`;
-  }
-
-  const edgeTris = new Map<string, number[]>();
-  const makeEdgeKey = (a: string, b: string): string => (a < b ? `${a}|${b}` : `${b}|${a}`);
-
-  for (let t = 0; t < triCount; t += 1) {
-    const i0 = t * 3;
-    const i1 = i0 + 1;
-    const i2 = i0 + 2;
-    _vA.fromBufferAttribute(pos, i0);
-    _vB.fromBufferAttribute(pos, i1);
-    _vC.fromBufferAttribute(pos, i2);
-    _e1.subVectors(_vB, _vA);
-    _e2.subVectors(_vC, _vA);
-    _nrm.crossVectors(_e1, _e2);
-    const len = _nrm.length();
-    if (len > 1e-10) {
-      faceNormals[t * 3] = _nrm.x / len;
-      faceNormals[t * 3 + 1] = _nrm.y / len;
-      faceNormals[t * 3 + 2] = _nrm.z / len;
-    }
-    const k0 = vertKeys[i0]!;
-    const k1 = vertKeys[i1]!;
-    const k2 = vertKeys[i2]!;
-    for (const ek of [makeEdgeKey(k0, k1), makeEdgeKey(k1, k2), makeEdgeKey(k2, k0)]) {
-      const list = edgeTris.get(ek);
-      if (list) list.push(t);
-      else edgeTris.set(ek, [t]);
-    }
-  }
-
-  const cosThresh = Math.cos(THREE.MathUtils.degToRad(edgeInkDeg));
-  const isCreaseEdge = (t: number, edgeKey: string): number => {
-    const adj = edgeTris.get(edgeKey);
-    if (!adj || adj.length !== 2) return 1;
-    const other = adj[0] === t ? adj[1]! : adj[0]!;
-    const dot =
-      faceNormals[t * 3]! * faceNormals[other * 3]! +
-      faceNormals[t * 3 + 1]! * faceNormals[other * 3 + 1]! +
-      faceNormals[t * 3 + 2]! * faceNormals[other * 3 + 2]!;
-    return dot < cosThresh ? 1 : 0;
-  };
-
-  const bary = new Float32Array(pos.count * 3);
-  const edgeMask = new Float32Array(pos.count * 3);
-  for (let t = 0; t < triCount; t += 1) {
-    const i0 = t * 3;
-    const i1 = i0 + 1;
-    const i2 = i0 + 2;
-    const k0 = vertKeys[i0]!;
-    const k1 = vertKeys[i1]!;
-    const k2 = vertKeys[i2]!;
-    const m0 = isCreaseEdge(t, makeEdgeKey(k1, k2));
-    const m1 = isCreaseEdge(t, makeEdgeKey(k2, k0));
-    const m2 = isCreaseEdge(t, makeEdgeKey(k0, k1));
-    bary[i0 * 3] = 1;
-    bary[i1 * 3 + 1] = 1;
-    bary[i2 * 3 + 2] = 1;
-    for (const vi of [i0, i1, i2]) {
-      edgeMask[vi * 3] = m0;
-      edgeMask[vi * 3 + 1] = m1;
-      edgeMask[vi * 3 + 2] = m2;
-    }
-  }
-  geo.setAttribute('_cadBary', new THREE.BufferAttribute(bary, 3));
-  geo.setAttribute('_cadEdge', new THREE.BufferAttribute(edgeMask, 3));
-  return geo;
 }
 
 /** Prepares a cloned root hierarchy for compact shared-vertex glTF 2.0 export without internal shader attributes. */
