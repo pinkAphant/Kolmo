@@ -1,5 +1,3 @@
-import fs from "node:fs";
-import path from "node:path";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { Plugin, ViteDevServer } from "vite";
 
@@ -23,6 +21,7 @@ export const KOLMO_SINGLETON_DEDUPE: string[] = [
     "zustand",
 ];
 
+const GLB_HEADER_MAGIC = 0x46546c67; // "glTF" little-endian
 const MAX_LOCAL_GLB_BYTES = 25 * 1024 * 1024;
 
 interface BridgeCommand {
@@ -113,10 +112,11 @@ export function sanitizeLocalAssetKey(raw: string): string | null {
     return clean;
 }
 
-export function listLocalPublicAssets(
+export async function listLocalPublicAssets(
     assetsRoot: string,
     prefix: string,
-): { readonly prefix: string; readonly folders: string[]; readonly items: Array<Record<string, unknown>> } {
+): Promise<{ readonly prefix: string; readonly folders: string[]; readonly items: Array<Record<string, unknown>> }> {
+    const [fs, path] = await Promise.all([import("node:fs"), import("node:path")]);
     const cleanPfx = sanitizeLocalAssetPrefix(prefix);
     const targetDir = cleanPfx ? path.resolve(assetsRoot, cleanPfx) : path.resolve(assetsRoot);
     const rootResolved = path.resolve(assetsRoot);
@@ -151,15 +151,20 @@ export function listLocalPublicAssets(
     return { prefix: cleanPfx, folders, items };
 }
 
-export function writeLocalPublicAsset(assetsRoot: string, cleanKey: string, bytes: Buffer): { readonly key: string; readonly size: number; readonly url: string } {
+export async function writeLocalPublicAsset(
+    assetsRoot: string,
+    cleanKey: string,
+    bytes: Buffer,
+): Promise<{ readonly key: string; readonly size: number; readonly url: string }> {
     if (
         bytes.byteLength < 12 ||
-        bytes.toString("ascii", 0, 4) !== "glTF" ||
+        bytes.readUInt32LE(0) !== GLB_HEADER_MAGIC ||
         bytes.readUInt32LE(4) !== 2 ||
         bytes.readUInt32LE(8) !== bytes.byteLength
     ) {
         throw new Error("Payload must be complete binary glTF 2.0 (.glb)");
     }
+    const [fs, path] = await Promise.all([import("node:fs"), import("node:path")]);
     const rootResolved = path.resolve(assetsRoot);
     const dest = path.resolve(rootResolved, cleanKey);
     if (!dest.startsWith(`${rootResolved}${path.sep}`)) {
@@ -184,7 +189,8 @@ export function kolmoMcpBridgePlugin(basePath = "/__kolmo_mcp"): Plugin {
     const pending = new Map<string, PendingWaiter>();
     let seq = 0;
 
-    const attach = (server: ViteDevServer): void => {
+    const attach = async (server: ViteDevServer): Promise<void> => {
+        const path = await import("node:path");
         const publicDir = server.config.publicDir || path.resolve(server.config.root, "public");
         const assetsRoot = path.resolve(publicDir, "assets");
 
@@ -202,7 +208,7 @@ export function kolmoMcpBridgePlugin(basePath = "/__kolmo_mcp"): Plugin {
             if ((parsed.pathname === "/api/assets/tree" || parsed.pathname === "/api/tree") && req.method === "GET") {
                 try {
                     const pfx = parsed.searchParams.get("prefix") ?? "";
-                    writeJson(res, 200, listLocalPublicAssets(assetsRoot, pfx));
+                    writeJson(res, 200, await listLocalPublicAssets(assetsRoot, pfx));
                 } catch (err) {
                     writeJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
                 }
@@ -218,7 +224,7 @@ export function kolmoMcpBridgePlugin(basePath = "/__kolmo_mcp"): Plugin {
                 if (req.method === "PUT") {
                     try {
                         const buf = await readBinaryBody(req, MAX_LOCAL_GLB_BYTES);
-                        const saved = writeLocalPublicAsset(assetsRoot, cleanKey, buf);
+                        const saved = await writeLocalPublicAsset(assetsRoot, cleanKey, buf);
                         writeJson(res, 200, { ok: true, ...saved });
                     } catch (err) {
                         writeJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
@@ -334,7 +340,7 @@ export function kolmoMcpBridgePlugin(basePath = "/__kolmo_mcp"): Plugin {
     return {
         name: "kolmo-mcp-bridge",
         configureServer(server) {
-            attach(server);
+            return attach(server);
         },
     };
 }

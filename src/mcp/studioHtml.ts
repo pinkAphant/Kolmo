@@ -126,7 +126,7 @@ export function buildKolmoStudioHtml(): string {
 <main>
   <section id="tab-vault" class="panel active">
     <div class="row">
-      <input id="vaultBaseUrl" type="text" value="${DEFAULT_VAULT_URL}" style="flex:1" />
+      <input id="vaultBaseUrl" type="text" placeholder="Vault origin (e.g. https://your-game.workers.dev)" value="${DEFAULT_VAULT_URL}" style="flex:1" />
       <input id="vaultPrefix" type="text" placeholder="Prefix (e.g. cars/)" value="cars/" style="width:120px" />
       <button class="btn primary" id="queryVaultBtn">Query Live Vault</button>
     </div>

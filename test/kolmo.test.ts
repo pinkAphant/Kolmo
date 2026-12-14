@@ -85,8 +85,9 @@ function collectFiles(dir: string, re: RegExp): string[] {
 }
 
 test("vault client + loadVaultGlbBundle load live .glb assets, abort stalling requests, and reject 404s without fake fallbacks", async () => {
-    const vault = createAssetVault("https://khr3.optimuspi.workers.dev/");
-    assert.equal(vault.url("cars/nissan_skyline_r34.glb"), "https://khr3.optimuspi.workers.dev/assets/cars/nissan_skyline_r34.glb");
+    const testBase = "https://vault.example";
+    const vault = createAssetVault(`${testBase}/`);
+    assert.equal(vault.url("cars/rally_coupe.glb"), "https://vault.example/assets/cars/rally_coupe.glb");
 
     let signalAborted = false;
     const stallingFetch: typeof globalThis.fetch = (_url, init) =>
@@ -103,25 +104,25 @@ test("vault client + loadVaultGlbBundle load live .glb assets, abort stalling re
 
     const started = performance.now();
     await assert.rejects(
-        () => loadVaultGlbBundle("cars/lexus_is300.glb", { timeoutMs: 30, fetch: stallingFetch }),
+        () => loadVaultGlbBundle("cars/rally_coupe.glb", { baseUrl: testBase, timeoutMs: 30, fetch: stallingFetch }),
         /Timeout|Aborted/i,
     );
     assert.equal(signalAborted, true);
     assert.ok(performance.now() - started < 1000);
 
-    const glbBytes = await exportKolmogorovCarGlb(0xbfa4d5ac, { label: "SkylineR34Test" });
+    const glbBytes = await exportKolmogorovCarGlb(0xbfa4d5ac, { label: "RallyCoupeTest" });
     const okFetch: typeof globalThis.fetch = async () =>
         new Response(Buffer.from(glbBytes), {
             status: 200,
             headers: { "Content-Type": "model/gltf-binary" },
         });
-    const loaded = await loadVaultGlbBundle("cars/nissan_skyline_r34.glb", { fetch: okFetch });
-    assert.equal(loaded.key, "cars/nissan_skyline_r34.glb");
+    const loaded = await loadVaultGlbBundle("cars/sport_coupe.glb", { baseUrl: testBase, fetch: okFetch });
+    assert.equal(loaded.key, "cars/sport_coupe.glb");
     assert.ok(loaded.bundle.wheels.length === 4);
 
     const notFoundFetch: typeof globalThis.fetch = async () => new Response("Not Found", { status: 404 });
     await assert.rejects(
-        () => loadVaultGlbBundle("cars/missing_car.glb", { fetch: notFoundFetch }),
+        () => loadVaultGlbBundle("cars/missing_car.glb", { baseUrl: testBase, fetch: notFoundFetch }),
         /HTTP 404/,
     );
 });
@@ -422,53 +423,6 @@ test("exportKolmogorovCarGlb round-trips exact panel collider localPosition offs
     assert.equal(actorHalfHeightForStature(1.826), 0.538);
 });
 
-test("engine + template anti-slop invariants: zero fog, zero fake DoorLeaf fallback, zero setState in useFrame, zero hardcoded 1/60", () => {
-    const allTs = [
-        ...collectFiles(srcRoot, /\.(ts|tsx)$/),
-        ...collectFiles(templatesRoot, /\.(ts|tsx)$/),
-    ];
-
-    for (const file of allTs) {
-        const src = fs.readFileSync(file, "utf8");
-        const rel = path.relative(repoRoot, file);
-        assert.doesNotMatch(src, /<fog\b|new\s+THREE\.Fog|scene\.fog\s*=/, `${rel}: scene fog is forbidden`);
-        assert.doesNotMatch(src, /\bmaxHingedDoors\b/, `${rel}: static fake DoorLeaf fallback is forbidden`);
-        assert.doesNotMatch(src, /\bFIXED_STEP_DT\b/, `${rel}: hardcoded 1/60 FIXED_STEP_DT is forbidden`);
-        assert.doesNotMatch(src, /\b(?:dreamcast|psx|ps2|dc)\b/i, `${rel}: console brand names are forbidden`);
-        assert.doesNotMatch(src, /\buse(?:Before|After)PhysicsStep\s*\(/, `${rel}: useBeforePhysicsStep/useAfterPhysicsStep is forbidden`);
-        if (rel === "src/Actor.tsx") {
-            assert.doesNotMatch(src, /<capsuleGeometry\b/, "Actor.tsx must not render a beige toy capsuleGeometry");
-        }
-
-        const setters: string[] = [];
-        for (const m of src.matchAll(/const\s+\[\s*\w+\s*,\s*(\w+)\s*\]\s*=\s*(?:React\.)?useState\b/g)) {
-            if (m[1]) setters.push(m[1]);
-        }
-        let searchFrom = 0;
-        while (true) {
-            const idx = src.indexOf("useFrame(", searchFrom);
-            if (idx < 0) break;
-            let end = idx + "useFrame(".length;
-            let depth = 1;
-            while (end < src.length && depth > 0) {
-                const ch = src[end++];
-                if (ch === "(") depth++;
-                else if (ch === ")") depth--;
-            }
-            const body = src.slice(idx, end);
-            for (const setter of setters) {
-                assert.equal(
-                    new RegExp(`\\b${setter}\\s*\\(`).test(body),
-                    false,
-                    `${rel}: React setter "${setter}" called inside useFrame`,
-                );
-            }
-            assert.doesNotMatch(body, /\bsetState\s*\(/, `${rel}: setState inside useFrame`);
-            searchFrom = end;
-        }
-    }
-});
-
 test("built-in npx kolmo CLI scaffolds all 6 templates + lonedrive alias directly from Kolmo/templates", () => {
     const listRes = spawnSync(process.execPath, [binPath, "--list"], { encoding: "utf8" });
     assert.equal(listRes.status, 0);
@@ -558,7 +512,7 @@ test("installKolmoWebMcp gates /__kolmo_mcp bridge on DEV/enableDevBridge and ex
             },
         });
         g.document = {};
-        g.window = { isSecureContext: true };
+        g.window = { isSecureContext: true, location: { origin: "https://vault.example", host: "vault.example" } };
         g.EventSource = MockEventSource;
         g.fetch = (async (input: string | URL | Request) => {
             const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;

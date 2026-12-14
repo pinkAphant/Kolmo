@@ -15,7 +15,7 @@ import {
     SqlRoomStore,
     createNodeSqliteTag,
 } from "../src/net/index.ts";
-import { resolveConfiguredVaultUrl } from "../src/vault/client.ts";
+import { resolveConfiguredVaultUrl, resolveVaultBaseUrl } from "../src/vault/client.ts";
 import {
     listLocalPublicAssets,
     sanitizeLocalAssetKey,
@@ -136,9 +136,13 @@ test("KolmoRoomClient runs identical command bus in solo mode, syncs Koota Persi
     );
 });
 
-test("local dev public/assets persistence writes valid .glb files, rejects non-GLB payloads & path traversal, and resolveConfiguredVaultUrl has zero hardcoded fallback", () => {
+test("local dev public/assets persistence writes valid .glb files, rejects non-GLB payloads & path traversal, and resolveConfiguredVaultUrl has zero hardcoded fallback", async () => {
     assert.equal(resolveConfiguredVaultUrl(), undefined);
     assert.equal(resolveConfiguredVaultUrl("https://my-game.workers.dev/"), "https://my-game.workers.dev");
+    assert.throws(
+        () => resolveVaultBaseUrl(),
+        /Missing required asset vault baseUrl/,
+    );
 
     assert.equal(sanitizeLocalAssetKey("../evil.glb"), null);
     assert.equal(sanitizeLocalAssetKey("cars/not-a-glb.txt"), null);
@@ -151,17 +155,17 @@ test("local dev public/assets persistence writes valid .glb files, rejects non-G
         validGlb.writeUInt32LE(2, 4);
         validGlb.writeUInt32LE(12, 8);
 
-        const saved = writeLocalPublicAsset(tmpAssets, "cars/rally_coupe.glb", validGlb);
+        const saved = await writeLocalPublicAsset(tmpAssets, "cars/rally_coupe.glb", validGlb);
         assert.equal(saved.url, "/assets/cars/rally_coupe.glb");
         assert.equal(saved.size, 12);
 
-        const rootTree = listLocalPublicAssets(tmpAssets, "");
+        const rootTree = await listLocalPublicAssets(tmpAssets, "");
         assert.deepEqual(rootTree.folders, ["cars/"]);
-        const carsTree = listLocalPublicAssets(tmpAssets, "cars/");
+        const carsTree = await listLocalPublicAssets(tmpAssets, "cars/");
         assert.equal(carsTree.items.length, 1);
         assert.equal(carsTree.items[0]?.key, "cars/rally_coupe.glb");
 
-        assert.throws(
+        await assert.rejects(
             () => writeLocalPublicAsset(tmpAssets, "cars/bad.glb", Buffer.from("not-a-valid-glb-file")),
             /Payload must be complete binary glTF 2\.0/,
         );
@@ -170,7 +174,7 @@ test("local dev public/assets persistence writes valid .glb files, rejects non-G
         truncatedGlb.write("glTF", 0, "ascii");
         truncatedGlb.writeUInt32LE(2, 4);
         truncatedGlb.writeUInt32LE(1024, 8);
-        assert.throws(
+        await assert.rejects(
             () => writeLocalPublicAsset(tmpAssets, "cars/trunc.glb", truncatedGlb),
             /Payload must be complete binary glTF 2\.0/,
         );

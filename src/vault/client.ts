@@ -1,5 +1,5 @@
-export const DEFAULT_VAULT_URL = "https://kolmo.optimuspi.workers.dev";
-export const KOLMO_ASSETS_URL = DEFAULT_VAULT_URL;
+export const DEFAULT_VAULT_URL = "";
+export const KOLMO_ASSETS_URL = "";
 
 export interface VaultAssetEntry {
     key: string;
@@ -72,7 +72,14 @@ export function resolveConfiguredVaultUrl(overrideUrl?: string): string | undefi
 }
 
 export function resolveVaultBaseUrl(overrideUrl?: string): string {
-    return resolveConfiguredVaultUrl(overrideUrl) ?? DEFAULT_VAULT_URL;
+    const configured = resolveConfiguredVaultUrl(overrideUrl);
+    if (configured) return configured;
+    if (typeof window !== "undefined" && /^https?:\/\//i.test(window.location?.origin ?? "")) {
+        return normalizeBaseUrl(window.location.origin);
+    }
+    throw new Error(
+        "Missing required asset vault baseUrl: pass `baseUrl` or configure KOLMO_VAULT_URL / VITE_KOLMO_VAULT_URL.",
+    );
 }
 
 function decodePercentStrict(raw: string, label: string): string {

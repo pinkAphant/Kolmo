@@ -21,7 +21,6 @@ export default defineConfig({
     env: {
       ASSETS: bindings.assets(),
       KOLMO_ASSETS: bindings.r2({ name: "kolmo-assets" }),
-      KHR3_ASSETS: bindings.r2({ name: "khr3-assets" }),
       KolmoRoom: bindings.durableObject({ worker: "kolmo", exportName: "KolmoRoom" }),
     },
   },

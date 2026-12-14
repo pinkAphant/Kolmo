@@ -13,7 +13,7 @@ import {
     formatKolmogorovGene,
     parseKolmogorovGene,
 } from "../cars/index.ts";
-import { createAssetVault, normalizeVaultKey, resolveVaultBaseUrl } from "../vault/index.ts";
+import { createAssetVault, normalizeVaultKey, resolveConfiguredVaultUrl } from "../vault/index.ts";
 import { buildKolmoStudioHtml } from "./studioHtml.ts";
 import { KOLMO_STUDIO_RESOURCE_URI } from "./types.ts";
 
@@ -108,7 +108,11 @@ export function createKolmoMcpServer(): McpServer {
             const state = await readLiveGameState();
             return {
                 content: [{ type: "text", text: "Kolmo Studio MCP App ready." }],
-                structuredContent: state ?? { connected: false, mode: "offline", defaultVaultUrl: resolveVaultBaseUrl() },
+                structuredContent: state ?? {
+                    connected: false,
+                    mode: "offline",
+                    defaultVaultUrl: resolveConfiguredVaultUrl() ?? null,
+                },
             };
         },
     );

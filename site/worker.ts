@@ -38,7 +38,6 @@ interface FetcherLike {
 export interface KolmoSiteEnv {
     readonly ASSETS: FetcherLike;
     readonly KOLMO_ASSETS: R2BucketLike;
-    readonly KHR3_ASSETS: R2BucketLike;
     readonly KolmoRoom?: unknown;
 }
 
@@ -89,49 +88,25 @@ async function handleTree(url: URL, env: KolmoSiteEnv): Promise<Response> {
     const rawPrefix = url.searchParams.get("prefix") ?? "";
     const prefix = rawPrefix.trim() ? sanitizePrefix(rawPrefix) : "";
 
-    const [kolmoList, khrList] = await Promise.all([
-        env.KOLMO_ASSETS.list({ prefix, delimiter: "/", limit: 500 }),
-        env.KHR3_ASSETS.list({ prefix, delimiter: "/", limit: 500 }),
-    ]);
-
-    const folderSet = new Set<string>();
-    for (const p of kolmoList.delimitedPrefixes ?? []) folderSet.add(p);
-    for (const p of khrList.delimitedPrefixes ?? []) folderSet.add(p);
-
-    const itemMap = new Map<
-        string,
-        { key: string; size: number; etag?: string; uploaded?: string; url: string }
-    >();
-    // KHR3_ASSETS first so KOLMO_ASSETS overrides same-key saves
-    for (const obj of khrList.objects) {
-        if (!/\.glb$/i.test(obj.key)) continue;
-        itemMap.set(obj.key, {
+    const kolmoList = await env.KOLMO_ASSETS.list({ prefix, delimiter: "/", limit: 500 });
+    const folders = [...new Set(kolmoList.delimitedPrefixes ?? [])].sort();
+    const items = kolmoList.objects
+        .filter((obj) => /\.glb$/i.test(obj.key))
+        .map((obj) => ({
             key: obj.key,
             size: obj.size,
             etag: obj.etag,
             uploaded: obj.uploaded?.toISOString(),
             url: `/assets/${obj.key}`,
-        });
-    }
-    for (const obj of kolmoList.objects) {
-        if (!/\.glb$/i.test(obj.key)) continue;
-        itemMap.set(obj.key, {
-            key: obj.key,
-            size: obj.size,
-            etag: obj.etag,
-            uploaded: obj.uploaded?.toISOString(),
-            url: `/assets/${obj.key}`,
-        });
-    }
+        }))
+        .sort((a, b) => a.key.localeCompare(b.key));
 
-    const folders = [...folderSet].sort();
-    const items = [...itemMap.values()].sort((a, b) => a.key.localeCompare(b.key));
     return jsonResponse({ prefix, folders, items });
 }
 
 async function handleGetAsset(key: string, method: string, env: KolmoSiteEnv): Promise<Response> {
     if (method === "HEAD") {
-        const meta = (await env.KOLMO_ASSETS.head(key)) ?? (await env.KHR3_ASSETS.head(key));
+        const meta = await env.KOLMO_ASSETS.head(key);
         if (!meta) return jsonResponse({ error: "Asset not found", key }, 404);
         return new Response(null, {
             status: 200,
@@ -144,7 +119,7 @@ async function handleGetAsset(key: string, method: string, env: KolmoSiteEnv): P
         });
     }
 
-    const obj = (await env.KOLMO_ASSETS.get(key)) ?? (await env.KHR3_ASSETS.get(key));
+    const obj = await env.KOLMO_ASSETS.get(key);
     if (!obj || !obj.body) {
         return jsonResponse({ error: "Asset not found", key }, 404);
     }

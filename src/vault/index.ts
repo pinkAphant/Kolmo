@@ -5,6 +5,7 @@ import {
     normalizeBaseUrl,
     normalizeVaultKey,
     normalizeVaultPrefix,
+    resolveConfiguredVaultUrl,
     resolveVaultBaseUrl,
     vaultAssetUrl,
     type AssetVaultClient,
@@ -24,6 +25,7 @@ export {
     normalizeBaseUrl,
     normalizeVaultKey,
     normalizeVaultPrefix,
+    resolveConfiguredVaultUrl,
     resolveVaultBaseUrl,
     vaultAssetUrl,
     type AssetVaultClient,
@@ -75,11 +77,12 @@ export async function loadVaultGlbBundle(
 
     const isDirectUrl = /^https?:\/\//i.test(raw) || raw.startsWith("/");
     const cleanKey = isDirectUrl ? raw : normalizeVaultKey(raw);
-    const client = createAssetVault({
-        baseUrl: options.baseUrl,
-        fetch: options.fetch,
-    });
-    const url = isDirectUrl ? raw : client.url(cleanKey);
+    const url = isDirectUrl
+        ? raw
+        : createAssetVault({
+              baseUrl: options.baseUrl,
+              fetch: options.fetch,
+          }).url(cleanKey);
 
     const timeoutMs = Math.max(1, options.timeoutMs ?? 8000);
     const fetchFn = options.fetch ?? globalThis.fetch;

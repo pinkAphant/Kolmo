@@ -654,6 +654,7 @@ export default function App() {
             position={slot.pose.position}
             quaternion={slot.pose.quaternion}
             headlights={idx === 0}
+            defaultPiloted={idx === 0}
             vehicleRef={(h) => {
               vehicleRefs.current[idx] = h;
             }}

@@ -26,6 +26,7 @@ import { bakeGateAssetGlb } from "./gate.ts";
 import { ECCTRL_EXCLUDE_RAY_USERDATA } from "./shatter.ts";
 import { loadVaultGlbBundle } from "./vault/index.ts";
 import { KolmoWebMcpRegistrar, takePreloadedVaultBundle, useKolmoMcpStore, type McpSpawnedVaultAsset } from "./mcp/index.ts";
+import { KolmoRoomClient, type C12RoomPiece } from "./net/index.ts";
 import { C12SinglePiece } from "./Settlement.tsx";
 import type { ToolgunStudioProps } from "./ToolgunStudio.tsx";
 import { TouchControls } from "./TouchControls.tsx";
@@ -709,12 +710,82 @@ export function McpSceneLayer({ forceRecord = false }: { readonly forceRecord?: 
     );
 }
 
+function resolveActiveRoomId(explicitRoom?: string): string | null {
+    if (explicitRoom && explicitRoom.trim()) return explicitRoom.trim();
+    if (typeof window === "undefined") return null;
+    try {
+        const q = new URLSearchParams(window.location.search).get("room")?.trim();
+        return q ? q : null;
+    } catch {
+        return null;
+    }
+}
+
+function KolmoRoomSceneLayer({
+    roomId,
+    roomHost,
+    world,
+}: {
+    readonly roomId: string;
+    readonly roomHost?: string;
+    readonly world: World;
+}): React.JSX.Element {
+    const [remotePieces, setRemotePieces] = useState<readonly C12RoomPiece[]>([]);
+    const localPlacedIdsRef = useRef<Set<string>>(new Set());
+
+    useEffect(() => {
+        const localIds = localPlacedIdsRef.current;
+        const client = new KolmoRoomClient({
+            roomId,
+            mode: "coop",
+            ...(roomHost ? { host: roomHost } : {}),
+            world,
+        });
+        const unsub = client.subscribe((_ev, snap) => {
+            setRemotePieces(snap.c12Pieces.filter((p) => !localIds.has(p.id)));
+        });
+        const onLocalPlace = (ev: Event): void => {
+            const detail = (ev as CustomEvent<C12RoomPiece>).detail;
+            if (!detail || !detail.id) return;
+            localIds.add(detail.id);
+            client.placeC12Piece(detail);
+        };
+        if (typeof window !== "undefined") {
+            window.addEventListener("kolmo:room-c12-place", onLocalPlace);
+        }
+        return () => {
+            if (typeof window !== "undefined") {
+                window.removeEventListener("kolmo:room-c12-place", onLocalPlace);
+            }
+            unsub();
+            client.close();
+        };
+    }, [roomId, roomHost, world]);
+
+    return (
+        <>
+            {remotePieces.map((mod) => (
+                <C12SinglePiece
+                    key={`room-${mod.id}`}
+                    kind={mod.kind as Parameters<typeof C12SinglePiece>[0]["kind"]}
+                    position={mod.position}
+                    yawStep={mod.yawStep}
+                />
+            ))}
+        </>
+    );
+}
+
 export interface GameProps {
     readonly skybox?: KolmoSky;
     readonly world?: World;
     readonly gravity?: [number, number, number];
     readonly timeScale?: number | React.RefObject<number>;
     readonly paused?: boolean;
+    /** Optional persistent PartyServer / DO SQLite room ID (also auto-enabled by `?room=<id>`). */
+    readonly room?: string;
+    /** Optional explicit PartyServer host for `room` co-op sync (defaults to same-origin or `VITE_KOLMO_ROOM_HOST`). */
+    readonly roomHost?: string;
     /** Mount default `<EcctrlCameraControls>` + viewmodel rig (`default: true`; set `false` for custom cameras). */
     readonly cameraRig?: boolean;
     /** Enable `[O]` / drag-and-drop `.glb` auto-rig spawner (`default: true`). */
@@ -740,6 +811,8 @@ export function Game({
     gravity = [0, -9.81, 0],
     timeScale,
     paused,
+    room,
+    roomHost,
     cameraRig = true,
     dropSpawn = true,
     webMcp = true,
@@ -873,6 +946,7 @@ export function Game({
         ],
     );
 
+    const activeRoomId = useMemo(() => resolveActiveRoomId(room), [room]);
     const jointRegistry = useMemo(() => new Set<JointRuntime>(), []);
     useEffect(() => bindKeys(), []);
 
@@ -912,6 +986,9 @@ export function Game({
                                     {webMcp ? <KolmoWebMcpRegistrar /> : null}
                                     {children}
                                     <McpSceneLayer />
+                                    {activeRoomId ? (
+                                        <KolmoRoomSceneLayer roomId={activeRoomId} roomHost={roomHost} world={world} />
+                                    ) : null}
                                     {dropSpawn ? <ZeroUiDropSpawner world={world} /> : null}
                                 </Bvh>
                                 <PerspectiveAndViewModelRig

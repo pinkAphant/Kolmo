@@ -1810,7 +1810,7 @@ export function Toolgun({
                 const exactPose = snapToolgunC12Placement(c12IndexRef.current, st.c12Piece, targetPt, st.yawStep);
                 const floatPose = poseToFloat(exactPose);
                 const n = ++serialRef.current;
-                const key = `c12-${n}`;
+                const key = `c12-${Date.now().toString(36)}-${n}`;
                 addPieceToPlacementIndex(c12IndexRef.current, {
                     id: key,
                     kind: st.c12Piece,
@@ -1820,6 +1820,19 @@ export function Toolgun({
                     ...prev,
                     { key, kind: st.c12Piece, position: floatPose.position, yawStep: exactPose.yaw },
                 ]);
+                if (typeof window !== "undefined") {
+                    window.dispatchEvent(
+                        new CustomEvent("kolmo:room-c12-place", {
+                            detail: {
+                                id: key,
+                                kind: st.c12Piece,
+                                position: floatPose.position,
+                                yawStep: exactPose.yaw,
+                                updatedAtMs: Date.now(),
+                            },
+                        }),
+                    );
+                }
                 return;
             }
 

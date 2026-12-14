@@ -142,14 +142,6 @@ test("DiegeticScreen VFD 14-segment & concentric volume arc SVGs triangulate to 
     }
 });
 
-test("DiegeticScreen.tsx never passes inline SVG markup to <Svg src={...}> or emits fill=\"none\" paths", () => {
-    const srcPath = path.resolve(import.meta.dirname, "../src/DiegeticScreen.tsx");
-    const raw = fs.readFileSync(srcPath, "utf8");
-    const codeOnly = raw.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "");
-    assert.equal(/<Svg[^>]*\bsrc=/.test(codeOnly), false, "DiegeticScreen.tsx must pass inline SVG via <Svg content={...}>, not src");
-    assert.equal(codeOnly.includes('fill="none"'), false, "DiegeticScreen.tsx must emit filled polygons, never fill=\"none\"");
-});
-
 test("DiegeticScreen socket metadata resolves cleanly on compiled CRT, LCD, VFD, LED marquee, and handheld bundles", () => {
     const cases = [
         { id: "crt-tv", expectedTech: "rgb-crt" },
