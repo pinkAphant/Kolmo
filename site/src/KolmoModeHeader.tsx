@@ -69,6 +69,22 @@ export function KolmoModeHeader({
             );
           })}
         </div>
+
+        <span aria-hidden="true" className="kolmo-pill-sep" />
+
+        <button
+          type="button"
+          tabIndex={-1}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            window.dispatchEvent(new CustomEvent("kolmo:open-gate"));
+          }}
+          aria-label="Open Asset Importer Gate"
+          className="kolmo-pill-tab"
+          style={{ color: "#7dd3fc", fontWeight: 650 }}
+        >
+          Import .glb
+        </button>
       </nav>
     </div>
   );

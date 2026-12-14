@@ -1517,6 +1517,7 @@ export function Toolgun({
     const { rapier, world: rapierWorld } = useRapier();
 
     const [studioOpen, setStudioOpen] = useState(false);
+    const [studioTab, setStudioTab] = useState<"catalog" | "import" | "tools" | "person" | undefined>(undefined);
     const [mode, setMode] = useState<ToolgunMode>(defaultMode);
     const [armedAsset, setArmedAsset] = useState<KolmoArmedAsset | null>(
         () => defaultArmedAsset ?? getDefaultArmedVehicleAsset(),
@@ -2114,7 +2115,15 @@ export function Toolgun({
             }
         };
 
-        const toggleStudioFromEvent = (): void => {
+        const toggleStudioFromEvent = (ev?: Event): void => {
+            const detail = (ev as CustomEvent<{ tab?: "catalog" | "import" | "tools" | "person" }> | undefined)?.detail;
+            if (detail?.tab) {
+                setStudioTab(detail.tab);
+                setStudioOpen(true);
+                if (typeof document !== "undefined") document.exitPointerLock?.();
+                return;
+            }
+            setStudioTab(undefined);
             setStudioOpen((prev) => {
                 const next = !prev;
                 if (next && typeof document !== "undefined") {
@@ -2122,6 +2131,13 @@ export function Toolgun({
                 }
                 return next;
             });
+        };
+        const openGateFromEvent = (): void => {
+            setStudioTab("import");
+            setStudioOpen(true);
+            if (typeof document !== "undefined") {
+                document.exitPointerLock?.();
+            }
         };
         const rotateFromEvent = (): void => {
             setYawStep((s) => (s + 1) % 12);
@@ -2217,6 +2233,7 @@ export function Toolgun({
         };
         window.addEventListener("keydown", onKey);
         window.addEventListener("kolmo:toggle-studio", toggleStudioFromEvent);
+        window.addEventListener("kolmo:open-gate", openGateFromEvent);
         window.addEventListener("kolmo:toolgun-rotate", rotateFromEvent);
         gl.domElement.addEventListener("pointerdown", onPointerDown);
         gl.domElement.addEventListener("pointerup", onPointerUp);
@@ -2225,6 +2242,7 @@ export function Toolgun({
             unsubTouchFire();
             window.removeEventListener("keydown", onKey);
             window.removeEventListener("kolmo:toggle-studio", toggleStudioFromEvent);
+            window.removeEventListener("kolmo:open-gate", openGateFromEvent);
             window.removeEventListener("kolmo:toolgun-rotate", rotateFromEvent);
             gl.domElement.removeEventListener("pointerdown", onPointerDown);
             gl.domElement.removeEventListener("pointerup", onPointerUp);
@@ -2257,6 +2275,7 @@ export function Toolgun({
         }
         play.setToolgunStudioProps({
             open: true,
+            initialTab: studioTab,
             onClose: closeStudio,
             world,
             mode,
@@ -2275,6 +2294,7 @@ export function Toolgun({
         });
     }, [
         studioOpen,
+        studioTab,
         closeStudio,
         world,
         mode,

@@ -141,6 +141,19 @@ export function KolmoTitleOverlay({
             {isPauseMenu ? `Continue · ${activeMeta.shortLabel}` : activeMeta.primaryCta}
           </button>
 
+          <button
+            type="button"
+            onClick={(e) => {
+              e.currentTarget.blur();
+              onStart(activeView === "tugline" || activeView === "fps" ? "road" : activeView);
+              setTimeout(() => window.dispatchEvent(new CustomEvent("kolmo:open-gate")), 250);
+            }}
+            className="kolmo-secondary-cta"
+            style={{ borderColor: "rgba(125, 211, 252, 0.45)", color: "#7dd3fc" }}
+          >
+            Asset Gate (.glb)
+          </button>
+
           <a href="./wheel-lab.html" className="kolmo-secondary-cta">
             Wheel Lab
           </a>

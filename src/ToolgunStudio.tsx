@@ -193,8 +193,11 @@ const PERSON_OUTFIT_PRESETS: ReadonlyArray<{
 ];
 const PERSON_GARMENT_SLOTS: readonly GarmentSlot[] = ["top", "vest", "jacket", "bottom", "dress", "skirt", "shoes", "belt"];
 
+export type ToolgunStudioTab = "catalog" | "import" | "tools" | "person";
+
 export interface ToolgunStudioProps {
     readonly open: boolean;
+    readonly initialTab?: ToolgunStudioTab;
     readonly onClose: () => void;
     readonly world: World;
     readonly mode: ToolgunMode;
@@ -652,6 +655,7 @@ function GatePreviewCanvas({
 
 export default function ToolgunStudio({
     open,
+    initialTab,
     onClose,
     world,
     mode,
@@ -668,7 +672,13 @@ export default function ToolgunStudio({
     onSuikaTierChange,
     onClearWorldSpawns,
 }: ToolgunStudioProps): React.JSX.Element | null {
-    const [tab, setTab] = useState<"catalog" | "import" | "tools" | "person">("catalog");
+    const [tab, setTab] = useState<ToolgunStudioTab>(initialTab ?? "catalog");
+
+    useEffect(() => {
+        if (open && initialTab) {
+            setTab(initialTab);
+        }
+    }, [open, initialTab]);
 
     // Person & Wardrobe tab state
     const [personHeightM, setPersonHeightM] = useState<number>(DEFAULT_PERSON_RECIPE.heightM);

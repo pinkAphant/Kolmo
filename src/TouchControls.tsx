@@ -33,7 +33,11 @@ function readMenuOpen(): boolean {
 }
 
 function detectWideDesktopBar(): boolean {
-    return typeof window !== "undefined" && window.innerWidth >= 820;
+    if (typeof window === "undefined") return false;
+    const fineHover =
+        typeof window.matchMedia === "function" &&
+        window.matchMedia("(hover: hover) and (pointer: fine)").matches;
+    return fineHover && window.innerWidth >= 960 && window.innerHeight >= 560;
 }
 
 const FONT_STACK = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
@@ -142,15 +146,15 @@ function makeUtilityWrapper(topExpr: string, rightOffsetPx: number): React.CSSPr
         position: "fixed",
         top: topExpr,
         right: `calc(max(10px, env(safe-area-inset-right)) + ${rightOffsetPx}px)`,
-        width: "40px",
-        height: "40px",
+        width: "36px",
+        height: "36px",
         zIndex: 135,
         display: "grid",
         placeItems: "center",
         padding: 0,
         background: "rgba(11, 15, 23, 0.48)",
         border: "1px solid rgba(255, 255, 255, 0.20)",
-        borderRadius: "10px",
+        borderRadius: "9px",
         color: "#f1f5f9",
         cursor: "pointer",
         boxShadow: "0 2px 10px rgba(0, 0, 0, 0.24)",
@@ -181,18 +185,9 @@ const IconEye = ({ off = false }: { readonly off?: boolean }) => (
 );
 
 const IconCamera = ({ fps }: { readonly fps: boolean }) => (
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        {fps ? (
-            <>
-                <circle cx="12" cy="8" r="3.5" />
-                <path d="M5.5 20a6.5 6.5 0 0 1 13 0" />
-            </>
-        ) : (
-            <>
-                <circle cx="12" cy="12" r="3.5" />
-                <path d="M12 3v3M12 18v3M3 12h3M18 12h3" />
-            </>
-        )}
+    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
+        <circle cx="12" cy="13" r={fps ? "2.2" : "3.6"} fill={fps ? "currentColor" : "none"} />
     </svg>
 );
 
@@ -400,25 +395,26 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
 
     const inVehicle = session.mode !== "foot";
     const isFlight = session.mode === "flight";
-    const nearVehicle = !inVehicle && Boolean(session.nearVehicleLabel);
+    const nearVehicle = !inVehicle && Boolean(session.nearVehicleLabel || session.nearVehicleId);
+    const nearInteractable = nearVehicle;
     const activeSlot = handheld?.active ?? "toolgun";
     const showRotatePill = !inVehicle && activeSlot === "toolgun" && Boolean(toolgun?.armedName);
     const hasHandheld = world.has(HandheldSlotTrait);
 
-    // Top-right single-row icon strip (40x40 squircles with 6px spacing -> 46px stride)
+    // Top-right single-row icon strip (36x36 squircles with 6px spacing -> 42px stride)
     let rightSlot = 0;
     const nextRightOffset = (): number => {
-        const off = rightSlot * 46;
+        const off = rightSlot * 42;
         rightSlot += 1;
         return off;
     };
 
     const hideOffset = nextRightOffset();
     const viewOffset = nextRightOffset();
+    const studioOffset = nextRightOffset();
     const lightsOffset = inVehicle ? nextRightOffset() : -1;
     const flipOffset = inVehicle && !isFlight ? nextRightOffset() : -1;
     const slotOffset = !inVehicle && hasHandheld ? nextRightOffset() : -1;
-    const studioOffset = !inVehicle ? nextRightOffset() : -1;
     const rotateOffset = showRotatePill ? nextRightOffset() : -1;
 
     return (
@@ -475,14 +471,14 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
                 </button>
             ) : null}
 
-            {!inVehicle && studioOffset >= 0 ? (
+            {studioOffset >= 0 ? (
                 <button
                     type="button"
-                    aria-label="Open Toolgun Studio"
-                    onClick={() => window.dispatchEvent(new CustomEvent("kolmo:toggle-studio"))}
+                    aria-label="Open Asset Gate & Studio"
+                    onClick={() => window.dispatchEvent(new CustomEvent("kolmo:open-gate"))}
                     style={{
                         ...makeUtilityWrapper(topAnchor, studioOffset),
-                        borderColor: "rgba(125, 211, 252, 0.45)",
+                        borderColor: "rgba(125, 211, 252, 0.55)",
                     }}
                 >
                     <IconStudioCube />
@@ -563,19 +559,21 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
                         )}
                         buttonCapStyle={makeRoundCap(44, false)}
                     />
-                    {/* 90 deg arc above primary: Board Vehicle / Interact */}
-                    <VirtualButton
-                        id="interact"
-                        aria-label={nearVehicle ? "Enter vehicle" : "Interact"}
-                        label={nearVehicle ? <IconSteerWheel /> : <IconInteract />}
-                        buttonWrapperStyle={makeRoundWrapper(
-                            50,
-                            "calc(max(14px, env(safe-area-inset-right)) + 4px)",
-                            "calc(max(14px, env(safe-area-inset-bottom)) + 80px)",
-                            nearVehicle,
-                        )}
-                        buttonCapStyle={makeRoundCap(50, nearVehicle)}
-                    />
+                    {/* 90 deg contextual satellite above primary: only appears near a vehicle or jointed door/prop */}
+                    {nearInteractable ? (
+                        <VirtualButton
+                            id="interact"
+                            aria-label={nearVehicle ? "Enter vehicle" : "Interact"}
+                            label={nearVehicle ? <IconSteerWheel /> : <IconInteract />}
+                            buttonWrapperStyle={makeRoundWrapper(
+                                50,
+                                "calc(max(14px, env(safe-area-inset-right)) + 4px)",
+                                "calc(max(14px, env(safe-area-inset-bottom)) + 80px)",
+                                nearVehicle,
+                            )}
+                            buttonCapStyle={makeRoundCap(50, nearVehicle)}
+                        />
+                    ) : null}
                 </>
             ) : isFlight ? (
                 <>
