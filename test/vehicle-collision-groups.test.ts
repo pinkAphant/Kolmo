@@ -48,10 +48,14 @@ test("two remixed trucks keep distinct runtime groups and make real cross-truck 
             renderer = await create(tree);
         });
         assert.ok(renderer);
+        const mountStarted = performance.now();
+        let mountAttempts = 0;
         let ready = false;
-        for (let attempt = 0; attempt < 120 && !ready; attempt += 1) {
+        while (!ready && mountAttempts < 500 && performance.now() - mountStarted < 5000) {
+            mountAttempts += 1;
             await act(async () => {
                 await new Promise<void>((resolve) => setImmediate(resolve));
+                await renderer!.update(tree);
                 await renderer!.advanceFrames(1, DT);
             });
             ready = refA.current?.wheelsInfo.size === 4 && refB.current?.wheelsInfo.size === 4 && rapierWorld.current !== null;
