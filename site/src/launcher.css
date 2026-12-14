@@ -1,4 +1,4 @@
-/* Stage host: while the Rust Main Menu is open, keep the 3D WebGL canvas alive as a pure diorama
+/* Stage host: while the main menu is open, keep the 3D WebGL canvas alive as a pure diorama
    and suppress every single DOM gameplay HUD, timing banner, radar, and touch button layer. */
 .kolmo-stage-host {
   position: relative;
@@ -13,7 +13,9 @@
 .kolmo-stage-host[data-menu-open="true"] [data-kolmo-hud],
 .kolmo-stage-host[data-menu-open="true"] aside,
 .kolmo-stage-host[data-menu-open="true"] .ui,
-.kolmo-stage-host[data-menu-open="true"] .touch {
+.kolmo-stage-host[data-menu-open="true"] .hud,
+.kolmo-stage-host[data-menu-open="true"] .touch,
+html[data-kolmo-hud-hidden="true"] [data-kolmo-hud="true"]:not([data-kolmo-hud-restore="true"]) {
   opacity: 0 !important;
   visibility: hidden !important;
   pointer-events: none !important;
@@ -143,7 +145,7 @@
   text-wrap: pretty;
 }
 
-/* Rust-style clean left-hand world selector rail */
+/* Clean left-hand world selector rail */
 .kolmo-mode-rail {
   display: flex;
   flex-direction: column;
@@ -211,6 +213,7 @@
   grid-column: 1 / -1;
   width: 100%;
   min-height: 46px;
+  white-space: nowrap;
   border: none;
   border-radius: 10px;
   background: #f59e0b;
@@ -240,7 +243,7 @@
   border-radius: 10px;
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(14, 21, 34, 0.84);
-  padding: 0 10px;
+  padding: 0 12px;
   font-size: 12.5px;
   font-weight: 600;
   color: #e2e8f0;

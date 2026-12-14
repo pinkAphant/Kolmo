@@ -67,3 +67,32 @@ test("formatHudStrings uses supplied telemetry and reuses caller-owned formatted
     assert.equal(second.controlsText, "[V] View / [N] night / [T/RMB] Rocket");
     assert.equal(second.showCrosshair, true);
 });
+
+test("quantizeTabularSpeedDigits eliminates 60 Hz boundary chatter via Schmitt hysteresis and locks 3 fixed digit slots", async () => {
+    const { quantizeTabularSpeedDigits, formatVehicleGearBadge } = await import("../src/Hud.tsx");
+
+    assert.deepEqual(quantizeTabularSpeedDigits(0.25, -1), {
+        speedInt: 0,
+        hundreds: "",
+        tens: "",
+        ones: "0",
+    });
+
+    const at60 = quantizeTabularSpeedDigits(60.2, -1);
+    assert.deepEqual(at60, { speedInt: 60, hundreds: "", tens: "6", ones: "0" });
+
+    // Hovering around 60.5 km/h (+/-0.65 deadband) holds 60 rock-solid instead of flickering 60 <-> 61
+    const hoverHigh = quantizeTabularSpeedDigits(60.58, at60.speedInt);
+    assert.equal(hoverHigh.speedInt, 60);
+    const crossed61 = quantizeTabularSpeedDigits(60.7, at60.speedInt);
+    assert.deepEqual(crossed61, { speedInt: 61, hundreds: "", tens: "6", ones: "1" });
+    const hoverLow = quantizeTabularSpeedDigits(60.45, crossed61.speedInt);
+    assert.equal(hoverLow.speedInt, 61);
+
+    const triple = quantizeTabularSpeedDigits(128.4, crossed61.speedInt);
+    assert.deepEqual(triple, { speedInt: 128, hundreds: "1", tens: "2", ones: "8" });
+
+    assert.equal(formatVehicleGearBadge(-1), "R");
+    assert.equal(formatVehicleGearBadge(0), "N");
+    assert.equal(formatVehicleGearBadge(3), "G3");
+});

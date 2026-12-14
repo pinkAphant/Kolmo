@@ -52,20 +52,20 @@ const NO_CALLOUT_STYLE: React.CSSProperties = {
 
 const JOY_BASE_STYLE: React.CSSProperties = {
     ...NO_CALLOUT_STYLE,
-    width: "100px",
-    height: "100px",
-    background: "rgba(10, 15, 23, 0.30)",
-    border: "1.5px solid rgba(255, 255, 255, 0.22)",
-    boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.05)",
+    width: "96px",
+    height: "96px",
+    background: "rgba(10, 15, 23, 0.22)",
+    border: "1.5px solid rgba(255, 255, 255, 0.20)",
+    boxShadow: "inset 0 0 0 1px rgba(255, 255, 255, 0.04)",
 };
 
 const JOY_KNOB_STYLE: React.CSSProperties = {
     ...NO_CALLOUT_STYLE,
-    width: "44px",
-    height: "44px",
-    background: "rgba(248, 250, 252, 0.76)",
-    border: "1.5px solid rgba(255, 255, 255, 0.92)",
-    boxShadow: "0 2px 10px rgba(0, 0, 0, 0.35)",
+    width: "42px",
+    height: "42px",
+    background: "rgba(248, 250, 252, 0.68)",
+    border: "1.5px solid rgba(255, 255, 255, 0.88)",
+    boxShadow: "0 2px 10px rgba(0, 0, 0, 0.30)",
 };
 
 function makeRoundWrapper(
@@ -358,6 +358,19 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
     }, []);
 
     const visible = (mode === true || (mode === "auto" && touchDetected)) && !menuOpen;
+
+    useEffect(() => {
+        if (typeof document === "undefined") return;
+        if (visible && controlsHidden) {
+            document.documentElement.dataset.kolmoHudHidden = "true";
+        } else {
+            delete document.documentElement.dataset.kolmoHudHidden;
+        }
+        return () => {
+            delete document.documentElement.dataset.kolmoHudHidden;
+        };
+    }, [visible, controlsHidden]);
+
     if (!visible) return null;
 
     const topAnchor = wideDesktop ? DESKTOP_TOP_ANCHOR : MOBILE_TOP_ANCHOR;
@@ -381,6 +394,7 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
             <button
                 type="button"
                 data-kolmo-hud="true"
+                data-kolmo-hud-restore="true"
                 aria-label="Show HUD"
                 onClick={() => {
                     setControlsHidden(false);
@@ -474,12 +488,9 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
             {studioOffset >= 0 ? (
                 <button
                     type="button"
-                    aria-label="Open Studio & Compilers"
+                    aria-label="Open Studio"
                     onClick={() => window.dispatchEvent(new CustomEvent("kolmo:toggle-studio", { detail: { tab: "catalog" } }))}
-                    style={{
-                        ...makeUtilityWrapper(topAnchor, studioOffset),
-                        borderColor: "rgba(125, 211, 252, 0.55)",
-                    }}
+                    style={makeUtilityWrapper(topAnchor, studioOffset)}
                 >
                     <IconStudioCube />
                 </button>
@@ -496,7 +507,7 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
                 </button>
             ) : null}
 
-            {/* Bottom-left floating thumb joystick (sprint-locks upward on foot; horizontal steer in car) */}
+            {/* Bottom-left floating thumb quadrant (dynamic thumb zone + sprint-lock upward on foot) */}
             <Joystick
                 id="left"
                 floating
@@ -506,10 +517,11 @@ export function TouchControls({ mode = "auto" }: TouchControlsProps = {}): React
                 joystickWrapperStyle={{
                     ...NO_CALLOUT_STYLE,
                     position: "fixed",
-                    left: "max(12px, env(safe-area-inset-left))",
-                    bottom: "max(14px, env(safe-area-inset-bottom))",
-                    width: "136px",
-                    height: "136px",
+                    left: "max(6px, env(safe-area-inset-left))",
+                    bottom: "max(8px, env(safe-area-inset-bottom))",
+                    width: "172px",
+                    height: "172px",
+                    borderRadius: "24px",
                     zIndex: 130,
                 }}
                 joystickBaseStyle={JOY_BASE_STYLE}

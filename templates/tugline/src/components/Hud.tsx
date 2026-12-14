@@ -223,7 +223,7 @@ export function Hud({ game, helm }: { game: Game; helm: Helm }) {
 
     const playing = snap.phase === "playing";
     return (
-        <div className="hud">
+        <div className="hud" data-kolmo-hud="true">
             <div className="topbar">
                 <div className="topbar-group">
                     <span className="cell-label">Tugline</span>

@@ -345,29 +345,50 @@ export function generateHumanoidLocomotionClips(
 export function generateHumanoidDrivingClip(
     bones: Partial<Record<HumanoidBoneName, THREE.Bone>>,
 ): THREE.AnimationClip {
-    const restQuats = new Map<HumanoidBoneName, THREE.Quaternion>();
-    const armDownSign = new Map<"left" | "right", number>();
-    for (const key of Object.keys(bones) as HumanoidBoneName[]) {
-        const b = bones[key];
-        if (!b) continue;
-        restQuats.set(key, b.quaternion.clone());
-        if (key === "leftUpperArm" || key === "rightUpperArm") {
-            const side = key === "leftUpperArm" ? "left" : "right";
-            const child = bones[side === "left" ? "leftLowerArm" : "rightLowerArm"] ?? (b.children[0] as THREE.Object3D | undefined);
-            let dirX = side === "left" ? 1 : -1;
-            if (child && child.position.lengthSq() > 1e-6) {
-                dirX = child.position.x >= 0 ? 1 : -1;
-            }
-            armDownSign.set(side, dirX >= 0 ? -1 : 1);
+    const isTPose = detectHorizontalTPose(bones);
+    const upperArmQuat = (
+        side: "left" | "right",
+        swingX: number,
+        abductOut = 0.14,
+    ): [number, number, number, number] => {
+        const sign = side === "left" ? 1 : -1;
+        if (!isTPose) {
+            return eulerQuatTuple(swingX, 0, sign * abductOut);
         }
-    }
-    const upperArmQuat = (side: "left" | "right", pitchX: number, relaxFromT = 1.15): [number, number, number, number] => {
-        const dropZ = (armDownSign.get(side) ?? (side === "left" ? -1 : 1)) * relaxFromT;
+        const dropZ = -sign * (Math.PI * 0.5 - abductOut);
         _qDrop.setFromEuler(_e.set(0, 0, dropZ, "XYZ"));
-        _qSwing.setFromEuler(_e.set(pitchX, 0, 0, "XYZ"));
-        _qDelta.multiplyQuaternions(_qSwing, _qDrop);
-        return [_qDelta.x, _qDelta.y, _qDelta.z, _qDelta.w];
+        _qSwing.setFromEuler(_e.set(swingX, 0, 0, "XYZ"));
+        _q.multiplyQuaternions(_qSwing, _qDrop).normalize();
+        return [_q.x, _q.y, _q.z, _q.w];
     };
+    const lowerArmQuat = (
+        side: "left" | "right",
+        flexForwardRad: number,
+    ): [number, number, number, number] => {
+        const bend = Math.max(0, flexForwardRad);
+        if (!isTPose) {
+            return eulerQuatTuple(-bend, 0, 0);
+        }
+        const sign = side === "left" ? 1 : -1;
+        return eulerQuatTuple(0, -sign * bend, 0);
+    };
+    const worldDeltaToLocal = (
+        key: HumanoidBoneName,
+        worldTuple: [number, number, number, number],
+    ): [number, number, number, number] => {
+        const bone = bones[key];
+        if (!bone) return worldTuple;
+        _qDelta.set(worldTuple[0], worldTuple[1], worldTuple[2], worldTuple[3]);
+        bone.getWorldQuaternion(_qBoneWorld);
+        if (bone.parent) {
+            bone.parent.getWorldQuaternion(_qParentInv).invert();
+            _q.copy(_qParentInv).multiply(_qDelta).multiply(_qBoneWorld).normalize();
+        } else {
+            _q.copy(_qDelta).multiply(_qBoneWorld).normalize();
+        }
+        return [_q.x, _q.y, _q.z, _q.w];
+    };
+
     const steps = 12;
     const duration = 2.0;
     const times = new Float32Array(steps + 1);
@@ -383,26 +404,26 @@ export function generateHumanoidDrivingClip(
             leftLowerLeg: eulerQuatTuple(1.18, 0, 0),
             rightUpperLeg: eulerQuatTuple(-1.28, -0.06, 0),
             rightLowerLeg: eulerQuatTuple(1.08, 0, 0),
-            leftUpperArm: upperArmQuat("left", -0.82, 0.08),
-            leftLowerArm: eulerQuatTuple(-0.42, 0.12, 0),
-            rightUpperArm: upperArmQuat("right", -0.82, 0.08),
-            rightLowerArm: eulerQuatTuple(-0.42, -0.12, 0),
+            leftUpperArm: upperArmQuat("left", -0.78, 0.14),
+            leftLowerArm: lowerArmQuat("left", 0.46),
+            rightUpperArm: upperArmQuat("right", -0.78, 0.14),
+            rightLowerArm: lowerArmQuat("right", 0.46),
         };
-        for (const [boneKey, rest] of restQuats) {
-            const d = deltas[boneKey];
-            if (!d) continue;
+        for (const [boneKey, d] of Object.entries(deltas) as Array<
+            [HumanoidBoneName, [number, number, number, number]]
+        >) {
+            if (!bones[boneKey]) continue;
             let buf = trackValues.get(boneKey);
             if (!buf) {
                 buf = new Float32Array((steps + 1) * 4);
                 trackValues.set(boneKey, buf);
             }
-            _qDelta.set(d[0], d[1], d[2], d[3]);
-            _q.multiplyQuaternions(rest, _qDelta).normalize();
+            const loc = worldDeltaToLocal(boneKey, d);
             const o = i * 4;
-            buf[o] = _q.x;
-            buf[o + 1] = _q.y;
-            buf[o + 2] = _q.z;
-            buf[o + 3] = _q.w;
+            buf[o] = loc[0];
+            buf[o + 1] = loc[1];
+            buf[o + 2] = loc[2];
+            buf[o + 3] = loc[3];
         }
     }
     const tracks: THREE.KeyframeTrack[] = [];

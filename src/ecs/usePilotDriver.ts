@@ -98,7 +98,23 @@ const GP_DPAD_UP = 1 << 12;
 export interface PilotStick2D {
     readonly x: number;
     readonly y: number;
+    readonly active?: boolean;
     readonly locked?: boolean;
+}
+
+/**
+ * Resolves the primary/left stick from `@pinkaphant/ecctrl/input`'s `useJoystickStore`.
+ * `useJoystickStore` pre-populates `joysticks.default = { active: false, x: 0, y: 0, locked: false }`,
+ * so active/non-zero `<Joystick id="left">` state takes precedence over an idle `default` entry.
+ */
+export function resolveLeftJoystick(
+    joysticks: Readonly<Record<string, PilotStick2D | undefined>>,
+): PilotStick2D | undefined {
+    const left = joysticks.left;
+    if (left && (left.active || left.locked || left.x !== 0 || left.y !== 0)) return left;
+    const def = joysticks.default;
+    if (def && (def.active || def.locked || def.x !== 0 || def.y !== 0)) return def;
+    return left ?? def;
 }
 
 export interface PilotInputSources {
@@ -552,7 +568,7 @@ export function usePilotDriver({
         if (lightsEdge) actions.toggleVehicleHeadlights();
 
         const pilotedVeh = actor.targetFor(PilotLink);
-        const joyL = joyState.joysticks.default ?? joyState.joysticks.left;
+        const joyL = resolveLeftJoystick(joyState.joysticks);
         const joyR = joyState.joysticks.right;
 
         if (pilotedVeh && pilotedVeh.isAlive()) {

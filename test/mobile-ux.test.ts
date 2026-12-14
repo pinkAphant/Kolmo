@@ -6,7 +6,15 @@ import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import * as THREE from "three";
 import { createWorld } from "koota";
-import { WorldProvider, WorldSessionTrait, buildFootMovementInput, type KolmoDriverKeys } from "../src/ecs/index.ts";
+import { useJoystickStore } from "@pinkaphant/ecctrl/input";
+import {
+    WorldProvider,
+    WorldSessionTrait,
+    buildCarVehicleInput,
+    buildFootMovementInput,
+    resolveLeftJoystick,
+    type KolmoDriverKeys,
+} from "../src/ecs/index.ts";
 import { TouchControls } from "../src/TouchControls.tsx";
 import { buildSuikaPolyhedronData, extractConvexHullVertices } from "../src/Suika.tsx";
 
@@ -123,6 +131,28 @@ test("mobile UX gate 5: buildFootMovementInput honors joystick sprint-lock and T
     assert.equal(walking.run, false);
     const sprintLocked = buildFootMovementInput({ keys: idleKeys, joyL: { x: 0, y: 1.0, locked: true } });
     assert.equal(sprintLocked.run, true, "upward floating-joystick sprint-lock must latch run=true");
+
+    // Live @pinkaphant/ecctrl/input useJoystickStore regression: joysticks.default is pre-populated with
+    // { active: false, x: 0, y: 0, locked: false }, while <Joystick id="left" /> writes to joysticks.left.
+    useJoystickStore.getState().resetJoystick("default");
+    useJoystickStore.getState().setJoystick(0.64, 0.88, "left", true);
+    try {
+        const resolved = resolveLeftJoystick(useJoystickStore.getState().joysticks);
+        assert.ok(resolved, "resolveLeftJoystick must return active joysticks.left over idle joysticks.default");
+        assert.equal(resolved?.x, 0.64);
+        assert.equal(resolved?.y, 0.88);
+        assert.equal(resolved?.locked, true);
+
+        const footFromStore = buildFootMovementInput({ keys: idleKeys, joyL: resolved });
+        assert.equal(footFromStore.joystick?.x, 0.64);
+        assert.equal(footFromStore.joystick?.y, 0.88);
+        assert.equal(footFromStore.run, true);
+
+        const carFromStore = buildCarVehicleInput({ keys: idleKeys, joyL: resolved });
+        assert.equal(carFromStore.joystickL?.x, 0.64);
+    } finally {
+        useJoystickStore.getState().resetJoystick("left");
+    }
 
     const world = createWorld(WorldSessionTrait);
     const footHtml = renderToStaticMarkup(

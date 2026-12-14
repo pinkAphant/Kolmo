@@ -31,6 +31,7 @@ export {
     buildCarVehicleInput,
     buildFlightVehicleInput,
     buildFootMovementInput,
+    resolveLeftJoystick,
     syncPostStepRigPose,
     syncPostStepWorldKinematics,
     usePilotDriver,

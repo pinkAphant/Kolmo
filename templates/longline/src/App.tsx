@@ -331,7 +331,7 @@ export default function App() {
           position: "fixed",
           top: "calc(max(10px, env(safe-area-inset-top)) + 48px)",
           right: "max(10px, env(safe-area-inset-right))",
-          maxWidth: "calc(100vw - 24px)",
+          maxWidth: "calc(100vw - 96px)",
           zIndex: 110,
           display: "flex",
           alignItems: "center",

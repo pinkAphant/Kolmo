@@ -1,3 +1,5 @@
+import pkg from "../package.json";
+
 interface R2ObjectSummaryLike {
     readonly key: string;
     readonly size: number;
@@ -203,7 +205,7 @@ export default {
             return jsonResponse({
                 ok: true,
                 service: "kolmo",
-                engine: "@pinkaphant/kolmo@0.26.4",
+                engine: `${pkg.name}@${pkg.version}`,
             });
         }
 

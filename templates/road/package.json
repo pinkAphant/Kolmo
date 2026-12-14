@@ -2,7 +2,7 @@
   "name": "kolmo-road",
   "version": "0.1.0",
   "private": true,
-  "description": "Mile High Speedway driving sandbox on @pinkaphant/kolmo, 86 R2 cars, BoxCar 3D evolution, UIKit signal HUD, WebMCP, and MCP App studio.",
+  "description": "Mile High Speedway driving sandbox on @pinkaphant/kolmo with Kolmogorov procedural cars, live Wheel Toolgun, UIKit signal HUD, WebMCP, and MCP App studio.",
   "type": "module",
   "scripts": {
     "dev": "vite",

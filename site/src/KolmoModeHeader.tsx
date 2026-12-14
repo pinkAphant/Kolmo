@@ -10,8 +10,8 @@ export interface KolmoModeHeaderProps {
 
 /**
  * Gameplay menu trigger & desktop world switcher.
- * On phones (`< 768px`), keeps top-left compact (`☰ Kolmo | .glb`) so the top-center
- * and top-right utility squircles never collide on 375px–430px portrait screens.
+ * On mobile/touch viewports, collapses to a single compact top-left corner pill (`☰ Kolmo`)
+ * so top-right utility squircles have full clearance.
  */
 export function KolmoModeHeader({
   activeView,
@@ -72,7 +72,7 @@ export function KolmoModeHeader({
           })}
         </div>
 
-        <span aria-hidden="true" className="kolmo-pill-sep" />
+        <span aria-hidden="true" className="kolmo-pill-sep kolmo-header-tabs-desktop" />
 
         <button
           type="button"
@@ -81,8 +81,8 @@ export function KolmoModeHeader({
             e.currentTarget.blur();
             onOpenStudio("catalog");
           }}
-          aria-label="Open Studio & Compilers"
-          className="kolmo-pill-tab kolmo-header-studio-btn"
+          aria-label="Open Studio"
+          className="kolmo-pill-tab kolmo-header-tabs-desktop"
         >
           Studio
         </button>
@@ -94,11 +94,10 @@ export function KolmoModeHeader({
             e.currentTarget.blur();
             onOpenStudio("import");
           }}
-          aria-label="Open Asset Importer Gate"
-          className="kolmo-pill-tab kolmo-pill-gate"
+          aria-label="Open Asset Gate"
+          className="kolmo-pill-tab kolmo-pill-gate kolmo-header-tabs-desktop"
         >
-          <span className="kolmo-gate-label-full">Import .glb</span>
-          <span className="kolmo-gate-label-short">.glb</span>
+          Import .glb
         </button>
       </nav>
     </div>

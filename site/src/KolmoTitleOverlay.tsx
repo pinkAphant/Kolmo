@@ -11,7 +11,7 @@ export interface KolmoTitleOverlayProps {
 }
 
 /**
- * Rust-style asymmetric left-rail main menu over the live 3D diorama.
+ * Asymmetric left-rail main menu over the live 3D diorama.
  * Fits `100dvh` with zero vertical scroll across portrait phones, tablets, and desktop,
  * while keeping the live 3D scene completely free of gameplay HUD overlays underneath.
  */
@@ -151,7 +151,7 @@ export function KolmoTitleOverlay({
             }}
             className="kolmo-secondary-cta"
           >
-            Studio &amp; Compilers
+            Studio
           </button>
 
           <button
