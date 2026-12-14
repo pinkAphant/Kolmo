@@ -24,7 +24,6 @@ import {
 import { isDecalSurfaceEligible } from "./decals.ts";
 import { bakeGateAssetGlb } from "./gate.ts";
 import { ECCTRL_EXCLUDE_RAY_USERDATA } from "./shatter.ts";
-import { compileKolmogorovCarBundle } from "./cars/index.ts";
 import { loadVaultGlbBundle } from "./vault/index.ts";
 import { KolmoWebMcpRegistrar, takePreloadedVaultBundle, useKolmoMcpStore, type McpSpawnedVaultAsset } from "./mcp/index.ts";
 import { C12SinglePiece } from "./Settlement.tsx";
@@ -630,22 +629,34 @@ export function McpSceneLayer({ forceRecord = false }: { readonly forceRecord?: 
     const elapsedRef = useRef(0);
     const sampleAccumRef = useRef(0);
 
-    const compiledGenes = useMemo(
-        () =>
-            geneCars.map((g) => ({
+    const [compiledGenes, setCompiledGenes] = useState<
+        ReadonlyArray<{ readonly item: (typeof geneCars)[number]; readonly bundle: KhrAssetBundle }>
+    >([]);
+
+    useEffect(() => {
+        if (geneCars.length === 0) {
+            setCompiledGenes((prev) => (prev.length === 0 ? prev : []));
+            return;
+        }
+        let cancelled = false;
+        let built: Array<{ readonly item: (typeof geneCars)[number]; readonly bundle: KhrAssetBundle }> = [];
+        void import("./cars/index.ts").then(({ compileKolmogorovCarBundle }) => {
+            if (cancelled) return;
+            built = geneCars.map((g) => ({
                 item: g,
                 bundle: compileKolmogorovCarBundle(g.gene, {
                     armorScale: g.armorScale,
                 }),
-            })),
-        [geneCars],
-    );
-
-    useStrictModeDispose(compiledGenes, (entries) => {
-        for (const entry of entries) {
-            disposeKhrBundle(entry.bundle, { disposeTemplate: true });
-        }
-    });
+            }));
+            setCompiledGenes(built);
+        });
+        return () => {
+            cancelled = true;
+            for (const entry of built) {
+                disposeKhrBundle(entry.bundle, { disposeTemplate: true });
+            }
+        };
+    }, [geneCars]);
 
     useFrame((_, rawDelta) => {
         const st = useKolmoMcpStore.getState();

@@ -75,7 +75,7 @@ import {
 } from "./playContext.ts";
 import { DiegeticScreen } from "./DiegeticScreen.tsx";
 import { buildWheelPuckGroup, makeChamferBox } from "./cad/index.ts";
-import { attachScreenSocketNode } from "./screens/compiler.ts";
+import { attachScreenSocketNode } from "./screens/meta.ts";
 
 export type ToolgunMode = "spawn" | "wheel" | "c12" | "suika" | "shatter" | "decal" | "inspect";
 

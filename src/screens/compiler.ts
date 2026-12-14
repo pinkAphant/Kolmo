@@ -41,6 +41,17 @@ import {
     type Vec3,
 } from "../cad/index.ts";
 
+import {
+    attachScreenSocketNode,
+    type ScreenDisplayTech,
+    type ScreenSocketMetadata,
+} from "./meta.ts";
+export {
+    attachScreenSocketNode,
+    type ScreenDisplayTech,
+    type ScreenSocketMetadata,
+} from "./meta.ts";
+
 export const SCREEN_ARCHETYPE_IDS = [
     "crt-tv",
     "flat-monitor",
@@ -58,8 +69,6 @@ export const SCREEN_ARCHETYPE_IDS = [
 
 export type ScreenArchetypeId = (typeof SCREEN_ARCHETYPE_IDS)[number];
 
-export type ScreenDisplayTech = "rgb-crt" | "rgb-lcd" | "vfd" | "led-marquee" | "mono-lcd";
-
 export interface CompileScreenOptions {
     /** Optional chassis hex color override (e.g. `0xcfd6e0` or `"#334155"`). */
     readonly bodyColor?: number | string;
@@ -69,13 +78,6 @@ export interface CompileScreenOptions {
     readonly massKg?: number;
     /** Optional kinematic flag (`default: true` for `"jumbotron"`, `"led-marquee"`, `"fuel-totem"`, `false` for all other archetypes). */
     readonly isKinematic?: boolean;
-}
-
-export interface ScreenSocketMetadata {
-    readonly socketId: string;
-    readonly screenSizeM: readonly [number, number];
-    readonly screenAspect: number;
-    readonly screenTech?: ScreenDisplayTech;
 }
 
 interface BuiltAperture {
@@ -296,57 +298,6 @@ function buildSlopedAperture(
             Math.round(innerH * 10000) / 10000,
         ],
     };
-}
-
-/**
- * Stamps a canonical `[1, 1, 1]` `Socket_Screen` (or indexed `Socket_Screen_0`, etc.) node onto `parent`
- * with `userData.screenSizeM = [widthM, heightM]`, `userData.screenAspect`, and optional `userData.screenTech`.
- */
-export function attachScreenSocketNode(
-    parent: THREE.Object3D,
-    position: readonly [number, number, number],
-    quaternion: readonly [number, number, number, number],
-    screenSizeM: readonly [number, number],
-    socketName = "Socket_Screen",
-    screenTech?: ScreenDisplayTech,
-): { node: THREE.Object3D; pose: KhrSocketPose; metadata: ScreenSocketMetadata } {
-    const existing = parent.getObjectByName(socketName);
-    if (existing && existing.parent) {
-        existing.parent.remove(existing);
-    }
-
-    const w = Math.max(0.004, Math.round(screenSizeM[0] * 10000) / 10000);
-    const h = Math.max(0.004, Math.round(screenSizeM[1] * 10000) / 10000);
-    const aspect = Math.round((w / h) * 10000) / 10000;
-
-    const node = new THREE.Object3D();
-    node.name = socketName;
-    node.position.set(position[0], position[1], position[2]);
-    node.quaternion.set(quaternion[0], quaternion[1], quaternion[2], quaternion[3]).normalize();
-    node.scale.set(1, 1, 1);
-
-    const metadata: ScreenSocketMetadata = {
-        socketId: socketName,
-        screenSizeM: [w, h],
-        screenAspect: aspect,
-        ...(screenTech ? { screenTech } : {}),
-    };
-    node.userData = {
-        ...node.userData,
-        socketId: socketName,
-        screenSizeM: [w, h],
-        screenAspect: aspect,
-        ...(screenTech ? { screenTech } : {}),
-    };
-    parent.add(node);
-
-    const pose: KhrSocketPose = {
-        name: socketName,
-        parentPartName: parent.name || null,
-        position: [node.position.x, node.position.y, node.position.z],
-        quaternion: [node.quaternion.x, node.quaternion.y, node.quaternion.z, node.quaternion.w],
-    };
-    return { node, pose, metadata };
 }
 
 /**
