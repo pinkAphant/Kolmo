@@ -53,7 +53,12 @@ export class Helm {
 export function attachKeyboard(helm: Helm, target: Window = window): () => void {
     const handled = new Set([...AHEAD, ...ASTERN, ...STARBOARD, ...PORT]);
     const down = (e: KeyboardEvent): void => {
-        if (typeof document !== "undefined" && document.documentElement.dataset.kolmoMenuOpen === "true") return;
+        if (e.metaKey || e.ctrlKey || e.altKey) return;
+        if (typeof document !== "undefined") {
+            if (document.documentElement.dataset.kolmoMenuOpen === "true") return;
+            const tag = document.activeElement?.tagName;
+            if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+        }
         if (!handled.has(e.code)) return;
         e.preventDefault();
         helm.press(e.code);

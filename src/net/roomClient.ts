@@ -1,7 +1,12 @@
 import PartySocket from "partysocket";
 import type { World } from "koota";
 import type { WireRule } from "../authoring/index.ts";
-import { restorePersistentParts, type PersistentPartRecord } from "../ecs/headless.ts";
+import {
+    removePersistentPart,
+    restorePersistentParts,
+    serializePersistentParts,
+    type PersistentPartRecord,
+} from "../ecs/headless.ts";
 import {
     KolmoRoomCommandSchema,
     type C12RoomPiece,
@@ -138,6 +143,7 @@ export class KolmoRoomClient {
                 break;
             case "part:remove":
                 this.partMap.delete(command.partId);
+                if (this.world) removePersistentPart(this.world, command.partId);
                 break;
             case "wire:upsert":
                 this.wireMap.set(command.rule.id, command.rule);
@@ -163,8 +169,16 @@ export class KolmoRoomClient {
             for (const w of msg.snapshot.wireRules) this.wireMap.set(w.id, w);
             for (const [k, v] of Object.entries(msg.snapshot.meta)) this.metaMap.set(k, v);
             this.revision = msg.snapshot.revision;
-            if (this.world && msg.snapshot.persistentParts.length > 0) {
-                restorePersistentParts(this.world, msg.snapshot.persistentParts);
+            if (this.world) {
+                const incomingIds = new Set(msg.snapshot.persistentParts.map((pt) => pt.partId));
+                for (const existing of serializePersistentParts(this.world)) {
+                    if (!incomingIds.has(existing.partId)) {
+                        removePersistentPart(this.world, existing.partId);
+                    }
+                }
+                if (msg.snapshot.persistentParts.length > 0) {
+                    restorePersistentParts(this.world, msg.snapshot.persistentParts);
+                }
             }
         } else if (msg.type === "room:applied") {
             this.applyCommandLocally(msg.command, msg.revision);
@@ -245,6 +259,12 @@ export class KolmoRoomClient {
     }
 
     applySnapshotToWorld(targetWorld: World): void {
+        const incomingIds = new Set(this.partMap.keys());
+        for (const existing of serializePersistentParts(targetWorld)) {
+            if (!incomingIds.has(existing.partId)) {
+                removePersistentPart(targetWorld, existing.partId);
+            }
+        }
         const parts = [...this.partMap.values()];
         if (parts.length > 0) {
             restorePersistentParts(targetWorld, parts);

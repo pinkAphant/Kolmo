@@ -156,6 +156,9 @@ export const useSiteLauncherStore = create<SiteLauncherState>((set, get) => ({
   },
   start: (target) => {
     const resolved = target ?? get().active;
+    if (typeof window !== "undefined") {
+      (window as Window & { __kolmoPendingStudioTab?: StudioTabId | null }).__kolmoPendingStudioTab = null;
+    }
     set({ active: resolved, hasStarted: true, menuOpen: false });
     syncMenuDocumentFlag(false);
     syncPlayQuery(resolved, true);
@@ -179,12 +182,14 @@ export const useSiteLauncherStore = create<SiteLauncherState>((set, get) => ({
     }
     set({ menuOpen: true });
     syncMenuDocumentFlag(true);
+    syncPlayQuery(get().active, false);
   },
   syncFromLocation: (search) => {
     const nextMenuOpen = shouldShowTitleOnBoot(search);
     set({
       active: resolveInitialSiteMode(search),
       menuOpen: nextMenuOpen,
+      hasStarted: get().hasStarted || !nextMenuOpen,
     });
     syncMenuDocumentFlag(nextMenuOpen);
   },

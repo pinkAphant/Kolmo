@@ -427,6 +427,7 @@ export function TouchControls({ mode = "auto", disabledKeys }: TouchControlsProp
     const activeSlot = handheld?.active ?? "toolgun";
     const showRotatePill = !inVehicle && activeSlot === "toolgun" && Boolean(toolgun?.armedName);
     const hasHandheld = world.has(HandheldSlotTrait);
+    const hasToolgun = world.has(ToolgunTrait) || hasHandheld;
 
     // Top-right single-row icon strip (36x36 squircles with 6px spacing -> 42px stride)
     let rightSlot = 0;
@@ -438,7 +439,7 @@ export function TouchControls({ mode = "auto", disabledKeys }: TouchControlsProp
 
     const hideOffset = nextRightOffset();
     const viewOffset = disabledKeys?.toggleView ? -1 : nextRightOffset();
-    const studioOffset = nextRightOffset();
+    const studioOffset = hasToolgun ? nextRightOffset() : -1;
     const lightsOffset = inVehicle && !disabledKeys?.toggleLights ? nextRightOffset() : -1;
     const flipOffset = inVehicle && !isFlight && !disabledKeys?.flip ? nextRightOffset() : -1;
     const slotOffset = !inVehicle && hasHandheld ? nextRightOffset() : -1;

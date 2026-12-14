@@ -110,6 +110,21 @@ function MountedFirearm({
     }, []);
     const muzzleLight = useMemo(() => new THREE.PointLight(0xffdf9e, 0, 4.5, 2), []);
     useStrictModeDispose(muzzleLight, (light) => light.dispose());
+    const fxResources = useMemo(
+        () => ({
+            flashGeo: new THREE.OctahedronGeometry(0.028, 0),
+            flashMat: new THREE.MeshBasicMaterial({ color: "#fff1c9", toneMapped: false }),
+            tracerGeo: new THREE.BoxGeometry(0.012, 0.012, 1),
+            tracerMat: new THREE.MeshBasicMaterial({ color: "#f3d48a", toneMapped: false }),
+        }),
+        [],
+    );
+    useStrictModeDispose(fxResources, (fx) => {
+        fx.flashGeo.dispose();
+        fx.flashMat.dispose();
+        fx.tracerGeo.dispose();
+        fx.tracerMat.dispose();
+    });
     const tracerRef = useRef<THREE.Mesh>(null);
     const flashRef = useRef<THREE.Mesh>(null);
 
@@ -212,6 +227,13 @@ function MountedFirearm({
 
     const fire = useCallback(() => {
         if (!equippedRef.current) return;
+        if (
+            typeof document !== "undefined" &&
+            (document.documentElement.dataset.kolmoMenuOpen === "true" ||
+                document.documentElement.dataset.kolmoStudioOpen === "true")
+        ) {
+            return;
+        }
         const nowS = performance.now() / 1000;
         if (!sidearmShotReady(nowS, lastShotS.current)) return;
         lastShotS.current = nowS;
@@ -318,14 +340,22 @@ function MountedFirearm({
 
     return (
         <group>
-            <mesh ref={flashRef} visible={false} frustumCulled={false}>
-                <octahedronGeometry args={[0.028, 0]} />
-                <meshBasicMaterial color="#fff1c9" toneMapped={false} />
-            </mesh>
-            <mesh ref={tracerRef} visible={false} frustumCulled={false}>
-                <boxGeometry args={[0.012, 0.012, 1]} />
-                <meshBasicMaterial color="#f3d48a" toneMapped={false} />
-            </mesh>
+            <mesh
+                ref={flashRef}
+                geometry={fxResources.flashGeo}
+                material={fxResources.flashMat}
+                dispose={null}
+                visible={false}
+                frustumCulled={false}
+            />
+            <mesh
+                ref={tracerRef}
+                geometry={fxResources.tracerGeo}
+                material={fxResources.tracerMat}
+                dispose={null}
+                visible={false}
+                frustumCulled={false}
+            />
         </group>
     );
 }

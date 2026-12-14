@@ -1,7 +1,8 @@
 import pkg from "../package.json";
-import { KolmoRoom, routeKolmoPartyRequest } from "../src/net/roomServer.ts";
 
-export { KolmoRoom };
+export interface KolmoPartyRouter {
+    (request: Request, env: Record<string, unknown>): Promise<Response | null>;
+}
 
 interface R2ObjectSummaryLike {
     readonly key: string;
@@ -194,12 +195,19 @@ export function sanitizeAssetKey(raw: string): string | null {
     return normalized;
 }
 
-function jsonResponse(payload: unknown, status = 200, extraHeaders?: Record<string, string>): Response {
-    return new Response(JSON.stringify(payload), {
+function jsonResponse(
+    payload: unknown,
+    status = 200,
+    extraHeaders?: Record<string, string>,
+    headOnly = false,
+): Response {
+    const bodyText = JSON.stringify(payload);
+    return new Response(headOnly ? null : bodyText, {
         status,
         headers: {
             ...READ_CORS_HEADERS,
             "Content-Type": "application/json; charset=utf-8",
+            "Content-Length": String(TEXT_ENCODER.encode(bodyText).byteLength),
             "Cache-Control": "no-store",
             "X-Content-Type-Options": "nosniff",
             ...extraHeaders,
@@ -224,11 +232,11 @@ function matchesIfNoneMatch(ifNoneMatch: string | null, etag: string | undefined
     return false;
 }
 
-async function handleTree(url: URL, env: KolmoSiteEnv): Promise<Response> {
+async function handleTree(url: URL, env: KolmoSiteEnv, headOnly = false): Promise<Response> {
     const rawPrefix = url.searchParams.get("prefix") ?? "";
     const prefix = sanitizePrefix(rawPrefix);
     if (prefix === null) {
-        return jsonResponse({ error: "Invalid asset prefix" }, 400);
+        return jsonResponse({ error: "Invalid asset prefix" }, 400, undefined, headOnly);
     }
     const rawCursor = url.searchParams.get("cursor")?.trim();
     const cursor = rawCursor && rawCursor.length <= 1024 ? rawCursor : undefined;
@@ -251,13 +259,18 @@ async function handleTree(url: URL, env: KolmoSiteEnv): Promise<Response> {
         }))
         .sort((a, b) => a.key.localeCompare(b.key));
 
-    return jsonResponse({
-        prefix,
-        folders,
-        items,
-        truncated: Boolean(kolmoList.truncated),
-        ...(kolmoList.cursor ? { cursor: kolmoList.cursor } : {}),
-    });
+    return jsonResponse(
+        {
+            prefix,
+            folders,
+            items,
+            truncated: Boolean(kolmoList.truncated),
+            ...(kolmoList.cursor ? { cursor: kolmoList.cursor } : {}),
+        },
+        200,
+        undefined,
+        headOnly,
+    );
 }
 
 async function handleGetAsset(key: string, request: Request, env: KolmoSiteEnv): Promise<Response> {
@@ -632,108 +645,129 @@ const WEB_APP_MANIFEST = JSON.stringify({
     ],
 });
 
-export default {
-    async fetch(request: Request, env: KolmoSiteEnv): Promise<Response> {
-        if (request.method === "OPTIONS") {
-            const reqMethod = request.headers.get("Access-Control-Request-Method")?.toUpperCase();
-            const headers =
-                reqMethod === "PUT" ? resolveWriteCorsHeaders(request, env).headers : READ_CORS_HEADERS;
-            return new Response(null, { status: 204, headers });
+export async function handleKolmoSiteRequest(
+    request: Request,
+    env: KolmoSiteEnv,
+    partyRouter?: KolmoPartyRouter,
+): Promise<Response> {
+    if (request.method === "OPTIONS") {
+        const reqMethod = request.headers.get("Access-Control-Request-Method")?.toUpperCase();
+        const headers =
+            reqMethod === "PUT" ? resolveWriteCorsHeaders(request, env).headers : READ_CORS_HEADERS;
+        return new Response(null, { status: 204, headers });
+    }
+
+    const url = new URL(request.url);
+    const path = url.pathname;
+
+    if (path.startsWith("/parties/") && partyRouter) {
+        const partyRes = await partyRouter(request, env as unknown as Record<string, unknown>);
+        if (partyRes) {
+            return partyRes;
         }
+    }
 
-        const url = new URL(request.url);
-        const path = url.pathname;
+    if (path === "/wheel-lab" || path === "/wheel-lab/") {
+        const rewriteUrl = new URL("/wheel-lab.html", url.origin);
+        rewriteUrl.search = url.search;
+        return env.ASSETS.fetch(new Request(rewriteUrl.toString(), request));
+    }
 
-        if (path.startsWith("/parties/")) {
-            const partyRes = await routeKolmoPartyRequest(request, env as unknown as Record<string, unknown>);
-            if (partyRes) {
-                return partyRes;
-            }
+    if (path === "/manifest.webmanifest") {
+        if (request.method !== "GET" && request.method !== "HEAD") {
+            return jsonResponse({ error: "Method not allowed" }, 405);
         }
+        return new Response(request.method === "HEAD" ? null : WEB_APP_MANIFEST, {
+            status: 200,
+            headers: {
+                ...READ_CORS_HEADERS,
+                "Content-Type": "application/manifest+json; charset=utf-8",
+                "Content-Length": String(TEXT_ENCODER.encode(WEB_APP_MANIFEST).byteLength),
+                "Cache-Control": "public, max-age=3600",
+                "X-Content-Type-Options": "nosniff",
+            },
+        });
+    }
 
-        if (path === "/wheel-lab" || path === "/wheel-lab/") {
-            const rewriteUrl = new URL("/wheel-lab.html", url.origin);
-            rewriteUrl.search = url.search;
-            return env.ASSETS.fetch(new Request(rewriteUrl.toString(), request));
+    if (path === "/icon.svg") {
+        if (request.method !== "GET" && request.method !== "HEAD") {
+            return jsonResponse({ error: "Method not allowed" }, 405);
         }
+        return new Response(request.method === "HEAD" ? null : APP_ICON_SVG, {
+            status: 200,
+            headers: {
+                ...READ_CORS_HEADERS,
+                "Content-Type": "image/svg+xml; charset=utf-8",
+                "Content-Length": String(TEXT_ENCODER.encode(APP_ICON_SVG).byteLength),
+                "Cache-Control": "public, max-age=86400",
+                "X-Content-Type-Options": "nosniff",
+            },
+        });
+    }
 
-        if (path === "/manifest.webmanifest") {
-            return new Response(WEB_APP_MANIFEST, {
-                status: 200,
-                headers: {
-                    ...READ_CORS_HEADERS,
-                    "Content-Type": "application/manifest+json; charset=utf-8",
-                    "Cache-Control": "public, max-age=3600",
-                    "X-Content-Type-Options": "nosniff",
-                },
-            });
+    const pngSize = PNG_ICON_ROUTES[path];
+    if (pngSize !== undefined && (request.method === "GET" || request.method === "HEAD")) {
+        const png = await getKolmoPngIcon(pngSize);
+        return new Response(request.method === "HEAD" ? null : (png as BodyInit), {
+            status: 200,
+            headers: {
+                ...READ_CORS_HEADERS,
+                "Content-Type": "image/png",
+                "Content-Length": String(png.byteLength),
+                "Cache-Control": "public, max-age=86400",
+                "X-Content-Type-Options": "nosniff",
+            },
+        });
+    }
+
+    if (path === "/api/health") {
+        if (request.method !== "GET" && request.method !== "HEAD") {
+            return jsonResponse({ error: "Method not allowed" }, 405);
         }
-
-        if (path === "/icon.svg") {
-            return new Response(APP_ICON_SVG, {
-                status: 200,
-                headers: {
-                    ...READ_CORS_HEADERS,
-                    "Content-Type": "image/svg+xml; charset=utf-8",
-                    "Cache-Control": "public, max-age=86400",
-                    "X-Content-Type-Options": "nosniff",
-                },
-            });
-        }
-
-        const pngSize = PNG_ICON_ROUTES[path];
-        if (pngSize !== undefined && (request.method === "GET" || request.method === "HEAD")) {
-            const png = await getKolmoPngIcon(pngSize);
-            return new Response(request.method === "HEAD" ? null : (png as BodyInit), {
-                status: 200,
-                headers: {
-                    ...READ_CORS_HEADERS,
-                    "Content-Type": "image/png",
-                    "Content-Length": String(png.byteLength),
-                    "Cache-Control": "public, max-age=86400",
-                    "X-Content-Type-Options": "nosniff",
-                },
-            });
-        }
-
-        if (path === "/api/health") {
-            return jsonResponse({
+        return jsonResponse(
+            {
                 ok: true,
                 service: "kolmo",
                 engine: `${pkg.name}@${pkg.version}`,
-            });
-        }
+            },
+            200,
+            undefined,
+            request.method === "HEAD",
+        );
+    }
 
-        if ((path === "/api/assets/tree" || path === "/api/tree") && request.method === "GET") {
-            return handleTree(url, env);
+    if (path === "/api/assets/tree" || path === "/api/tree") {
+        if (request.method === "GET" || request.method === "HEAD") {
+            return handleTree(url, env, request.method === "HEAD");
         }
+        return jsonResponse({ error: "Method not allowed" }, 405);
+    }
 
-        if (path.startsWith("/api/assets/") && path !== "/api/assets/tree") {
-            const rawKey = path.slice("/api/assets/".length);
-            const cleanKey = sanitizeAssetKey(rawKey);
-            if (!cleanKey) {
-                return jsonResponse({ error: "Invalid .glb asset key" }, 400);
-            }
-            if (request.method === "PUT") {
-                return handlePutAsset(cleanKey, request, env);
-            }
-            if (request.method === "GET" || request.method === "HEAD") {
-                return handleGetAsset(cleanKey, request, env);
-            }
-            return jsonResponse({ error: "Method not allowed" }, 405);
+    if (path.startsWith("/api/assets/") && path !== "/api/assets/tree") {
+        const rawKey = path.slice("/api/assets/".length);
+        const cleanKey = sanitizeAssetKey(rawKey);
+        if (!cleanKey) {
+            return jsonResponse({ error: "Invalid .glb asset key" }, 400);
         }
+        if (request.method === "PUT") {
+            return handlePutAsset(cleanKey, request, env);
+        }
+        if (request.method === "GET" || request.method === "HEAD") {
+            return handleGetAsset(cleanKey, request, env);
+        }
+        return jsonResponse({ error: "Method not allowed" }, 405);
+    }
 
-        if (path.startsWith("/assets/")) {
-            const rawKey = path.slice("/assets/".length);
-            const cleanKey = sanitizeAssetKey(rawKey);
-            if (cleanKey && (request.method === "GET" || request.method === "HEAD")) {
-                const r2Res = await handleGetAsset(cleanKey, request, env);
-                if (r2Res.status !== 404) {
-                    return r2Res;
-                }
+    if (path.startsWith("/assets/")) {
+        const rawKey = path.slice("/assets/".length);
+        const cleanKey = sanitizeAssetKey(rawKey);
+        if (cleanKey && (request.method === "GET" || request.method === "HEAD")) {
+            const r2Res = await handleGetAsset(cleanKey, request, env);
+            if (r2Res.status !== 404) {
+                return r2Res;
             }
         }
+    }
 
-        return env.ASSETS.fetch(request);
-    },
-};
+    return env.ASSETS.fetch(request);
+}

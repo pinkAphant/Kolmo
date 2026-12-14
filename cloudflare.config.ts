@@ -3,7 +3,7 @@ import { bindings, defineConfig, exports } from "cf/config";
 export default defineConfig({
   worker: {
     name: "kolmo",
-    entrypoint: "site/worker.ts",
+    entrypoint: "site/workerEntry.ts",
     compatibilityDate: "2026-03-01",
     observability: {
       enabled: true,

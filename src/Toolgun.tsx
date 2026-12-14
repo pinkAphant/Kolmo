@@ -1716,7 +1716,16 @@ export function Toolgun({
             });
         }
         setSelectedTire(null);
-        setPlacedC12([]);
+        setPlacedC12((prev) => {
+            if (prev.length > 0 && typeof window !== "undefined") {
+                window.dispatchEvent(
+                    new CustomEvent("kolmo:room-c12-remove", {
+                        detail: { ids: prev.map((p) => p.key) },
+                    }),
+                );
+            }
+            return [];
+        });
         c12IndexRef.current = null;
         suikaStore.clear();
         const prevShards = liveShardsRef.current;

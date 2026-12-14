@@ -43,6 +43,10 @@ function TouchControls({ helm }: { helm: Helm }) {
             axes.current[axis] = 0;
             helm.setTouch(axes.current.throttle, axes.current.steer);
         },
+        onLostPointerCapture: () => {
+            axes.current[axis] = 0;
+            helm.setTouch(axes.current.throttle, axes.current.steer);
+        },
     });
     return (
         <div className="touch">
@@ -169,10 +173,10 @@ export function Hud({ game, helm }: { game: Game; helm: Helm }) {
 
     useEffect(() => {
         const onKey = (e: KeyboardEvent): void => {
-            if (e.repeat) return;
+            if (e.repeat || e.metaKey || e.ctrlKey || e.altKey) return;
             if (document.documentElement.dataset.kolmoMenuOpen === "true") return;
             const active = document.activeElement?.tagName;
-            const onButton = active === "BUTTON" || active === "INPUT";
+            const onButton = active === "BUTTON" || active === "INPUT" || active === "TEXTAREA" || active === "SELECT";
             if (snap.phase === "menu") {
                 if (e.code === "Digit1") game.selectSea("calm");
                 else if (e.code === "Digit2") game.selectSea("choppy");

@@ -601,13 +601,22 @@ function ZeroUiDropSpawner({ world }: { readonly world: World }): React.JSX.Elem
             input.click();
         };
 
+        const isOverlayOpen = (): boolean =>
+            typeof document !== "undefined" &&
+            (document.documentElement.dataset.kolmoMenuOpen === "true" ||
+                document.documentElement.dataset.kolmoStudioOpen === "true");
+
         const onKeyDown = (e: KeyboardEvent): void => {
             if (e.metaKey || e.ctrlKey || e.altKey) return;
-            if (typeof document !== "undefined" && document.documentElement.dataset.kolmoMenuOpen === "true") return;
+            if (isOverlayOpen()) return;
             if (e.code === "KeyO" && !e.repeat && !typingTarget()) openPicker();
         };
-        const onDragOver = (e: DragEvent): void => e.preventDefault();
+        const onDragOver = (e: DragEvent): void => {
+            if (isOverlayOpen()) return;
+            e.preventDefault();
+        };
         const onDrop = (e: DragEvent): void => {
+            if (isOverlayOpen()) return;
             e.preventDefault();
             const file = e.dataTransfer?.files?.[0];
             if (file && /\.(glb|gltf)$/i.test(file.name)) void spawnGlbFile(file);
@@ -645,7 +654,10 @@ function McpSpawnedVaultEntity({ item }: { readonly item: McpSpawnedVaultAsset }
             return;
         }
         let cancelled = false;
-        loadVaultGlbBundle(item.assetKey)
+        loadVaultGlbBundle(item.assetKey, {
+            ...(item.baseUrl ? { baseUrl: item.baseUrl } : {}),
+            kind: item.kind,
+        })
             .then((res) => {
                 if (cancelled) {
                     disposeKhrBundle(res.bundle, { disposeTemplate: true });
@@ -657,7 +669,7 @@ function McpSpawnedVaultEntity({ item }: { readonly item: McpSpawnedVaultAsset }
         return () => {
             cancelled = true;
         };
-    }, [bundle, item.instanceId, item.assetKey]);
+    }, [bundle, item.instanceId, item.assetKey, item.baseUrl, item.kind]);
 
     if (!bundle) return null;
     const isVeh = item.kind === "vehicle" || bundle.wheels.length > 0 || bundle.propellers.length > 0;
@@ -780,12 +792,25 @@ function KolmoRoomSceneLayer({
             localIds.add(detail.id);
             client.placeC12Piece(detail);
         };
+        const onLocalRemove = (ev: Event): void => {
+            const detail = (ev as CustomEvent<{ id?: string; ids?: readonly string[] }>).detail;
+            if (!detail) return;
+            const ids = detail.ids ?? (detail.id ? [detail.id] : []);
+            for (let i = 0; i < ids.length; i++) {
+                const id = ids[i];
+                if (!id) continue;
+                localIds.delete(id);
+                client.removeC12Piece(id);
+            }
+        };
         if (typeof window !== "undefined") {
             window.addEventListener("kolmo:room-c12-place", onLocalPlace);
+            window.addEventListener("kolmo:room-c12-remove", onLocalRemove);
         }
         return () => {
             if (typeof window !== "undefined") {
                 window.removeEventListener("kolmo:room-c12-place", onLocalPlace);
+                window.removeEventListener("kolmo:room-c12-remove", onLocalRemove);
             }
             unsub();
             client.close();

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import * as THREE from "three";
 import { Actor, BreakableJunk, Firearm, Game, useStrictModeDispose } from "@pinkaphant/kolmo";
 import { RigidBody } from "@react-three/rapier";
@@ -60,17 +60,32 @@ const PALETTE_HEX: Record<PaletteKey, string> = {
 };
 
 function ArenaStructure() {
-  const materials = useMemo(() => {
-    const entries = {} as Record<PaletteKey, THREE.MeshStandardMaterial>;
+  const resources = useMemo(() => {
+    const materials = {} as Record<PaletteKey, THREE.MeshStandardMaterial>;
     for (const [k, hex] of Object.entries(PALETTE_HEX) as [PaletteKey, string][]) {
-      entries[k] = new THREE.MeshStandardMaterial({ color: hex });
+      materials[k] = new THREE.MeshStandardMaterial({ color: hex });
     }
-    return entries;
+    // Deduplicate identical box dimensions and dispose deterministically on unmount (zero VRAM leak)
+    const geoByDim = new Map<string, THREE.BoxGeometry>();
+    const geometriesByBlock = new Map<string, THREE.BoxGeometry>();
+    for (const b of ARENA_BLOCKS) {
+      const dimKey = `${b.size[0]}x${b.size[1]}x${b.size[2]}`;
+      let geo = geoByDim.get(dimKey);
+      if (!geo) {
+        geo = new THREE.BoxGeometry(b.size[0], b.size[1], b.size[2]);
+        geoByDim.set(dimKey, geo);
+      }
+      geometriesByBlock.set(b.key, geo);
+    }
+    return { materials, uniqueGeos: [...geoByDim.values()], geometriesByBlock };
   }, []);
 
-  useStrictModeDispose(materials, (stale) => {
-    for (const mat of Object.values(stale)) {
+  useStrictModeDispose(resources, (stale) => {
+    for (const mat of Object.values(stale.materials)) {
       mat.dispose();
+    }
+    for (const geo of stale.uniqueGeos) {
+      geo.dispose();
     }
   });
 
@@ -80,13 +95,12 @@ function ArenaStructure() {
         <mesh
           key={b.key}
           position={b.at}
-          material={materials[b.palette]}
+          geometry={resources.geometriesByBlock.get(b.key)}
+          material={resources.materials[b.palette]}
           dispose={null}
           receiveShadow
           castShadow
-        >
-          <boxGeometry args={b.size} />
-        </mesh>
+        />
       ))}
     </RigidBody>
   );
@@ -96,9 +110,30 @@ export default function FpsArena() {
   const [round, setRound] = useState(0);
   const [hits, setHits] = useState(0);
   const won = hits === CORES.length;
+
+  const resetVault = useCallback(() => {
+    setHits(0);
+    setRound((n) => n + 1);
+  }, []);
+
   useEffect(() => {
     if (won && document.pointerLockElement) document.exitPointerLock();
   }, [won]);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+      if (document.documentElement.dataset.kolmoMenuOpen === "true") return;
+      const tag = document.activeElement?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON") return;
+      if (e.code === "KeyR") {
+        e.preventDefault();
+        resetVault();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [resetVault]);
 
   return (
     <main style={{ height: "100dvh", position: "relative", background: "#09202d" }}>
@@ -109,7 +144,7 @@ export default function FpsArena() {
         touchControls="auto"
         disabledKeys={DISABLED_KEYS}
       >
-        <Actor position={ACTOR_SPAWN} view="fps" />
+        <Actor key={`actor-${round}`} position={ACTOR_SPAWN} view="fps" />
         <Firearm onFoot enabled={!won} />
         <ArenaStructure />
         <group key={round}>
@@ -122,7 +157,7 @@ export default function FpsArena() {
               fixed
               seed={i + 1}
               breakSpeed={Infinity}
-              onBreak={() => setHits((n) => n + 1)}
+              onBreak={() => setHits((n) => Math.min(CORES.length, n + 1))}
             />
           ))}
         </group>
@@ -141,12 +176,13 @@ export default function FpsArena() {
           padding: "8px 14px",
           color: "white",
           fontFamily: "system-ui, -apple-system, sans-serif",
+          fontVariantNumeric: "tabular-nums",
           zIndex: 95,
         }}
       >
         <strong style={{ fontSize: 13 }}>Core Vault · {hits} / {CORES.length}</strong>
         <div style={{ fontSize: 11.5, color: "#cbd5e1", marginTop: 2 }}>
-          Shatter the green cores · Move, jump &amp; aim to fire
+          Shatter the green cores · Move, jump &amp; aim to fire · [R] Reset
         </div>
       </aside>
       <span
@@ -186,10 +222,7 @@ export default function FpsArena() {
             cursor: "pointer",
             zIndex: 140,
           }}
-          onClick={() => {
-            setHits(0);
-            setRound((n) => n + 1);
-          }}
+          onClick={resetVault}
         >
           Vault clear · Play again
         </button>

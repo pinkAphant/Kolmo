@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { useWorld } from "koota/react";
 import { getStore, unpackEntity, type World } from "koota";
-import type { KhrAssetBundle } from "@khr3/core";
+import { disposeKhrBundle, type KhrAssetBundle } from "@khr3/core";
 import {
     ActorTrait,
     TransformTrait,
@@ -15,7 +15,6 @@ import {
     parseKolmogorovGene,
 } from "../cars/index.ts";
 import { createAssetVault, loadVaultGlbBundle, normalizeVaultKey } from "../vault/index.ts";
-import { disposeObjectTree } from "../cad/dispose.ts";
 import type { KolmoC12PieceKind } from "../world.ts";
 import { KolmoSceneReplay } from "../replay/index.ts";
 import type {
@@ -66,7 +65,7 @@ const preloadedVaultBundles = new Map<string, KhrAssetBundle>();
 function storePreloadedVaultBundle(instanceId: string, bundle: KhrAssetBundle): void {
     const existing = preloadedVaultBundles.get(instanceId);
     if (existing && existing !== bundle) {
-        disposeObjectTree(existing.scene);
+        disposeKhrBundle(existing, { disposeTemplate: true });
         preloadedVaultBundles.delete(instanceId);
     }
     while (preloadedVaultBundles.size >= MAX_PRELOADED_VAULT_BUNDLES) {
@@ -74,7 +73,7 @@ function storePreloadedVaultBundle(instanceId: string, bundle: KhrAssetBundle): 
         if (oldestKey === undefined) break;
         const oldest = preloadedVaultBundles.get(oldestKey);
         preloadedVaultBundles.delete(oldestKey);
-        if (oldest) disposeObjectTree(oldest.scene);
+        if (oldest) disposeKhrBundle(oldest, { disposeTemplate: true });
     }
     preloadedVaultBundles.set(instanceId, bundle);
 }
@@ -83,7 +82,7 @@ function disposePreloadedVaultBundle(instanceId: string): void {
     const existing = preloadedVaultBundles.get(instanceId);
     if (existing) {
         preloadedVaultBundles.delete(instanceId);
-        disposeObjectTree(existing.scene);
+        disposeKhrBundle(existing, { disposeTemplate: true });
     }
 }
 
@@ -177,7 +176,7 @@ export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set, get) => 
 
     clearSpawned: () => {
         for (const bundle of preloadedVaultBundles.values()) {
-            disposeObjectTree(bundle.scene);
+            disposeKhrBundle(bundle, { disposeTemplate: true });
         }
         preloadedVaultBundles.clear();
         set({ spawnedVaultAssets: [], spawnedGeneCars: [], placedC12Modules: [] });

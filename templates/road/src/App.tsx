@@ -231,20 +231,44 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos, racing, signals 
         grid.findIndex((g) => g.id === targetId),
       );
       const slot = grid[slotIdx]!;
-      kolmoActions(world).resetVehicle(rapierWorld, targetVeh, slot.pose);
-      if (raceRef.current) {
-        raceRef.current.holdUntilMs = performance.now() + 1600;
-        const c = raceRef.current.cars[slotIdx];
-        if (c) {
-          c.s = slot.startS;
-          c.sampleIdx = -1;
-          c.lap = 0;
-          c.totalProgress = slot.startS;
+      const actions = kolmoActions(world);
+      if (racing) {
+        const vehiclesById = new Map<string, ReturnType<typeof world.queryFirst>>();
+        for (const v of world.query(VehicleTrait)) {
+          const vid = v.get(VehicleTrait)?.id;
+          if (vid) vehiclesById.set(vid, v);
+        }
+        for (let i = 0; i < grid.length; i++) {
+          const gSlot = grid[i]!;
+          const vEnt = vehiclesById.get(gSlot.id);
+          if (vEnt) actions.resetVehicle(rapierWorld, vEnt, gSlot.pose);
+          const c = raceRef.current?.cars[i];
+          if (c) {
+            c.s = gSlot.startS;
+            c.sampleIdx = -1;
+            c.lap = 0;
+            c.totalProgress = gSlot.startS;
+          }
+        }
+        if (raceRef.current) raceRef.current.holdUntilMs = performance.now() + 1600;
+      } else {
+        actions.resetVehicle(rapierWorld, targetVeh, slot.pose);
+        if (raceRef.current) {
+          raceRef.current.holdUntilMs = performance.now() + 1600;
+          const c = raceRef.current.cars[slotIdx];
+          if (c) {
+            c.s = slot.startS;
+            c.sampleIdx = -1;
+            c.lap = 0;
+            c.totalProgress = slot.startS;
+          }
         }
       }
       timerRef.current.lapSec = 0;
       timerRef.current.passedHalfway = false;
       batch(() => {
+        signals.pos.value = 1;
+        signals.lap.value = 1;
         signals.lapTime.value = "00.0s";
       });
     };
@@ -265,7 +289,7 @@ function SpeedwayReferee({ road, grid, vehicleRefs, halfwayPos, racing, signals 
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("kolmo:road-reset", onResetEvent);
     };
-  }, [world, rapierWorld, grid, signals]);
+  }, [world, rapierWorld, grid, racing, signals]);
 
   useFrame((_, rawDt) => {
     const dt = Math.min(Math.max(rawDt, 0), 0.1);
@@ -447,7 +471,7 @@ function SpeedwayTimingStrip({
         }}
         style={{
           position: "fixed",
-          top: "calc(max(10px, env(safe-area-inset-top)) + 44px)",
+          top: "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 48px))",
           right: "max(10px, env(safe-area-inset-right))",
           zIndex: 110,
           minHeight: 30,
@@ -471,7 +495,7 @@ function SpeedwayTimingStrip({
       data-kolmo-hud="true"
       style={{
         position: "fixed",
-        top: "calc(max(10px, env(safe-area-inset-top)) + 44px)",
+        top: "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 48px))",
         right: "max(10px, env(safe-area-inset-right))",
         maxWidth: "calc(100vw - 124px)",
         zIndex: 110,
