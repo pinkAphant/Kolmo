@@ -1,4 +1,4 @@
-# Kolmo Game — Agent Quickstart (`@pinkaphant/kolmo@^0.26.2`)
+# Kolmo Game — Agent Quickstart (`@pinkaphant/kolmo@^0.26.3`)
 
 ## 2027 Idiomatic PMNDRS Rules (`useRef` = C Pointer in `useFrame`)
 - **Mount once in React, simulate in `useFrame`:** Treat `useRef` handles (`actorRef`, `vehicleRef`, `meshRef`, scratch `THREE.Vector3`/`PilotLiveTelemetry`) like C pointers dereferenced inside `useFrame` with zero heap allocations and zero `useState` calls per frame. Never run physics, movement, or timers inside `useEffect` / `setInterval`.
