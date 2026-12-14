@@ -1,4 +1,7 @@
 import pkg from "../package.json";
+import { KolmoRoom, routeKolmoPartyRequest } from "../src/net/roomServer.ts";
+
+export { KolmoRoom };
 
 interface R2ObjectSummaryLike {
     readonly key: string;
@@ -36,6 +39,7 @@ export interface KolmoSiteEnv {
     readonly ASSETS: FetcherLike;
     readonly KOLMO_ASSETS: R2BucketLike;
     readonly KHR3_ASSETS: R2BucketLike;
+    readonly KolmoRoom?: unknown;
 }
 
 const MAX_GLB_BYTES = 25 * 1024 * 1024;
@@ -227,6 +231,13 @@ export default {
 
         const url = new URL(request.url);
         const path = url.pathname;
+
+        if (path.startsWith("/parties/")) {
+            const partyRes = await routeKolmoPartyRequest(request, env as unknown as Record<string, unknown>);
+            if (partyRes) {
+                return partyRes;
+            }
+        }
 
         if (path === "/manifest.webmanifest") {
             return new Response(WEB_APP_MANIFEST, {

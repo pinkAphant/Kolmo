@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { DEFAULT_VAULT_URL, createAssetVault, resolveVaultBaseUrl, type VaultAssetEntry } from "./vault/client.ts";
+import { resolveConfiguredVaultUrl, type VaultAssetEntry } from "./vault/client.ts";
 import { loadKhrGlb, type KhrAssetBundle } from "@khr3/core";
 import type { World } from "koota";
 import { ARCHETYPE_SPECS as AIRCRAFT_SPECS, compileAircraftBundle, type VehicleArchetypeId as AircraftArchetypeId } from "./aircraft/index.ts";
@@ -54,7 +54,7 @@ import { DEFAULT_SUIKA_TIERS } from "./Suika.tsx";
 import type { KolmoArmedAsset, ToolgunMode } from "./Toolgun.tsx";
 import type { KolmoC12PieceKind } from "./world.ts";
 
-const PRIMARY_CLOUD_ORIGIN = resolveVaultBaseUrl();
+const CONFIGURED_VAULT_ORIGIN = resolveConfiguredVaultUrl();
 
 const C12_KINDS: readonly KolmoC12PieceKind[] = [
     "FoundationSquare",
@@ -130,7 +130,16 @@ const BUILTIN_VEHICLES: ReadonlyArray<{
         id: "preset-sedan-4door",
         label: "Touring 4-Door Sedan",
         subtitle: "Street Saloon",
-        build: () => compileKolmogorovCarBundle(3 * GENE_WORD + 0x3e91a4c2),
+        build: () =>
+            compileKolmogorovRecipeBundle({
+                archetype: "car-4door-trunk",
+                finish: "factory-gloss",
+                bodyColorHex: "#1d4ed8",
+                drivetrain: "rwd",
+                tireRadius: 0.33,
+                tireWidth: 0.22,
+                wheelPreset: "five-spoke",
+            }),
     },
     {
         id: "preset-spacecraft",
@@ -320,96 +329,87 @@ function categoryFolderForKind(kind: GateAssetKind): string {
     }
 }
 
+function resolveActiveAssetOrigin(): string {
+    if (CONFIGURED_VAULT_ORIGIN) return CONFIGURED_VAULT_ORIGIN;
+    if (typeof window !== "undefined" && window.location?.origin) {
+        return window.location.origin;
+    }
+    throw new Error(
+        "Missing required asset vault origin: configure VITE_KOLMO_VAULT_URL (or KOLMO_VAULT_URL) or serve /api/assets/* on same-origin.",
+    );
+}
+
 async function fetchLibraryTree(prefix: string): Promise<{
     readonly folders: readonly string[];
     readonly items: readonly CloudLibraryEntry[];
 }> {
     const cleanPfx = prefix.trim().replace(/^\/+/, "");
     const qs = cleanPfx ? `?prefix=${encodeURIComponent(cleanPfx)}` : "";
-    const endpoints: Array<{ treeUrl: string; assetOrigin: string }> = [];
+    const assetOrigin = resolveActiveAssetOrigin();
+    const treeUrl = `${assetOrigin}/api/assets/tree${qs}`;
 
-    if (typeof window !== "undefined" && window.location?.origin) {
-        endpoints.push({
-            treeUrl: `${window.location.origin}/api/assets/tree${qs}`,
-            assetOrigin: window.location.origin,
-        });
+    const res = await fetch(treeUrl, { headers: { Accept: "application/json" } });
+    if (!res.ok) {
+        throw new Error(
+            `Asset vault tree failed (${res.status}) at ${treeUrl}. Bind R2 / kolmoMcpBridgePlugin() or set VITE_KOLMO_VAULT_URL.`,
+        );
     }
-    endpoints.push({
-        treeUrl: `${PRIMARY_CLOUD_ORIGIN}/api/assets/tree${qs}`,
-        assetOrigin: PRIMARY_CLOUD_ORIGIN,
-    });
-
-    for (const ep of endpoints) {
-        try {
-            const res = await fetch(ep.treeUrl, { headers: { Accept: "application/json" } });
-            if (!res.ok) continue;
-            const ct = res.headers.get("content-type") ?? "";
-            if (!ct.includes("json")) continue;
-            const data = (await res.json()) as {
-                folders?: readonly string[];
-                items?: ReadonlyArray<VaultAssetEntry & { url?: string }>;
-            };
-            if (!Array.isArray(data.items)) continue;
-            const items: CloudLibraryEntry[] = data.items
-                .filter((it) => /\.glb$/i.test(it.key))
-                .map((it) => ({
-                    key: it.key,
-                    size: it.size,
-                    etag: it.etag,
-                    uploaded: it.uploaded,
-                    resolvedUrl:
-                        it.url && /^https?:\/\//i.test(it.url)
-                            ? it.url
-                            : `${ep.assetOrigin}${it.url?.startsWith("/") ? it.url : `/assets/${it.key}`}`,
-                }));
-            return { folders: Array.isArray(data.folders) ? data.folders : [], items };
-        } catch {
-            // Fall through to next cloud endpoint
-        }
+    const ct = res.headers.get("content-type") ?? "";
+    if (!ct.includes("json")) {
+        throw new Error(
+            `Asset vault endpoint ${treeUrl} returned "${ct || "non-JSON"}". Bind R2 / kolmoMcpBridgePlugin() or set VITE_KOLMO_VAULT_URL.`,
+        );
     }
-
-    const fallbackClient = createAssetVault(DEFAULT_VAULT_URL);
-    const tree = await fallbackClient.listPrefix(cleanPfx);
-    const items: CloudLibraryEntry[] = tree.items
+    const data = (await res.json()) as {
+        folders?: readonly string[];
+        items?: ReadonlyArray<VaultAssetEntry & { url?: string }>;
+    };
+    if (!Array.isArray(data.items)) {
+        throw new Error(`Asset vault endpoint ${treeUrl} returned invalid payload (missing items[]).`);
+    }
+    const items: CloudLibraryEntry[] = data.items
         .filter((it) => /\.glb$/i.test(it.key))
         .map((it) => ({
-            ...it,
-            resolvedUrl: fallbackClient.url(it.key),
+            key: it.key,
+            size: it.size,
+            etag: it.etag,
+            uploaded: it.uploaded,
+            resolvedUrl:
+                it.url && /^https?:\/\//i.test(it.url)
+                    ? it.url
+                    : `${assetOrigin}${it.url?.startsWith("/") ? it.url : `/assets/${it.key}`}`,
         }));
-    return { folders: tree.folders, items };
+    return { folders: Array.isArray(data.folders) ? data.folders : [], items };
 }
 
 async function saveGlbToCloudLibrary(key: string, glb: ArrayBuffer): Promise<string> {
     const cleanKey = key.replace(/^\/+/, "");
-    const origins: string[] = [];
-    if (typeof window !== "undefined" && window.location?.origin) {
-        origins.push(window.location.origin);
-    }
-    if (!origins.includes(PRIMARY_CLOUD_ORIGIN)) {
-        origins.push(PRIMARY_CLOUD_ORIGIN);
-    }
-
-    let lastError = "Cloud library unavailable";
-    for (const origin of origins) {
+    const origin = resolveActiveAssetOrigin();
+    const putUrl = `${origin}/api/assets/${cleanKey}`;
+    const res = await fetch(putUrl, {
+        method: "PUT",
+        headers: { "Content-Type": "model/gltf-binary" },
+        body: glb,
+    });
+    if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
         try {
-            const res = await fetch(`${origin}/api/assets/${cleanKey}`, {
-                method: "PUT",
-                headers: { "Content-Type": "model/gltf-binary" },
-                body: glb,
-            });
-            if (res.ok) {
-                const ct = res.headers.get("content-type") ?? "";
-                if (ct.includes("json")) {
-                    return `${origin}/assets/${cleanKey}`;
-                }
-            } else {
-                lastError = `HTTP ${res.status}`;
-            }
-        } catch (err) {
-            lastError = err instanceof Error ? err.message : String(err);
+            const errJson = (await res.json()) as { error?: string };
+            if (errJson?.error) detail = `${detail}: ${errJson.error}`;
+        } catch {
+            // keep HTTP status message
         }
+        throw new Error(
+            `Save failed at ${putUrl} (${detail}). Configure your own R2 bucket / kolmoMcpBridgePlugin() or VITE_KOLMO_VAULT_URL.`,
+        );
     }
-    throw new Error(lastError);
+    const ct = res.headers.get("content-type") ?? "";
+    if (!ct.includes("json")) {
+        throw new Error(
+            `Save failed at ${putUrl}: endpoint returned "${ct || "non-JSON"}". Configure your own R2 bucket / kolmoMcpBridgePlugin() or VITE_KOLMO_VAULT_URL.`,
+        );
+    }
+    return `${origin}/assets/${cleanKey}`;
 }
 
 interface StampedScreenOverride {
@@ -1799,6 +1799,24 @@ export default function ToolgunStudio({
                                             disabled={gateBusy}
                                         >
                                             Save to Library
+                                        </button>
+                                        <button
+                                            type="button"
+                                            style={S_BTN}
+                                            onClick={() => {
+                                                const filename = `${slugifyModelName(rawName || baked.kind)}.glb`;
+                                                const blob = new Blob([baked.glb], { type: "model/gltf-binary" });
+                                                const objUrl = URL.createObjectURL(blob);
+                                                const a = document.createElement("a");
+                                                a.href = objUrl;
+                                                a.download = filename;
+                                                document.body.appendChild(a);
+                                                a.click();
+                                                a.remove();
+                                                setTimeout(() => URL.revokeObjectURL(objUrl), 1000);
+                                            }}
+                                        >
+                                            Download .glb
                                         </button>
                                     </div>
 

@@ -1,5 +1,5 @@
-export const DEFAULT_VAULT_URL = "https://khr3.optimuspi.workers.dev";
-export const KOLMO_ASSETS_URL = "https://kolmo-assets.pifreak.com";
+export const DEFAULT_VAULT_URL = "https://kolmo.optimuspi.workers.dev";
+export const KOLMO_ASSETS_URL = DEFAULT_VAULT_URL;
 
 export interface VaultAssetEntry {
     key: string;
@@ -58,15 +58,21 @@ export function normalizeBaseUrl(raw: string): string {
     return b;
 }
 
-export function resolveVaultBaseUrl(overrideUrl?: string): string {
+export function resolveConfiguredVaultUrl(overrideUrl?: string): string | undefined {
     if (overrideUrl !== undefined) return normalizeBaseUrl(overrideUrl);
     const procEnv = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
     const metaEnv = (import.meta as { env?: Record<string, string | undefined> }).env;
     const envUrl =
+        (procEnv?.KOLMO_VAULT_URL?.trim() || undefined) ??
         (procEnv?.KHR3_VAULT_URL?.trim() || undefined) ??
         (procEnv?.VAULT_URL?.trim() || undefined) ??
+        (metaEnv?.VITE_KOLMO_VAULT_URL?.trim() || undefined) ??
         (metaEnv?.VITE_KHR3_VAULT_URL?.trim() || undefined);
-    return normalizeBaseUrl(envUrl ?? DEFAULT_VAULT_URL);
+    return envUrl ? normalizeBaseUrl(envUrl) : undefined;
+}
+
+export function resolveVaultBaseUrl(overrideUrl?: string): string {
+    return resolveConfiguredVaultUrl(overrideUrl) ?? DEFAULT_VAULT_URL;
 }
 
 function decodePercentStrict(raw: string, label: string): string {

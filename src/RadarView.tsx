@@ -18,7 +18,15 @@ export interface RadarProps {
 
 function detectCompactMobileScreen(): boolean {
     if (typeof window === "undefined") return false;
-    return window.innerWidth < 768 || (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0 && window.innerHeight < 540);
+    try {
+        const q = new URLSearchParams(window.location.search).get("touch");
+        if (q === "1" || q === "true") return true;
+    } catch {
+        // ignore URL parse issues
+    }
+    if (typeof navigator !== "undefined" && navigator.maxTouchPoints > 0) return true;
+    if (typeof window.matchMedia === "function" && window.matchMedia("(pointer: coarse)").matches) return true;
+    return window.innerWidth < 768;
 }
 
 export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }: RadarProps = {}): React.JSX.Element | null {

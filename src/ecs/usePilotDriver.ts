@@ -1,4 +1,4 @@
-import { useMemo, useRef, type RefObject } from "react";
+import { useEffect, useMemo, useRef, type RefObject } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
@@ -503,6 +503,26 @@ export function usePilotDriver({
         toggleView: false,
         toggleLights: false,
     });
+    const touchPulseRef = useRef({
+        interact: false,
+        flip: false,
+        view: false,
+        lights: false,
+        jump: false,
+    });
+
+    useEffect(() => {
+        let prevBtns = useButtonStore.getState().buttons;
+        return useButtonStore.subscribe((st) => {
+            const nextBtns = st.buttons;
+            if (nextBtns.interact && !prevBtns.interact) touchPulseRef.current.interact = true;
+            if (nextBtns.flip && !prevBtns.flip) touchPulseRef.current.flip = true;
+            if (nextBtns.view && !prevBtns.view) touchPulseRef.current.view = true;
+            if (nextBtns.lights && !prevBtns.lights) touchPulseRef.current.lights = true;
+            if (nextBtns.jump && !prevBtns.jump) touchPulseRef.current.jump = true;
+            prevBtns = nextBtns;
+        });
+    }, []);
     const gamepadRef = useRef<StandardGamepadSnapshot>(createGamepadSnapshot());
     const smoothedUpRef = useRef(new THREE.Vector3(0, 1, 0));
     const cockpitStateRef = useRef<{ veh: Entity | null; prevAzimuth: number }>({
@@ -549,10 +569,22 @@ export function usePilotDriver({
         const gp = pollStandardGamepad(gamepadRef.current);
         const gpDown = gp.connected ? gp.buttonsDown : 0;
 
-        const interactDown = keys.interact || Boolean(btnState.interact) || (gpDown & GP_NORTH) !== 0;
-        const flipDown = keys.flip || Boolean(btnState.flip) || (gpDown & GP_WEST) !== 0;
-        const viewDown = keys.toggleView || Boolean(btnState.view) || (gpDown & GP_VIEW) !== 0;
-        const lightsDown = keys.toggleLights || Boolean(btnState.lights) || (gpDown & GP_DPAD_UP) !== 0;
+        const pulse = touchPulseRef.current;
+        const interactPulse = pulse.interact;
+        const flipPulse = pulse.flip;
+        const viewPulse = pulse.view;
+        const lightsPulse = pulse.lights;
+        const jumpPulse = pulse.jump;
+        pulse.interact = false;
+        pulse.flip = false;
+        pulse.view = false;
+        pulse.lights = false;
+        pulse.jump = false;
+
+        const interactDown = keys.interact || Boolean(btnState.interact) || interactPulse || (gpDown & GP_NORTH) !== 0;
+        const flipDown = keys.flip || Boolean(btnState.flip) || flipPulse || (gpDown & GP_WEST) !== 0;
+        const viewDown = keys.toggleView || Boolean(btnState.view) || viewPulse || (gpDown & GP_VIEW) !== 0;
+        const lightsDown = keys.toggleLights || Boolean(btnState.lights) || lightsPulse || (gpDown & GP_DPAD_UP) !== 0;
 
         const prev = prevEdgesRef.current;
         const interactEdge = interactDown && !prev.interact;
@@ -650,9 +682,9 @@ export function usePilotDriver({
 
             const aHandle = ecctrlRef.current;
             if (aHandle) {
-                aHandle.setMovement(
-                    buildFootMovementInput({ keys, buttons: btnState, joyL, gamepad: gp }, _footInput),
-                );
+                const footCmd = buildFootMovementInput({ keys, buttons: btnState, joyL, gamepad: gp }, _footInput);
+                if (jumpPulse) footCmd.jump = true;
+                aHandle.setMovement(footCmd);
             }
         }
 

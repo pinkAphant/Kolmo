@@ -668,13 +668,16 @@ function LockableVehiclePartBody({
 
     const assignChildRef = useCallback(
         (rb: RapierRigidBody | null) => {
-            if (rb && startsClosed && rb.isEnabled()) {
-                rb.setEnabled(false);
+            if (rb) {
+                rb.userData = part.userData;
+                if (startsClosed && rb.isEnabled()) {
+                    rb.setEnabled(false);
+                }
             }
             setChildBody(rb);
             onBody(part.spec.nodeName, rb);
         },
-        [part.spec.nodeName, onBody, startsClosed],
+        [part.spec.nodeName, part.userData, onBody, startsClosed],
     );
 
     useEffect(() => () => onBody(part.spec.nodeName, null), [part.spec.nodeName, onBody]);
@@ -1328,6 +1331,7 @@ function StockEcctrlVehicle({
     const bodyPos: Vec3Tuple = position ? [position[0], position[1], position[2]] : [0, 0, 0];
     const bodyQuat = readSpawnQuat(rotation, quaternion);
     const collidersList = useMemo(() => buildChassisColliders(bundle.bodies), [bundle.bodies]);
+    const vehicleUserData = useMemo(() => mergeVehiclePanelUserData(ecctrlRest.userData), [ecctrlRest.userData]);
 
     const solvedWheels = useMemo(
         () => solveWheelLoads(bundle.wheels, chassis.mass, undefined, 0.7, refGrav),
@@ -1366,6 +1370,9 @@ function StockEcctrlVehicle({
     const assignVehicleRef = useCallback(
         (handle: EcctrlVehicleHandle | null) => {
             innerRef.current = handle;
+            if (handle?.body) {
+                handle.body.userData = vehicleUserData;
+            }
             if (extVehicleCleanup.current) {
                 extVehicleCleanup.current();
                 extVehicleCleanup.current = null;
@@ -1376,7 +1383,7 @@ function StockEcctrlVehicle({
                 assignRef(vehicleRef, null);
             }
         },
-        [vehicleRef],
+        [vehicleRef, vehicleUserData],
     );
 
     const omiSteerAngle = useMemo(() => {
@@ -1440,6 +1447,7 @@ function StockEcctrlVehicle({
                 droneConfig={mergedDroneConfig}
                 {...(effWaterConfig !== undefined ? { waterConfig: effWaterConfig } : {})}
                 {...ecctrlRest}
+                userData={vehicleUserData}
             >
                 <BundleSceneHost bundle={bundle} owner="EcctrlVehicle" />
                 {children}

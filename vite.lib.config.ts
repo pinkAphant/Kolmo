@@ -25,6 +25,8 @@ export default defineConfig({
         gate: "src/gate.ts",
         mcp: "src/mcp/index.ts",
         "mcp-server": "src/mcp/server.ts",
+        net: "src/net/index.ts",
+        "net-server": "src/net/roomServer.ts",
         people: "src/people/index.ts",
         radar: "src/radar.ts",
         replay: "src/replay/index.ts",
