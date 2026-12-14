@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-import { realpathSync } from "node:fs";
-import { pathToFileURL } from "node:url";
+import { readFileSync, realpathSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import {
@@ -53,9 +53,21 @@ async function readLiveGameState(): Promise<Record<string, unknown> | null> {
 }
 
 export function createKolmoMcpServer(): McpServer {
+    const pkgPath = new URL("../../package.json", import.meta.url);
+    let pkgVersion = "0.26.2";
+    try {
+        pkgVersion = (JSON.parse(readFileSync(fileURLToPath(pkgPath), "utf8")) as { version?: string }).version ?? pkgVersion;
+    } catch {
+        const distPkgPath = new URL("../package.json", import.meta.url);
+        try {
+            pkgVersion = (JSON.parse(readFileSync(fileURLToPath(distPkgPath), "utf8")) as { version?: string }).version ?? pkgVersion;
+        } catch {
+            // fallback
+        }
+    }
     const server = new McpServer({
         name: "kolmo-studio",
-        version: "0.26.1",
+        version: pkgVersion,
     });
 
     registerAppResource(

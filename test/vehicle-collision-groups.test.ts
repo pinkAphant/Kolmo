@@ -3,7 +3,7 @@ import { test } from "node:test";
 import React, { createRef } from "react";
 import { act, create } from "@react-three/test-renderer";
 import { CuboidCollider, RigidBody, useRapier } from "@react-three/rapier";
-import type RAPIER from "@dimforge/rapier3d-compat";
+import RAPIER from "@dimforge/rapier3d-compat";
 import { disposeKhrBundle } from "@khr3/core";
 import { PhysicsWorld } from "@khr3/core/react";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
@@ -21,6 +21,7 @@ function RapierBridge({ out }: { readonly out: React.MutableRefObject<RAPIER.Wor
 }
 
 test("two remixed trucks keep distinct runtime groups and make real cross-truck contact", async () => {
+    await RAPIER.init();
     const bundleA = remix({ kind: "vehicle", body: "extended-cab-truck", paint: "#14532d" });
     const bundleB = remix({ kind: "vehicle", body: "extended-cab-truck", paint: "#d8c3a5" });
     const refA = createRef<EcctrlVehicleHandle>();
