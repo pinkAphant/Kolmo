@@ -7,7 +7,6 @@ import {
   Actor,
   ActorTrait,
   BreakableJunk,
-  C12SinglePiece,
   Game,
   Hud,
   PilotLink,
@@ -282,6 +281,7 @@ export default function App() {
     return {
       road,
       batches,
+      buildings: settlement.buildings,
       heights,
       actor,
       carPose,
@@ -295,11 +295,11 @@ export default function App() {
   return (
     <>
       <Game skybox="day" dropSpawn disabledKeys={{ flip: true }}>
-        <Terrain heights={world.heights} segments={128} size={[384, 384]} color="#59503f" />
+        <Terrain heights={world.heights} segments={128} size={[384, 384]} color="#59503f" road={world.road} />
         <Water size={[576, 576]} segments={96} seed={11} wavelength={20} amplitude={0.38} steepness={0.75} />
         <RoadRibbon road={world.road} />
-        <Settlement batches={world.batches} />
-        <Actor ref={actorRef} position={world.actor} />
+        <Settlement batches={world.batches} buildings={world.buildings} skinTheme="marine" />
+        <Actor ref={actorRef} position={world.actor} view="tps" />
         <Vehicle
           id="scrap"
           label="Baja Trophy 4x4"
@@ -309,9 +309,7 @@ export default function App() {
           position={world.carPose.position}
           quaternion={world.carPose.quaternion}
         />
-        <C12SinglePiece kind="FoundationSquare" position={world.canopy} yawStep={0} />
-        <C12SinglePiece kind="Roof" position={[world.canopy[0], world.canopy[1] + 3.0, world.canopy[2]]} yawStep={0} />
-        <C12SinglePiece kind="Wall" position={world.pump} yawStep={3} />
+        <BreakableJunk position={world.pump} radiusM={0.55} color="#c2410c" seed={97} />
         {world.salvageTargets.map((item) => (
           <BreakableJunk
             key={item.id}

@@ -177,11 +177,24 @@ function distanceToRoadXZ(road: KolmoRoadLike, samples: readonly KolmoRoadSample
     return Math.sqrt(bestSq);
 }
 
+export const C12_FOUNDATION_PLINTH_DEPTH_M = 0.22;
+
+export function distanceToRoadSplineXZ(road: KolmoRoadLike, x: number, z: number): number {
+    const samples = extractRoadSamples(road, 2);
+    if (samples.length < 2) return Infinity;
+    return distanceToRoadXZ(road, samples, x, z);
+}
+
 /**
  * One forced-flat pad per C12 building. The pad is the foundation rectangle plus
- * `HOUSE_PAD_APRON_M` of level ground on every side, at the building's own Y.
+ * `HOUSE_PAD_APRON_M` of level ground on every side, recessed by `plinthDepthM` (`0.22 m` by default)
+ * so the `220 mm` C12 foundation masonry plinth (`y ∈ [-0.22, 0.00]`) sits proud of the terrain with zero coplanar Z-fighting.
  */
-export function housePadsFromBuildings(buildings: readonly Building[], apron = HOUSE_PAD_APRON_M): HousePad[] {
+export function housePadsFromBuildings(
+    buildings: readonly Building[],
+    apron = HOUSE_PAD_APRON_M,
+    plinthDepthM = C12_FOUNDATION_PLINTH_DEPTH_M,
+): HousePad[] {
     const pads: HousePad[] = [];
     for (let i = 0; i < buildings.length; i++) {
         const building = buildings[i]!;
@@ -189,7 +202,7 @@ export function housePadsFromBuildings(buildings: readonly Building[], apron = H
         pads.push({
             cx: pose.position[0],
             cz: pose.position[2],
-            y: pose.position[1],
+            y: pose.position[1] - plinthDepthM,
             yaw: pose.yaw,
             halfWidth: (building.width * C12_MODULE_METRES) / 2 + apron,
             halfDepth: (building.depth * C12_MODULE_METRES) / 2 + apron,

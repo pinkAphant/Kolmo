@@ -262,6 +262,7 @@ export {
 export {
     C12_DOOR_OPENING_HEIGHT,
     C12_DOOR_OPENING_WIDTH,
+    C12_FOUNDATION_PLINTH_DEPTH_M,
     C12_MODULE_METRES,
     C12_STOREY_METRES,
     C12_WINDOW_HEIGHT,
@@ -282,6 +283,7 @@ export {
     createC12TrianglePrismPoints,
     createC12WindowGlassGeometry,
     createPlacementIndex,
+    distanceToRoadSplineXZ,
     floatToSteps,
     instanceBatches,
     latticePose,

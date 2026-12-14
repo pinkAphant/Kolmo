@@ -883,7 +883,7 @@ export function Game({
                 shadows={{ type: THREE.PCFShadowMap }}
                 dpr={resolvedDpr}
                 style={{ width: "100%", height: "100%", touchAction: "none", WebkitUserSelect: "none", userSelect: "none" }}
-                camera={{ fov: 70, near: 0.04, far: 4000, position: [0, 6, 14] }}
+                camera={{ fov: 70, near: 0.12, far: 2400, position: [0, 6, 14] }}
             >
                 <color attach="background" args={[sky.background]} />
                 {activeSky === "space" ? <SpaceStarfield /> : null}

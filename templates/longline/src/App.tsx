@@ -297,12 +297,13 @@ export default function App() {
             size={[CHUNK_SIZE, CHUNK_SIZE]}
             position={chunk.position}
             color="#6e5842"
+            road={activeWindow.corridorRoad}
           />
         ))}
         <RoadRibbon road={activeWindow.corridorRoad} />
         {activeWindow.stops.map((stop) => (
           <Fragment key={stop.key}>
-            <Settlement batches={stop.batches} />
+            <Settlement batches={stop.batches} buildings={stop.buildings} skinTheme="diner" />
             <Vehicle
               id={stop.swapVehicle.id}
               label={stop.swapVehicle.label}

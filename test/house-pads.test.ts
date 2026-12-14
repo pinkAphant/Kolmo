@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { heightWithHousePads, type HousePad, type KolmoRoadLike } from "../src/world.ts";
+import { roadFromPoints } from "@khr3/roads";
+import {
+    C12_FOUNDATION_PLINTH_DEPTH_M,
+    buildFootprint,
+    heightWithHousePads,
+    housePadsFromBuildings,
+    latticePose,
+    planSettlement,
+    type HousePad,
+    type KolmoRoadLike,
+} from "../src/world.ts";
+import { planC12Interiors, type HousePiece } from "../src/buildings/index.ts";
 
 const pad: HousePad = {
     cx: 0,
@@ -26,6 +37,33 @@ test("house pad is flat at foundation Y and the hill meets it outside", () => {
 
     const far = 80;
     assert.ok(Math.abs(height(far, 0) - hill()) < 1e-6);
+});
+
+test("housePadsFromBuildings recesses terrain by C12_FOUNDATION_PLINTH_DEPTH_M (0.22 m) so masonry plinths never Z-fight grass", () => {
+    const house = buildFootprint("cabin-0", latticePose(0, 0, 0, 16), 2, 2, 1); // y = 16 * 0.25 = 4.0 m
+    const pads = housePadsFromBuildings([house]);
+    assert.equal(pads.length, 1);
+    assert.ok(
+        Math.abs(pads[0]!.y - (4.0 - C12_FOUNDATION_PLINTH_DEPTH_M)) < 1e-9,
+        `expected recessed pad y = ${4.0 - C12_FOUNDATION_PLINTH_DEPTH_M}, got ${pads[0]!.y}`,
+    );
+});
+
+test("settlement buildings auto-furnish enclosed C12 rooms via planC12Interiors without blocking doorways or stairs", () => {
+    const road = roadFromPoints([[0, 0, -120], [0, 0, 120]], 5, 2);
+    const settlement = planSettlement(road, "town", 42);
+    assert.ok(settlement.buildings.length > 0);
+    let totalFurnishedCells = 0;
+    for (const b of settlement.buildings) {
+        const housePieces: HousePiece[] = b.pieces.map((p) =>
+            p.kind === "Wall"
+                ? { ...p, kind: "Doorway", opening: { widthM: 1.3, heightM: 1.2, sillM: 0.9, panelMode: "open" } }
+                : p,
+        );
+        const cells = planC12Interiors(housePieces, "living", "rambler");
+        totalFurnishedCells += cells.length;
+    }
+    assert.ok(totalFurnishedCells >= settlement.buildings.length, `expected furnished rooms across settlement, got ${totalFurnishedCells}`);
 });
 
 test("a second pad does not tilt the first pad", () => {

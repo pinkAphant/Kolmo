@@ -1,9 +1,9 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo } from "react";
 import * as THREE from "three";
-import { RigidBody, useRapier, type RapierRigidBody } from "@react-three/rapier";
+import { HeightfieldCollider, RigidBody, useRapier } from "@react-three/rapier";
 import { usePlay, useStrictModeDispose } from "./playContext.ts";
 import { createKolmoRoadTexture, createKolmoTerrainTexture } from "./textures.ts";
-import { buildRoadRibbonGeometry, type KolmoRoadLike } from "./world.ts";
+import { buildRoadRibbonGeometry, distanceToRoadSplineXZ, type KolmoRoadLike } from "./world.ts";
 
 export {
     OCEAN_PALETTE,
@@ -23,6 +23,8 @@ function createHeightfieldGeometry(
     sizeZ: number,
     nrows: number,
     ncols = nrows,
+    road?: KolmoRoadLike | null,
+    originOffset: readonly [number, number, number] = [0, 0, 0],
 ): THREE.BufferGeometry {
     const strideZ = nrows + 1;
     const strideX = ncols + 1;
@@ -42,13 +44,28 @@ function createHeightfieldGeometry(
     const halfX = sizeX * 0.5;
     const halfZ = sizeZ * 0.5;
 
+    const roadSkirt = road ? road.halfWidth * (road.halfWidth > 4.5 ? 0.24 : 0.36) : 0;
+    const trenchInner = road ? road.halfWidth + roadSkirt * 0.45 : 0;
+    const trenchOuter = road ? road.halfWidth + roadSkirt * 1.15 : 0;
+    const trenchDepth = 0.20;
+
     let vIdx = 0;
     for (let zRow = 0; zRow <= nrows; zRow++) {
         const z = -halfZ + zRow * dz;
         const v = zRow / nrows;
         for (let xCol = 0; xCol <= ncols; xCol++) {
             const x = -halfX + xCol * dx;
-            const y = readH(zRow, xCol);
+            let y = readH(zRow, xCol);
+            if (road) {
+                const dist = distanceToRoadSplineXZ(road, x + originOffset[0], z + originOffset[2]);
+                if (dist <= trenchInner) {
+                    y -= trenchDepth;
+                } else if (dist < trenchOuter) {
+                    const t = (dist - trenchInner) / Math.max(1e-4, trenchOuter - trenchInner);
+                    const smooth = t * t * (3 - 2 * t);
+                    y -= trenchDepth * (1 - smooth);
+                }
+            }
             positions[vIdx * 3] = x;
             positions[vIdx * 3 + 1] = y;
             positions[vIdx * 3 + 2] = z;
@@ -106,6 +123,8 @@ export interface TerrainProps {
     readonly color?: string;
     readonly friction?: number;
     readonly restitution?: number;
+    /** Optional spline road to trench in the visual terrain mesh (`-0.20 m`) so `<RoadRibbon>` sits at exact `yOffset = 0.000 m` with zero Z-fighting. */
+    readonly road?: KolmoRoadLike | null;
 }
 
 export function Terrain({
@@ -116,48 +135,32 @@ export function Terrain({
     color = "#3f4d38",
     friction = 0.88,
     restitution = 0.04,
+    road = null,
 }: TerrainProps): React.JSX.Element {
     const play = usePlay();
-    const { rapier, world: rapierWorld } = useRapier();
-    const [rb, setRb] = useState<RapierRigidBody | null>(null);
+    const { rapier } = useRapier();
     const nrows = typeof segments === "number" ? segments : segments[0];
     const ncols = typeof segments === "number" ? segments : segments[1];
     const sizeX = size[0];
     const sizeZ = size[1];
+    const px = position[0];
+    const py = position[1];
+    const pz = position[2];
+    const expected = (nrows + 1) * (ncols + 1);
+    if (heights.length !== expected) {
+        throw new RangeError(
+            `Terrain: expected ${expected} height samples for ${nrows}x${ncols} cells, got ${heights.length}`,
+        );
+    }
     const geometry = useMemo(
-        () => createHeightfieldGeometry(heights, sizeX, sizeZ, nrows, ncols),
-        [heights, sizeX, sizeZ, nrows, ncols],
+        () => createHeightfieldGeometry(heights, sizeX, sizeZ, nrows, ncols, road, [px, py, pz]),
+        [heights, sizeX, sizeZ, nrows, ncols, road, px, py, pz],
     );
     const detailTex = useMemo(() => {
         const tex = createKolmoTerrainTexture();
         tex.repeat.set(Math.max(1, Math.round(sizeX / 12)), Math.max(1, Math.round(sizeZ / 12)));
         return tex;
     }, [sizeX, sizeZ]);
-
-    useEffect(() => {
-        if (!rb || rapierWorld.getRigidBody(rb.handle) !== rb) return;
-        const expected = (nrows + 1) * (ncols + 1);
-        if (heights.length !== expected) {
-            throw new RangeError(
-                `Terrain: expected ${expected} height samples for ${nrows}x${ncols} cells, got ${heights.length}`,
-            );
-        }
-        const desc = rapier.ColliderDesc.heightfield(
-            nrows,
-            ncols,
-            heights,
-            { x: sizeX, y: 1, z: sizeZ },
-            rapier.HeightFieldFlags.FIX_INTERNAL_EDGES,
-        );
-        desc.setFriction(friction);
-        desc.setRestitution(restitution);
-        const col = rapierWorld.createCollider(desc, rb);
-        return () => {
-            if (rapierWorld.getCollider(col.handle) === col) {
-                rapierWorld.removeCollider(col, false);
-            }
-        };
-    }, [rb, rapier, rapierWorld, heights, nrows, ncols, sizeX, sizeZ, friction, restitution]);
 
     useStrictModeDispose(geometry, (g) => g.dispose());
     useStrictModeDispose(detailTex, (t) => t.dispose());
@@ -168,7 +171,18 @@ export function Terrain({
     );
 
     return (
-        <RigidBody ref={setRb} type="fixed" colliders={false} position={position}>
+        <RigidBody type="fixed" colliders={false} position={position}>
+            <HeightfieldCollider
+                args={[
+                    nrows,
+                    ncols,
+                    heights as unknown as number[],
+                    { x: sizeX, y: 1, z: sizeZ },
+                    rapier.HeightFieldFlags.FIX_INTERNAL_EDGES,
+                ] as unknown as [number, number, number[], { x: number; y: number; z: number }]}
+                friction={friction}
+                restitution={restitution}
+            />
             <mesh ref={attachTerrainMesh} geometry={geometry} receiveShadow>
                 <meshStandardMaterial color={color} map={detailTex} roughness={0.92} flatShading />
             </mesh>
@@ -179,11 +193,11 @@ export function Terrain({
 export interface RoadRibbonProps {
     readonly road: KolmoRoadLike;
     readonly markings?: boolean;
-    /** Micro vertical lift in metres above the quantized heightfield (`default: 0.012`). */
+    /** Exact carriageway offset (`ROAD_CARRIAGEWAY_Y_OFFSET = 0.000 m`). */
     readonly yOffset?: number;
 }
 
-export function RoadRibbon({ road, markings = true, yOffset = 0.012 }: RoadRibbonProps): React.JSX.Element {
+export function RoadRibbon({ road, markings = true, yOffset = 0 }: RoadRibbonProps): React.JSX.Element {
     const play = usePlay();
     const geometry = useMemo(() => buildRoadRibbonGeometry(road), [road]);
     const texture = useMemo(() => createKolmoRoadTexture(markings), [markings]);
@@ -204,9 +218,6 @@ export function RoadRibbon({ road, markings = true, yOffset = 0.012 }: RoadRibbo
                 roughness={0.85}
                 metalness={0.04}
                 flatShading
-                polygonOffset
-                polygonOffsetFactor={-2}
-                polygonOffsetUnits={-2}
             />
         </mesh>
     );

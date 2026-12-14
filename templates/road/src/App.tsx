@@ -8,7 +8,6 @@ import {
   Actor,
   ActorTrait,
   BreakableJunk,
-  GENE_WORD,
   Game,
   Hud,
   PilotLink,
@@ -29,7 +28,6 @@ import {
   settlementShoulderWidth,
   heightWithHousePads,
   housePadsFromBuildings,
-  useKolmogorovCarBundle,
   useKolmogorovRecipeBundle,
   useWorld,
   type EcctrlHandle,
@@ -520,7 +518,23 @@ export default function App() {
   const [racing, setRacing] = useState(false);
   const starterCar = useKolmogorovRecipeBundle("group-b-rally");
   const rivalCar1 = useKolmogorovRecipeBundle("drift-coupe");
-  const rivalCar2 = useKolmogorovCarBundle(3 * GENE_WORD + 0x4e81c2b9);
+  const rivalCar2 = useKolmogorovRecipeBundle({
+    archetype: "car-4door-trunk",
+    finish: "factory-gloss",
+    bodyColorHex: "#2563eb",
+    drivetrain: "awd",
+    lengthM: 4.52,
+    widthM: 1.8,
+    hoodLenM: 1.24,
+    cabLenM: 1.88,
+    rearLenM: 1.4,
+    beltlineY: 0.88,
+    roofY: 1.4,
+    tireRadius: 0.33,
+    tireWidth: 0.23,
+    engineHp: 380,
+    wheelPreset: "five-spoke",
+  });
   const rivalCar3 = useKolmogorovRecipeBundle("baja-trophy");
   const vehicleRefs = useRef<Array<EcctrlVehicleHandle | null>>([null, null, null, null]);
 
@@ -576,6 +590,7 @@ export default function App() {
       road: builtRoad,
       heights: hf,
       batches: c12Batches,
+      buildings: settlement.buildings,
       radarSpec,
       halfwayPos: [sHalf.pos[0], sHalf.pos[1], sHalf.pos[2]] as [number, number, number],
       chicaneCrates,
@@ -626,9 +641,9 @@ export default function App() {
   return (
     <>
       <Game skybox="day" dropSpawn disabledKeys={{ flip: true }}>
-        <Terrain heights={world.heights} segments={160} size={[576, 576]} color="#4d5c3b" />
+        <Terrain heights={world.heights} segments={160} size={[576, 576]} color="#4d5c3b" road={world.road} />
         <RoadRibbon road={world.road} />
-        <Settlement batches={world.batches} />
+        <Settlement batches={world.batches} buildings={world.buildings} />
         <Actor ref={actorRef} position={world.actorPos} view="tps" />
         {grid.map((slot, idx) => (
           <Vehicle
@@ -666,7 +681,7 @@ export default function App() {
         />
         <Firearm />
         <Toolgun actorRef={actorRef} />
-        <Hud actorId="pilot" />
+        <Hud />
       </Game>
       <SpeedwayTimingStrip racing={racing} onToggleRacing={() => setRacing((r) => !r)} />
       <Radar spec={world.radarSpec} />

@@ -40,6 +40,7 @@ export interface HighwayStopSpec {
   readonly key: string;
   readonly canopyPos: [number, number, number];
   readonly batches: readonly KolmoC12Batch[];
+  readonly buildings: readonly import("@pinkaphant/kolmo").Building[];
   readonly swapVehicle: {
     readonly id: string;
     readonly label: string;
@@ -230,6 +231,7 @@ export function buildActiveHighwayWindow(
       key: `stop-${cz}`,
       canopyPos: [baseX, baseY, baseZ],
       batches: stationBatches,
+      buildings: [stationBuilding],
       swapVehicle: {
         id: `swap-${cz}-${swapSpec.id}`,
         label: swapSpec.label,

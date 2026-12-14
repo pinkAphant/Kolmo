@@ -1,10 +1,27 @@
-import React, { useEffect, useMemo, useRef } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { ConvexHullCollider, CuboidCollider, RigidBody, useRapier, type RapierRigidBody } from "@react-three/rapier";
 import type RAPIER from "@dimforge/rapier3d-compat";
 import { isLiveRapierBody } from "@khr3/core";
+import {
+    C12_PHYSICS_SPEC,
+    FOUNDATION_PLINTH_DEPTH_M,
+    buildInteriorModuleStaticGeo,
+    createC12MaterialLibrary,
+    createPlacedPanelLeafGeo,
+    createParametricCutoutWallGeo,
+    createRoofGeo,
+    createC12GeometryLibrary,
+    createRgb555CadMaterial,
+    planC12Interiors,
+    type C12SkinThemeId,
+    type HousePiece,
+    type InteriorModuleKind,
+    type InteriorStyleId,
+    type PlannedInteriorCell,
+    type WallOpeningSpec,
+} from "./buildings/index.ts";
 import { usePlay, useStrictModeDispose } from "./playContext.ts";
-import { createKolmoFacadeTexture, createKolmoPaverTexture } from "./textures.ts";
 import {
     C12_DOOR_OPENING_HEIGHT,
     C12_DOOR_OPENING_WIDTH,
@@ -13,58 +30,75 @@ import {
     C12_WINDOW_HEIGHT,
     C12_WINDOW_SILL_Y,
     C12_WINDOW_WIDTH,
-    createC12PieceGeometry,
     createC12TrianglePrismPoints,
     createC12WindowGlassGeometry,
+    type Building,
     type KolmoC12Batch,
     type KolmoC12PieceKind,
 } from "./world.ts";
 
 const NOOP_RAYCAST = (): null => null;
 const _stairEuler = new THREE.Euler();
+const _furnDummy = new THREE.Object3D();
 
-const C12_PIECE_STYLE: Readonly<
-    Record<
-        KolmoC12PieceKind,
-        { color: string; roughness: number; metalness: number; tex: "facade" | "paver" | "none"; tintable: boolean }
-    >
-> = {
-    FoundationSquare: { color: "#8a867e", roughness: 0.88, metalness: 0.05, tex: "paver", tintable: false },
-    FoundationTriangle: { color: "#8a867e", roughness: 0.88, metalness: 0.05, tex: "paver", tintable: false },
-    Street: { color: "#b8b2a6", roughness: 0.86, metalness: 0.04, tex: "paver", tintable: false },
-    Wall: { color: "#ffffff", roughness: 0.68, metalness: 0.08, tex: "facade", tintable: true },
-    Doorway: { color: "#f3efe6", roughness: 0.68, metalness: 0.08, tex: "none", tintable: true },
-    DoorLeaf: { color: "#8c4a27", roughness: 0.48, metalness: 0.24, tex: "none", tintable: false },
-    Floor: { color: "#949088", roughness: 0.82, metalness: 0.06, tex: "paver", tintable: false },
-    FloorTriangle: { color: "#949088", roughness: 0.82, metalness: 0.06, tex: "paver", tintable: false },
-    Roof: { color: "#8e949c", roughness: 0.72, metalness: 0.16, tex: "paver", tintable: false },
-    RoofTriangle: { color: "#8e949c", roughness: 0.72, metalness: 0.16, tex: "paver", tintable: false },
-    Stairs: { color: "#cbd5e1", roughness: 0.56, metalness: 0.28, tex: "none", tintable: false },
+const WINDOW_WALL_OPENING: WallOpeningSpec = {
+    widthM: C12_WINDOW_WIDTH,
+    heightM: C12_WINDOW_HEIGHT,
+    sillM: C12_WINDOW_SILL_Y,
+    panelMode: "open",
 };
 
-const C12_FACADE_PALETTE = [
-    new THREE.Color("#f5f0e6"),
-    new THREE.Color("#eadbc8"),
-    new THREE.Color("#eef2f6"),
-    new THREE.Color("#e3cdb3"),
-    new THREE.Color("#dde4ec"),
+const DOOR_OPENING: WallOpeningSpec = {
+    widthM: C12_DOOR_OPENING_WIDTH,
+    heightM: C12_DOOR_OPENING_HEIGHT,
+    sillM: 0,
+    panelMode: "hinged",
+};
+
+const C12_FACADE_TINTS = [
+    new THREE.Color("#ffffff"),
+    new THREE.Color("#f7efe2"),
+    new THREE.Color("#eef3f8"),
+    new THREE.Color("#f2e4d1"),
+    new THREE.Color("#e8eef5"),
 ];
+
+function createSettlementGeometryLibrary(themeId: C12SkinThemeId = "rambler"): Record<KolmoC12PieceKind, THREE.BufferGeometry> {
+    const lib = createC12GeometryLibrary(DOOR_OPENING, themeId);
+    // Replace solid Wall with punched-window CAD wall so every house has real 3D casement apertures looking into furnished rooms!
+    lib.Wall.dispose();
+    lib.Wall = createParametricCutoutWallGeo(WINDOW_WALL_OPENING, themeId);
+    lib.Doorway.dispose();
+    lib.Doorway = createParametricCutoutWallGeo(DOOR_OPENING, themeId);
+    lib.DoorLeaf.dispose();
+    lib.DoorLeaf = createPlacedPanelLeafGeo(DOOR_OPENING, themeId);
+    lib.Roof.dispose();
+    lib.Roof = createRoofGeo("Roof", "gable", themeId);
+    return lib;
+}
 
 export function C12HingedDoorLeaf({
     pos,
     rotY,
     geometry,
+    material,
 }: {
     readonly pos: [number, number, number];
     readonly rotY: number;
     readonly geometry: THREE.BufferGeometry;
+    readonly material?: THREE.Material;
 }): React.JSX.Element {
     const { rapier, world: rapierWorld } = useRapier();
     const frameRef = useRef<RapierRigidBody | null>(null);
     const leafRef = useRef<RapierRigidBody | null>(null);
-    const leafW = C12_DOOR_OPENING_WIDTH - 0.008;
-    const leafH = C12_DOOR_OPENING_HEIGHT - 0.008;
+    const leafW = C12_DOOR_OPENING_WIDTH - 0.03;
+    const leafH = C12_DOOR_OPENING_HEIGHT - 0.03;
     const hingeX = -leafW * 0.5;
+    const fallbackMat = useMemo(
+        () => (material ? null : createRgb555CadMaterial({ roughness: 0.54, metalness: 0.12, inkStrength: 0.28 })),
+        [material],
+    );
+    useStrictModeDispose(fallbackMat, (m) => m.dispose());
 
     useEffect(() => {
         const anchorBody = frameRef.current;
@@ -78,15 +112,15 @@ export function C12HingedDoorLeaf({
             return;
         }
         const data = rapier.JointData.revolute(
-            { x: hingeX, y: 1.075, z: 0 },
-            { x: hingeX, y: 1.075, z: 0 },
+            { x: hingeX, y: 1.05, z: 0 },
+            { x: hingeX, y: 1.05, z: 0 },
             { x: 0, y: 1, z: 0 },
         );
         data.limitsEnabled = true;
         data.limits = [-1.52, 1.52];
         const joint = rapierWorld.createImpulseJoint(data, anchorBody, doorBody, true);
         joint.setContactsEnabled(false);
-        (joint as RAPIER.UnitImpulseJoint).configureMotorPosition(0, 18, 8);
+        (joint as RAPIER.UnitImpulseJoint).configureMotorPosition(0, 28, 10);
         return () => {
             if (rapierWorld.impulseJoints.contains(joint.handle)) rapierWorld.removeImpulseJoint(joint, true);
         };
@@ -102,13 +136,12 @@ export function C12HingedDoorLeaf({
                 position={pos}
                 rotation={[0, rotY, 0]}
                 linearDamping={0.8}
-                angularDamping={2.6}
+                angularDamping={3.2}
+                additionalSolverIterations={4}
                 canSleep
             >
-                <CuboidCollider args={[leafW * 0.5, leafH * 0.5, 0.024]} position={[0, 0.004 + leafH * 0.5, 0]} mass={12} />
-                <mesh geometry={geometry} castShadow receiveShadow>
-                    <meshStandardMaterial color="#8c4a27" roughness={0.48} metalness={0.24} flatShading />
-                </mesh>
+                <CuboidCollider args={[leafW * 0.5, leafH * 0.5, 0.024]} position={[0, 0.015 + leafH * 0.5, 0]} mass={12} />
+                <mesh geometry={geometry} material={material ?? fallbackMat ?? undefined} castShadow receiveShadow />
             </RigidBody>
         </group>
     );
@@ -117,7 +150,12 @@ export function C12HingedDoorLeaf({
 function renderC12PieceCollider(kind: KolmoC12PieceKind, pos: [number, number, number], rotY: number, key: React.Key): React.ReactNode {
     if (kind === "Street" || kind === "DoorLeaf") return null;
     if (kind === "FoundationTriangle" || kind === "FloorTriangle" || kind === "RoofTriangle") {
-        const range = kind === "FoundationTriangle" ? [-0.60, 0.0] : kind === "FloorTriangle" ? [-0.16, 0.0] : [0, 0.28];
+        const range =
+            kind === "FoundationTriangle"
+                ? [-FOUNDATION_PLINTH_DEPTH_M, 0.0]
+                : kind === "FloorTriangle"
+                  ? [-0.14, 0.0]
+                  : [0, 0.28];
         return (
             <ConvexHullCollider
                 key={key}
@@ -138,22 +176,22 @@ function renderC12PieceCollider(kind: KolmoC12PieceKind, pos: [number, number, n
         return (
             <React.Fragment key={key}>
                 <CuboidCollider
-                    args={[pierW * 0.5, C12_STOREY_METRES * 0.5, 0.11]}
+                    args={[pierW * 0.5, C12_STOREY_METRES * 0.5, 0.06]}
                     position={[pos[0] - pierDx * cs, pos[1] + C12_STOREY_METRES * 0.5, pos[2] + pierDx * sn]}
                     rotation={[0, rotY, 0]}
                 />
                 <CuboidCollider
-                    args={[pierW * 0.5, C12_STOREY_METRES * 0.5, 0.11]}
+                    args={[pierW * 0.5, C12_STOREY_METRES * 0.5, 0.06]}
                     position={[pos[0] + pierDx * cs, pos[1] + C12_STOREY_METRES * 0.5, pos[2] - pierDx * sn]}
                     rotation={[0, rotY, 0]}
                 />
                 <CuboidCollider
-                    args={[C12_WINDOW_WIDTH * 0.5, sillH * 0.5, 0.11]}
+                    args={[C12_WINDOW_WIDTH * 0.5, sillH * 0.5, 0.06]}
                     position={[pos[0], pos[1] + sillH * 0.5, pos[2]]}
                     rotation={[0, rotY, 0]}
                 />
                 <CuboidCollider
-                    args={[C12_WINDOW_WIDTH * 0.5, lintelH * 0.5, 0.11]}
+                    args={[C12_WINDOW_WIDTH * 0.5, lintelH * 0.5, 0.06]}
                     position={[pos[0], pos[1] + lintelY0 + lintelH * 0.5, pos[2]]}
                     rotation={[0, rotY, 0]}
                 />
@@ -169,17 +207,17 @@ function renderC12PieceCollider(kind: KolmoC12PieceKind, pos: [number, number, n
         return (
             <React.Fragment key={key}>
                 <CuboidCollider
-                    args={[doorSideW * 0.5, C12_STOREY_METRES * 0.5, 0.11]}
+                    args={[doorSideW * 0.5, C12_STOREY_METRES * 0.5, 0.06]}
                     position={[pos[0] - doorDx * cs, pos[1] + C12_STOREY_METRES * 0.5, pos[2] + doorDx * sn]}
                     rotation={[0, rotY, 0]}
                 />
                 <CuboidCollider
-                    args={[doorSideW * 0.5, C12_STOREY_METRES * 0.5, 0.11]}
+                    args={[doorSideW * 0.5, C12_STOREY_METRES * 0.5, 0.06]}
                     position={[pos[0] + doorDx * cs, pos[1] + C12_STOREY_METRES * 0.5, pos[2] - doorDx * sn]}
                     rotation={[0, rotY, 0]}
                 />
                 <CuboidCollider
-                    args={[C12_DOOR_OPENING_WIDTH * 0.5, doorLintelH * 0.5, 0.11]}
+                    args={[C12_DOOR_OPENING_WIDTH * 0.5, doorLintelH * 0.5, 0.06]}
                     position={[pos[0], pos[1] + C12_DOOR_OPENING_HEIGHT + doorLintelH * 0.5, pos[2]]}
                     rotation={[0, rotY, 0]}
                 />
@@ -187,20 +225,27 @@ function renderC12PieceCollider(kind: KolmoC12PieceKind, pos: [number, number, n
         );
     }
     if (kind === "Stairs") {
-        const stairSlopeLen = Math.hypot(C12_MODULE_METRES, C12_STOREY_METRES);
-        const stairSlopePitch = -Math.atan2(C12_STOREY_METRES, C12_MODULE_METRES);
-        _stairEuler.set(stairSlopePitch, rotY, 0, "YXZ").reorder("XYZ");
+        const st = C12_PHYSICS_SPEC.stairs;
+        const cs = Math.cos(rotY);
+        const sn = Math.sin(rotY);
+        _stairEuler.set(st.rampSlopeRad, rotY, 0, "YXZ").reorder("XYZ");
         return (
-            <CuboidCollider
-                key={key}
-                args={[C12_MODULE_METRES * 0.41, 0.08, stairSlopeLen * 0.5]}
-                position={[pos[0], pos[1] + C12_STOREY_METRES * 0.5, pos[2]]}
-                rotation={[_stairEuler.x, _stairEuler.y, _stairEuler.z]}
-            />
+            <React.Fragment key={key}>
+                <CuboidCollider
+                    args={[st.widthM * 0.5, st.rampThicknessM * 0.5, st.rampLengthM * 0.5]}
+                    position={[pos[0] + st.offsetXM * cs, pos[1] + st.rampCenterYM, pos[2] - st.offsetXM * sn]}
+                    rotation={[_stairEuler.x, _stairEuler.y, _stairEuler.z]}
+                />
+                <CuboidCollider
+                    args={[st.landingWidthM * 0.5, 0.07, C12_MODULE_METRES * 0.5]}
+                    position={[pos[0] + st.landingOffsetXM * cs, pos[1] - 0.07, pos[2] - st.landingOffsetXM * sn]}
+                    rotation={[0, rotY, 0]}
+                />
+            </React.Fragment>
         );
     }
-    const halfY = kind === "FoundationSquare" ? 0.30 : kind === "Floor" ? 0.08 : 0.09;
-    const offY = kind === "FoundationSquare" ? -0.30 : kind === "Floor" ? -0.08 : 0.09;
+    const halfY = kind === "FoundationSquare" ? FOUNDATION_PLINTH_DEPTH_M * 0.5 : kind === "Floor" ? 0.07 : 0.09;
+    const offY = kind === "FoundationSquare" ? -FOUNDATION_PLINTH_DEPTH_M * 0.5 : kind === "Floor" ? -0.07 : 0.09;
     return (
         <CuboidCollider
             key={key}
@@ -215,47 +260,39 @@ export function C12SinglePiece({
     kind,
     position,
     yawStep,
+    skinTheme = "rambler",
 }: {
     readonly kind: KolmoC12PieceKind;
     readonly position: [number, number, number];
     readonly yawStep: number;
+    readonly skinTheme?: C12SkinThemeId;
 }): React.JSX.Element {
-    const geo = useMemo(() => createC12PieceGeometry(kind), [kind]);
-    const leafGeo = useMemo(() => (kind === "Doorway" ? createC12PieceGeometry("DoorLeaf") : null), [kind]);
+    const geos = useMemo(() => createSettlementGeometryLibrary(skinTheme), [skinTheme]);
+    const mats = useMemo(() => createC12MaterialLibrary(skinTheme), [skinTheme]);
     const glassGeo = useMemo(() => (kind === "Wall" ? createC12WindowGlassGeometry() : null), [kind]);
-    const style = C12_PIECE_STYLE[kind];
-    const tex = useMemo(
-        () => (style.tex === "facade" ? createKolmoFacadeTexture() : style.tex === "paver" ? createKolmoPaverTexture() : null),
-        [style.tex],
-    );
 
-    useStrictModeDispose(geo, (g) => g.dispose());
-    useStrictModeDispose(leafGeo, (g) => g.dispose());
+    useStrictModeDispose(geos, (lib) => {
+        for (const g of Object.values(lib)) g.dispose();
+    });
+    useStrictModeDispose(mats, (lib) => {
+        for (const m of Object.values(lib)) m.dispose();
+    });
     useStrictModeDispose(glassGeo, (g) => g.dispose());
-    useStrictModeDispose(tex, (t) => t.dispose());
 
     const rotY = (yawStep * Math.PI) / 6;
     if (kind === "DoorLeaf") {
-        return <C12HingedDoorLeaf pos={position} rotY={rotY} geometry={geo} />;
+        return <C12HingedDoorLeaf pos={position} rotY={rotY} geometry={geos.DoorLeaf} material={mats.DoorLeaf} />;
     }
 
     return (
         <group>
-            <mesh geometry={geo} position={position} rotation={[0, rotY, 0]} castShadow receiveShadow>
-                <meshStandardMaterial
-                    color={style.color}
-                    map={tex}
-                    roughness={style.roughness}
-                    metalness={style.metalness}
-                    flatShading
-                />
-            </mesh>
+            <mesh geometry={geos[kind]} material={mats[kind]} position={position} rotation={[0, rotY, 0]} castShadow receiveShadow />
             {glassGeo ? (
                 <mesh geometry={glassGeo} position={position} rotation={[0, rotY, 0]}>
                     <meshStandardMaterial
                         color="#bae6fd"
                         transparent
-                        opacity={0.26}
+                        opacity={0.22}
                         roughness={0.08}
                         metalness={0.18}
                         depthWrite={false}
@@ -267,8 +304,8 @@ export function C12SinglePiece({
                     {renderC12PieceCollider(kind, position, rotY, 0)}
                 </RigidBody>
             ) : null}
-            {kind === "Doorway" && leafGeo ? (
-                <C12HingedDoorLeaf pos={position} rotY={rotY} geometry={leafGeo} />
+            {kind === "Doorway" ? (
+                <C12HingedDoorLeaf pos={position} rotY={rotY} geometry={geos.DoorLeaf} material={mats.DoorLeaf} />
             ) : null}
         </group>
     );
@@ -276,25 +313,23 @@ export function C12SinglePiece({
 
 function C12BatchMesh({
     batch,
-    facadeTex,
-    paverTex,
+    geometry,
+    material,
     hingedDoors,
 }: {
     readonly batch: KolmoC12Batch;
-    readonly facadeTex: THREE.DataTexture;
-    readonly paverTex: THREE.DataTexture;
+    readonly geometry: THREE.BufferGeometry;
+    readonly material: THREE.MeshStandardMaterial;
     readonly hingedDoors: boolean;
 }): React.JSX.Element | null {
     const meshRef = useRef<THREE.InstancedMesh | null>(null);
     const glassMeshRef = useRef<THREE.InstancedMesh | null>(null);
-    const geometry = useMemo(() => createC12PieceGeometry(batch.kind), [batch.kind]);
     const glassGeometry = useMemo(
         () => (batch.kind === "Wall" ? createC12WindowGlassGeometry() : null),
         [batch.kind],
     );
-    const style = C12_PIECE_STYLE[batch.kind];
+    const tintable = batch.kind === "Wall" || batch.kind === "Doorway";
 
-    useStrictModeDispose(geometry, (g) => g.dispose());
     useStrictModeDispose(glassGeometry, (g) => g.dispose());
 
     const poses = useMemo(() => {
@@ -311,15 +346,15 @@ function C12BatchMesh({
         return items;
     }, [batch, hingedDoors]);
 
-    useEffect(() => {
-        if (batch.kind === "DoorLeaf") return;
+    useLayoutEffect(() => {
+        if (batch.kind === "DoorLeaf" || batch.kind === "Street") return;
         const mesh = meshRef.current;
         if (!mesh) return;
         mesh.count = batch.count;
         mesh.instanceMatrix = new THREE.InstancedBufferAttribute(batch.matrices, 16);
         mesh.instanceMatrix.needsUpdate = true;
 
-        if (style.tintable && batch.count > 0) {
+        if (tintable && batch.count > 0) {
             const colors = new Float32Array(batch.count * 3);
             const m = batch.matrices;
             for (let i = 0; i < batch.count; i++) {
@@ -327,7 +362,7 @@ function C12BatchMesh({
                 const bx = Math.round(m[o + 12]! / 12);
                 const bz = Math.round(m[o + 14]! / 12);
                 const h = Math.abs((Math.imul(bx, 73856093) ^ Math.imul(bz, 19349663)) | 0);
-                const col = C12_FACADE_PALETTE[h % C12_FACADE_PALETTE.length]!;
+                const col = C12_FACADE_TINTS[h % C12_FACADE_TINTS.length]!;
                 colors[i * 3] = col.r;
                 colors[i * 3 + 1] = col.g;
                 colors[i * 3 + 2] = col.b;
@@ -344,39 +379,33 @@ function C12BatchMesh({
             glassMesh.instanceMatrix.needsUpdate = true;
             glassMesh.computeBoundingSphere();
         }
-    }, [batch, style.tintable]);
+    }, [batch, tintable]);
 
-    // Never render static fake DoorLeaf meshes: every DoorLeaf is an articulated Rapier door (or open archway if hingedDoors=false).
+    // Omit detached floating `Street` paver slabs off to the side of spline roads
+    if (batch.kind === "Street") {
+        return null;
+    }
+
     if (batch.kind === "DoorLeaf") {
         if (!hingedDoors) return null;
         return (
             <group>
                 {poses.map((p, idx) => (
-                    <C12HingedDoorLeaf key={idx} pos={p.pos} rotY={p.rotY} geometry={geometry} />
+                    <C12HingedDoorLeaf key={idx} pos={p.pos} rotY={p.rotY} geometry={geometry} material={material} />
                 ))}
             </group>
         );
     }
 
-    const mapTex = style.tex === "facade" ? facadeTex : style.tex === "paver" ? paverTex : null;
-
     return (
         <group>
             <instancedMesh
                 ref={meshRef}
-                args={[geometry, undefined, Math.max(1, batch.count)]}
+                args={[geometry, material, Math.max(1, batch.count)]}
                 castShadow
                 receiveShadow
                 raycast={NOOP_RAYCAST}
-            >
-                <meshStandardMaterial
-                    color={style.color}
-                    map={mapTex}
-                    roughness={style.roughness}
-                    metalness={style.metalness}
-                    flatShading
-                />
-            </instancedMesh>
+            />
             {glassGeometry ? (
                 <instancedMesh
                     ref={glassMeshRef}
@@ -386,7 +415,7 @@ function C12BatchMesh({
                     <meshStandardMaterial
                         color="#bae6fd"
                         transparent
-                        opacity={0.26}
+                        opacity={0.22}
                         roughness={0.08}
                         metalness={0.18}
                         depthWrite={false}
@@ -402,22 +431,161 @@ function C12BatchMesh({
     );
 }
 
+function InstancedInteriorModuleBatch({
+    kind,
+    cells,
+    skinTheme,
+    material,
+}: {
+    readonly kind: InteriorModuleKind;
+    readonly cells: readonly PlannedInteriorCell[];
+    readonly skinTheme: C12SkinThemeId;
+    readonly material: THREE.Material;
+}): React.JSX.Element | null {
+    const meshRef = useRef<THREE.InstancedMesh | null>(null);
+    const geometry = useMemo(() => buildInteriorModuleStaticGeo(kind, skinTheme), [kind, skinTheme]);
+    useStrictModeDispose(geometry, (g) => g.dispose());
+
+    useLayoutEffect(() => {
+        const im = meshRef.current;
+        if (!im || cells.length === 0) return;
+        for (let i = 0; i < cells.length; i++) {
+            const cell = cells[i]!;
+            _furnDummy.position.set(cell.position[0], cell.position[1], cell.position[2]);
+            _furnDummy.rotation.set(0, cell.yaw, 0);
+            _furnDummy.scale.set(1, 1, 1);
+            _furnDummy.updateMatrix();
+            im.setMatrixAt(i, _furnDummy.matrix);
+        }
+        im.count = cells.length;
+        im.instanceMatrix.needsUpdate = true;
+        im.computeBoundingSphere();
+    }, [cells]);
+
+    if (cells.length === 0) return null;
+
+    return (
+        <group>
+            <instancedMesh
+                ref={meshRef}
+                args={[geometry, material, Math.max(1, cells.length)]}
+                castShadow
+                receiveShadow
+                raycast={NOOP_RAYCAST}
+            />
+            <RigidBody type="fixed" colliders={false} friction={0.75}>
+                {cells.flatMap((cell, cIdx) => {
+                    const c = Math.cos(cell.yaw);
+                    const s = Math.sin(cell.yaw);
+                    return cell.staticColliders.map((sc, sIdx) => {
+                        const [lx, ly, lz] = sc.localPos;
+                        const wx = cell.position[0] + lx * c + lz * s;
+                        const wy = cell.position[1] + ly;
+                        const wz = cell.position[2] - lx * s + lz * c;
+                        return (
+                            <CuboidCollider
+                                key={`${cIdx}:${sIdx}`}
+                                args={[sc.size[0] * 0.5, sc.size[1] * 0.5, sc.size[2] * 0.5]}
+                                position={[wx, wy, wz]}
+                                rotation={[0, cell.yaw, 0]}
+                            />
+                        );
+                    });
+                })}
+            </RigidBody>
+        </group>
+    );
+}
+
+function SettlementInteriorsLayer({
+    buildings,
+    skinTheme,
+    interiorStyle,
+}: {
+    readonly buildings: readonly Building[];
+    readonly skinTheme: C12SkinThemeId;
+    readonly interiorStyle: InteriorStyleId;
+}): React.JSX.Element | null {
+    const interiorMat = useMemo(
+        () => createRgb555CadMaterial({ roughness: 0.68, metalness: 0.1, inkStrength: 0.28 }),
+        [],
+    );
+    useStrictModeDispose(interiorMat, (m) => m.dispose());
+
+    const byModule = useMemo(() => {
+        const grouped = new Map<InteriorModuleKind, PlannedInteriorCell[]>();
+        if (interiorStyle === "none") return grouped;
+        const styles: Exclude<InteriorStyleId, "auto" | "none">[] = ["living", "diner", "workshop"];
+        for (let bIdx = 0; bIdx < buildings.length; bIdx++) {
+            const building = buildings[bIdx]!;
+            const housePieces: HousePiece[] = building.pieces.map((p) =>
+                p.kind === "Wall"
+                    ? { ...p, kind: "Doorway", opening: WINDOW_WALL_OPENING }
+                    : p.kind === "Doorway"
+                      ? { ...p, opening: DOOR_OPENING }
+                      : p,
+            );
+            const effStyle = interiorStyle === "auto" ? styles[bIdx % styles.length]! : interiorStyle;
+            const cells = planC12Interiors(housePieces, effStyle, skinTheme);
+            for (let i = 0; i < cells.length; i++) {
+                const cell = cells[i]!;
+                let list = grouped.get(cell.moduleKind);
+                if (!list) {
+                    list = [];
+                    grouped.set(cell.moduleKind, list);
+                }
+                list.push(cell);
+            }
+        }
+        return grouped;
+    }, [buildings, skinTheme, interiorStyle]);
+
+    if (byModule.size === 0) return null;
+
+    return (
+        <group name="KolmoC12SettlementInteriors">
+            {Array.from(byModule.entries()).map(([kind, cells]) => (
+                <InstancedInteriorModuleBatch
+                    key={kind}
+                    kind={kind}
+                    cells={cells}
+                    skinTheme={skinTheme}
+                    material={interiorMat}
+                />
+            ))}
+        </group>
+    );
+}
+
 export interface SettlementProps {
     readonly batches: readonly KolmoC12Batch[];
-    /** Mount all `DoorLeaf` pieces as physical Rapier revolute-hinged doors (`default: true`; never paints static fake doors). */
+    /** Optional `@khr3/c12` `settlement.buildings` array to automatically furnish rooms with 3D CAD interiors (`berth`, `dinette`, `galley`, `workbench`). */
+    readonly buildings?: readonly Building[];
+    /** C12 architectural palette (`"rambler" | "marine" | "shoji" | "diner" | "industrial"`, `default: "rambler"`). */
+    readonly skinTheme?: C12SkinThemeId;
+    /** Interior room furnishing program (`default: "auto"`). */
+    readonly interiorStyle?: InteriorStyleId;
+    /** Mount all `DoorLeaf` pieces as physical Rapier revolute-hinged doors (`default: true`). */
     readonly hingedDoors?: boolean;
 }
 
 export function Settlement({
     batches,
+    buildings,
+    skinTheme = "rambler",
+    interiorStyle = "auto",
     hingedDoors = true,
 }: SettlementProps): React.JSX.Element | null {
     usePlay();
-    const facadeTex = useMemo(() => createKolmoFacadeTexture(), []);
-    const paverTex = useMemo(() => createKolmoPaverTexture(), []);
+    const geos = useMemo(() => createSettlementGeometryLibrary(skinTheme), [skinTheme]);
+    const mats = useMemo(() => createC12MaterialLibrary(skinTheme), [skinTheme]);
 
-    useStrictModeDispose(facadeTex, (t) => t.dispose());
-    useStrictModeDispose(paverTex, (t) => t.dispose());
+    useStrictModeDispose(geos, (lib) => {
+        for (const g of Object.values(lib)) g.dispose();
+    });
+    useStrictModeDispose(mats, (lib) => {
+        for (const m of Object.values(lib)) m.dispose();
+    });
 
     if (batches.length === 0) return null;
 
@@ -427,11 +595,18 @@ export function Settlement({
                 <C12BatchMesh
                     key={b.kind}
                     batch={b}
-                    facadeTex={facadeTex}
-                    paverTex={paverTex}
+                    geometry={geos[b.kind]}
+                    material={mats[b.kind]}
                     hingedDoors={hingedDoors}
                 />
             ))}
+            {buildings && buildings.length > 0 ? (
+                <SettlementInteriorsLayer
+                    buildings={buildings}
+                    skinTheme={skinTheme}
+                    interiorStyle={interiorStyle}
+                />
+            ) : null}
         </group>
     );
 }
