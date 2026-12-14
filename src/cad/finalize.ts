@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeVertices, toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { snapGeometryToLattice, VERTEX_LATTICE_STEPS_PER_M } from './lattice.ts';
 import { applyBoxUVs, applyCadCreaseAttributes } from './ops.ts';
 import { resolveCadOptions, type SharedCadOptions } from './options.ts';
@@ -100,14 +100,35 @@ export function finalizeCadGeometry(
   if (opts.forceBoxUVs || !geo.getAttribute('uv')) {
     applyBoxUVs(geo, opts.uvTileM);
   }
-  // Use lattice vertex resolution for crease adjacency on lattice-snapped geometry;
-  // preserve sub-mm coordinates when snapToLattice === false.
-  geo = opts.snapToLattice
-    ? applyLatticeCadCreaseAttributes(geo, opts.edgeInkDeg)
-    : applyCadCreaseAttributes(geo, opts.edgeInkDeg);
+  if (opts.sharedVertices || opts.edgeInkDeg <= 0) {
+    const welded = weldSharedVertices(geo);
+    if (welded !== geo) geo.dispose();
+    geo = welded;
+  } else {
+    geo = opts.snapToLattice
+      ? applyLatticeCadCreaseAttributes(geo, opts.edgeInkDeg)
+      : applyCadCreaseAttributes(geo, opts.edgeInkDeg);
+  }
   geo.computeBoundingBox();
   geo.computeBoundingSphere();
   return geo;
+}
+
+/**
+ * Welds duplicate vertices with identical attributes into a compact indexed shared-vertex `BufferGeometry`.
+ * Preserves position, normal, UV, color, and skinning attributes while reducing GPU and `.glb` vertex counts.
+ */
+export function weldSharedVertices(
+  rawGeo: THREE.BufferGeometry,
+  tolerance = 1e-5,
+): THREE.BufferGeometry {
+  if (rawGeo.index) return rawGeo;
+  const pos = rawGeo.getAttribute('position');
+  if (!pos || pos.count < 3) return rawGeo;
+  const welded = mergeVertices(rawGeo, tolerance);
+  welded.computeBoundingBox();
+  welded.computeBoundingSphere();
+  return welded;
 }
 
 function applyLatticeCadCreaseAttributes(
@@ -195,7 +216,7 @@ function applyLatticeCadCreaseAttributes(
   return geo;
 }
 
-/** Prepares a cloned root hierarchy for clean standard glTF 2.0 export without internal shader attributes. */
+/** Prepares a cloned root hierarchy for compact shared-vertex glTF 2.0 export without internal shader attributes. */
 export function prepareRootForGltfExport(root: THREE.Object3D): THREE.BufferGeometry[] {
   const tempGeometries: THREE.BufferGeometry[] = [];
   root.traverse((obj) => {
@@ -204,8 +225,10 @@ export function prepareRootForGltfExport(root: THREE.Object3D): THREE.BufferGeom
     cloned.deleteAttribute('_cadBary');
     cloned.deleteAttribute('_cadEdge');
     if (!cloned.getAttribute('normal')) cloned.computeVertexNormals();
-    obj.geometry = cloned;
-    tempGeometries.push(cloned);
+    const welded = weldSharedVertices(cloned);
+    if (welded !== cloned) cloned.dispose();
+    obj.geometry = welded;
+    tempGeometries.push(welded);
   });
   return tempGeometries;
 }

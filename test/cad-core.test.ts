@@ -238,8 +238,20 @@ test('computePolyhedralMassProperties and prepareRootForGltfExport compute exact
   assert.equal(temps.length, 1);
   assert.equal(mesh.geometry.getAttribute('_cadBary'), undefined);
   assert.equal(mesh.geometry.getAttribute('_cadEdge'), undefined);
+  assert.ok(mesh.geometry.index, 'exported GLB geometry must use indexed shared vertices');
+  assert.ok(
+    mesh.geometry.getAttribute('position').count < mesh.geometry.index.count,
+    'indexed shared vertices must deduplicate face corners',
+  );
   temps.forEach((g) => g.dispose());
   boxGeo.dispose();
+
+  const sharedBox = finalizeCadGeometry(new THREE.BoxGeometry(0.25, 0.5, 0.125), { sharedVertices: true });
+  assert.ok(sharedBox.index, 'sharedVertices: true must emit an indexed BufferGeometry');
+  assert.equal(sharedBox.getAttribute('_cadBary'), undefined);
+  assert.ok(sharedBox.getAttribute('position').count <= 24);
+  assert.ok(Math.abs(computeSignedGeometryVolume(sharedBox) - 0.015625) < 1e-6);
+  sharedBox.dispose();
 });
 
 test('clipGeometryBelowPlane and clipSceneBelowY perform exact attribute-preserving Sutherland-Hodgman half-space clipping', () => {
