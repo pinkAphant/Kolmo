@@ -622,3 +622,126 @@ export function applyDeleteSceneEntityCommand(
 ): SceneDocument {
     return applySceneCommand(scene, command, DELETE_SCENE_ENTITY_COMMAND_TYPE);
 }
+
+// --- Connect Verb: Typed Event -> Condition -> Action Rule Engine ---
+
+export const WIRE_TRIGGER_KINDS = [
+    "assembly_completed",
+    "entered_zone",
+    "part_attached",
+    "part_detached",
+    "switch_toggled",
+    "vehicle_boarded",
+] as const;
+
+export const WireTriggerKindSchema = z.enum(WIRE_TRIGGER_KINDS);
+export type WireTriggerKind = z.infer<typeof WireTriggerKindSchema>;
+
+export const WireConditionSchema = z.discriminatedUnion("kind", [
+    z.strictObject({ kind: z.literal("always") }),
+    z.strictObject({ kind: z.literal("has_min_wheels"), count: z.number().int().min(1).max(64) }),
+    z.strictObject({ kind: z.literal("part_count_gte"), count: z.number().int().min(1).max(1024) }),
+    z.strictObject({ kind: z.literal("tag_equals"), key: NonEmptyStringSchema, value: NonEmptyStringSchema }),
+    z.strictObject({ kind: z.literal("owner_equals"), ownerId: StableIdSchema }),
+]);
+export type WireCondition = z.infer<typeof WireConditionSchema>;
+
+export const WireActionSchema = z.discriminatedUnion("kind", [
+    z.strictObject({
+        kind: z.literal("award_point"),
+        team: StableIdSchema,
+        delta: z.number().int().min(-1000).max(1000),
+    }),
+    z.strictObject({
+        kind: z.literal("spawn_asset"),
+        assetId: StableIdSchema,
+        position: Vector3Schema,
+    }),
+    z.strictObject({
+        kind: z.literal("toggle_joint"),
+        entityId: StableIdSchema,
+        jointName: NonEmptyStringSchema,
+    }),
+    z.strictObject({
+        kind: z.literal("set_power"),
+        nodeId: StableIdSchema,
+        active: z.boolean(),
+    }),
+    z.strictObject({
+        kind: z.literal("emit_event"),
+        name: StableIdSchema,
+        payload: JsonObjectSchema.optional(),
+    }),
+]);
+export type WireAction = z.infer<typeof WireActionSchema>;
+
+export const WireRuleSchema = z.strictObject({
+    id: StableIdSchema,
+    enabled: z.boolean().default(true),
+    trigger: WireTriggerKindSchema,
+    sourceId: StableIdSchema.optional(),
+    conditions: z.array(WireConditionSchema).default([]),
+    actions: z.array(WireActionSchema).min(1),
+});
+export type WireRule = z.infer<typeof WireRuleSchema>;
+
+export interface WireEventContext {
+    readonly trigger: WireTriggerKind;
+    readonly sourceId?: string;
+    readonly wheelCount?: number;
+    readonly partCount?: number;
+    readonly ownerId?: string;
+    readonly tags?: Readonly<Record<string, string>>;
+}
+
+export function parseWireRule(input: unknown): WireRule {
+    return WireRuleSchema.parse(input);
+}
+
+export function serializeWireRule(rule: WireRule): string {
+    return JSON.stringify(WireRuleSchema.parse(rule));
+}
+
+function matchesWireCondition(condition: WireCondition, ctx: WireEventContext): boolean {
+    switch (condition.kind) {
+        case "always":
+            return true;
+        case "has_min_wheels":
+            return (ctx.wheelCount ?? 0) >= condition.count;
+        case "part_count_gte":
+            return (ctx.partCount ?? 0) >= condition.count;
+        case "tag_equals":
+            return ctx.tags?.[condition.key] === condition.value;
+        case "owner_equals":
+            return ctx.ownerId === condition.ownerId;
+    }
+}
+
+/**
+ * Pure deterministic evaluator for `Connect` rules (`Trigger -> Condition -> Action`).
+ * Returns every action from matching enabled rules in declaration order.
+ */
+export function evaluateWireRules(
+    rules: readonly WireRule[],
+    event: WireEventContext,
+): WireAction[] {
+    const fired: WireAction[] = [];
+    for (let i = 0; i < rules.length; i++) {
+        const rule = rules[i]!;
+        if (!rule.enabled || rule.trigger !== event.trigger) continue;
+        if (rule.sourceId && rule.sourceId !== event.sourceId) continue;
+        let allPass = true;
+        for (let c = 0; c < rule.conditions.length; c++) {
+            if (!matchesWireCondition(rule.conditions[c]!, event)) {
+                allPass = false;
+                break;
+            }
+        }
+        if (allPass) {
+            for (let a = 0; a < rule.actions.length; a++) {
+                fired.push(rule.actions[a]!);
+            }
+        }
+    }
+    return fired;
+}

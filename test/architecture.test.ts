@@ -126,7 +126,7 @@ test("architecture gate 3: zero primitive box-slop in CAD compilers", () => {
 
 test("architecture gate 4: zero real-world trademarks or named brands across repo", () => {
     const brandRegex =
-        /\b(?:dreamcast|ps2|psx|playstation|gameboy|nokia|nintendo|sega|polybius|garry'?s\s+mod|beige-bugatti|ae86-coupe|baja-raptor|jetski|mp5-roller|mac-ingram|thompson-1928|mixamorig)\b/i;
+        /\b(?:dreamcast|ps2|psx|playstation|gameboy|nokia|nintendo|sega|polybius|pubg|minecraft|roblox|garry'?s\s+mod|beige-bugatti|ae86-coupe|baja-raptor|jetski|mp5-roller|mac-ingram|thompson-1928|mixamorig)\b/i;
 
     const targets = [
         ...walkFiles(path.join(REPO_ROOT, "src")),

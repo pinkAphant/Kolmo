@@ -374,7 +374,7 @@ function stripTransientCadAttributesForExport(root: THREE.Object3D): void {
 
 /**
  * Exports any Kolmogorov Car Gene to a spec-valid Khronos glTF 2.0 `.glb` binary
- * carrying `KHR_physics_rigid_bodies`, `KHR_implicit_shapes`, `OMI_vehicle_wheel`, and `OMI_vehicle_thruster`.
+ * carrying `KHR_physics_rigid_bodies`, `KHR_implicit_shapes`, wheel, and thruster metadata.
  */
 export async function exportKhrBundleToGlb(bundle: KhrAssetBundle): Promise<Uint8Array> {
     stripTransientCadAttributesForExport(bundle.scene);
@@ -573,7 +573,7 @@ export async function exportKhrBundleToGlb(bundle: KhrAssetBundle): Promise<Uint
 
 /**
  * Exports any Kolmogorov Car Gene to a spec-valid Khronos glTF 2.0 `.glb` binary
- * carrying `KHR_physics_rigid_bodies`, `KHR_implicit_shapes`, `OMI_vehicle_wheel`, and `OMI_vehicle_thruster`.
+ * carrying `KHR_physics_rigid_bodies`, `KHR_implicit_shapes`, wheel, and thruster metadata.
  */
 export async function exportKolmogorovCarGlb(
     source: number | CarRecipe,

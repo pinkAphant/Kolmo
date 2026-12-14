@@ -203,7 +203,7 @@ function ensureDriverBoardingSockets(bundle: KhrAssetBundle, refRadius: number):
 
 /**
  * Clones any `KhrAssetBundle` (wooden log, bathtub, crate, or vehicle), welds a real CAD wheel puck
- * (and its symmetric `±X` axle mate by default when `|hitLocalPoint[0]| > 0.12 m`) + `OMI_vehicle_wheel` tag
+ * (and its symmetric `±X` axle mate by default when `|hitLocalPoint[0]| > 0.12 m`) + `EcctrlWheelTag` metadata
  * in bundle-root coordinates, ensures boarding sockets (`Socket_DriverSeat` / `Socket_DriverExit`), and
  * rebalances equal `M / N` Hooke slinky stiffness across all `N` attached wheels (`1..17..N`).
  */

@@ -15,6 +15,7 @@ import {
     ActorSessionTrait,
     ActorTrait,
     AssemblyTrait,
+    PersistentPartTrait,
     PilotLink,
     PilotedTag,
     TransformTrait,
@@ -24,8 +25,10 @@ import {
     WorldSessionTrait,
     commitActorSession,
     findActorById,
+    persistentPartQuery,
     type KolmoControlMode,
     type KolmoPerspectiveMode,
+    type PersistentPartTraitData,
     type PilotLiveTelemetry,
     type VehicleTraitData,
 } from "./traits.ts";
@@ -571,4 +574,176 @@ export function kolmoActions(world: World): KolmoActionsHandle {
     };
     actionsByWorld.set(world, handle);
     return handle;
+}
+
+export interface PersistentPartRecord {
+    readonly partId: string;
+    readonly donorVehicleId: string;
+    readonly socketName: string;
+    readonly damageRevision: number;
+    readonly ownerId: string;
+    readonly glbKey: string;
+    readonly damageWords: readonly [number, number, number, number, number];
+}
+
+const DEFAULT_PART_DAMAGE_WORDS: readonly [number, number, number, number, number] = [
+    0,
+    0,
+    0x5a,
+    0,
+    (15 << 12) | (15 << 8),
+];
+
+function cloneDamageWords(
+    words?: readonly [number, number, number, number, number],
+): [number, number, number, number, number] {
+    const src = words ?? DEFAULT_PART_DAMAGE_WORDS;
+    return [src[0] >>> 0, src[1] >>> 0, src[2] >>> 0, src[3] >>> 0, src[4] >>> 0];
+}
+
+export function findPersistentPartById(world: World, partId: string): Entity | undefined {
+    const parts = world.query(persistentPartQuery);
+    for (let i = 0; i < parts.length; i++) {
+        const ent = parts[i]!;
+        if (ent.get(PersistentPartTrait)?.partId === partId) return ent;
+    }
+    return undefined;
+}
+
+/**
+ * Registers or updates a physical donor part in the Koota ECS world with stable identity,
+ * owner, socket binding, GLB key, and 20-byte dyadic damage words.
+ */
+export function registerPersistentPart(
+    world: World,
+    spec: Omit<PersistentPartTraitData, "damageRevision"> & { readonly damageRevision?: number },
+): Entity {
+    const existing = findPersistentPartById(world, spec.partId);
+    const data: PersistentPartTraitData = {
+        partId: spec.partId,
+        donorVehicleId: spec.donorVehicleId,
+        socketName: spec.socketName,
+        damageRevision: Math.max(0, Math.trunc(spec.damageRevision ?? 0)),
+        ownerId: spec.ownerId ?? "",
+        glbKey: spec.glbKey ?? "",
+        damageWords: cloneDamageWords(spec.damageWords),
+    };
+    if (existing && existing.isAlive()) {
+        existing.set(PersistentPartTrait, data);
+        return existing;
+    }
+    return world.spawn(PersistentPartTrait(data));
+}
+
+/**
+ * Transfers a tracked donor part onto a new parent entity and socket while preserving its
+ * `partId`, `ownerId`, `glbKey`, and 20-byte `damageWords`, advancing `damageRevision` by 1.
+ */
+export function transferPersistentPart(
+    world: World,
+    partId: string,
+    targetEntityId: string,
+    targetSocketName: string,
+): PersistentPartRecord | null {
+    const ent = findPersistentPartById(world, partId);
+    if (!ent || !ent.isAlive()) return null;
+    const prev = ent.get(PersistentPartTrait);
+    if (!prev) return null;
+    const next: PersistentPartTraitData = {
+        partId: prev.partId,
+        donorVehicleId: targetEntityId,
+        socketName: targetSocketName,
+        damageRevision: prev.damageRevision + 1,
+        ownerId: prev.ownerId ?? "",
+        glbKey: prev.glbKey ?? "",
+        damageWords: cloneDamageWords(prev.damageWords),
+    };
+    ent.set(PersistentPartTrait, next);
+    return {
+        partId: next.partId,
+        donorVehicleId: next.donorVehicleId,
+        socketName: next.socketName,
+        damageRevision: next.damageRevision,
+        ownerId: next.ownerId ?? "",
+        glbKey: next.glbKey ?? "",
+        damageWords: cloneDamageWords(next.damageWords),
+    };
+}
+
+/**
+ * Stamps updated 20-byte dyadic damage words onto a tracked persistent part and advances its revision.
+ */
+export function recordPersistentPartDamage(
+    world: World,
+    partId: string,
+    damageWords: readonly [number, number, number, number, number],
+): PersistentPartRecord | null {
+    const ent = findPersistentPartById(world, partId);
+    if (!ent || !ent.isAlive()) return null;
+    const prev = ent.get(PersistentPartTrait);
+    if (!prev) return null;
+    const next: PersistentPartTraitData = {
+        ...prev,
+        damageRevision: prev.damageRevision + 1,
+        damageWords: cloneDamageWords(damageWords),
+    };
+    ent.set(PersistentPartTrait, next);
+    return {
+        partId: next.partId,
+        donorVehicleId: next.donorVehicleId,
+        socketName: next.socketName,
+        damageRevision: next.damageRevision,
+        ownerId: next.ownerId ?? "",
+        glbKey: next.glbKey ?? "",
+        damageWords: cloneDamageWords(next.damageWords),
+    };
+}
+
+/**
+ * Serializes all tracked `PersistentPartTrait` entities in deterministic `partId` order
+ * for Durable Object SQLite or JSON snapshot storage.
+ */
+export function serializePersistentParts(world: World): PersistentPartRecord[] {
+    const out: PersistentPartRecord[] = [];
+    const parts = world.query(persistentPartQuery);
+    for (let i = 0; i < parts.length; i++) {
+        const data = parts[i]!.get(PersistentPartTrait);
+        if (!data || !data.partId) continue;
+        out.push({
+            partId: data.partId,
+            donorVehicleId: data.donorVehicleId,
+            socketName: data.socketName,
+            damageRevision: data.damageRevision,
+            ownerId: data.ownerId ?? "",
+            glbKey: data.glbKey ?? "",
+            damageWords: cloneDamageWords(data.damageWords),
+        });
+    }
+    out.sort((a, b) => a.partId.localeCompare(b.partId));
+    return out;
+}
+
+/**
+ * Restores persisted donor-part records idempotently into a Koota world.
+ */
+export function restorePersistentParts(
+    world: World,
+    records: readonly PersistentPartRecord[],
+): Entity[] {
+    const entities: Entity[] = [];
+    for (let i = 0; i < records.length; i++) {
+        const rec = records[i]!;
+        entities.push(
+            registerPersistentPart(world, {
+                partId: rec.partId,
+                donorVehicleId: rec.donorVehicleId,
+                socketName: rec.socketName,
+                damageRevision: rec.damageRevision,
+                ownerId: rec.ownerId,
+                glbKey: rec.glbKey,
+                damageWords: cloneDamageWords(rec.damageWords),
+            }),
+        );
+    }
+    return entities;
 }

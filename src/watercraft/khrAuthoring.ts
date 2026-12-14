@@ -104,7 +104,7 @@ function axisVector(part: VesselPart): [number, number, number] {
 /**
  * Converts a `VesselRig` directly into a synchronous, `[1, 1, 1]` SI `@khr3/core` `KhrAssetBundle`
  * ready for `<Vehicle bundle={bundle} buoyant />`, with volumetric `convexHull` hydrostatic colliders,
- * `OMI_vehicle_thruster` / `EcctrlPropellerTag` propulsion, and canonical `Socket_DriverSeat` / `Socket_DriverExit` poses.
+ * `EcctrlPropellerTag` propulsion metadata, and canonical `Socket_DriverSeat` / `Socket_DriverExit` poses.
  */
 export function vesselRigToKhrBundle(
   rig: VesselRig,
@@ -376,10 +376,10 @@ export function compileVesselBundle(
 }
 
 /**
- * Authors a Khronos `KHR_physics_rigid_bodies` + `KHR_implicit_shapes` + `OMI_vehicle_thruster`
+ * Authors a Khronos `KHR_physics_rigid_bodies` + `KHR_implicit_shapes` + thruster
  * binary `.glb` from a `VesselRig` using `@khr3/core`, then hard-gates it through:
  *   1. `validateSiScene` (SI metre bounds & unit-scale transform invariant),
- *   2. `validateKhrGlb` (binary chunk framing + KHR/OMI schema conformance),
+ *   2. `validateKhrGlb` (binary chunk framing + KHR schema conformance),
  *   3. `loadKhrGlb` round-trip physics bundle extraction, and
  *   4. `equilibriumLocalWaterline` hydrostatic buoyancy verification.
  */

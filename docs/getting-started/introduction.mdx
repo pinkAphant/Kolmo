@@ -4,9 +4,9 @@ description: Koota ECS + Rapier + ecctrl game engine that plays every KHR maker 
 nav: 0
 ---
 
-**Live Hub (all 6 playable templates + KHR workbenches, mobile + desktop):** https://kolmo.optimuspi.workers.dev/
+**Live Hub (all 5 playable templates + Sandbox Studio & Asset Gate, mobile + desktop):** https://kolmo.optimuspi.workers.dev/
 
-`[1, 1, 1]` SI Koota ECS pilot/vehicle 3D physics game engine, frame-1 zero-GLB procedural cars & 6DOF spacecraft (`<Vehicle defaultPiloted />`), built-in `@pinkaphant/ecctrl/input` multi-touch mobile controls (`touchControls="auto"`), drag-and-drop `.glb` auto-rigger (`dropSpawn`), 10-identical-cars frozen-mesh Ecctrl curve race, 1-tag `<SuikaCannon />` + `<BreakableJunk buoyant />`, 20-byte dyadic vehicle damage, BVH barycentric decals, 2-stage Voronoi glass fracture, `[Tab]` `<ToolgunStudio>` Asset Gate, live `@khr3/assets` R2 vault client, 6 `npx` game templates, `@react-three/uikit` + `@preact/signals-core` HUD, W3C WebMCP + MCP App Studio, and Khronos glTF 2.0 replay.
+`[1, 1, 1]` SI Koota ECS pilot/vehicle 3D physics game engine, frame-1 procedural cars & 6DOF spacecraft (`<Vehicle defaultPiloted />`), built-in `@pinkaphant/ecctrl/input` multi-touch mobile controls (`touchControls="auto"`), drag-and-drop `.glb` auto-rigger (`dropSpawn`), 1-tag `<SuikaCannon />` + `<BreakableJunk buoyant />`, 20-byte dyadic vehicle damage, BVH barycentric decals, 2-stage Voronoi glass fracture, `[Tab]` `<ToolgunStudio>` Asset Gate, live `@khr3/assets` R2 vault client, 5 `npx` game templates, persistent donor parts, `Connect` wire rules, `@react-three/uikit` + `@preact/signals-core` HUD, W3C WebMCP + MCP App Studio, and Khronos glTF 2.0 replay.
 
 ## Architecture: One Engine, Pure KHR Makers
 
@@ -31,13 +31,12 @@ cd my-game
 npm run dev
 ```
 
-All 6 templates live in [`./templates/`](./templates/) and are playable live at https://kolmo.optimuspi.workers.dev/:
-- [`road`](./templates/road) (default) — Mile High Speedway driving sandbox, BoxCar 3D Evolution, C12 paddock with Rapier revolute-hinged doors, UIKit HUD, `[Tab]` `<ToolgunStudio>`, and MCP Studio.
-- [`longline`](./templates/longline) — Endless `+Z` desert highway chunk streamer (`--template lonedrive` alias) — frame-1 driver's seat (`KHR-GT380`), roadside swap cars, C12 stops, procedural `<Toolgun />`.
+All 5 templates live in [`./templates/`](./templates/) and are playable live at https://kolmo.optimuspi.workers.dev/:
+- [`road`](./templates/road) (default) — Mile High Speedway driving sandbox, C12 paddock with Rapier revolute-hinged doors, UIKit signal HUD, `[Tab]` `<ToolgunStudio>`, and MCP Studio.
+- [`longline`](./templates/longline) — Endless `+Z` desert highway chunk streamer (`--template lonedrive` alias) — frame-1 driver's seat, roadside swap cars, C12 stops, procedural `<Toolgun />`.
 - [`tugline`](./templates/tugline) — Gerstner ocean tugboat & 8-float tow-line arcade on `<Game>` + `<Water>`.
 - [`dust`](./templates/dust) — Coastal island, buoyant scrap hatchback (`defaultPiloted`), C12 coastal outpost, and buoyant `<BreakableJunk buoyant />` surf salvage.
 - [`demolition`](./templates/demolition) — `128 m` sunken bowl KHR destructible panel demolition derby with `6DOF` rocket boosters (`waterConfig: { airThrustScale: 1 }`).
-- [`evolution`](./templates/evolution) — **10-Identical-Cars Frozen-Mesh Ecctrl Curve Race** (`KEEP WINNING TUNE`) + 8-car `uint32` BoxCar 3D KHR Evolution climb/mogul gauntlet + `.glb` exporter.
 
 ## Quickstart (`src/App.tsx`)
 

@@ -153,7 +153,7 @@ const SOCKET_PREFIX_RE = /^(?:socket|ik)_(.+)$/i;
 /**
  * Synchronously compiles a `BuiltVehicleRig` directly into an identity-scaled `[1, 1, 1]` SI
  * `@khr3/core` `KhrAssetBundle` with exact 15 mm clearance box colliders, revolute/fixed joints,
- * solved oleo wheel springs, OMI_vehicle_thruster propeller tags, and canonical pilot seat/exit sockets.
+ * solved oleo wheel springs, `EcctrlPropellerTag` propulsion metadata, and canonical pilot seat/exit sockets.
  */
 export function aircraftRigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): KhrAssetBundle {
   const scene = consumeRigRoot ? rig.root : rig.root.clone(true);

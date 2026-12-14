@@ -25,6 +25,9 @@ export interface PersonRecipe {
     readonly hipWidth: number;
     readonly waistGirth: number;
     readonly chestDepth: number;
+    readonly chestLeft: number;
+    readonly chestRight: number;
+    readonly linkChestLR: boolean;
     readonly armLength: number;
     readonly legLength: number;
     readonly muscle: number;
@@ -85,6 +88,9 @@ export const DEFAULT_PERSON_RECIPE: PersonRecipe = Object.freeze({
     hipWidth: 1.0,
     waistGirth: 1.0,
     chestDepth: 1.0,
+    chestLeft: 0.5,
+    chestRight: 0.5,
+    linkChestLR: true,
     armLength: 1.0,
     legLength: 1.0,
     muscle: 1.0,
@@ -101,6 +107,11 @@ function clampRange(val: number | undefined, fallback: number, lo: number, hi: n
 
 export function resolvePersonRecipe(input?: Partial<PersonRecipe>): PersonRecipe {
     if (!input) return DEFAULT_PERSON_RECIPE;
+    const chestLeft = clampRange(input.chestLeft, DEFAULT_PERSON_RECIPE.chestLeft, 0, 1);
+    const linkChestLR = input.linkChestLR ?? (input.chestRight === undefined ? DEFAULT_PERSON_RECIPE.linkChestLR : false);
+    const chestRight = linkChestLR
+        ? chestLeft
+        : clampRange(input.chestRight, DEFAULT_PERSON_RECIPE.chestRight, 0, 1);
     return {
         heightM: clampRange(input.heightM, DEFAULT_PERSON_RECIPE.heightM, 0.5, 2.5),
         frameBlend: clampRange(input.frameBlend, DEFAULT_PERSON_RECIPE.frameBlend, 0, 1),
@@ -108,6 +119,9 @@ export function resolvePersonRecipe(input?: Partial<PersonRecipe>): PersonRecipe
         hipWidth: clampRange(input.hipWidth, DEFAULT_PERSON_RECIPE.hipWidth, 0.7, 1.4),
         waistGirth: clampRange(input.waistGirth, DEFAULT_PERSON_RECIPE.waistGirth, 0.7, 1.5),
         chestDepth: clampRange(input.chestDepth, DEFAULT_PERSON_RECIPE.chestDepth, 0.7, 1.5),
+        chestLeft,
+        chestRight,
+        linkChestLR,
         armLength: clampRange(input.armLength, DEFAULT_PERSON_RECIPE.armLength, 0.8, 1.2),
         legLength: clampRange(input.legLength, DEFAULT_PERSON_RECIPE.legLength, 0.85, 1.15),
         muscle: clampRange(input.muscle, DEFAULT_PERSON_RECIPE.muscle, 0.7, 1.6),

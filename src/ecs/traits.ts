@@ -83,6 +83,9 @@ export interface PersistentPartTraitData {
     donorVehicleId: string;
     socketName: string;
     damageRevision: number;
+    ownerId?: string;
+    glbKey?: string;
+    damageWords?: [number, number, number, number, number];
 }
 
 // --- Flat SoA Traits (hot per-frame numeric stores) ---
@@ -199,6 +202,9 @@ export const PersistentPartTrait = trait(
         donorVehicleId: "",
         socketName: "",
         damageRevision: 0,
+        ownerId: "",
+        glbKey: "",
+        damageWords: [0, 0, 0x5a, 0, (15 << 12) | (15 << 8)],
     }),
 );
 
@@ -209,6 +215,7 @@ export const vehicleSimQuery = createQuery(VehicleTrait, TransformTrait, Velocit
 export const dirtyVehicleDamageQuery = createQuery(VehicleTrait, VehicleDamageTrait, DamageDirty);
 export const assemblySimQuery = createQuery(AssemblyTrait, TransformTrait, VelocityTrait);
 export const pilotedVehicleQuery = createQuery(VehicleTrait, PilotedTag);
+export const persistentPartQuery = createQuery(PersistentPartTrait);
 
 // --- Default Singleton World ---
 

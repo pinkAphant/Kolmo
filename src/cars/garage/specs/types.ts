@@ -218,7 +218,7 @@ export const VEHICLE_GAUGE = {
 const r3Spec = (n: number) => Math.round(n * 1000) / 1000;
 
 /**
- * Canonical KHR/Ecctrl wheel metadata using physical suspension stroke `travel` (`OMI_vehicle_wheel.suspensionTravel`).
+ * Canonical KHR/Ecctrl wheel metadata using physical suspension stroke `travel` (`EcctrlWheelMeta.travel`).
  */
 export function buildWheelMeta(
   opts: Omit<EcctrlWheelMeta, 'travel' | 'radius' | 'width'> & {

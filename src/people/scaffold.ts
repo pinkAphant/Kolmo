@@ -23,6 +23,7 @@ interface TorsoRingSpec {
     readonly color: THREE.Color;
     readonly yOffsets?: Readonly<Partial<Record<number, number>>>;
     readonly xOverrides?: Readonly<Partial<Record<number, number>>>;
+    readonly zOffsets?: Readonly<Partial<Record<number, number>>>;
 }
 
 class ManifoldBodyBuilder {
@@ -47,7 +48,7 @@ class ManifoldBodyBuilder {
             const theta = TORSO_ANGLES[i]!;
             const x = spec.xOverrides?.[i] ?? Math.sin(theta) * spec.rx;
             const y = spec.y + (spec.yOffsets?.[i] ?? 0);
-            const z = (spec.z ?? 0) + Math.cos(theta) * spec.rz;
+            const z = (spec.z ?? 0) + Math.cos(theta) * spec.rz + (spec.zOffsets?.[i] ?? 0);
             ring.push(this.vertex(x, y, z, spec.color));
         }
         return ring;
@@ -168,11 +169,17 @@ export function buildAnatomicalBodyGeometry(
         rz: 0.066 * h * m.waistDepth,
         color: torsoColor,
     });
+    const effChestL = recipe.chestLeft;
+    const effChestR = recipe.linkChestLR ? effChestL : recipe.chestRight;
+    const dzChestL = (effChestL - 0.5) * 0.044 * h;
+    const dzChestR = (effChestR - 0.5) * 0.044 * h;
+    const dzSternum = 0.5 * (dzChestL + dzChestR) * 0.45;
     const midChest = builder.addTorsoRing({
         y: m.chestY,
         rx: m.shoulderHalfWidth * 0.8,
         rz: 0.082 * h * m.chestDepth,
         color: torsoColor,
+        zOffsets: { 0: dzSternum, 1: dzChestL, 7: dzChestR },
     });
 
     const socketX = m.shoulderHalfWidth * 0.88;
@@ -183,6 +190,7 @@ export function buildAnatomicalBodyGeometry(
         color: torsoColor,
         yOffsets: { 1: armR * 0.25, 3: armR * 0.25, 5: armR * 0.25, 7: armR * 0.25 },
         xOverrides: { 1: socketX * 0.94, 2: socketX, 3: socketX * 0.94, 5: -socketX * 0.94, 6: -socketX, 7: -socketX * 0.94 },
+        zOffsets: { 0: dzSternum * 0.55, 1: dzChestL * 0.55, 7: dzChestR * 0.55 },
     });
     const clavChest = builder.addTorsoRing({
         y: clavicleY,

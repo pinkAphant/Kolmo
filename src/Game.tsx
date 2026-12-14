@@ -252,11 +252,13 @@ function KolmoPostPhysicsStage({
     timeScale,
     maxDelta = 1 / 30,
     onPostStep,
+    onRender,
 }: {
     readonly paused?: boolean;
     readonly timeScale?: number | React.RefObject<number>;
     readonly maxDelta?: number | React.RefObject<number>;
     readonly onPostStep: (state: import("@react-three/fiber").RootState, stepDelta: number, rawDelta: number) => void;
+    readonly onRender?: (state: import("@react-three/fiber").RootState) => void;
 }): null {
     const { step } = useRapier();
     useFrame((state, rawDelta) => {
@@ -270,7 +272,9 @@ function KolmoPostPhysicsStage({
             step(dt);
         }
         onPostStep(state, dt, rawDelta);
-        if (typeof state.gl?.render === "function") {
+        if (onRender) {
+            onRender(state);
+        } else if (typeof state.gl?.render === "function") {
             state.gl.render(state.scene, state.camera);
         }
     }, 1);
@@ -312,6 +316,7 @@ interface PerspectiveRigProps {
     readonly cameraRig: boolean;
     readonly paused?: boolean;
     readonly timeScale?: number | React.RefObject<number>;
+    readonly onRender?: (state: import("@react-three/fiber").RootState) => void;
 }
 
 function PerspectiveAndViewModelRig({
@@ -322,6 +327,7 @@ function PerspectiveAndViewModelRig({
     cameraRig,
     paused = false,
     timeScale,
+    onRender,
 }: PerspectiveRigProps): React.JSX.Element {
     const play = usePlay();
     const world = useWorld();
@@ -452,6 +458,7 @@ function PerspectiveAndViewModelRig({
                 paused={paused}
                 timeScale={timeScale}
                 onPostStep={runPostStepPipeline}
+                onRender={onRender}
             />
             {cameraRig ? (
                 <>
@@ -696,6 +703,8 @@ export interface GameProps {
     readonly disabledKeys?: Partial<Record<keyof KolmoDriverKeys, boolean>>;
     /** Optional R3F `<Canvas gl={...}>` renderer config or async `WebGPURenderer` factory (`@pinkaphant/kolmo/tsl`). */
     readonly gl?: React.ComponentProps<typeof Canvas>["gl"];
+    /** Optional custom post-physics render callback (e.g. `THREE.PostProcessing.render()`). */
+    readonly onRender?: (state: import("@react-three/fiber").RootState) => void;
     /** Optional device-pixel-ratio range forwarded to `<Canvas dpr={...}>` (`default: [1, 2]`). */
     readonly dpr?: React.ComponentProps<typeof Canvas>["dpr"];
     readonly children?: ReactNode;
@@ -713,6 +722,7 @@ export function Game({
     touchControls = "auto",
     disabledKeys,
     gl,
+    onRender,
     dpr,
     children,
 }: GameProps): React.JSX.Element {
@@ -887,6 +897,7 @@ export function Game({
                                     cameraRig={cameraRig}
                                     paused={paused}
                                     timeScale={timeScale}
+                                    onRender={onRender}
                                 />
                             </Physics>
                         </JointRegistryContext.Provider>

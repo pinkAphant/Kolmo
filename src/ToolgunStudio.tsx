@@ -686,6 +686,9 @@ export default function ToolgunStudio({
     const [personShoulders, setPersonShoulders] = useState<number>(DEFAULT_PERSON_RECIPE.shoulderWidth);
     const [personHips, setPersonHips] = useState<number>(DEFAULT_PERSON_RECIPE.hipWidth);
     const [personMuscle, setPersonMuscle] = useState<number>(DEFAULT_PERSON_RECIPE.muscle);
+    const [personChestLeft, setPersonChestLeft] = useState<number>(DEFAULT_PERSON_RECIPE.chestLeft);
+    const [personChestRight, setPersonChestRight] = useState<number>(DEFAULT_PERSON_RECIPE.chestRight);
+    const [personLinkChestLR, setPersonLinkChestLR] = useState<boolean>(DEFAULT_PERSON_RECIPE.linkChestLR);
     const [personPresets, setPersonPresets] = useState<readonly GarmentPresetId[]>(["tank", "cargo-pants"]);
     const [customGarmentSlot, setCustomGarmentSlot] = useState<GarmentSlot>("jacket");
     const [customGarments, setCustomGarments] = useState<
@@ -1038,6 +1041,9 @@ export default function ToolgunStudio({
                 shoulderWidth: personShoulders,
                 hipWidth: personHips,
                 muscle: personMuscle,
+                chestLeft: personChestLeft,
+                chestRight: personLinkChestLR ? personChestLeft : personChestRight,
+                linkChestLR: personLinkChestLR,
             },
             layers,
         );
@@ -1046,9 +1052,12 @@ export default function ToolgunStudio({
     }, [
         customGarments,
         onMountActorBundle,
+        personChestLeft,
+        personChestRight,
         personFrameBlend,
         personHeightM,
         personHips,
+        personLinkChestLR,
         personMuscle,
         personPresets,
         personShoulders,
@@ -2045,6 +2054,53 @@ export default function ToolgunStudio({
                                     onChange={(e) => setPersonMuscle(Number(e.target.value))}
                                 />
                             </label>
+                            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                <span style={{ color: "#94a3b8" }}>
+                                    Chest L: {personChestLeft.toFixed(2)}
+                                </span>
+                                <input
+                                    type="range"
+                                    min={0}
+                                    max={1}
+                                    step={0.02}
+                                    value={personChestLeft}
+                                    onChange={(e) => {
+                                        const v = Number(e.target.value);
+                                        setPersonChestLeft(v);
+                                        if (personLinkChestLR) setPersonChestRight(v);
+                                    }}
+                                />
+                            </label>
+                            <label style={{ display: "flex", flexDirection: "column", gap: 4 }}>
+                                <span style={{ color: "#94a3b8" }}>
+                                    Chest R: {(personLinkChestLR ? personChestLeft : personChestRight).toFixed(2)}
+                                </span>
+                                <input
+                                    type="range"
+                                    min={0}
+                                    max={1}
+                                    step={0.02}
+                                    value={personLinkChestLR ? personChestLeft : personChestRight}
+                                    onChange={(e) => {
+                                        const v = Number(e.target.value);
+                                        setPersonLinkChestLR(false);
+                                        setPersonChestRight(v);
+                                    }}
+                                />
+                            </label>
+                            <div style={{ display: "flex", alignItems: "flex-end" }}>
+                                <button
+                                    type="button"
+                                    style={personLinkChestLR ? S_BTN_ACTIVE : S_BTN}
+                                    onClick={() => {
+                                        const next = !personLinkChestLR;
+                                        setPersonLinkChestLR(next);
+                                        if (next) setPersonChestRight(personChestLeft);
+                                    }}
+                                >
+                                    {personLinkChestLR ? "Link Chest L/R: On" : "Link Chest L/R: Off"}
+                                </button>
+                            </div>
                         </div>
 
                         <div>
