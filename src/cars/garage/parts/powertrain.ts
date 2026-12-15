@@ -1,8 +1,5 @@
 import * as THREE from 'three';
-import {
-  createCadMaterial,
-  type Vec3,
-} from '../carSurface.ts';
+import { createCadMaterial } from '../carSurface.ts';
 import {
   buildWheelMeta,
   type EcctrlPropellerMeta,
@@ -15,6 +12,7 @@ import {
   makeRing,
   makeSweptTube,
   makeTaperedStrut,
+  type Vec3,
 } from '../../../cad/index.ts';
 import { r3, type VehicleBuildContext } from './buildContext.ts';
 

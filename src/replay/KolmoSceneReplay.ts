@@ -1,9 +1,8 @@
 import * as THREE from "three";
-import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { loadAnimatedKhrGlb } from "../cad/glb.ts";
 import type RAPIER from "@dimforge/rapier3d-compat";
 import { createQuery, unpackEntity, type Entity, type World } from "koota";
-import { ensureHeadlessFileReader, isLiveRapierBody } from "@khr3/core";
+import { exportSceneToRawGlb, isLiveRapierBody } from "@khr3/core";
 import {
     ActorTrait,
     AssemblyTrait,
@@ -535,7 +534,6 @@ export class KolmoSceneReplay {
     }
 
     async exportGlb(scene?: THREE.Object3D, clipName = "KolmoReplay"): Promise<Uint8Array> {
-        ensureHeadlessFileReader();
         const clip = this.toAnimationClip(clipName, scene);
         const exportRoot = scene ?? new THREE.Scene();
 
@@ -548,16 +546,11 @@ export class KolmoSceneReplay {
         }
         exportRoot.updateMatrixWorld(true);
 
-        const exporter = new GLTFExporter();
-        const res = await exporter.parseAsync(exportRoot, {
-            binary: true,
+        const res = await exportSceneToRawGlb(exportRoot, {
             trs: true,
             onlyVisible: false,
             animations: [clip],
         });
-        if (!(res instanceof ArrayBuffer)) {
-            throw new Error("KolmoSceneReplay.exportGlb: expected binary ArrayBuffer from GLTFExporter");
-        }
         return new Uint8Array(res);
     }
 
@@ -566,16 +559,11 @@ export class KolmoSceneReplay {
         clips: THREE.AnimationClip[];
         replay: KolmoSceneReplay;
     }> {
-        ensureHeadlessFileReader();
-        const ab = glbBytes instanceof Uint8Array
-            ? glbBytes.buffer.slice(glbBytes.byteOffset, glbBytes.byteOffset + glbBytes.byteLength)
-            : glbBytes;
-        const loader = new GLTFLoader();
-        const gltf = await loader.parseAsync(ab as ArrayBuffer, "");
-        const primary = gltf.animations[0];
+        const { scene } = await loadAnimatedKhrGlb(glbBytes);
+        const primary = scene.animations[0];
         return {
-            scene: gltf.scene,
-            clips: gltf.animations,
+            scene,
+            clips: scene.animations,
             replay: primary ? KolmoSceneReplay.fromAnimationClip(primary) : new KolmoSceneReplay(),
         };
     }

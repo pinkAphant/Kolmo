@@ -38,14 +38,6 @@ function readMenuOpen(): boolean {
     );
 }
 
-function detectWideDesktopBar(): boolean {
-    if (typeof window === "undefined") return false;
-    const fineHover =
-        typeof window.matchMedia === "function" &&
-        window.matchMedia("(hover: hover) and (pointer: fine)").matches;
-    return fineHover && window.innerWidth >= 960 && window.innerHeight >= 560;
-}
-
 const FONT_STACK = 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif';
 
 const NO_CALLOUT_STYLE: React.CSSProperties = {
@@ -178,8 +170,7 @@ const UTILITY_CAP_STYLE: React.CSSProperties = {
     borderRadius: "9px",
 };
 
-const DESKTOP_TOP_ANCHOR = "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px))";
-const MOBILE_TOP_ANCHOR = "max(10px, env(safe-area-inset-top))";
+const UTILITY_TOP_ANCHOR = "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px))";
 
 /* Crisp minimal vector HUD glyphs */
 const IconEye = ({ off = false }: { readonly off?: boolean }) => (
@@ -337,7 +328,6 @@ export function TouchControls({ mode = "auto", disabledKeys }: TouchControlsProp
     const [touchDetected, setTouchDetected] = useState<boolean>(() => (mode === "auto" ? detectTouchCapable() : mode));
     const [controlsHidden, setControlsHidden] = useState<boolean>(false);
     const [menuOpen, setMenuOpen] = useState<boolean>(readMenuOpen);
-    const [wideDesktop, setWideDesktop] = useState<boolean>(detectWideDesktopBar);
     const [leftStickActive, setLeftStickActive] = useState<boolean>(false);
     const [leftSprintLocked, setLeftSprintLocked] = useState<boolean>(false);
 
@@ -354,17 +344,13 @@ export function TouchControls({ mode = "auto", disabledKeys }: TouchControlsProp
 
     useEffect(() => {
         const syncMenu = (): void => setMenuOpen(readMenuOpen());
-        const syncWidth = (): void => setWideDesktop(detectWideDesktopBar());
         const onToggleHud = (): void => setControlsHidden((h) => !h);
         syncMenu();
-        syncWidth();
         window.addEventListener("kolmo:menu-state", syncMenu);
         window.addEventListener("kolmo:toggle-hud", onToggleHud);
-        window.addEventListener("resize", syncWidth);
         return () => {
             window.removeEventListener("kolmo:menu-state", syncMenu);
             window.removeEventListener("kolmo:toggle-hud", onToggleHud);
-            window.removeEventListener("resize", syncWidth);
         };
     }, []);
 
@@ -387,7 +373,7 @@ export function TouchControls({ mode = "auto", disabledKeys }: TouchControlsProp
 
     if (!visible) return null;
 
-    const topAnchor = wideDesktop ? DESKTOP_TOP_ANCHOR : MOBILE_TOP_ANCHOR;
+    const topAnchor = UTILITY_TOP_ANCHOR;
 
     const handleAimDrag = (dx: number, dy: number): void => {
         const cam = play?.camRef.current as unknown as {

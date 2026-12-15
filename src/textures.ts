@@ -1,38 +1,12 @@
 import * as THREE from "three";
 
-const BAYER_4X4 = new Uint8Array([
-    0, 8, 2, 10,
-    12, 4, 14, 6,
-    3, 11, 1, 9,
-    15, 7, 13, 5,
-]);
+import { writeDitheredPixel } from "./cad/materials.ts";
+export { writeDitheredPixel };
 
 function hash2D(x: number, y: number): number {
     let h = (Math.imul(x, 374761393) ^ Math.imul(y, 668265263)) | 0;
     h = Math.imul(h ^ (h >>> 13), 1274126177);
     return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
-}
-
-/**
- * Ordered 4x4 Bayer RGB555 quantizer producing crisp Kolmo HD pixel-snap dither.
- */
-export function writeDitheredPixel(
-    data: Uint8Array,
-    idx: number,
-    x: number,
-    y: number,
-    r: number,
-    g: number,
-    b: number,
-): void {
-    const threshold = (BAYER_4X4[((y & 3) << 2) | (x & 3)]! / 16 - 0.5) * 8.0;
-    const qr = Math.max(0, Math.min(255, Math.round((r + threshold) / 8) * 8));
-    const qg = Math.max(0, Math.min(255, Math.round((g + threshold) / 8) * 8));
-    const qb = Math.max(0, Math.min(255, Math.round((b + threshold) / 8) * 8));
-    data[idx] = qr;
-    data[idx + 1] = qg;
-    data[idx + 2] = qb;
-    data[idx + 3] = 255;
 }
 
 function finalizeNearestTexture(

@@ -95,7 +95,7 @@ export function playPanelClack(kind: ClackKind, index = 0): void {
   const ctx = getAudioContext();
   if (!ctx) return;
   const t0 = ctx.currentTime + 0.001;
-  // Calibrated harmonic step across the 6 Rust-rail panels
+  // Calibrated harmonic step across the 6 world rail panels
   const pitchMul = 1 + ((index % 6) - 2.5) * 0.038;
 
   switch (kind) {

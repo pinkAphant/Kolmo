@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { filletedPlate, finalizeGeometry, loftSections, type Vec3 } from '../carSurface.ts';
+import { filletedPlate, finalizeGeometry, loftSections, type Vec3 } from '../../../cad/index.ts';
 import { computeHullPanelBounds, type HullPanelId, type IndexedHull } from '../indexedHull.ts';
 import { DOOR_SHUT_LINE_M } from '../truckSpec.ts';
 import { makeChamferBoxPart, r3, type VehicleBuildContext } from './buildContext.ts';

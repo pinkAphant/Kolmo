@@ -1,10 +1,23 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeOwnedGeometries } from "./finalize.ts";
 import { finalizeCadGeometry } from './finalize.ts';
 import type { SharedCadOptions } from './options.ts';
 import { extrudeProfileGeometry, naca00Profile } from './profiles.ts';
 import { buildLoftedSolid } from './shells.ts';
 import { geometryFromTriangles, type Vec2, type Vec3 } from './types.ts';
+
+/** A dipped vehicle beam. The child target keeps the glTF light's local -Z axis on the road. */
+export function makeHeadlight(name: string): THREE.SpotLight {
+  const light = new THREE.SpotLight(0xfff6e5, 2400, 75, 0.255, 0.68, 2);
+  light.name = name;
+  light.userData.kolmoHeadlight = true;
+  light.userData.kolmoBeamCandela = light.intensity;
+  light.quaternion.setFromUnitVectors(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, -0.035, 1).normalize());
+  light.target.name = name + '_Target';
+  light.target.position.set(0, 0, -1);
+  light.add(light.target);
+  return light;
+}
 
 /**
  * Builds a watertight 26-face / 60-triangle chamfered CAD rectangular block
@@ -347,9 +360,7 @@ export function makeCleatGeometry(lengthM = 0.18, options?: SharedCadOptions): T
   const hornAft = makeTaperedStrut([0, 0.036 * s, -0.09 * s], [0, 0.036 * s, -0.001 * s], 0.006 * s, 0.0125 * s, 8, subOpts);
   const hornFwd = makeTaperedStrut([0, 0.036 * s, 0.001 * s], [0, 0.036 * s, 0.09 * s], 0.0125 * s, 0.006 * s, 8, subOpts);
   const parts = [base, legF, legR, hornAft, hornFwd];
-  const merged = mergeGeometries(parts, false);
-  parts.forEach((g) => g.dispose());
-  if (!merged) throw new Error('makeCleatGeometry: mergeGeometries failed');
+  const merged = mergeOwnedGeometries(parts);
   return finalizeCadGeometry(merged, options);
 }
 
@@ -382,17 +393,13 @@ export function makeHelmWheelGeometry(
     );
     pieces.push(spoke);
   }
-  const cleaned = pieces.map((g) => {
+  const merged = mergeOwnedGeometries(pieces, { prepare(g) {
     const ni = g.index ? g.toNonIndexed() : g;
-    if (ni !== g) g.dispose();
     ni.computeVertexNormals();
     ni.deleteAttribute('uv');
     ni.deleteAttribute('_cadBary');
     ni.deleteAttribute('_cadEdge');
     return ni;
-  });
-  const merged = mergeGeometries(cleaned, false);
-  cleaned.forEach((g) => g.dispose());
-  if (!merged) throw new Error('makeHelmWheelGeometry: mergeGeometries failed');
+  } });
   return finalizeCadGeometry(merged, options);
 }

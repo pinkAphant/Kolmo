@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { mergeOwnedGeometries } from "./finalize.ts";
 import { ensureOutwardWinding } from './diagnostics.ts';
 import { makeChamferBox, makeLathe, makeSweptTube, makeTaperedStrut } from './hardware.ts';
 import { ellipseProfile } from './profiles.ts';
@@ -221,22 +221,19 @@ export function mergeClean(
   defaultBand: UvTrimBand = 3,
   uvScalePerMeter = 8.0,
 ): THREE.BufferGeometry {
-  const prepped = geometries.map((raw) => {
-    if (raw.userData.trimProjected) {
-      return raw.index ? raw.toNonIndexed() : raw.clone();
-    }
-    return sanitizeAndBoxProjectGeometry(raw, uvScalePerMeter, defaultBand, false);
+  const merged = mergeOwnedGeometries(geometries, {
+    prepare(raw) {
+      if (raw.userData.trimProjected) return raw.index ? raw.toNonIndexed() : raw.clone();
+      return sanitizeAndBoxProjectGeometry(raw, uvScalePerMeter, defaultBand, false);
+    },
   });
-  const merged = mergeGeometries(prepped, false);
-  prepped.forEach((g) => g.dispose());
-  geometries.forEach((g) => g.dispose());
-  if (!merged) {
-    throw new Error('mergeGeometries failed to merge procedural CAD parts');
+  try {
+    const clean = sanitizeAndBoxProjectGeometry(merged, uvScalePerMeter, defaultBand, true);
+    clean.userData.trimProjected = true;
+    return clean;
+  } finally {
+    merged.dispose();
   }
-  const clean = sanitizeAndBoxProjectGeometry(merged, uvScalePerMeter, defaultBand, true);
-  clean.userData.trimProjected = true;
-  merged.dispose();
-  return clean;
 }
 
 export function extrudeSideProfile(

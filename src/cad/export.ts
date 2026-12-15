@@ -477,37 +477,73 @@ export interface VehicleWheelInput {
 
 const SOCKET_PREFIX_RE = /^(?:socket|ik)_(.+)$/i;
 
-/**
- * Collects all `Socket_*` / `IK_*` descendant nodes in `root`, recording both their canonical
- * full name and stripped short alias in `sockets` and `socketPoses` (world-space poses).
- */
+/** Socket poses are in asset coordinates, even when the asset is mounted in a scene. */
 export function collectCanonicalSockets(
   root: THREE.Object3D,
   defaultParentPartName: string | null = null,
-): {
-  sockets: Record<string, [number, number, number]>;
-  socketPoses: Record<string, KhrSocketPose>;
-} {
-  root.updateMatrixWorld(true);
+  bodies?: ReadonlySet<THREE.Object3D>,
+) {
+  root.updateWorldMatrix(true, true);
+  const inverse = root.matrixWorld.clone().invert();
   const sockets: Record<string, [number, number, number]> = Object.create(null);
   const socketPoses: Record<string, KhrSocketPose> = Object.create(null);
-  const wp = new THREE.Vector3();
-  const wq = new THREE.Quaternion();
+  const relative = new THREE.Matrix4();
+  const p = new THREE.Vector3(), q = new THREE.Quaternion(), scale = new THREE.Vector3();
   root.traverse((obj) => {
-    const match = obj.name ? SOCKET_PREFIX_RE.exec(obj.name) : null;
-    if (!match) return;
-    obj.getWorldPosition(wp);
-    obj.getWorldQuaternion(wq);
-    const pos: [number, number, number] = [wp.x, wp.y, wp.z];
-    const quat: [number, number, number, number] = [wq.x, wq.y, wq.z, wq.w];
-    const shortName = match[1]!;
-    const parentPartName = defaultParentPartName ?? (obj.parent?.name || null);
-    sockets[obj.name] = pos;
-    sockets[shortName] = pos;
-    socketPoses[obj.name] = { name: obj.name, position: pos, quaternion: quat, parentPartName };
-    socketPoses[shortName] = { name: shortName, position: pos, quaternion: quat, parentPartName };
+    if (obj === root) return;
+    const short = SOCKET_PREFIX_RE.exec(obj.name)?.[1];
+    const id = typeof obj.userData.socketId === 'string' ? obj.userData.socketId : '';
+    if (!short && !id && !obj.userData.isIkAnchor) return;
+    relative.multiplyMatrices(inverse, obj.matrixWorld).decompose(p, q, scale);
+    const position: [number, number, number] = p.toArray();
+    const quaternion: [number, number, number, number] = q.normalize().toArray();
+    let owner = obj.parent;
+    if (bodies) {
+      while (owner && owner !== root && !bodies.has(owner)) owner = owner.parent;
+      if (owner && !bodies.has(owner)) owner = null;
+    }
+    const parentPartName = bodies ? owner?.name || defaultParentPartName :
+      defaultParentPartName ?? (owner !== root && owner?.name || null);
+    for (const name of [obj.name, short, id]) {
+      if (!name) continue;
+      sockets[name] = position;
+      socketPoses[name] = { name, position, quaternion, parentPartName };
+    }
   });
   return { sockets, socketPoses };
+}
+
+export function normalizeJointAxis(axis: readonly [number, number, number]): {
+  primary: 0 | 1 | 2;
+  unit: [number, number, number];
+} {
+  const len = Math.hypot(axis[0], axis[1], axis[2]) || 1;
+  const ux = axis[0] / len;
+  const uy = axis[1] / len;
+  const uz = axis[2] / len;
+  const ax = Math.abs(ux);
+  const ay = Math.abs(uy);
+  const az = Math.abs(uz);
+  const primary: 0 | 1 | 2 = ax >= ay && ax >= az ? 0 : ay >= az ? 1 : 2;
+  return { primary, unit: [ux, uy, uz] };
+}
+
+/** Clone a rig once per asset, keeping material and geometry sharing within the instance. */
+export function prepareVehicleRig(root: THREE.Group, consume: boolean) {
+  const scene = consume ? root : root.clone(true);
+  if (!consume) cloneSceneMaterials(scene, { cloneGeometries: true });
+  scene.updateMatrixWorld(true);
+  const objByName = new Map<string, THREE.Object3D>();
+  scene.traverse(obj => {
+    if (obj.name && !objByName.has(obj.name)) objByName.set(obj.name, obj);
+    if (obj instanceof THREE.SpotLight && obj.userData.kolmoHeadlight) {
+      const target = obj.children.find(child => child.name === obj.target.name);
+      if (target) obj.target = target;
+    }
+  });
+  const chassisTarget = objByName.get('Chassis') ?? scene;
+  if (!chassisTarget.name) chassisTarget.name = 'Chassis';
+  return { scene, objByName, chassisTarget };
 }
 
 /**

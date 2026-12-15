@@ -11,33 +11,38 @@ import {
   Hud,
   PilotLink,
   Radar,
-  RoadRibbon,
-  Settlement,
-  Terrain,
+  SeededLandscape,
+  WorldProvider,
+  WorldStreamTrait,
+  kolmoWorld,
   Firearm,
   Toolgun,
   Vehicle,
   VehicleTrait,
   Water,
   computeBundleLowestTireY,
-  computeSurfaceSpawnPose,
+  computeSplineSpawnPose,
   kolmoActions,
   radarFootprintsFromBatches,
   radarRoadFromSpline,
   readPilotTelemetry,
-  sampleRapierHeightfieldFromFn,
-  settlementShoulderWidth,
-  heightWithHousePads,
-  housePadsFromBuildings,
   useKolmogorovRecipeBundle,
   useWorld,
   type EcctrlHandle,
   type PilotLiveTelemetry,
   type SurfaceSpawnPose,
 } from "@pinkaphant/kolmo";
-import { instanceBatches, planSettlement } from "@khr3/c12";
-import { frontage, roadFromPoints, type V3 } from "@khr3/roads";
+import {
+  compileSeededWorld,
+  createWorldEdits,
+  type SeededWorldOptions,
+  type WorldChanges,
+  type SeededWorld,
+} from "@pinkaphant/kolmo/world";
+import { useTrait } from "koota/react";
+import type { V3 } from "@khr3/roads";
 
+const DEFAULT_WORLD = { seed: 11 } as const;
 const TOTAL_SALVAGE = 6;
 
 interface IslandSignals {
@@ -144,7 +149,7 @@ function IslandSalvageHud({ signals }: { readonly signals: IslandSignals }) {
       data-kolmo-hud="true"
       style={{
         position: "fixed",
-        top: "calc(max(10px, env(safe-area-inset-top)) + 48px)",
+        top: "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px) + var(--kolmo-right-utility-height, 0px))",
         right: "max(10px, env(safe-area-inset-right))",
         maxWidth: "calc(100vw - 124px)",
         zIndex: 110,
@@ -215,7 +220,34 @@ function IslandSalvageHud({ signals }: { readonly signals: IslandSignals }) {
   );
 }
 
-export default function App() {
+function IslandRadar({ plan }: { plan: Extract<SeededWorld, { coastal: true }> }) {
+  const stream = useTrait(kolmoWorld, WorldStreamTrait);
+  const sector = stream?.sector ?? 0;
+  const lane = stream?.lane ?? 0;
+  const spec = useMemo(() => {
+    const tiles = stream?.mainland ? plan.windowAt(sector, lane) : [];
+    return {
+      range: 160,
+      headingUp: true,
+      roads: [
+        radarRoadFromSpline(plan.ring, { id: "ring" }),
+        radarRoadFromSpline(plan.bridge, { id: "bridge" }),
+        ...tiles.flatMap(t => t.road ? [radarRoadFromSpline(t.road, {id:t.id})] : []),
+      ],
+      footprints: [...plan.ports, ...tiles.flatMap(t => t.settlement ? [t.settlement] : [])]
+        .flatMap(p => radarFootprintsFromBatches(p.batches)),
+    };
+  }, [plan, sector, lane, stream?.mainland]);
+  return <Radar spec={spec} />;
+}
+
+export default function App({
+  recipe = DEFAULT_WORLD,
+  changes,
+}: {
+  recipe?: SeededWorldOptions;
+  changes?: WorldChanges;
+}) {
   const actorRef = useRef<EcctrlHandle>(null);
   const signals = useMemo<IslandSignals>(
     () => ({
@@ -228,102 +260,71 @@ export default function App() {
   const scrapLowestTireY = useMemo(() => computeBundleLowestTireY(scrapCarBundle), [scrapCarBundle]);
 
   const world = useMemo(() => {
-    const spurPoints: V3[] = [
-      [-64, 5.2, -32],
-      [-28, 7.6, -12],
-      [6, 9.2, 8],
-      [42, 6.4, 24],
-      [74, 2.2, 38],
-    ];
-    const road = roadFromPoints(spurPoints, 4.0, 2.0);
-    const settlement = planSettlement(road, "village", 11, { centerS: 72, setback: 2 });
-    const batches = instanceBatches(settlement.pieces);
-    const flatRadius = road.halfWidth + 2 + settlementShoulderWidth("village", 2);
-
-    const islandHeight = (x: number, z: number): number => {
-      const r = Math.hypot(x, z);
-      const ridge =
-        12.5 -
-        r * 0.105 +
-        1.8 * Math.sin(x * 0.042) * Math.cos(z * 0.038) +
-        0.75 * Math.cos((x + z) * 0.06);
-      const raw = Math.max(-5.5, ridge);
-
-      let bestDist = Infinity;
-      let roadY = 0;
-      const samples = road.samples;
-      for (let i = 0; i < samples.length - 1; i++) {
-        const a = samples[i]!;
-        const b = samples[i + 1]!;
-        const ax = b.pos[0] - a.pos[0];
-        const az = b.pos[2] - a.pos[2];
-        const lenSq = ax * ax + az * az || 1;
-        const t = Math.max(0, Math.min(1, ((x - a.pos[0]) * ax + (z - a.pos[2]) * az) / lenSq));
-        const px = a.pos[0] + ax * t;
-        const pz = a.pos[2] + az * t;
-        const d = Math.hypot(x - px, z - pz);
-        if (d < bestDist) {
-          bestDist = d;
-          roadY = a.pos[1] + (b.pos[1] - a.pos[1]) * t;
-        }
-      }
-
-      if (bestDist <= road.halfWidth + 2.5) return roadY;
-      if (bestDist < flatRadius) {
-        const u = (bestDist - (road.halfWidth + 2.5)) / Math.max(1, flatRadius - (road.halfWidth + 2.5));
-        const s = u * u * (3 - 2 * u);
-        return roadY + (raw - roadY) * s;
-      }
-      return raw;
+    const plan = compileSeededWorld(recipe);
+    if (!plan.coastal) throw new Error("Dust requires a coastal recipe");
+    const edits = createWorldEdits(plan.key, changes);
+    const carPose = computeSplineSpawnPose(plan.bridge, 3, 0, scrapLowestTireY, 0.05);
+    const actor = plan.point(plan.ring.at(0).pos[plan.axis === "x" ? 0 : 2] - 4, 3, 9 + ACTOR_GROUND_CLEARANCE);
+    const roadside = (s: number): V3 => {
+      const { pos, left } = plan.ring.at(s);
+      const x = pos[0] + 8 * left[0],
+        z = pos[2] + 8 * left[2];
+      return [x, plan.ground(x, z) + 0.9, z];
     };
-
-    const ground = heightWithHousePads(islandHeight, housePadsFromBuildings(settlement.buildings), { maxSlope: 0.5, road });
-    const heights = sampleRapierHeightfieldFromFn(ground, -192, -192, 384, 384, 128);
-    const carPose = computeSurfaceSpawnPose(ground, 12, 6, 0.55, scrapLowestTireY, 0.03);
-    const actor: [number, number, number] = [6, ground(6, 10) + ACTOR_GROUND_CLEARANCE, 10];
-    const lots = frontage(road, { spacing: 24, setback: 6 });
-    const depotLot = lots[0];
-    const pump: [number, number, number] = depotLot
-      ? [depotLot.front[0] + depotLot.facing[0] * 2.2, depotLot.groundY, depotLot.front[2] + depotLot.facing[2] * 2.2]
-      : [-21, ground(-21, -6), -6];
-
+    const pump = roadside(24);
+    const shore = plan.diameter / 2;
     const salvageTargets: SalvageTargetSpec[] = [
-      { id: "salvage-surf-a", position: [84, 0.25, 44], radiusM: 0.85, color: "#b45309", seed: 17, buoyant: true },
-      { id: "salvage-surf-b", position: [94, 0.25, 30], radiusM: 0.95, color: "#0f766e", seed: 29, buoyant: true },
-      { id: "salvage-cove-c", position: [70, 0.25, -76], radiusM: 0.90, color: "#c2410c", seed: 41, buoyant: true },
-      { id: "salvage-spur-d", position: [-44, ground(-44, -22) + 0.72, -22], radiusM: 0.85, color: "#9a8c7a", seed: 53, buoyant: false },
-      { id: "salvage-trail-e", position: [36, ground(36, -16) + 0.75, -16], radiusM: 0.88, color: "#64748b", seed: 67, buoyant: false },
-      { id: "salvage-ridge-f", position: [-10, ground(-10, 30) + 0.78, 30], radiusM: 0.92, color: "#a8a29e", seed: 83, buoyant: false },
+      {
+        id: "salvage-surf-a",
+        position: plan.point(shore + 18, 34, 0.25),
+        radiusM: 0.85,
+        color: "#b45309",
+        seed: 17,
+        buoyant: true,
+      },
+      {
+        id: "salvage-surf-b",
+        position: plan.point(shore + 32, 62, 0.25),
+        radiusM: 0.95,
+        color: "#0f766e",
+        seed: 29,
+        buoyant: true,
+      },
+      {
+        id: "salvage-cove-c",
+        position: plan.point(shore + 14, -48, 0.25),
+        radiusM: 0.9,
+        color: "#c2410c",
+        seed: 41,
+        buoyant: true,
+      },
+      { id: "salvage-ring-d", position: roadside(55), radiusM: 0.85, color: "#9a8c7a", seed: 53, buoyant: false },
+      { id: "salvage-ring-e", position: roadside(106), radiusM: 0.88, color: "#64748b", seed: 67, buoyant: false },
+      { id: "salvage-ring-f", position: roadside(178), radiusM: 0.92, color: "#a8a29e", seed: 83, buoyant: false },
     ];
-
-    const radarSpec = {
-      range: 120,
-      headingUp: true,
-      roads: [radarRoadFromSpline(road, { id: "coastal-spur", maxStep: 6 })],
-      footprints: radarFootprintsFromBatches(batches),
-    };
-
     return {
-      road,
-      batches,
-      buildings: settlement.buildings,
-      heights,
+      plan,
+      edits,
       actor,
       carPose,
       pump,
       salvageTargets,
-      radarSpec,
     };
-  }, [scrapLowestTireY]);
+  }, [scrapLowestTireY, recipe, changes]);
 
   return (
     <>
-      <Game skybox="day" dropSpawn disabledKeys={{ flip: true }}>
-        <Terrain heights={world.heights} segments={128} size={[384, 384]} color="#59503f" road={world.road} />
-        <Water size={[576, 576]} segments={96} seed={11} wavelength={20} amplitude={0.38} steepness={0.75} />
-        <RoadRibbon road={world.road} />
-        <Settlement batches={world.batches} buildings={world.buildings} skinTheme="marine" />
-        <Actor ref={actorRef} position={world.actor} view="tps" />
+      <Game worldEdits={world.edits} skybox="day" dropSpawn disabledKeys={{ flip: true }}>
+        <SeededLandscape plan={world.plan} edits={world.edits} />
+        <Water
+          size={[1440, 1440]}
+          segments={160}
+          seed={world.plan.seed}
+          wavelength={20}
+          amplitude={0.38}
+          steepness={0.75}
+        />
+        <Actor ref={actorRef} position={world.actor} view="fps" />
         <Vehicle
           id="scrap"
           label="Baja Trophy 4x4"
@@ -349,12 +350,12 @@ export default function App() {
           />
         ))}
         <IslandSalvageDirector carPose={world.carPose} signals={signals} />
-        <Firearm />
-        <Toolgun actorRef={actorRef} />
+        <Firearm initialArchetype="rpg" />
+        <Toolgun actorRef={actorRef} worldEdits={world.edits} />
         <Hud />
       </Game>
       <IslandSalvageHud signals={signals} />
-      <Radar spec={world.radarSpec} />
+      <WorldProvider world={kolmoWorld}><IslandRadar plan={world.plan} /></WorldProvider>
     </>
   );
 }

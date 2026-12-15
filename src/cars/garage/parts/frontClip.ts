@@ -3,13 +3,14 @@ import {
   extrudeProfile,
   filletedPlate,
   loftSections,
+  makeHeadlight,
   makePlaneBasis3D,
   mirrorFacesX,
   quadShellPart,
   type ShellFace,
   type Vec2,
   type Vec3,
-} from '../carSurface.ts';
+} from '../../../cad/index.ts';
 import { computePickupBedEnvelope, qDown, r3, U, type StationGrid, type VehicleBuildContext } from './buildContext.ts';
 
 /** One wheel well: arch crown plus the inner wall down to the sill. Left is mirrored for the right. */
@@ -364,16 +365,8 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
       flatShading,
     );
     beamLens.userData.kolmoHeadlightLens = true;
-    const spot = new THREE.SpotLight(0xfff6e5, 1400, 95, 0.58, 0.36, 2);
-    spot.name = `Headlight_Spot_${side.toUpperCase()}`;
+    const spot = makeHeadlight(`Headlight_Spot_${side.toUpperCase()}`);
     spot.position.set(hx, beamY, zFront + lensT + 0.035);
-    spot.quaternion.setFromUnitVectors(
-      new THREE.Vector3(0, 0, -1),
-      new THREE.Vector3(0, -0.52, 18.0).normalize(),
-    );
-    spot.target.name = `Headlight_Target_${side.toUpperCase()}`;
-    spot.target.position.set(0, 0, -1);
-    spot.add(spot.target);
     pod.add(
       bezel,
       beamLens,

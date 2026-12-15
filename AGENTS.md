@@ -1,4 +1,4 @@
-# Kolmo — Repo Agent Guide (`@pinkaphant/kolmo@0.26.4`)
+# Kolmo — Repo Agent Guide (`@pinkaphant/kolmo@0.26.5`)
 
 Read [docs/getting-started/stack.mdx](./docs/getting-started/stack.mdx) before touching physics, vehicles, or another repo. `wheen`, `NoFog*`, `Clarity*`, `dream*`, and the archived `threejs-khr-*` standalone workbenches are sealed — all CAD and domain compilers live directly inside `Kolmo/src/`.
 
@@ -12,6 +12,13 @@ Read [docs/getting-started/stack.mdx](./docs/getting-started/stack.mdx) before t
 - **`<Physics timeStep="vary">` parity & native Rapier mass/inertia:** `<Game>` mounts `<PhysicsWorld>` with `timeStep="vary"` so `useFrame` impulses scale 1:1 with `world.timestep`. Never use `useBeforePhysicsStep`. Delegate rigid-body mass, CoM, and principal inertia directly to Rapier WASM (`density`/`mass` on colliders); omit optional JS `centerOfMass`, `inertiaDiagonal`, and `inertiaOrientation` overrides on `KhrExportNodeSpec.motion` / `KhrBodySpec` (`hasExplicitCom: false`, `hasExplicitInertia: false`, `hasExplicitInertiaOrientation: false`) wherever `@khr3/core` accepts native collider integration.
 - **Flat stock ergonomics:** Use Koota flat SoA traits (`TransformTrait`, `VelocityTrait`, `VehicleDamageTrait`) + `updateEach`, Zustand `.getState()` / `.subscribe`, `@preact/signals-core` `signal(...)` + `batch(...)` passed straight into `@react-three/uikit` 1.x (`./ecs/headless` for pure Node/Worker ECS, `./ecs` for React hooks), and `@pinkaphant/ecctrl/input` (`<TouchControls>`).
 - **SI Metres & Clear Skies:** Right-handed SI metres (`+Y` up, `+Z` forward, `[1, 1, 1]` world scale). `Socket_Screen` local `+Z` always points outward from the glass toward the viewer (`+Y` text-up, `+X` text-right). Zero `<fog` / `THREE.Fog`. Zero hardcoded private `optimuspi.workers.dev` R2 URLs in public `src/` or `templates/`.
+
+### Ownership rules for every template and compiler
+
+- Read the installed package declarations and implementation before replacing a kernel. Follow [frame scheduling](https://r3f.docs.pmnd.rs/advanced/pitfalls), [Koota traits](https://github.com/pmndrs/koota) and [native collider properties](https://rapier.rs/docs/user_guides/javascript/colliders/).
+- Templates own recipes, objectives, HUD and controls. Kolmo owns camera alignment on boarding, physics stepping, road grading, tile sampling, collision and streaming. Reuse `compileTerrainTile` and `TerrainTile` for bounded surfaces. Use `compileSeededWorld`, `SeededLandscape` and `WorldStreamTrait` for streaming. Keep terrain caches and spline generators out of templates.
+- Keep shared mesh processing, socket collection, material policies and resource ownership in `src/cad`. Use core motion decoding, scene export and KHR loading. Only unnormalized input may use the raw scene reader. Keep authored mass budgets separate from Rapier's live body properties.
+- Extend `test/architecture.test.ts` with each ownership change. Verify template consumers against built declarations and run the entire verification suite below.
 
 ## 3. Enforced Architecture Walls (`test/architecture.test.ts`)
 CI fails immediately if any change violates these 5 invariants:

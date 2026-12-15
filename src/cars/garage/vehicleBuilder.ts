@@ -1,11 +1,6 @@
 import * as THREE from 'three';
 import type { CarConfigType } from '@pinkaphant/ecctrl/vehicle';
-import {
-  createCadMaterial,
-  extrudeProfile,
-  makePlaneBasis3D,
-  type Vec3,
-} from './carSurface.ts';
+import { createCadMaterial } from './carSurface.ts';
 import {
   ARCHETYPE_SPECS,
   type ArchetypeSpec,
@@ -18,7 +13,15 @@ import {
   type VehicleLoadout,
 } from './vehicleSpecs.ts';
 import { STATION_GAUGE } from './vehicleBlueprint.ts';
-import { cloneGeometryWithMatrix, computeCompositeMass, disposeObjectTree, volumeCentroid } from '../../cad/index.ts';
+import {
+  cloneGeometryWithMatrix,
+  computeCompositeMass,
+  disposeObjectTree,
+  volumeCentroid,
+  extrudeProfile,
+  makePlaneBasis3D,
+  type Vec3,
+} from '../../cad/index.ts';
 import {
   archetypeSpecToTruckSpec,
   buildIndexedHull,

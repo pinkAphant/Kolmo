@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import {
   createHullSurface,
   createVehicleMaterialPalette,
-  makeSocket,
   type HullSurfaceQuery,
   type VehicleMaterialPalette,
 } from '../carSurface.ts';
@@ -14,7 +13,7 @@ import {
   type HullPanelId,
   type IndexedHull,
 } from '../indexedHull.ts';
-import { makeChamferBox, type PartMassItem } from '../../../cad/index.ts';
+import { makeChamferBox, type PartMassItem, makeSocket } from '../../../cad/index.ts';
 import type { TruckSpec } from '../truckSpec.ts';
 import {
   VEHICLE_GAUGE,

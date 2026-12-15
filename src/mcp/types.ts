@@ -1,4 +1,4 @@
-import type { KolmoC12PieceKind } from "../world.ts";
+import type { C12LayoutModule } from "../authoring/index.ts";
 
 export const KOLMO_STUDIO_RESOURCE_URI = "ui://kolmo/studio.html";
 
@@ -32,12 +32,7 @@ export interface McpSpawnedGeneCar {
     readonly position: [number, number, number];
 }
 
-export interface McpPlacedC12Module {
-    readonly instanceId: string;
-    readonly kind: KolmoC12PieceKind;
-    readonly position: [number, number, number];
-    readonly yawStep: number;
-}
+export type McpPlacedC12Module = Readonly<C12LayoutModule>;
 
 export interface KolmoSceneStateSnapshot {
     readonly mode: string;

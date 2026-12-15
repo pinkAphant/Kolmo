@@ -124,3 +124,51 @@ test("two remixed trucks keep distinct runtime groups and make real cross-truck 
         disposeKhrBundle(bundleB, { disposeTemplate: true });
     }
 });
+
+test("mounted chassis uses Rapier volume, rotated inertia and zero-mass sensors", async () => {
+    const bundle = remix({ kind: "vehicle", body: "extended-cab-truck", paint: "#14532d" });
+    const body = bundle.bodies.find(b => !b.joint && !b.isKinematic)!;
+    body.mass = 400;
+    body.localPosition = [0, 0, 0];
+    body.localQuaternion = [0, 0, 0, 1];
+    body.colliders = [
+        { shape: { type: "box", size: [1, 1, 1] }, localPosition: [-3, 0, 0], localQuaternion: [0, 0, 0, 1] },
+        { shape: { type: "box", size: [3, 1, 1] }, localPosition: [1, 0, 0],
+          localQuaternion: [0, 0, Math.SQRT1_2, Math.SQRT1_2] },
+    ];
+    bundle.bodies = [body];
+    bundle.triggers = [{
+        nodeName: "Proximity", ownerBodyNodeName: body.nodeName, object: body.object,
+        shape: { type: "sphere", radius: 5 }, localPosition: [20, 0, 0], localQuaternion: [0, 0, 0, 1],
+    }];
+    const ref = createRef<EcctrlVehicleHandle>();
+    const tree = React.createElement(PhysicsWorld, {
+        gravity: [0, 0, 0],
+        children: React.createElement(Vehicle, { bundle, vehicleRef: ref }),
+    });
+    const renderer = await create(tree);
+    try {
+        const deadline = Date.now() + 10000;
+        while (!ref.current?.body && Date.now() < deadline)
+            await act(() => new Promise<void>(resolve => setTimeout(resolve, 10)));
+        const rb = ref.current!.body;
+        const close = (actual: number, expected: number) =>
+            assert.ok(Math.abs(actual - expected) < 0.01, `${actual} != ${expected}`);
+        assert.equal(rb.numColliders(), 3);
+        close(rb.mass(), 400);
+        close(rb.collider(0).mass(), 100);
+        close(rb.collider(1).mass(), 300);
+        assert.ok(rb.collider(2).isSensor());
+        close(rb.collider(2).mass(), 0);
+        close(rb.localCom().x, 0);
+        // The long box lies along Y. Parallel-axis terms add 1200 kg m² to Y and Z.
+        const inertia = rb.principalInertia();
+        const sorted = [inertia.x, inertia.y, inertia.z].sort((a,b) => a-b);
+        close(sorted[0]!, 800 / 3);
+        close(sorted[1]!, 3800 / 3);
+        close(sorted[2]!, 4400 / 3);
+    } finally {
+        await renderer.unmount();
+        disposeKhrBundle(bundle, { disposeTemplate: true });
+    }
+});

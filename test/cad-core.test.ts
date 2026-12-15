@@ -3,6 +3,7 @@ import test from 'node:test';
 import * as THREE from 'three';
 import {
   analyzeGeometry,
+  collectCanonicalSockets, disposeMaterialResources, mergeOwnedGeometries,
   applyRgb555ShaderToScene,
   attachRgb555CadShader,
   buildCamberedSailGeometry,
@@ -377,4 +378,58 @@ test('shared CAD extensions: sub-mm snapToLattice=false, micro chamfer box, open
   disposeObjectTree(importRoot);
   plainMat.dispose();
   assert.equal(disposedOwnedTex, true, 'disposeObjectTree must dispose owned non-shared textures');
+});
+
+test('CAD merges retain custom attributes and material groups and release inputs on failure', () => {
+  const a = makeChamferBox([1, 2, 3]);
+  a.setAttribute('weight', new THREE.Float32BufferAttribute(new Float32Array(a.attributes.position!.count).fill(2), 1));
+  const b = a.clone();
+  const released = new Map<THREE.BufferGeometry, number>();
+  const watch = (g: THREE.BufferGeometry) => {
+    g.addEventListener('dispose', () => released.set(g, (released.get(g) ?? 0) + 1));
+    return g;
+  };
+  const merged = mergeOwnedGeometries([watch(a), watch(b)], { groups: true });
+  assert.deepEqual(merged.groups.map(g => g.materialIndex), [0, 1]);
+  assert.equal(merged.attributes.weight!.count, 2 * a.attributes.position!.count);
+  const c = watch(a.clone()), d = watch(b.clone()), tmp = watch(c.clone());
+  assert.throws(() => mergeOwnedGeometries([c, d, c], { prepare(_, i) {
+    if (i) throw new Error('conversion failed');
+    return tmp;
+  } }), /conversion failed/);
+  for (const g of [a, b, c, d, tmp]) assert.equal(released.get(g), 1);
+  merged.dispose();
+});
+
+test('socket aliases retain the nearest body and root-local pose through nested transforms', () => {
+  const root = new THREE.Group(), body = new THREE.Group(), trim = new THREE.Group();
+  const socket = new THREE.Object3D();
+  root.position.set(10, 4, 8);
+  root.rotation.x = 1;
+  body.name = 'Hatch';
+  body.rotation.y = Math.PI / 2;
+  trim.position.x = 3;
+  socket.name = 'Socket_Grab';
+  socket.userData.socketId = 'handle';
+  socket.position.z = 2;
+  root.add(body); body.add(trim); trim.add(socket);
+  const { socketPoses } = collectCanonicalSockets(root, 'Hull', new Set([root, body]));
+  for (const name of ['Socket_Grab', 'Grab', 'handle']) {
+    const pose = socketPoses[name]!;
+    assert.equal(pose.parentPartName, 'Hatch');
+    assert.ok(new THREE.Vector3(...pose.position).distanceTo(new THREE.Vector3(2, 0, -3)) < 1e-8);
+    assert.ok(new THREE.Quaternion(...pose.quaternion).angleTo(body.quaternion) < 1e-7);
+  }
+});
+
+test('two materials release a shared owned texture once and leave cache maps alive', () => {
+  const owned = new THREE.Texture(), shared = new THREE.Texture();
+  shared.userData.sharedCadCache = true;
+  const a = new THREE.MeshStandardMaterial({ map: owned, normalMap: shared });
+  const b = new THREE.ShaderMaterial({ uniforms: { maps: { value: [owned, shared] } } });
+  const counts = [0, 0, 0, 0];
+  [owned, shared, a, b].forEach((item, i) => item.addEventListener('dispose', () => counts[i]++));
+  disposeMaterialResources([a, b, a]);
+  assert.deepEqual(counts, [1, 0, 1, 1]);
+  shared.dispose();
 });

@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { buildCadHelmControls, buildCadSeat } from '../../../cad/index.ts';
 import {
+  buildCadHelmControls,
+  buildCadSeat,
   filletedPlate,
   finalizeGeometry,
   loftSections,
-} from '../carSurface.ts';
+} from '../../../cad/index.ts';
 import { VEHICLE_GAUGE } from '../vehicleSpecs.ts';
 import { makeChamferBoxPart, type VehicleBuildContext } from './buildContext.ts';
 

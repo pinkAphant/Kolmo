@@ -1,4 +1,4 @@
-# Kolmo Longline — Agent Quickstart (`@pinkaphant/kolmo@^0.26.4`)
+# Kolmo Longline — Agent Quickstart (`@pinkaphant/kolmo@^0.26.5`)
 
 ## 2027 Idiomatic PMNDRS Rules (`useRef` = C Pointer in `useFrame`)
 - **Mount once in React, simulate in `useFrame`:** Treat `useRef` handles (`actorRef`, `vehicleRef`, `hudRef`, scratch `PilotLiveTelemetry`) like C pointers dereferenced inside `useFrame` with zero heap allocations and zero `useState` calls per frame. Never run physics, movement, or timers inside `useEffect` / `setInterval`.

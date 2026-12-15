@@ -1,6 +1,5 @@
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { readUnnormalizedGlb } from "../cad/glb.ts";
 import { disposeObjectTree } from "../cad/index.ts";
 import type { VrmHumanoidBoneName } from "./types.ts";
 
@@ -340,10 +339,7 @@ export async function retargetAnimationLibraryFromGlb(
     targetRoot: THREE.Object3D,
     targetBones: Partial<Record<VrmHumanoidBoneName, THREE.Bone>>,
 ): Promise<THREE.AnimationClip[] | null> {
-    await MeshoptDecoder.ready;
-    const loader = new GLTFLoader();
-    loader.setMeshoptDecoder(MeshoptDecoder);
-    const gltf = await loader.parseAsync(buffer.slice(0), "");
+    const gltf = await readUnnormalizedGlb(buffer);
     try {
         return retargetAnimationLibraryFromScene(gltf.scene, gltf.animations, targetRoot, targetBones);
     } finally {

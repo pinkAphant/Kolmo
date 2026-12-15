@@ -65,6 +65,8 @@ export class KolmoRoomClient {
     private reqSeq = 0;
 
     private revision = 0;
+    // Peer poses arrive independently of persistent edits. Reuse their immutable snapshot.
+    private snapshot?: KolmoRoomSnapshot;
     private readonly c12Map = new Map<string, C12RoomPiece>();
     private readonly partMap = new Map<string, PersistentPartRecord>();
     private readonly wireMap = new Map<string, WireRule>();
@@ -104,11 +106,12 @@ export class KolmoRoomClient {
     }
 
     getSnapshot(): KolmoRoomSnapshot {
+        if (this.snapshot) return this.snapshot;
         const meta: Record<string, string> = {};
         for (const [k, v] of [...this.metaMap.entries()].sort(([a], [b]) => a.localeCompare(b))) {
             meta[k] = v;
         }
-        return {
+        return this.snapshot = {
             roomId: this.roomId,
             revision: this.revision,
             c12Pieces: [...this.c12Map.values()].sort((a, b) => a.id.localeCompare(b.id)),
@@ -117,6 +120,16 @@ export class KolmoRoomClient {
             meta,
         };
     }
+
+    /** Consume the latest pose per peer for the simulation tick. */
+    *drainPeerPoses() {
+        for (const [id, pose] of this.pendingPoses) {
+            this.pendingPoses.delete(id);
+            yield [id, pose] as const;
+        }
+    }
+
+    private readonly pendingPoses = new Map<string, PeerPose>();
 
     getPeers(): ReadonlyMap<string, PeerPose> {
         return this.peers;
@@ -130,6 +143,7 @@ export class KolmoRoomClient {
     }
 
     private applyCommandLocally(command: KolmoRoomCommand, nextRevision: number): void {
+        this.snapshot = undefined;
         switch (command.kind) {
             case "c12:place":
                 this.c12Map.set(command.piece.id, command.piece);
@@ -160,6 +174,7 @@ export class KolmoRoomClient {
 
     private handleServerMessage(msg: KolmoRoomServerMessage): void {
         if (msg.type === "room:snapshot") {
+            this.snapshot = undefined;
             this.c12Map.clear();
             this.partMap.clear();
             this.wireMap.clear();
@@ -186,6 +201,7 @@ export class KolmoRoomClient {
             }
         } else if (msg.type === "peer:pose") {
             this.peers.set(msg.pose.peerId, msg.pose);
+            this.pendingPoses.set(msg.pose.peerId, msg.pose);
         }
 
         const snap = this.getSnapshot();

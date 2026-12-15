@@ -1,4 +1,4 @@
-# `@pinkaphant/kolmo` (`0.26.4`)
+# `@pinkaphant/kolmo` (`0.26.5`)
 
 **Live Hub (all 5 playable templates + FPS Vault & Wheel Lab, mobile + desktop):** https://kolmo.optimuspi.workers.dev/
 
@@ -31,7 +31,7 @@ All 5 templates live in [`./templates/`](./templates/) and are playable live at 
 - [`road`](./templates/road) (default, alias `speedway`) — Mile High Speedway driving sandbox, C12 paddock with Rapier revolute-hinged doors, UIKit HUD, `[Tab]` `<ToolgunStudio>`, and MCP Studio.
 - [`longline`](./templates/longline) (alias `lonedrive`) — Endless `+Z` desert highway chunk streamer — frame-1 driver's seat, roadside swap cars, C12 stops, procedural `<Toolgun />`.
 - [`tugline`](./templates/tugline) (alias `marina`) — Gerstner ocean tugboat & 8-float tow-line arcade on `<Game>` + `<Water>`.
-- [`dust`](./templates/dust) (alias `island`) — Coastal island, buoyant Baja Trophy 4x4 (`defaultPiloted`), C12 coastal outpost, and buoyant `<BreakableJunk buoyant />` surf salvage.
+- [`dust`](./templates/dust) (alias `island`) — [World Studio and seeded worlds](./docs/api/world.mdx) with a ring road, bridge, editable terrain, C12 villages and a streamed mainland highway.
 - [`demolition`](./templates/demolition) (alias `derby`) — `128 m` sunken bowl KHR destructible panel demolition derby with `6DOF` rocket boosters (`waterConfig: { airThrustScale: 1 }`).
 
 Controls across driving templates: `WASD` / Arrows move or drive · `[E]` / `[F]` board or exit vehicles · `Space` jump / brake · `V` toggle FPS/TPS camera · `L` headlights · `Tab` `<ToolgunStudio>`.

@@ -1,22 +1,15 @@
 import React, { useEffect } from "react";
-import { SITE_MODES, getSiteModeMeta, type TemplateId } from "./modeState.ts";
+import { getSiteModeMeta, type TemplateId } from "./modeState.ts";
 import { playPanelClack } from "./menuClack.ts";
 
 export interface KolmoModeHeaderProps {
   readonly activeView: TemplateId;
-  readonly onSelectView: (view: TemplateId) => void;
   readonly onOpenMenu: () => void;
   readonly onOpenStudio: (tab: "catalog" | "import" | "tools" | "person") => void;
 }
 
-/**
- * Interlocked CAD Header Strip (`KolmoModeHeader`) shared across all live experiences.
- * - Zero font-weight width jitter: every bay tab keeps fixed `font-weight: 600` + shared 1px seams.
- * - Fixed right-side utility footprint so toggling modes never nudges the centered strip.
- */
 export function KolmoModeHeader({
   activeView,
-  onSelectView,
   onOpenMenu,
   onOpenStudio,
 }: KolmoModeHeaderProps): React.JSX.Element {
@@ -31,9 +24,7 @@ export function KolmoModeHeader({
 
   return (
     <div className="kolmo-mode-header">
-      <div className="kolmo-header-spacer" aria-hidden="true" />
-
-      <nav aria-label="Kolmo modes" className="kolmo-mode-pill">
+      <nav aria-label="Scene controls" className="kolmo-mode-pill">
         <button
           type="button"
           onClick={(e) => {
@@ -42,6 +33,7 @@ export function KolmoModeHeader({
             onOpenMenu();
           }}
           aria-label="Open Kolmo Menu"
+          title="Scenes and controls (Esc)"
           className="kolmo-pill-brand"
         >
           <svg width="14" height="14" viewBox="0 0 24 24" fill="none" aria-hidden="true">
@@ -52,33 +44,22 @@ export function KolmoModeHeader({
           </svg>
           <span className="kolmo-pill-brand-text">KOLMO</span>
         </button>
-
-        <span aria-hidden="true" className="kolmo-pill-sep" />
-
-        <div className="kolmo-header-tabs">
-          {SITE_MODES.map((m, idx) => {
-            const active = activeView === m.id;
-            return (
-              <button
-                key={m.id}
-                type="button"
-                tabIndex={-1}
-                aria-current={active ? "page" : undefined}
-                onClick={(e) => {
-                  if (e.detail !== 0) e.currentTarget.blur();
-                  playPanelClack("clack", idx);
-                  if (!active) onSelectView(m.id);
-                }}
-                className="kolmo-pill-tab"
-              >
-                {m.shortLabel}
-              </button>
-            );
-          })}
-        </div>
       </nav>
 
       <div className="kolmo-header-right">
+        <button
+          type="button"
+          disabled={!supportsToolgun}
+          onClick={(e) => {
+            if (e.detail !== 0) e.currentTarget.blur();
+            playPanelClack("latch");
+            onOpenStudio("person");
+          }}
+          aria-label="Edit avatar"
+          className="kolmo-header-util-btn"
+        >
+          Avatar
+        </button>
         <button
           type="button"
           disabled={!supportsToolgun}

@@ -9,6 +9,7 @@ import {
     registerAppTool,
 } from "@modelcontextprotocol/ext-apps/server";
 import { z } from "zod/v4";
+import { C12LayoutPieceKindSchema, C12LayoutSchema } from "../authoring/index.ts";
 import {
     formatKolmogorovGene,
     parseKolmogorovGene,
@@ -189,7 +190,7 @@ async function readLiveGameState(): Promise<Record<string, unknown> | null> {
 
 export function createKolmoMcpServer(): McpServer {
     const pkgPath = new URL(/* @vite-ignore */ "../../package.json", import.meta.url);
-    let pkgVersion = "0.26.4";
+    let pkgVersion = "0.26.5";
     try {
         pkgVersion = (JSON.parse(readFileSync(fileURLToPath(pkgPath), "utf8")) as { version?: string }).version ?? pkgVersion;
     } catch {
@@ -440,19 +441,7 @@ export function createKolmoMcpServer(): McpServer {
     );
 
     const c12Schema = z.object({
-        kind: z.enum([
-            "FoundationSquare",
-            "FoundationTriangle",
-            "Street",
-            "Wall",
-            "Doorway",
-            "DoorLeaf",
-            "Floor",
-            "FloorTriangle",
-            "Roof",
-            "RoofTriangle",
-            "Stairs",
-        ]),
+        kind: C12LayoutPieceKindSchema,
         x: z.number().optional(),
         y: z.number().optional(),
         z: z.number().optional(),
@@ -485,6 +474,28 @@ export function createKolmoMcpServer(): McpServer {
             };
         },
     );
+
+    const liveC12Layout = async (tool: string, args: Record<string, unknown>) => {
+        const live = await callLiveGameBridge(tool, args);
+        if (!live.ok || !live.result) return liveErrorResponse(tool, live.error);
+        const layout = C12LayoutSchema.parse(live.result);
+        return {
+            content: [{ type: "text" as const, text: JSON.stringify(layout) }],
+            structuredContent: layout,
+        };
+    };
+    registerAppTool(server, "get_c12_layout", {
+        title: "Get C12 Layout",
+        description: "Read the versioned C12 layout shared with Kolmo Studio.",
+        inputSchema: {},
+        _meta: uiMeta,
+    }, () => liveC12Layout("get_c12_layout", {}));
+    registerAppTool(server, "load_c12_layout", {
+        title: "Load C12 Layout",
+        description: "Replace the shared C12 layout with a validated kolmo.c12-layout document.",
+        inputSchema: { layout: C12LayoutSchema },
+        _meta: uiMeta,
+    }, (args: { layout: z.infer<typeof C12LayoutSchema> }) => liveC12Layout("load_c12_layout", args));
 
     const replayRecordingSchema = z.object({
         recording: z.boolean().describe("Enable or disable 30 Hz Koota ECS scene replay capture"),

@@ -1,7 +1,7 @@
 import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import * as THREE from "three";
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { Bvh } from "@react-three/drei";
+import { Bvh, Html } from "@react-three/drei";
 import CameraControlsImpl from "camera-controls";
 import { Physics, useRapier } from "@react-three/rapier";
 import { disposeKhrBundle, loadKhrGlb, resolvePhysicsStep, type JointRuntime, type KhrAssetBundle } from "@khr3/core";
@@ -9,7 +9,8 @@ import { JointRegistryContext, assignRef } from "@khr3/core/react";
 import { BODY_SI, BODY_SOCKET_IDS, bodyEyeOffsetY, type BodySocketId } from "./people/bodySi.ts";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
-import { type World } from "koota";
+import type { World } from "koota";
+import type { VehicleCameraState } from "./ecs/usePilotDriver.ts";
 import {
     ActorTrait,
     WorldProvider,
@@ -32,7 +33,9 @@ import {
     type McpSpawnedGeneCar,
     type McpSpawnedVaultAsset,
 } from "./mcp/index.ts";
-import { KolmoRoomClient, type C12RoomPiece } from "./net/index.ts";
+import { RoomCrew } from "./RoomCrew.tsx";
+import type { WorldEdits } from "./worldEdits.ts";
+import { KolmoRoomClient, syncWorldEdits, type C12RoomPiece } from "./net/index.ts";
 import { C12SinglePiece } from "./Settlement.tsx";
 import { TouchControls } from "./TouchControls.tsx";
 import { Vehicle, flushDirtyVehicleDamage } from "./Vehicle.tsx";
@@ -161,6 +164,13 @@ class KolmoPostStepCameraControlsImpl extends CameraControlsImpl {
         }
     }
 
+    // Advance both ends of the orbit without cancelling the player's pending mouse drag.
+    followVehicleYaw(delta: number): void {
+        this._spherical.theta += delta;
+        this._sphericalEnd.theta += delta;
+        this._needsUpdate = true;
+    }
+
     stepPostPhysics(delta: number): boolean {
         return super.update(delta);
     }
@@ -255,26 +265,15 @@ function KolmoTimestepPresync({
  *   and invokes `state.gl.render(state.scene, state.camera)` on the exact stepped pose.
  */
 function KolmoPostPhysicsStage({
-    paused = false,
-    timeScale,
-    maxDelta = 1 / 30,
     onPostStep,
     onRender,
 }: {
-    readonly paused?: boolean;
-    readonly timeScale?: number | React.RefObject<number>;
-    readonly maxDelta?: number | React.RefObject<number>;
     readonly onPostStep: (state: import("@react-three/fiber").RootState, stepDelta: number, rawDelta: number) => void;
     readonly onRender?: (state: import("@react-three/fiber").RootState) => void;
 }): null {
-    const { step } = useRapier();
+    const { world, step } = useRapier();
     useFrame((state, rawDelta) => {
-        const dt = resolvePhysicsStep(
-            paused,
-            rawDelta,
-            readTimeVal(timeScale, 1),
-            readTimeVal(maxDelta, 1 / 30),
-        );
+        const dt = world.timestep;
         if (dt > 0) {
             step(dt);
         }
@@ -322,7 +321,6 @@ interface PerspectiveRigProps {
     readonly afterCameraRef: React.MutableRefObject<Set<(camera: THREE.Camera) => void>>;
     readonly cameraRig: boolean;
     readonly paused?: boolean;
-    readonly timeScale?: number | React.RefObject<number>;
     readonly onRender?: (state: import("@react-three/fiber").RootState) => void;
 }
 
@@ -333,7 +331,6 @@ function PerspectiveAndViewModelRig({
     afterCameraRef,
     cameraRig,
     paused = false,
-    timeScale,
     onRender,
 }: PerspectiveRigProps): React.JSX.Element {
     const play = usePlay();
@@ -343,6 +340,7 @@ function PerspectiveAndViewModelRig({
     const gl = useThree((s) => s.gl);
     const prevPerspRef = useRef<KolmoPerspectiveMode | null>(null);
     const vmGroupRef = useRef<THREE.Group | null>(null);
+    const vehicleCamera = useRef<VehicleCameraState>({ vehicle: null, heading: 0, cockpit: false });
     const smoothedCamUp = useRef(new THREE.Vector3(0, 1, 0));
 
     const syncCameraPerspective = useCallback((handle: EcctrlCameraControlsHandle | null, perspective: KolmoPerspectiveMode) => {
@@ -418,6 +416,7 @@ function PerspectiveAndViewModelRig({
                     paused,
                     footEyeOffsetY: play.footEyeOffsetYRef.current,
                     smoothedCamUp: smoothedCamUp.current,
+                    vehicleCamera: vehicleCamera.current,
                     skipKinematicsSync: true,
                 });
 
@@ -457,8 +456,6 @@ function PerspectiveAndViewModelRig({
     return (
         <>
             <KolmoPostPhysicsStage
-                paused={paused}
-                timeScale={timeScale}
                 onPostStep={runPostStepPipeline}
                 onRender={onRender}
             />
@@ -478,7 +475,7 @@ function PerspectiveAndViewModelRig({
                     <group
                         ref={vmGroupRef}
                         name="KhrBody_ViewModel"
-                        visible={isFps}
+                        visible={isFps && session.mode === "foot"}
                         userData={ECCTRL_EXCLUDE_RAY_USERDATA}
                     >
                         {BODY_SOCKET_IDS.map((id) => (
@@ -742,7 +739,7 @@ export function McpSceneLayer({ forceRecord = false }: { readonly forceRecord?: 
             ))}
             {c12Modules.map((mod) => (
                 <C12SinglePiece
-                    key={mod.instanceId}
+                    key={JSON.stringify([mod.instanceId, mod.kind, mod.position, mod.yawStep])}
                     kind={mod.kind}
                     position={mod.position}
                     yawStep={mod.yawStep}
@@ -764,14 +761,18 @@ function resolveActiveRoomId(explicitRoom?: string): string | null {
 }
 
 function KolmoRoomSceneLayer({
+    edits,
     roomId,
     roomHost,
     world,
 }: {
+    readonly edits?: WorldEdits;
     readonly roomId: string;
     readonly roomHost?: string;
     readonly world: World;
 }): React.JSX.Element {
+    const [full, setFull] = useState(false);
+    const roomClient = useRef<KolmoRoomClient | null>(null);
     const [remotePieces, setRemotePieces] = useState<readonly C12RoomPiece[]>([]);
     const localPlacedIdsRef = useRef<Set<string>>(new Set());
 
@@ -779,22 +780,35 @@ function KolmoRoomSceneLayer({
         const localIds = localPlacedIdsRef.current;
         localIds.clear();
         setRemotePieces([]);
+        setFull(false);
         const client = new KolmoRoomClient({
             roomId,
             mode: "coop",
             ...(roomHost ? { host: roomHost } : {}),
             world,
         });
-        const unsub = client.subscribe((_ev, snap) => {
+        roomClient.current = client;
+        const disconnect = edits && syncWorldEdits(client, edits);
+        const unsub = client.subscribe((event, snap) => {
+            if (event.type === "room:error" && event.error === "Crew full") {
+                setFull(true);
+                roomClient.current = null;
+                disconnect?.();
+                client.close();
+                return;
+            }
+            if (event.type !== "room:snapshot" && !(event.type === "room:applied" && event.command.kind.startsWith("c12:"))) return;
             setRemotePieces(snap.c12Pieces.filter((p) => !localIds.has(p.id)));
         });
         const onLocalPlace = (ev: Event): void => {
+            if (!roomClient.current) return;
             const detail = (ev as CustomEvent<C12RoomPiece>).detail;
             if (!detail || !detail.id) return;
             localIds.add(detail.id);
             client.placeC12Piece(detail);
         };
         const onLocalRemove = (ev: Event): void => {
+            if (!roomClient.current) return;
             const detail = (ev as CustomEvent<{ id?: string; ids?: readonly string[] }>).detail;
             if (!detail) return;
             const ids = detail.ids ?? (detail.id ? [detail.id] : []);
@@ -815,13 +829,17 @@ function KolmoRoomSceneLayer({
                 window.removeEventListener("kolmo:room-c12-remove", onLocalRemove);
             }
             unsub();
+            roomClient.current = null;
+            disconnect?.();
             client.close();
             localIds.clear();
         };
-    }, [roomId, roomHost, world]);
+    }, [roomId, roomHost, world, edits]);
 
     return (
         <>
+            {full && <Html fullscreen><p role="alert" style={{ background: "#13232b", color: "white", marginTop: 100, padding: 16 }}>Crew full · Playing offline</p></Html>}
+            {edits && !full && <RoomCrew key={roomId} client={roomClient} />}
             {remotePieces.map((mod) => (
                 <C12SinglePiece
                     key={`room-${mod.id}`}
@@ -842,6 +860,8 @@ export interface GameProps {
     readonly paused?: boolean;
     /** Optional persistent PartyServer / DO SQLite room ID (also auto-enabled by `?room=<id>`). */
     readonly room?: string;
+    /** Replicate removed procedural objects to the active room. */
+    readonly worldEdits?: WorldEdits;
     /** Optional explicit PartyServer host for `room` co-op sync (defaults to same-origin or `VITE_KOLMO_ROOM_HOST`). */
     readonly roomHost?: string;
     /** Mount default `<EcctrlCameraControls>` + viewmodel rig (`default: true`; set `false` for custom cameras). */
@@ -882,6 +902,7 @@ export function Game({
     timeScale,
     paused,
     room,
+    worldEdits,
     roomHost,
     cameraRig = true,
     dropSpawn = true,
@@ -1075,7 +1096,7 @@ export function Game({
                                         {children}
                                         <McpSceneLayer />
                                         {activeRoomId ? (
-                                            <KolmoRoomSceneLayer roomId={activeRoomId} roomHost={roomHost} world={world} />
+                                            <KolmoRoomSceneLayer edits={worldEdits} roomId={activeRoomId} roomHost={roomHost} world={world} />
                                         ) : null}
                                         {dropSpawn ? <ZeroUiDropSpawner world={world} /> : null}
                                     </Bvh>
@@ -1086,7 +1107,6 @@ export function Game({
                                         afterCameraRef={afterCameraRef}
                                         cameraRig={cameraRig}
                                         paused={effectivePaused}
-                                        timeScale={timeScale}
                                         onRender={onRender}
                                     />
                                 </Physics>

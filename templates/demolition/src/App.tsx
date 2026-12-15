@@ -1,3 +1,4 @@
+import { compileTerrainTile, bowlHeight } from "@pinkaphant/kolmo/world";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
@@ -10,7 +11,7 @@ import {
   Hud,
   PilotLink,
   Radar,
-  Terrain,
+  TerrainTile,
   Firearm,
   Toolgun,
   Vehicle,
@@ -18,7 +19,6 @@ import {
   computeBundleLowestTireY,
   computeSurfaceSpawnPose,
   kolmoActions,
-  sampleRapierHeightfieldFromFn,
   useStrictModeDispose,
   useWorld,
   type EcctrlHandle,
@@ -147,25 +147,7 @@ const PIT_DROP_Y = -2.2;
 const RIVAL_COUNT = 5;
 const TOTAL_CARS = 1 + RIVAL_COUNT;
 
-/**
- * Sunken concave `128 m` demolition derby bowl:
- * - Central spine mound (`+1.65 m` ridge along X) for launches
- * - Concave combat dish rising cleanly to a `+3.2 m` rim lip at `r = 46 m`
- * - Steep outer ring-out trench (`-6.5 m`) beyond `r = 50 m`
- */
-function derbyBowlHeight(x: number, z: number): number {
-  const r = Math.hypot(x, z);
-  const spine = 1.65 * Math.exp(-(z * z) / 56) * Math.exp(-(x * x) / 680);
-  if (r <= RING_RADIUS) {
-    const u = r / RING_RADIUS;
-    const dish = -1.8 + 4.9 * Math.pow(u, 2.3);
-    return dish + spine;
-  }
-  const over = Math.min(1, (r - RING_RADIUS) / 8.5);
-  const smooth = over * over * (3 - 2 * over);
-  const lipY = 3.1 + spine;
-  return lipY * (1 - smooth) + -6.5 * smooth;
-}
+const derbyBowlHeight = (x:number,z:number) => bowlHeight(x,z,RING_RADIUS);
 
 interface BoutSlotSpec {
   readonly slot: number;
@@ -603,14 +585,8 @@ export default function App() {
   const jointsRefs = useRef<Array<KhrVehicleJointsHandle | null>>(Array.from({ length: TOTAL_CARS }, () => null));
 
   const arena = useMemo(() => {
-    const heights = sampleRapierHeightfieldFromFn(
-      derbyBowlHeight,
-      -ARENA_SIZE * 0.5,
-      -ARENA_SIZE * 0.5,
-      ARENA_SIZE,
-      ARENA_SIZE,
-      ARENA_SEGMENTS,
-    );
+    const tile = compileTerrainTile({ id: "arena", size: [ARENA_SIZE, ARENA_SIZE], segments: ARENA_SEGMENTS,
+      color: "#54473b", height: derbyBowlHeight });
     const rimPoints: number[] = [];
     const segs = 48;
     for (let i = 0; i <= segs; i++) {
@@ -622,7 +598,7 @@ export default function App() {
       headingUp: true,
       roads: [{ id: "derby-rim", halfWidth: 1.2, points: rimPoints, closed: true }],
     };
-    return { heights, radarSpec };
+    return { tile, radarSpec };
   }, []);
 
   const lineup = useMemo(() => createBoutLineup(boutId), [boutId]);
@@ -648,7 +624,7 @@ export default function App() {
   return (
     <>
       <Game skybox="dusk" dropSpawn>
-        <Terrain heights={arena.heights} segments={ARENA_SEGMENTS} size={[ARENA_SIZE, ARENA_SIZE]} color="#54473b" />
+        <TerrainTile tile={arena.tile} />
         <DerbyReferee
           key={`referee-${boutId}`}
           boutId={boutId}
@@ -675,7 +651,7 @@ export default function App() {
             }}
           />
         ))}
-        <Actor key={`actor-${boutId}`} ref={actorRef} view="tps" position={actorStart} />
+        <Actor key={`actor-${boutId}`} ref={actorRef} view="fps" position={actorStart} />
         <Firearm />
         <Toolgun actorRef={actorRef} />
         <Hud />
@@ -685,7 +661,7 @@ export default function App() {
         data-kolmo-hud="true"
         style={{
           position: "fixed",
-          top: "calc(max(10px, env(safe-area-inset-top)) + 48px)",
+          top: "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px) + var(--kolmo-right-utility-height, 0px))",
           right: "max(10px, env(safe-area-inset-right))",
           maxWidth: "calc(100vw - 124px)",
           zIndex: 110,

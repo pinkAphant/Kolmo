@@ -5,17 +5,34 @@ import { KolmoModeHeader } from "./KolmoModeHeader.tsx";
 import { KolmoTitleOverlay } from "./KolmoTitleOverlay.tsx";
 import { useSiteLauncherStore } from "./modeState.ts";
 
+const params = new URLSearchParams(location.search);
 const FpsArenaApp = lazy(() => import("./FpsArena.tsx"));
 const LonglineApp = lazy(() => import("../../templates/longline/src/App.tsx"));
 const RoadApp = lazy(() => import("../../templates/road/src/App.tsx"));
-const DustApp = lazy(() => import("../../templates/dust/src/App.tsx"));
+const DustApp = lazy(async () => {
+  const { default: Dust } = await import("../../templates/dust/src/App.tsx");
+  if (!params.has("world")) return { default: Dust };
+  const { WorldRecipeSchema, planWorldRules, createWorldEdits } = await import("@pinkaphant/kolmo/world");
+  try {
+    const recipe = WorldRecipeSchema.parse(JSON.parse(params.get("world")!));
+    if (recipe.layout !== "coastal") throw new Error("Dust requires a coastal recipe");
+    const saved = params.get("restore");
+    if (saved && saved !== planWorldRules(recipe).key) throw new Error("World recipe mismatch");
+    const changes = saved ? JSON.parse(sessionStorage.getItem(saved) ?? "null") : undefined;
+    if (saved && (!changes || changes.world !== saved)) throw new Error("Missing world edits");
+    if (saved) createWorldEdits(saved, changes);
+    return { default: () => <Dust recipe={recipe} changes={changes} /> };
+  } catch {
+    return { default: () => <a href="/">Invalid world or missing edits. Return to launcher.</a> };
+  }
+});
 const TuglineApp = lazy(() => import("../../templates/tugline/src/App.tsx"));
 const DemolitionApp = lazy(() => import("../../templates/demolition/src/App.tsx"));
 
 function RootApp() {
   const active = useSiteLauncherStore((s) => s.active);
   const menuOpen = useSiteLauncherStore((s) => s.menuOpen);
-  const hasStarted = useSiteLauncherStore((s) => s.hasStarted);
+  const resumeView = useSiteLauncherStore((s) => s.resumeView);
   const selectView = useSiteLauncherStore((s) => s.selectView);
   const start = useSiteLauncherStore((s) => s.start);
   const openStudio = useSiteLauncherStore((s) => s.openStudio);
@@ -25,7 +42,7 @@ function RootApp() {
     const onPop = () => useSiteLauncherStore.getState().syncFromLocation(window.location.search);
     const onOpenEvt = () => useSiteLauncherStore.getState().openMenu();
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== "Escape" || useSiteLauncherStore.getState().menuOpen) return;
+      if (e.repeat || e.code !== "Escape" || useSiteLauncherStore.getState().menuOpen) return;
       if (document.documentElement.dataset.kolmoStudioOpen === "true") return;
       const tag = document.activeElement?.tagName;
       if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
@@ -42,7 +59,7 @@ function RootApp() {
   }, []);
 
   const renderActiveStage = () => {
-    switch (active) {
+    switch (resumeView ?? active) {
       case "fps":
         return <FpsArenaApp />;
       case "longline":
@@ -62,6 +79,7 @@ function RootApp() {
     <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden" }}>
       <div
         className="kolmo-stage-host"
+        inert={menuOpen}
         data-menu-open={menuOpen ? "true" : "false"}
       >
         <Suspense
@@ -77,7 +95,7 @@ function RootApp() {
                 color: "#94a3b8",
               }}
             >
-              Loading {active}…
+              Loading {resumeView ?? active}…
             </div>
           }
         >
@@ -88,7 +106,6 @@ function RootApp() {
       {!menuOpen && (
         <KolmoModeHeader
           activeView={active}
-          onSelectView={selectView}
           onOpenMenu={openMenu}
           onOpenStudio={openStudio}
         />
@@ -96,7 +113,7 @@ function RootApp() {
 
       <KolmoTitleOverlay
         open={menuOpen}
-        isPauseMenu={hasStarted}
+        resumeView={resumeView}
         activeView={active}
         onSelectView={selectView}
         onStart={start}

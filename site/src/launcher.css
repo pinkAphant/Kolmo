@@ -1,4 +1,4 @@
-/* Stage host: while the Rust Left-Rail Main Menu is open, keep the 3D WebGL canvas alive as a pure diorama
+/* Stage host: while the Left-Rail Main Menu is open, keep the 3D WebGL canvas alive as a pure diorama
    and suppress every single DOM gameplay HUD, timing banner, radar, and touch button layer. */
 :root {
   --kolmo-canvas: oklch(13.5% 0.007 265);
@@ -56,7 +56,7 @@ html[data-kolmo-hud-hidden="true"] [data-kolmo-hud="true"]:not([data-kolmo-hud-r
   user-select: none;
 }
 
-/* Rust / Facepunch Asymmetric Left-Rail Scrim (zero backdrop-blur so WebGL frames stay crisp) */
+/* Asymmetric Left-Rail Scrim (zero backdrop-blur so WebGL frames stay crisp) */
 .kolmo-launcher-scrim {
   --kolmo-breach-x: 22%;
   --kolmo-breach-y: 52%;
@@ -237,7 +237,7 @@ html[data-kolmo-hud-hidden="true"] [data-kolmo-hud="true"]:not([data-kolmo-hud-r
   background: var(--kolmo-amber);
 }
 
-/* Rust / Facepunch Left-Rail Column (`max-width: 416px` leaves the 3D showcase crisp & wide open) */
+/* Left-Rail Column (`max-width: 416px` leaves the 3D showcase crisp & wide open) */
 .kolmo-launcher-column {
   margin: auto 0;
   inline-size: 100%;
@@ -315,7 +315,7 @@ html[data-kolmo-hud-hidden="true"] [data-kolmo-hud="true"]:not([data-kolmo-hud-r
   color: #cbd5e1;
 }
 
-/* Rust Vertical World Rail: 6 Interlocked Doors & Riveted Hull Panels */
+/* Vertical World Rail: 6 Interlocked Doors & Riveted Hull Panels */
 .kolmo-rail-stack {
   display: flex;
   flex-direction: column;
@@ -759,7 +759,6 @@ html[data-kolmo-hud-hidden="true"] [data-kolmo-hud="true"]:not([data-kolmo-hud-r
 .kolmo-panel-aux:focus-visible,
 .kolmo-resume-btn:focus-visible,
 .kolmo-pill-brand:focus-visible,
-.kolmo-pill-tab:focus-visible,
 .kolmo-header-util-btn:focus-visible {
   position: relative;
   z-index: 4;
@@ -817,21 +816,8 @@ html[data-kolmo-hud-hidden="true"] [data-kolmo-hud="true"]:not([data-kolmo-hud-r
   font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
-.kolmo-header-spacer {
-  display: none;
-  inline-size: 168px;
-  flex-shrink: 0;
-}
-
-@media (min-width: 1024px) {
-  .kolmo-header-spacer {
-    display: block;
-  }
-}
-
 .kolmo-mode-pill {
   pointer-events: auto;
-  margin: 0 auto;
   display: flex;
   align-items: stretch;
   gap: 1px;
@@ -876,69 +862,9 @@ html[data-kolmo-hud-hidden="true"] [data-kolmo-hud="true"]:not([data-kolmo-hud-r
   background: var(--kolmo-canvas);
 }
 
-.kolmo-pill-brand-text {
-  display: none;
-}
-
-@media (min-width: 640px) {
-  .kolmo-pill-brand-text {
-    display: inline;
-  }
-}
-
-.kolmo-pill-sep {
-  display: none;
-}
-
-.kolmo-header-tabs {
-  display: inline-flex;
-  align-items: stretch;
-  gap: 1px;
-  background: var(--kolmo-seam);
-}
-
-/* Uniform font-weight: 600 in both inactive & active states -> 0.000px tab width jitter */
-.kolmo-pill-tab {
-  cursor: pointer;
-  white-space: nowrap;
-  border: none;
-  border-radius: 0;
-  background: var(--kolmo-dock);
-  padding: 6px 10px;
-  font-family: inherit;
-  font-size: 11.5px;
-  font-weight: 600;
-  color: #cbd5e1;
-  transition: background 85ms ease, color 85ms ease;
-}
-
-.kolmo-pill-tab:last-child {
-  border-radius: 0 3px 3px 0;
-}
-
-@media (min-width: 640px) {
-  .kolmo-pill-tab {
-    padding: 6px 12px;
-    font-size: 12px;
-  }
-}
-
-.kolmo-pill-tab:hover {
-  background: var(--kolmo-plate-hot);
-  color: #ffffff;
-}
-
-.kolmo-pill-tab[aria-current="page"] {
-  background: var(--kolmo-ink);
-  font-weight: 600;
-  color: #090b10;
-  box-shadow: inset 0 -2px 0 var(--kolmo-amber);
-}
-
-/* Interlocked Right-Side CAD Utility Pair — fixed width, shared 1px seam */
 .kolmo-header-right {
   pointer-events: auto;
-  display: none;
+  display: inline-flex;
   flex-shrink: 0;
   align-items: stretch;
   gap: 1px;
@@ -989,3 +915,24 @@ html[data-kolmo-hud-hidden="true"] [data-kolmo-hud="true"]:not([data-kolmo-hud-r
 .kolmo-header-util-gate:hover:not(:disabled) {
   color: #e0f2fe;
 }
+
+.kolmo-footer-links button {
+  background: none;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  color: var(--kolmo-amber);
+  cursor: pointer;
+}
+.kolmo-island-dialog {
+  margin: auto;
+  padding: 0;
+  width: min(410px, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+  background: var(--kolmo-dock);
+  color: var(--kolmo-ink);
+  border: 1px solid var(--kolmo-seam-bright);
+  border-radius: 10px;
+}
+.kolmo-island-dialog::backdrop { background: rgb(0 0 0 / 65%); }

@@ -12,18 +12,6 @@ import {
 
 const DEFAULT_ORIGIN = Object.freeze([0, 0, 0]) as readonly [number, number, number];
 
-export {
-    OCEAN_PALETTE,
-    WATER_SUN,
-    Water,
-    createOceanGridGeometry,
-    createOceanMaterial,
-    type OceanMaterialUniforms,
-    type WaterProps,
-} from "./OceanWater.tsx";
-export { C12HingedDoorLeaf, C12SinglePiece, Settlement, type SettlementProps } from "./Settlement.tsx";
-export { Radar, type RadarProps } from "./RadarView.tsx";
-
 function createHeightfieldGeometry(
     heights: ArrayLike<number>,
     sizeX: number,
@@ -225,15 +213,16 @@ export function Terrain({
 }
 
 export interface RoadRibbonProps {
+    readonly displacement?: (x: number, z: number) => number;
     readonly road: KolmoRoadLike;
     readonly markings?: boolean;
     /** Exact carriageway offset (`ROAD_CARRIAGEWAY_Y_OFFSET = 0.000 m`). */
     readonly yOffset?: number;
 }
 
-export function RoadRibbon({ road, markings = true, yOffset = 0 }: RoadRibbonProps): React.JSX.Element {
+export function RoadRibbon({ road, displacement, markings = true, yOffset = 0 }: RoadRibbonProps): React.JSX.Element {
     const play = usePlay();
-    const geometry = useMemo(() => buildRoadRibbonGeometry(road), [road]);
+    const geometry = useMemo(() => buildRoadRibbonGeometry(road, displacement ? { displacement } : {}), [road, displacement]);
     const texture = useMemo(() => createKolmoRoadTexture(markings), [markings]);
     const ribbonPos = useMemo<[number, number, number]>(() => [0, yOffset, 0], [yOffset]);
 

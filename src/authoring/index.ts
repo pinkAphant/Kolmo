@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { WorldRecipeSchema } from "../worldRecipe.ts";
+export { WorldRecipeSchema, type WorldRecipe } from "../worldRecipe.ts";
+import { PIECE_KINDS } from "@khr3/c12";
 
 export const AUTHORING_SCHEMA_VERSION = 1 as const;
 export const ASSET_MANIFEST_SCHEMA_ID = "kolmo.asset-manifest" as const;
@@ -64,6 +67,31 @@ export const JsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
 export const JsonObjectSchema: z.ZodType<JsonObject> = z.record(z.string(), JsonValueSchema);
 
 export const Vector3Schema = z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]);
+
+export const C12LayoutPieceKindSchema = z.enum(PIECE_KINDS);
+export const C12LayoutModuleSchema = z.strictObject({
+    instanceId: StableIdSchema,
+    kind: C12LayoutPieceKindSchema,
+    position: Vector3Schema,
+    yawStep: z.number().int().min(0).max(11),
+});
+
+export const C12LayoutSchema = z.strictObject({
+    schema: z.literal("kolmo.c12-layout"),
+    schemaVersion: z.literal(AUTHORING_SCHEMA_VERSION),
+    modules: z.array(C12LayoutModuleSchema),
+}).superRefine(({ modules }, ctx) => {
+    const ids = new Set<string>();
+    for (const [index, { instanceId }] of modules.entries()) {
+        if (ids.has(instanceId)) {
+            ctx.addIssue({ code: "custom", path: ["modules", index, "instanceId"], message: `Duplicate module ID: ${instanceId}` });
+        }
+        ids.add(instanceId);
+    }
+});
+
+export type C12LayoutModule = z.infer<typeof C12LayoutModuleSchema>;
+export type C12Layout = z.infer<typeof C12LayoutSchema>;
 export const QuaternionSchema = z
     .tuple([z.number().finite(), z.number().finite(), z.number().finite(), z.number().finite()])
     .refine(([x, y, zValue, w]) => Math.abs(x * x + y * y + zValue * zValue + w * w - 1) <= 1e-6, {
@@ -282,6 +310,7 @@ export const SceneEntitySchema = z.strictObject({
 export const SceneDocumentSchema = z
     .strictObject({
         schema: z.literal(SCENE_DOCUMENT_SCHEMA_ID),
+        world: WorldRecipeSchema.optional(),
         schemaVersion: z.literal(AUTHORING_SCHEMA_VERSION),
         id: StableIdSchema,
         revision: RevisionSchema,

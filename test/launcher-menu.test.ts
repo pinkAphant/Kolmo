@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import React from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { SITE_MODES, type TemplateId } from "../site/src/modeState.ts";
+import { SITE_MODES, shouldShowTitleOnBoot, type TemplateId } from "../site/src/modeState.ts";
 import { KolmoTitleOverlay, getModeMechanism } from "../site/src/KolmoTitleOverlay.tsx";
 import { KolmoModeHeader } from "../site/src/KolmoModeHeader.tsx";
 import { playPanelClack } from "../site/src/menuClack.ts";
@@ -15,7 +15,7 @@ function renderOverlayForMode(activeView: TemplateId, isPauseMenu = false): stri
   return renderToStaticMarkup(
     React.createElement(KolmoTitleOverlay, {
       open: true,
-      isPauseMenu,
+      resumeView: isPauseMenu ? activeView : null,
       activeView,
       onSelectView: () => {},
       onStart: () => {},
@@ -24,7 +24,7 @@ function renderOverlayForMode(activeView: TemplateId, isPauseMenu = false): stri
   );
 }
 
-test("Rust left-rail launcher keeps identical DOM slot counts and pre-stacked text grids across all 6 modes (zero text-reflow shift)", () => {
+test("The left-rail launcher keeps identical DOM slot counts and pre-stacked text grids across all 6 modes (zero text-reflow shift)", () => {
   const renderedByMode = SITE_MODES.map((m) => ({
     id: m.id,
     supportsToolgun: m.supportsToolgun,
@@ -34,8 +34,8 @@ test("Rust left-rail launcher keeps identical DOM slot counts and pre-stacked te
   const buttonCount0 = (renderedByMode[0]!.html.match(/<button\b/g) ?? []).length;
   assert.equal(
     buttonCount0,
-    9,
-    "expected 6 Rust-rail world plates + 3 permanent interlocked action doors/panels (Play + Studio + .glb Gate)",
+    10,
+    "expected 6 modes, 3 actions and the island settings button",
   );
 
   for (const entry of renderedByMode) {
@@ -73,6 +73,12 @@ test("Rust left-rail launcher keeps identical DOM slot counts and pre-stacked te
   }
 });
 
+test("boot directly into the scene and keep scene selection in the menu", () => {
+  assert.equal(shouldShowTitleOnBoot(""), false);
+  assert.equal(shouldShowTitleOnBoot("?play=dust"), false);
+  assert.equal(shouldShowTitleOnBoot("?menu=1"), true);
+});
+
 test("world rail classifies hinged doors and breakaway hull panels deterministically and header preserves fixed utility slots", () => {
   const doors = SITE_MODES.filter((m) => getModeMechanism(m.id) === "door");
   const panels = SITE_MODES.filter((m) => getModeMechanism(m.id) === "panel");
@@ -82,7 +88,6 @@ test("world rail classifies hinged doors and breakaway hull panels deterministic
   const roadHeader = renderToStaticMarkup(
     React.createElement(KolmoModeHeader, {
       activeView: "road",
-      onSelectView: () => {},
       onOpenMenu: () => {},
       onOpenStudio: () => {},
     }),
@@ -90,12 +95,13 @@ test("world rail classifies hinged doors and breakaway hull panels deterministic
   const marinaHeader = renderToStaticMarkup(
     React.createElement(KolmoModeHeader, {
       activeView: "tugline",
-      onSelectView: () => {},
       onOpenMenu: () => {},
       onOpenStudio: () => {},
     }),
   );
 
+  assert.doesNotMatch(roadHeader, /kolmo-pill-tab/);
+  assert.match(roadHeader, /Open Kolmo Menu/);
   assert.equal(
     (roadHeader.match(/<button\b/g) ?? []).length,
     (marinaHeader.match(/<button\b/g) ?? []).length,
@@ -109,4 +115,8 @@ test("world rail classifies hinged doors and breakaway hull panels deterministic
     playPanelClack("door", 0);
     playPanelClack("bust", 4);
   });
+});
+
+test("pause menu resumes the running mode", () => {
+  assert.match(renderOverlayForMode("dust", true), />Resume</);
 });

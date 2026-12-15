@@ -12,6 +12,13 @@ export function isSharedCachedTexture(texture: THREE.Texture): boolean {
   );
 }
 
+/** Detach cache-owned material maps before releasing an independently owned bundle. */
+export function clearSharedCachedTextures(material: THREE.Material): void {
+  for (const [key, value] of Object.entries(material)) {
+    if (value?.isTexture && isSharedCachedTexture(value)) Reflect.set(material, key, null);
+  }
+}
+
 /**
  * Disposes a deduplicated list of Three.js materials and their owned (non-shared-cache) textures,
  * including textures nested inside ShaderMaterial uniforms.

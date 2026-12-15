@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeOwnedGeometries } from "../cad/finalize.ts";
 import {
   buildCadFoilLoftMesh,
   buildCadHelmControls,
@@ -51,16 +51,7 @@ function buildTwoToneLoftMesh(
     capStart: false,
     capEnd: true,
   });
-  let merged: THREE.BufferGeometry | null;
-  try {
-    merged = mergeGeometries([geoMain, geoTip], true);
-  } finally {
-    geoMain.dispose();
-    geoTip.dispose();
-  }
-  if (!merged) {
-    throw new Error(`buildTwoToneLoftMesh(${name}): mergeGeometries returned null`);
-  }
+  const merged = mergeOwnedGeometries([geoMain, geoTip], { groups: true });
   const mesh = new THREE.Mesh(merged, [mainMat, tipMat]);
   mesh.name = name;
   mesh.castShadow = true;

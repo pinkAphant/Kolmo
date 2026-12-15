@@ -192,6 +192,8 @@ export function Radar({ spec, world = kolmoWorld, size = 136, defaultCollapsed }
     return (
         <div
             data-kolmo-hud="true"
+            aria-label="Radar"
+            role="group"
             style={{
                 position: "fixed",
                 right: compact ? "auto" : "max(12px, env(safe-area-inset-right))",

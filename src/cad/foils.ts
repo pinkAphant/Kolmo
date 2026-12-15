@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeOwnedGeometries } from "./finalize.ts";
 import { qMm } from './lattice.ts';
 import { loftClosedSectionRings } from './ops.ts';
 import { evaluateNaca4 } from './profiles.ts';
@@ -144,8 +144,6 @@ export function buildCadPropellerGeometry(opts: CadPropellerOptions): THREE.Buff
     pieces.push(blade);
   }
 
-  const merged = mergeGeometries(pieces, false);
-  pieces.forEach((g) => g.dispose());
-  if (!merged) throw new Error('buildCadPropellerGeometry: mergeGeometries failed');
+  const merged = mergeOwnedGeometries(pieces);
   return finalizeCadGeometry(merged);
 }

@@ -1,4 +1,4 @@
-# Tugline (Marina) — Agent Quickstart (`@pinkaphant/kolmo@^0.26.4`)
+# Tugline (Marina) — Agent Quickstart (`@pinkaphant/kolmo@^0.26.5`)
 
 ## 2027 Idiomatic PMNDRS Rules (`useRef` = C Pointer in `useFrame`)
 - **Frame priority parity with `<Game>`:** Pre-step helm and arena boundary impulses run in `useFrame(..., -1)` (`Referee.tsx`) using hoisted scratch `Vec3` structs (zero per-step allocations). Post-step crate hauls, radar sync, and chase camera updates register on `usePlay().afterCameraRef.current` so they execute strictly after `<Game>`'s `KolmoPostPhysicsStage` (`step(dt)`) and before `gl.render`.

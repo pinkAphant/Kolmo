@@ -2,6 +2,7 @@ import * as THREE from "three";
 import {
   ATTACHED_PANEL_INTERACTION_GROUPS,
   assertSceneIdentityWorldScale,
+  decodeMotion,
   disposeKhrBundle,
   ensureHeadlessFileReader,
   exportKhrGlb,
@@ -345,15 +346,7 @@ export function vesselRigToKhrBundle(
   ];
   const chassisBody: KhrBodySpec = {
     nodeName: chassisName,
-    isKinematic: false,
-    hasExplicitMotion: true,
-    hasExplicitCom: false,
-    hasExplicitInertia: false,
-    hasExplicitInertiaOrientation: false,
-    mass: rig.mass.massKg,
-    centerOfMass,
-    inertiaDiagonal: [0, 0, 0],
-    inertiaOrientation: [...IDENTITY_QUAT],
+    ...decodeMotion({ mass: rig.mass.massKg }, true, chassisName),
     localPosition: [0, 0, 0],
     localQuaternion: [...IDENTITY_QUAT],
     colliders,

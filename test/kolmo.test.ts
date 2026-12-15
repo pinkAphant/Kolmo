@@ -37,7 +37,7 @@ import {
     exportKolmogorovCarGlb,
 } from "../src/cars/index.ts";
 import { createAssetVault, loadVaultGlbBundle } from "../src/vault/index.ts";
-import { installKolmoWebMcp } from "../src/mcp/index.ts";
+import { createKolmoWebMcpTools, installKolmoWebMcp, useKolmoMcpStore } from "../src/mcp/index.ts";
 import {
     BuoyancySolver,
     Submerged,
@@ -533,7 +533,8 @@ test("installKolmoWebMcp gates /__kolmo_mcp bridge on DEV/enableDevBridge and ex
         assert.equal(mcpProd.diagnostics.isSecureContext, true);
         assert.equal(mcpProd.diagnostics.webMcpHostAvailable, true);
         assert.equal(mcpProd.diagnostics.devBridgeActive, false);
-        assert.equal(mcpProd.diagnostics.registeredTools.length, 8);
+        assert.ok(mcpProd.diagnostics.registeredTools.includes("get_c12_layout"));
+        assert.ok(mcpProd.diagnostics.registeredTools.includes("load_c12_layout"));
         assert.equal(esUrls.length, 0, "EventSource must not connect when dev bridge is inactive");
         assert.equal(fetchUrls.filter((u) => u.includes("/__kolmo_mcp")).length, 0);
 
@@ -558,6 +559,39 @@ test("installKolmoWebMcp gates /__kolmo_mcp bridge on DEV/enableDevBridge and ex
         if (origES === undefined) delete g.EventSource;
         else g.EventSource = origES;
         g.fetch = origFetch;
+    }
+});
+
+test("C12 layout round trips between agent tools and Studio without partial imports", async () => {
+    const store = useKolmoMcpStore.getState();
+    const original = store.getC12Layout();
+    const tools = createKolmoWebMcpTools(kolmoWorld);
+    const place = tools.find((tool) => tool.name === "place_c12_module")!.execute;
+    const read = tools.find((tool) => tool.name === "get_c12_layout")!.execute;
+    const load = tools.find((tool) => tool.name === "load_c12_layout")!.execute;
+    try {
+        await load({ layout: { ...original, modules: [] } });
+        await place({ kind: "Doorway", x: 2, z: 8 });
+        const [module] = store.getC12Layout().modules;
+        assert.ok(module);
+        store.updateC12Module({ ...module, position: [3, 0, 9], yawStep: 2 });
+        const exported = store.getC12Layout();
+        assert.deepEqual(await read({}), exported);
+
+        store.removeC12Module(module.instanceId);
+        await load({ layout: JSON.parse(JSON.stringify(exported)) });
+        assert.deepEqual(await read({}), exported);
+        assert.throws(() => load({ layout: { ...exported, modules: [...exported.modules, module] } }), /Duplicate module ID/);
+        assert.deepEqual(store.getC12Layout(), exported);
+
+        const importedId = `mcp_c12_${Number(module.instanceId.split("_").at(-1)) + 1}`;
+        await load({ layout: { ...exported, modules: [{ ...module, instanceId: importedId }] } });
+        await place({ kind: "Roof" });
+        const moduleIds = store.getC12Layout().modules.map((item) => item.instanceId);
+        assert.equal(moduleIds.length, 2);
+        assert.equal(new Set(moduleIds).size, 2);
+    } finally {
+        store.loadC12Layout(original);
     }
 });
 

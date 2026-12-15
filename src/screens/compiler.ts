@@ -12,9 +12,10 @@
  *   are authored directly into both `KhrAssetBundle` and exported `.glb`.
  */
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeOwnedGeometries } from "../cad/finalize.ts";
 import {
     assertSceneIdentityWorldScale,
+    decodeMotion,
     ensureHeadlessFileReader,
     exportKhrGlb,
     type KhrAssetBundle,
@@ -199,17 +200,13 @@ function strutPart(
 }
 
 function mergeStaticParts(name: string, parts: readonly THREE.Mesh[], mat: THREE.Material): THREE.Mesh {
-    const baked: THREE.BufferGeometry[] = [];
-    for (const part of parts) {
-        part.updateMatrix();
-        const g = part.geometry.index ? part.geometry.toNonIndexed() : part.geometry.clone();
-        g.applyMatrix4(part.matrix);
-        baked.push(g);
-        part.geometry.dispose();
-    }
-    const merged = mergeGeometries(baked, false);
-    for (const g of baked) g.dispose();
-    if (!merged) throw new Error(`mergeStaticParts("${name}"): mergeGeometries failed`);
+    const merged = mergeOwnedGeometries(parts.map(part => part.geometry), {
+        prepare(geometry, i) {
+            const part = parts[i]!;
+            part.updateMatrix();
+            return (geometry.index ? geometry.toNonIndexed() : geometry.clone()).applyMatrix4(part.matrix);
+        },
+    });
     const mesh = new THREE.Mesh(merged, mat);
     mesh.name = name;
     mesh.scale.set(1, 1, 1);
@@ -334,18 +331,7 @@ function buildBodySpecFromGroup(
     return {
         nodeName: group.name,
         object: group,
-        isKinematic,
-        hasExplicitMotion: true,
-        hasExplicitCom: false,
-        hasExplicitInertia: false,
-        hasExplicitInertiaOrientation: false,
-        mass: massKg,
-        centerOfMass: [0, 0, 0],
-        inertiaDiagonal: [0, 0, 0],
-        inertiaOrientation: [0, 0, 0, 1],
-        linearVelocity: [0, 0, 0],
-        angularVelocity: [0, 0, 0],
-        gravityFactor: 1,
+        ...decodeMotion({ mass: massKg, isKinematic, linearVelocity: [0, 0, 0], angularVelocity: [0, 0, 0], gravityFactor: 1 }, true, group.name),
         localPosition: [group.position.x, group.position.y, group.position.z],
         localQuaternion: [group.quaternion.x, group.quaternion.y, group.quaternion.z, group.quaternion.w],
         colliders,

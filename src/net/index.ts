@@ -26,3 +26,4 @@ export {
     type KolmoRoomListener,
     type KolmoRoomMode,
 } from "./roomClient.ts";
+export { syncWorldEdits } from "./worldSync.ts";

@@ -4,7 +4,7 @@
  * iPhone Portrait (390x844), and iPhone Landscape (844x390).
  *
  * Drives a car, verifies zero overlap across header, radar, template HUD strip, and touch controls,
- * exits the car to walk and fire the Toolgun, and asserts zero page & console errors.
+ * exits the car and checks on-foot controls, and asserts zero page & console errors.
  *
  * Usage:
  *   npm run site:preview -- --host 127.0.0.1 --port 4173
@@ -89,9 +89,27 @@ async function runViewport(browser, vp) {
 
     await page.goto(TARGET_URL, { waitUntil: "domcontentloaded", timeout: 30_000 });
 
-    // 1. Verify primary Play CTA fits inside viewport
+    const gas = page.locator('[aria-label="Accelerator"]');
+    await gas.waitFor({ state: "visible" });
+    const telemetry = () => page.evaluate(() => window.kolmoMcp.getState());
+    const initial = await telemetry();
+    assert.equal(initial.mode, "car");
+    assert.equal(initial.perspective, "fps");
+    const canvas = page.locator('canvas').first();
+    const scene = await canvas.elementHandle();
+    await page.getByRole("button", { name: "Edit avatar" }).tap();
+    await page.getByText(/Stature:/).waitFor({ state: "visible" });
+    await page.getByRole("button", { name: "Close Studio" }).tap();
+    await gas.waitFor({ state: "visible" });
+
+    // 1. The scene opens directly. Open its menu before checking the resume action.
+    await page.getByRole("button", { name: "Open Kolmo Menu" }).tap();
     const startBtn = page.locator('button[data-start="true"]');
     await startBtn.waitFor({ state: "visible", timeout: 15_000 });
+    await page.waitForTimeout(250);
+    const stopped = await telemetry();
+    await page.waitForTimeout(350);
+    assert.deepEqual((await telemetry()).actorPosition, stopped.actorPosition, "physics continued in the menu");
     const startBox = await startBtn.boundingBox();
     assertInsideViewport(startBox, vp, "Play button");
     await maybeShot(page, `${vp.slug}-1-menu.png`);
@@ -101,7 +119,11 @@ async function runViewport(browser, vp) {
     await startBtn.tap();
     await page.waitForSelector("canvas", { state: "visible", timeout: 15_000 });
 
-    const gas = page.locator('[aria-label="Accelerator"]');
+    assert.ok(await scene.evaluate((el) => el.isConnected), "resuming replaced the scene");
+    assert.equal((await telemetry()).pilotedVehicleId, initial.pilotedVehicleId);
+    await page.getByRole("button", { name: /Map/ }).tap();
+    const radar = page.getByRole("group", { name: "Radar" });
+    await radar.locator("canvas").waitFor({ state: "visible" });
     const brake = page.locator('[aria-label="Brake"]');
     const exitVeh = page.locator('[aria-label="Exit vehicle"]');
     const stick = page.locator('[aria-label="Movement thumbstick"]');
@@ -113,20 +135,27 @@ async function runViewport(browser, vp) {
     const brakeBox = await brake.boundingBox();
     const exitBox = await exitVeh.boundingBox();
     const stickBox = await stick.boundingBox();
-    const headerBox = await visibleBox(page.locator(".kolmo-mode-pill"));
-    const radarBox = await visibleBox(page.locator('canvas[title="Tap to minimize radar"]'));
+    const headerBox = await page.locator(".kolmo-mode-header").boundingBox();
+    const radarBox = await radar.boundingBox();
     const hudStripBox = await visibleBox(page.locator('button[data-kolmo-hud="true"]:has-text("Race")'));
 
     assertInsideViewport(gasBox, vp, "Accelerator pedal");
     assertInsideViewport(brakeBox, vp, "Brake pedal");
     assertInsideViewport(exitBox, vp, "Exit vehicle button");
     assertInsideViewport(stickBox, vp, "Steering thumbstick");
-    if (headerBox) assertInsideViewport(headerBox, vp, "Mode header pill");
-    if (radarBox) assertInsideViewport(radarBox, vp, "Radar");
-    if (hudStripBox) assertInsideViewport(hudStripBox, vp, "Template HUD strip");
+    assertInsideViewport(headerBox, vp, "Mode header pill");
+    assertInsideViewport(radarBox, vp, "Radar");
+    assertInsideViewport(hudStripBox, vp, "Template HUD strip");
 
+    const utilities = [];
+    for (const label of ["Toggle headlights", "Toggle camera perspective", "Hide HUD"]) {
+        const box = await page.locator(`[aria-label="${label}"]`).boundingBox();
+        assertInsideViewport(box, vp, label);
+        utilities.push({ label, box });
+    }
     assertNoPairwiseOverlap(
         [
+            ...utilities,
             { label: "Mode header", box: headerBox },
             { label: "Template HUD strip", box: hudStripBox },
             { label: "Radar", box: radarBox },
@@ -142,12 +171,23 @@ async function runViewport(browser, vp) {
     await maybeShot(page, `${vp.slug}-2-spawn-in-car.png`);
     console.log(`  ✓ Spawned on road in car; header, HUD strip, radar & pedals non-overlapping`);
 
+    const switchCamera = page.locator('[aria-label="Toggle camera perspective"]');
+    for (const view of ["tps", "fps"]) {
+        await switchCamera.tap();
+        await page.waitForFunction((expected) => window.kolmoMcp.getState().perspective === expected, view, { timeout: 5000 });
+        assert.equal((await telemetry()).pilotedVehicleId, initial.pilotedVehicleId);
+    }
+    const start = await telemetry();
     // 3. Floor Accelerator so the vehicle drives down the grid
     await page.mouse.move(gasBox.x + gasBox.width * 0.5, gasBox.y + gasBox.height * 0.5);
     await page.mouse.down();
     console.log("  → Flooring Accelerator for 3.2s...");
     await page.waitForTimeout(3200);
     await page.mouse.up();
+    const end = await telemetry();
+    const distance = Math.hypot(...end.actorPosition.map((p, i) => p - start.actorPosition[i]));
+    assert.ok(distance > 1, `vehicle only traveled ${distance} m`);
+    console.log(`  ✓ Moved ${distance.toFixed(1)} m, speed ${end.speedKmh} km/h`);
     await maybeShot(page, `${vp.slug}-3-after-drive.png`);
 
     // 4. Tap Exit vehicle -> verify on-foot touch controls (Jump, Fire/Toolgun) & zero overlap
@@ -163,7 +203,7 @@ async function runViewport(browser, vp) {
     assertNoPairwiseOverlap(
         [
             { label: "Mode header", box: headerBox },
-            { label: "Radar", box: await visibleBox(page.locator('canvas[title="Tap to minimize radar"]')) },
+            { label: "Radar", box: await radar.boundingBox() },
             { label: "Jump", box: jumpBox },
             { label: "Fire/Toolgun", box: fireBox },
             { label: "Thumbstick", box: await visibleBox(stick) },
@@ -172,7 +212,7 @@ async function runViewport(browser, vp) {
     );
     await page.waitForTimeout(600);
     await maybeShot(page, `${vp.slug}-4-on-foot.png`);
-    console.log(`  ✓ Exited vehicle onto solid road; on-foot controls clean`);
+    console.log(`  ✓ Exited vehicle and checked on-foot controls`);
 
     assert.equal(pageErrors.length, 0, `${vp.name}: uncaught page errors: ${pageErrors.join("; ")}`);
     assert.equal(consoleErrors.length, 0, `${vp.name}: console errors: ${consoleErrors.join("; ")}`);

@@ -1,19 +1,21 @@
-# Dust (Coastal Island)
+# Dust
 
-Coastal island sandbox mounting `@pinkaphant/kolmo`'s `<Water />` Gerstner ocean, a `@khr3/c12` marine coastal outpost (`<Settlement skinTheme="marine">`) + `@khr3/roads` spur registered in `<Radar>`, buoyant surf and trail `<BreakableJunk>` salvage targets, a surface-tangent (`computeSurfaceSpawnPose`) buoyant `Baja Trophy 4x4` (`defaultPiloted`), `<Toolgun>`, `<Firearm>`, and `<Game dropSpawn>` ([`./src/App.tsx`](./src/App.tsx)).
+Drive a buoyant truck around a seeded island, visit four C12 villages or cross the bridge to the mainland. The highway streams in both directions. Six salvage objects sit near the ring and the shore. The default seed is 11.
 
-- **WASD** / **Arrows**: Walk or drive
-- **Shift**: Sprint (on foot) / boost (vehicle)
-- **Space**: Jump (on foot) / brake (vehicle)
-- **C**: Brake
-- **E** / **F**: Board or exit the Baja Trophy 4x4
-- **R**: Reset vehicle back to the coastal spur
-- **V**: Toggle FPS / TPS camera
-- **L**: Toggle vehicle headlights
-- **N**: Cycle day / dusk / night sky
-- **1** / **2** / **0**: Equip Toolgun / Firearm / Holster
-- **Tab**: Open `<ToolgunStudio>` · **O** or **Drag & Drop `.glb`**: Import & spawn `.glb`
+Run `npm run dev` from the template. In the Kolmo site, **World Studio** previews recipes, saves them as JSON and launches this same template. For standalone projects pass a recipe to `<App recipe={{ seed: 42, islandDiameterM: 3000 }} />`.
 
-```bash
-npx create-kolmo@latest my-dust --template dust
-```
+| Control | Action |
+| --- | --- |
+| WASD or arrows | Move or drive |
+| Shift / Space | Sprint or boost / jump or brake |
+| E or F | Board or exit |
+| R | Return the truck to the bridge junction |
+| V | Switch first and third person |
+| 1 / 2 / 0 | Equip Toolgun / selected armory item / holster |
+| Tab | Open Studio. Choose an armory item in Catalog or select Terrain in Tools. |
+| Click / Shift-click in Terrain mode | Dig / raise |
+| L / N | Toggle headlights / cycle sky |
+
+In first person, use the selected launcher to remove generated building pieces, trunks and bridge spans. The game uses the existing camera hit query. The two launcher models share that interaction.
+
+The site worker supports crews of up to eight. World Studio generates the room link. Standalone multiplayer requires a configured room host. Crews share avatar positions, generated-object removals and additive terrain strokes. Truck physics and the salvage counter run locally.

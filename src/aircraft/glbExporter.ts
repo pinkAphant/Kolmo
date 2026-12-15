@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import {
   ATTACHED_PANEL_INTERACTION_GROUPS,
+  computeAssemblyMassAndCom,
+  decodeMotion,
   assertSceneIdentityWorldScale,
   disposeKhrBundle,
   ensureHeadlessFileReader,
@@ -15,7 +17,6 @@ import {
   type KhrDroneConfig,
   type KhrFlightConfig,
   type KhrJointDriveSpec,
-  type KhrSocketPose,
 } from '@khr3/core';
 import type { CarConfigType } from '@pinkaphant/ecctrl/vehicle';
 import {
@@ -30,7 +31,7 @@ import {
 import { buildProceduralVehicle, type BuiltVehicleRig } from './vehicleBuilder.ts';
 import {
   bakeFlatNormalsForExport,
-  buildEcctrlVehicleTune,
+  buildEcctrlVehicleTune, collectCanonicalSockets, prepareVehicleRig, normalizeJointAxis,
   buildKhrSpecsForVehicle,
   enforceFlatOpaqueMaterials,
   measureJointBounds,
@@ -146,22 +147,6 @@ export async function exportVehicleGlb(
 
 export const exportAircraftGlb = exportVehicleGlb;
 
-function normalizeJointAxis(axis: readonly [number, number, number]): {
-  primary: 0 | 1 | 2;
-  unit: [number, number, number];
-} {
-  const len = Math.hypot(axis[0], axis[1], axis[2]) || 1;
-  const ux = axis[0] / len;
-  const uy = axis[1] / len;
-  const uz = axis[2] / len;
-  const ax = Math.abs(ux);
-  const ay = Math.abs(uy);
-  const az = Math.abs(uz);
-  const primary: 0 | 1 | 2 = ax >= ay && ax >= az ? 0 : ay >= az ? 1 : 2;
-  return { primary, unit: [ux, uy, uz] };
-}
-
-const SOCKET_PREFIX_RE = /^(?:socket|ik)_(.+)$/i;
 
 /**
  * Synchronously compiles a `BuiltVehicleRig` directly into an identity-scaled `[1, 1, 1]` SI
@@ -169,58 +154,16 @@ const SOCKET_PREFIX_RE = /^(?:socket|ik)_(.+)$/i;
  * solved oleo wheel springs, `EcctrlPropellerTag` propulsion metadata, and canonical pilot seat/exit sockets.
  */
 export function aircraftRigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): KhrAssetBundle {
-  const scene = consumeRigRoot ? rig.root : rig.root.clone(true);
-  if (!consumeRigRoot) {
-    const matMap = new Map<THREE.Material, THREE.Material>();
-    scene.traverse((obj) => {
-      if (!(obj instanceof THREE.Mesh)) return;
-      obj.geometry = obj.geometry.clone();
-      const cloneMat = (m: THREE.Material) => {
-        let hit = matMap.get(m);
-        if (!hit) {
-          hit = m.clone();
-          matMap.set(m, hit);
-        }
-        return hit;
-      };
-      obj.material = Array.isArray(obj.material) ? obj.material.map(cloneMat) : cloneMat(obj.material);
-    });
-  }
-  enforceFlatOpaqueMaterials(scene);
-  scene.updateMatrixWorld(true);
+  const { scene, objByName, chassisTarget } = prepareVehicleRig(rig.root, consumeRigRoot);
   assertSceneIdentityWorldScale(scene);
 
   const jointBounds = measureJointBounds(scene, rig.joints.map((j) => j.nodeName));
   const sceneTune = buildEcctrlSceneTune(rig);
   const maxSteerAngle = sceneTune.tune?.maxSteerAngle;
 
-  let chassisObj: THREE.Object3D | null = null;
-  const objByName = new Map<string, THREE.Object3D>();
-  const sockets: Record<string, [number, number, number]> = Object.create(null);
-  const socketPoses: Record<string, KhrSocketPose> = Object.create(null);
   const wp = new THREE.Vector3();
   const wq = new THREE.Quaternion();
   const idQuat: [number, number, number, number] = [0, 0, 0, 1];
-
-  scene.traverse((obj) => {
-    if (obj.name && !objByName.has(obj.name)) objByName.set(obj.name, obj);
-    if (obj.name === 'Chassis' && !chassisObj) chassisObj = obj;
-    const sockMatch = obj.name ? SOCKET_PREFIX_RE.exec(obj.name) : null;
-    if (sockMatch) {
-      obj.getWorldPosition(wp);
-      obj.getWorldQuaternion(wq);
-      const pos: [number, number, number] = [wp.x, wp.y, wp.z];
-      const quat: [number, number, number, number] = [wq.x, wq.y, wq.z, wq.w];
-      const shortName = sockMatch[1]!;
-      sockets[obj.name] = pos;
-      sockets[shortName] = pos;
-      socketPoses[obj.name] = { name: obj.name, position: pos, quaternion: quat, parentPartName: 'Chassis' };
-      socketPoses[shortName] = { name: shortName, position: pos, quaternion: quat, parentPartName: 'Chassis' };
-    }
-  });
-
-  const chassisTarget: THREE.Object3D = chassisObj ?? scene;
-  if (!chassisTarget.name) chassisTarget.name = 'Chassis';
 
   const sourceColliders: readonly ChassisColliderBox[] =
     rig.chassisColliders.length > 0
@@ -254,15 +197,7 @@ export function aircraftRigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = fa
   const bodies: KhrBodySpec[] = [
     {
       nodeName: chassisTarget.name,
-      isKinematic: false,
-      hasExplicitMotion: true,
-      hasExplicitCom: false,
-      hasExplicitInertia: false,
-      hasExplicitInertiaOrientation: false,
-      mass: rig.mass.chassisMassKg,
-      centerOfMass: [rig.mass.centerOfMass[0], rig.mass.centerOfMass[1], rig.mass.centerOfMass[2]],
-      inertiaDiagonal: [0, 0, 0],
-      inertiaOrientation: [0, 0, 0, 1],
+      ...decodeMotion({ mass: rig.mass.chassisMassKg }, true, chassisTarget.name),
       localPosition: [wp.x, wp.y, wp.z],
       localQuaternion: [wq.x, wq.y, wq.z, wq.w],
       colliders: chassisColliders,
@@ -325,15 +260,7 @@ export function aircraftRigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = fa
 
     bodies.push({
       nodeName: j.nodeName,
-      isKinematic: false,
-      hasExplicitMotion: true,
-      hasExplicitCom: false,
-      hasExplicitInertia: false,
-      hasExplicitInertiaOrientation: false,
-      mass: j.massKg,
-      centerOfMass: center,
-      inertiaDiagonal: [0, 0, 0],
-      inertiaOrientation: [0, 0, 0, 1],
+      ...decodeMotion({ mass: j.massKg }, true, j.nodeName),
       localPosition: [wp.x, wp.y, wp.z],
       localQuaternion: [wq.x, wq.y, wq.z, wq.w],
       colliders,
@@ -429,6 +356,7 @@ export function aircraftRigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = fa
   }
 
   // Ensure canonical Kolmo driverSeat / driverExit sockets
+  const { sockets, socketPoses } = collectCanonicalSockets(scene, chassisTarget.name, new Set(bodies.map(b => b.object)));
   const seatPos: [number, number, number] =
     sockets.Socket_DriverSeat ??
     sockets.driverSeat ??
@@ -451,6 +379,7 @@ export function aircraftRigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = fa
     ['driverExit', exitPos],
     ['Socket_DriverExit', exitPos],
   ] as const) {
+    if (socketPoses[k]) continue;
     sockets[k] = [pos[0], pos[1], pos[2]];
     socketPoses[k] = {
       name: k,
@@ -460,20 +389,7 @@ export function aircraftRigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = fa
     };
   }
 
-  let totalDynamicMass = 0;
-  const comWorld = new THREE.Vector3();
-  const bodyComVec = new THREE.Vector3();
-  const bodyQuat = new THREE.Quaternion();
-  const bodyPos = new THREE.Vector3();
-  for (const b of bodies) {
-    if (b.isKinematic) continue;
-    totalDynamicMass += b.mass;
-    bodyPos.fromArray(b.localPosition);
-    bodyQuat.fromArray(b.localQuaternion);
-    bodyComVec.fromArray(b.centerOfMass).applyQuaternion(bodyQuat).add(bodyPos);
-    comWorld.addScaledVector(bodyComVec, b.mass);
-  }
-  if (totalDynamicMass > 0) comWorld.divideScalar(totalDynamicMass);
+  const { totalDynamicMass, centerOfMass } = computeAssemblyMassAndCom(bodies);
 
   return {
     scene,
@@ -483,7 +399,7 @@ export function aircraftRigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = fa
     sockets,
     socketPoses,
     totalDynamicMass,
-    centerOfMass: [comWorld.x, comWorld.y, comWorld.z],
+    centerOfMass,
     ...(sceneTune.tune ? { tune: sceneTune.tune } : {}),
     ...(sceneTune.droneTune ? { droneTune: sceneTune.droneTune } : {}),
     ...(sceneTune.flightTune ? { flightTune: sceneTune.flightTune } : {}),

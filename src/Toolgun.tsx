@@ -82,7 +82,7 @@ import { DiegeticScreen } from "./DiegeticScreen.tsx";
 import { buildWheelPuckGroup, disposeObjectTree, makeChamferBox } from "./cad/index.ts";
 import { attachScreenSocketNode } from "./screens/meta.ts";
 
-export type ToolgunMode = "spawn" | "wheel" | "c12" | "suika" | "shatter" | "decal" | "inspect";
+export type ToolgunMode = "spawn" | "wheel" | "c12" | "suika" | "terrain" | "shatter" | "decal" | "inspect";
 
 export interface AttachWheelToBundleOptions {
     readonly radius?: number;
@@ -1289,6 +1289,7 @@ function getDefaultArmedVehicleAsset(): KolmoArmedAsset {
 }
 
 export interface ToolgunProps {
+    readonly worldEdits?: import("./worldEdits.ts").WorldEdits;
     readonly src?: string;
     readonly bundle?: KhrAssetBundle;
     readonly actorRef?: React.RefObject<EcctrlHandle | null>;
@@ -1544,6 +1545,7 @@ function FloatingTirePopover3D({
 }
 
 export function Toolgun({
+    worldEdits,
     src,
     bundle: initialHeldBundle,
     actorRef: propActorRef,
@@ -1994,6 +1996,16 @@ export function Toolgun({
                 _raycaster.set(_aimOrigin, _aimDir);
             }
             _raycaster.far = 48;
+            if (st.mode === "terrain" && worldEdits) {
+                const ray = new rapier.Ray(_aimOrigin, _aimDir);
+                const hit = rapierWorld.castRay(ray, 48, true, rapier.QueryFilterFlags.EXCLUDE_SENSORS,
+                    undefined, undefined, actorRef.current?.body ?? undefined);
+                if (hit?.collider.shapeType() === rapier.ShapeType.HeightField) {
+                    const p = ray.pointAt(hit.timeOfImpact);
+                    worldEdits.sculpt({ x: p.x, z: p.z, radius: 14, mode: "add", value: shiftKey ? 1.5 : -1.5 });
+                }
+                return;
+            }
             const hits = _raycaster.intersectObjects(scene.children, true);
             for (let hi = 0; hi < hits.length; hi++) {
                 let anc: THREE.Object3D | null = hits[hi]!.object;
@@ -2528,6 +2540,7 @@ export function Toolgun({
         rapier,
         rapierWorld,
         decalPool,
+        worldEdits,
         getC12Index,
         pushCappedShards,
         play.cameraColliderMeshes,
@@ -2578,6 +2591,7 @@ export function Toolgun({
             world,
             mode,
             onModeChange: setMode,
+            worldEdits,
             armedAsset,
             onArmAsset: handleArmStudioAsset,
             onMountActorBundle: play.setActorOverrideBundle,
@@ -2604,6 +2618,7 @@ export function Toolgun({
         yawStep,
         suikaTier,
         clearWorldSpawns,
+        worldEdits,
     ]);
 
     useEffect(() => () => play.setToolgunStudioProps(null), [play.setToolgunStudioProps]);

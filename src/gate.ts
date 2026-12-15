@@ -1,11 +1,12 @@
+import { exportVehicleAssembly } from "./cad/vehicleExport.ts";
+import { collectCanonicalSockets } from "./cad/export.ts";
+import { readUnnormalizedGlb } from "./cad/glb.ts";
 import * as THREE from "three";
-import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { GLTFExporter } from "three/examples/jsm/exporters/GLTFExporter.js";
 import {
-    attachStandardGltfDecoders,
-    disposeKhrBundle,
-    ensureHeadlessFileReader,
+    parseGlbJson,
+    type KhrColliderShape,
     exportKhrGlb,
+    exportSceneToRawGlb,
     loadKhrGlb,
     type KhrAssetBundle,
     type KhrExportNodeSpec,
@@ -364,37 +365,6 @@ function toArrayBuffer(input: ArrayBuffer | Uint8Array): ArrayBuffer {
         : input;
 }
 
-function createGateGltfLoader(): GLTFLoader {
-    const loader = new GLTFLoader();
-    attachStandardGltfDecoders(loader);
-    const headless = typeof document === "undefined" && (typeof createImageBitmap === "undefined" || typeof self === "undefined");
-    if (headless) {
-        loader.register((parser: GLTFParser) => ({
-            name: "kolmo_gate_headless_tex",
-            loadTexture(textureIndex: number): Promise<THREE.Texture> {
-                const tex = new THREE.Texture();
-                tex.flipY = false;
-                parser.associations.set(tex, { textures: textureIndex } as never);
-                return Promise.resolve(tex);
-            },
-        }));
-    }
-    return loader;
-}
-
-async function exportBinaryGlb(root: THREE.Object3D, animations: readonly THREE.AnimationClip[] = []): Promise<ArrayBuffer> {
-    ensureHeadlessFileReader();
-    const exporter = new GLTFExporter();
-    const raw = await exporter.parseAsync(root, {
-        binary: true,
-        animations: [...animations],
-    });
-    if (!(raw instanceof ArrayBuffer)) {
-        throw new Error("GLTFExporter did not return binary ArrayBuffer");
-    }
-    return raw;
-}
-
 function scaleAnimationTranslationTracks(
     clips: readonly THREE.AnimationClip[],
     scaleFactor: number,
@@ -416,6 +386,19 @@ function scaleAnimationTranslationTracks(
     });
 }
 
+/** Mesh vertices have already been baked. Implicit dimensions are encoded separately. */
+function scaleShape(shape: KhrColliderShape, k: number): KhrColliderShape {
+    switch (shape.type) {
+        case "box": return { ...shape, size: [shape.size[0] * k, shape.size[1] * k, shape.size[2] * k] };
+        case "sphere": return { ...shape, radius: shape.radius * k };
+        case "plane": return { ...shape, sizeX: shape.sizeX * k, sizeZ: shape.sizeZ * k };
+        case "capsule":
+        case "cylinder":
+            return { ...shape, height: shape.height * k, radiusTop: shape.radiusTop * k, radiusBottom: shape.radiusBottom * k };
+        default: return shape;
+    }
+}
+
 function measureAxisSpan(size: THREE.Vector3, axis: GateSizeAxis): number {
     switch (axis) {
         case "x":
@@ -434,9 +417,8 @@ function measureAxisSpan(size: THREE.Vector3, axis: GateSizeAxis): number {
  * Parses any `.glb` (Draco + Meshopt supported) for live `[1, 1, 1]` SI Asset Gate inspection before baking.
  */
 export async function loadRawGatePreview(input: ArrayBuffer | Uint8Array): Promise<RawGatePreview> {
-    ensureHeadlessFileReader();
     const ab = toArrayBuffer(input);
-    const gltf = await createGateGltfLoader().parseAsync(ab, "");
+    const gltf = await readUnnormalizedGlb(ab);
     preserveNearestTextures(gltf.scene, false);
     gltf.scene.updateMatrixWorld(true);
 
@@ -481,14 +463,19 @@ export async function bakeGateAssetGlb(
     input: ArrayBuffer | Uint8Array,
     config: GateBakeConfig,
 ): Promise<GateBakeResult> {
-    ensureHeadlessFileReader();
     const ab = toArrayBuffer(input);
     const defaults = DEFAULT_GATE_TARGETS[config.kind];
     const sizeAxis = config.sizeAxis ?? defaults.sizeAxis;
     const targetMetres = Math.max(0.02, config.targetMetres ?? defaults.targetMetres);
     const rotDeg = config.rotDeg ?? [0, 0, 0];
 
-    const gltf = await createGateGltfLoader().parseAsync(ab, "");
+    const json = config.kind === "vehicle" ? parseGlbJson(ab) : undefined;
+    const authored = json?.extensions?.KHR_physics_rigid_bodies !== undefined ||
+        json?.nodes?.some(node => node.extensions?.KHR_physics_rigid_bodies !== undefined);
+    const existingBundle = authored ? await loadKhrGlb(ab) : null;
+    const gltf = existingBundle
+        ? { scene: existingBundle.scene, animations: existingBundle.scene.animations }
+        : await readUnnormalizedGlb(ab);
     let disposeTempRoot: THREE.Object3D | null = null;
     let preserveSharedTextures = false;
     try {
@@ -553,7 +540,7 @@ export async function bakeGateAssetGlb(
                     scaleApplied: gate.scaleApplied,
                 };
             }
-            const glb = await exportBinaryGlb(gltf.scene, scaledClips);
+            const glb = await exportSceneToRawGlb(gltf.scene, { animations: scaledClips });
             const bundle = await loadKhrGlb(glb);
             if (scaledClips.length > 0 && (!bundle.scene.animations || bundle.scene.animations.length === 0)) {
                 bundle.scene.animations = scaledClips;
@@ -568,7 +555,7 @@ export async function bakeGateAssetGlb(
         }
 
         if (config.kind === "junk") {
-            const normalizedGlb = await exportBinaryGlb(gltf.scene);
+            const normalizedGlb = await exportSceneToRawGlb(gltf.scene);
             const splitItems = await splitGlbSheetToBundles(normalizedGlb, {
                 minSpanM: 0.08,
                 maxSpanM: Math.max(6.0, targetMetres * 1.5),
@@ -621,207 +608,76 @@ export async function bakeGateAssetGlb(
         };
 
         if (config.kind === "vehicle") {
-            // Inspect input GLB for pre-authored KHR bodies/wheels/tune so we preserve existing physics if present
-            let existingBundle: KhrAssetBundle | null = null;
-            try {
-                existingBundle = await loadKhrGlb(ab);
-            } catch {
-                existingBundle = null;
-            }
+            const hasExistingChassis = Boolean(
+                existingBundle && existingBundle.bodies.some((b) => !b.isKinematic && b.joint === null),
+            );
+            const massKg = Math.max(80, config.massKg ?? existingBundle?.totalDynamicMass ?? 1320);
+            const engineHp = Math.max(
+                20,
+                config.engineHorsepower ?? existingBundle?.tune?.engineHorsepower ?? 240,
+            );
+            const sceneExtras: Record<string, unknown> = {
+                tune: {
+                    ...(existingBundle?.tune ?? {}),
+                    engineHorsepower: engineHp,
+                },
+            };
 
-            try {
-                const hasExistingChassis = Boolean(
-                    existingBundle && existingBundle.bodies.some((b) => !b.isKinematic && b.joint === null),
-                );
-                const massKg = Math.max(80, config.massKg ?? existingBundle?.totalDynamicMass ?? 1320);
-                const engineHp = Math.max(
-                    20,
-                    config.engineHorsepower ?? existingBundle?.tune?.engineHorsepower ?? 240,
-                );
-                const sceneExtras: Record<string, unknown> = {
-                    tune: {
-                        ...(existingBundle?.tune ?? {}),
-                        engineHorsepower: engineHp,
-                    },
+            if (hasExistingChassis && existingBundle) {
+                const specs: KhrExportNodeSpec[] = [];
+                const rootDynBodies = existingBundle.bodies.filter((b) => !b.isKinematic && b.joint === null);
+                const baseTotalMass = rootDynBodies.reduce((acc, b) => acc + Math.max(1, b.mass), 0) || 1;
+                const massRatio = config.massKg !== undefined ? massKg / baseTotalMass : 1;
+
+                for (const b of existingBundle.bodies) {
+                    if (!b.joint && !b.isKinematic) b.mass *= massRatio;
+                    for (const col of b.colliders) {
+                        col.shape = scaleShape(col.shape, scaleFactor);
+                        col.localPosition = new THREE.Vector3(...col.localPosition).multiplyScalar(scaleFactor).toArray();
+                    }
+                }
+                for (const sensor of existingBundle.triggers ?? []) {
+                    sensor.shape = scaleShape(sensor.shape, scaleFactor);
+                }
+                for (const w of existingBundle.wheels) {
+                    w.radius *= scaleFactor;
+                    w.width *= scaleFactor;
+                    w.travel *= scaleFactor;
+                }
+                existingBundle.tune = { ...existingBundle.tune, engineHorsepower: engineHp };
+                // The glTF loader adds a unit -Z target. Its length is independent of asset scale.
+                gltf.scene.traverse(node => {
+                    if (node instanceof THREE.SpotLight && node.target.parent === node) {
+                        node.target.position.set(0, 0, -1);
+                    }
+                });
+
+                const rotation = new THREE.Quaternion().setFromEuler(new THREE.Euler(
+                    ...rotDeg.map(THREE.MathUtils.degToRad),
+                ));
+                const shift = preBox.getCenter(new THREE.Vector3());
+                shift.y = preBox.min.y;
+                for (const [name, pos] of Object.entries(existingBundle.sockets)) {
+                    existingBundle.sockets[name] = new THREE.Vector3(...pos).applyQuaternion(rotation)
+                        .sub(shift).multiplyScalar(scaleFactor).toArray();
+                }
+                const primaryChassisNode = rootDynBodies[0]!.object;
+                const addDriverSocket = (name: string, alias: string, fallback: THREE.Vector3) => {
+                    if (gltf.scene.getObjectByName(name)) return;
+                    const socket = new THREE.Object3D();
+                    socket.name = name;
+                    const authored = existingBundle.sockets[name] ?? existingBundle.sockets[alias];
+                    const worldPosition = authored ? new THREE.Vector3(...authored) : fallback;
+                    socket.position.copy(primaryChassisNode.worldToLocal(worldPosition));
+                    primaryChassisNode.add(socket);
+                    specs.push({ nodeName: name, extras: { socketId: name } });
                 };
+                addDriverSocket("Socket_DriverSeat", "driverSeat", new THREE.Vector3(0, sy * 0.42, sz * 0.02));
+                addDriverSocket("Socket_DriverExit", "driverExit", new THREE.Vector3(sx * 0.5 + 0.65, Math.min(1, sy * 0.5), 0));
+                applyOptionalScreenSocket(primaryChassisNode, specs);
 
-                if (hasExistingChassis && existingBundle) {
-                    const specs: KhrExportNodeSpec[] = [];
-                    const rootDynBodies = existingBundle.bodies.filter((b) => !b.isKinematic && b.joint === null);
-                    const baseTotalMass = rootDynBodies.reduce((acc, b) => acc + Math.max(1, b.mass), 0) || 1;
-                    const massRatio = config.massKg !== undefined ? massKg / baseTotalMass : 1;
-
-                    for (const b of existingBundle.bodies) {
-                        const targetNode = gltf.scene.getObjectByName(b.nodeName);
-                        if (!targetNode) continue;
-                        const firstCol = b.colliders[0];
-                        specs.push({
-                            nodeName: b.nodeName,
-                            motion: {
-                                isKinematic: b.isKinematic,
-                                ...(!b.isKinematic
-                                    ? { mass: Math.max(0.5, b.joint === null ? b.mass * massRatio : b.mass) }
-                                    : {}),
-                                ...(b.gravityFactor !== undefined ? { gravityFactor: b.gravityFactor } : {}),
-                            },
-                            ...(firstCol
-                                ? {
-                                      collider:
-                                          firstCol.shape.type === "box"
-                                              ? {
-                                                    shape: {
-                                                        type: "box" as const,
-                                                        size: [
-                                                            r3(firstCol.shape.size[0] * scaleFactor),
-                                                            r3(firstCol.shape.size[1] * scaleFactor),
-                                                            r3(firstCol.shape.size[2] * scaleFactor),
-                                                        ],
-                                                    },
-                                                    friction: firstCol.friction,
-                                                    restitution: firstCol.restitution,
-                                                }
-                                              : firstCol.shape.type === "convexHull" || firstCol.shape.type === "trimesh"
-                                                ? {
-                                                      meshNodeName: firstCol.shape.meshNodeName,
-                                                      convexHull: firstCol.shape.type === "convexHull",
-                                                      friction: firstCol.friction,
-                                                      restitution: firstCol.restitution,
-                                                  }
-                                                : undefined,
-                                  }
-                                : {}),
-                            ...(b.joint
-                                ? {
-                                      joint: {
-                                          connectedNodeName: b.joint.connectedNodeName,
-                                          kind: b.joint.kind,
-                                          axis: b.joint.axis,
-                                          limits: b.joint.limits,
-                                          enableCollision: b.joint.enableCollision,
-                                          drive: b.joint.kind === "fixed" ? null : b.joint.drive,
-                                      },
-                                  }
-                                : {}),
-                        });
-                    }
-
-                    for (const w of existingBundle.wheels) {
-                        if (!gltf.scene.getObjectByName(w.nodeName)) continue;
-                        specs.push({
-                            nodeName: w.nodeName,
-                            wheel: {
-                                radius: r3(w.radius * scaleFactor),
-                                width: r3(w.width * scaleFactor),
-                                steering: w.steer,
-                                propulsion: w.drive,
-                                ...(w.steer && w.steerInvert ? { currentSteeringRatio: -1 } : {}),
-                                maxSteeringAngle: w.maxSteeringAngle,
-                                suspensionStiffness: w.springK,
-                                suspensionDampingCompression: w.dampingC,
-                                suspensionDampingRebound: w.dampingC,
-                                suspensionTravel: r3(w.travel * scaleFactor),
-                            },
-                        });
-                    }
-
-                    for (const p of existingBundle.propellers) {
-                        if (!gltf.scene.getObjectByName(p.nodeName)) continue;
-                        specs.push({
-                            nodeName: p.nodeName,
-                            thruster: {
-                                maxForce: p.maxThrust,
-                                ...(p.maxGimbalAngle !== undefined ? { maxGimbalAngle: p.maxGimbalAngle } : {}),
-                            },
-                        });
-                    }
-
-                    const primaryChassisNode =
-                        (rootDynBodies[0] ? gltf.scene.getObjectByName(rootDynBodies[0].nodeName) : null) ?? gltf.scene;
-                    if (!gltf.scene.getObjectByName("Socket_DriverSeat")) {
-                        const seat = new THREE.Object3D();
-                        seat.name = "Socket_DriverSeat";
-                        seat.position.set(0, r3(sy * 0.42), r3(sz * 0.02));
-                        primaryChassisNode.add(seat);
-                        specs.push({ nodeName: seat.name, extras: { socketId: "Socket_DriverSeat" } });
-                    }
-                    if (!gltf.scene.getObjectByName("Socket_DriverExit")) {
-                        const exit = new THREE.Object3D();
-                        exit.name = "Socket_DriverExit";
-                        exit.position.set(r3(sx * 0.5 + 0.65), r3(Math.min(1.0, sy * 0.5)), 0);
-                        primaryChassisNode.add(exit);
-                        specs.push({ nodeName: exit.name, extras: { socketId: "Socket_DriverExit" } });
-                    }
-                    applyOptionalScreenSocket(primaryChassisNode, specs);
-
-                    const glb = await exportKhrGlb(gltf.scene, specs, sceneExtras);
-                    const bundle = await loadKhrGlb(glb);
-                    bundle.scene.updateMatrixWorld(true);
-                    const vBox = new THREE.Box3().setFromObject(bundle.scene);
-                    const vSize = vBox.getSize(new THREE.Vector3());
-                    return {
-                        kind: "vehicle",
-                        glb,
-                        bundle,
-                        sizeM: [vSize.x, vSize.y, vSize.z],
-                        scaleApplied: gate.scaleApplied,
-                    };
-                }
-
-                // Raw non-KHR vehicle `.glb`: wrap under dynamic KHR chassis body with box collider,
-                // required driver sockets, optional screen socket, and engine tune metadata.
-                const baseName = (gltf.scene.name || "Kolmo_vehicle").replace(/[^a-zA-Z0-9_.-]/g, "_");
-                const vRoot = new THREE.Group();
-                vRoot.name = `${baseName}_Root`;
-                disposeTempRoot = vRoot;
-                const chassisNode = new THREE.Group();
-                chassisNode.name = `${baseName}_Chassis`;
-                while (gltf.scene.children.length > 0) {
-                    chassisNode.add(gltf.scene.children[0]!);
-                }
-                if (gltf.scene instanceof THREE.Mesh) {
-                    chassisNode.add(gltf.scene.clone());
-                }
-                vRoot.add(chassisNode);
-
-                const colNode = new THREE.Object3D();
-                colNode.name = `${baseName}_ChassisCol`;
-                colNode.position.set(0, r3(sy * 0.5), 0);
-                chassisNode.add(colNode);
-
-                const specs: KhrExportNodeSpec[] = [
-                    {
-                        nodeName: chassisNode.name,
-                        motion: {
-                            mass: massKg,
-                        },
-                    },
-                    {
-                        nodeName: colNode.name,
-                        collider: {
-                            shape: { type: "box", size: [r3(sx), r3(sy), r3(sz)] },
-                            friction: 0.55,
-                            restitution: 0.08,
-                        },
-                    },
-                ];
-
-                if (!chassisNode.getObjectByName("Socket_DriverSeat")) {
-                    const seat = new THREE.Object3D();
-                    seat.name = "Socket_DriverSeat";
-                    seat.position.set(0, r3(sy * 0.42), r3(sz * 0.02));
-                    chassisNode.add(seat);
-                    specs.push({ nodeName: seat.name, extras: { socketId: "Socket_DriverSeat" } });
-                }
-                if (!chassisNode.getObjectByName("Socket_DriverExit")) {
-                    const exit = new THREE.Object3D();
-                    exit.name = "Socket_DriverExit";
-                    exit.position.set(r3(sx * 0.5 + 0.65), r3(Math.min(1.0, sy * 0.5)), 0);
-                    chassisNode.add(exit);
-                    specs.push({ nodeName: exit.name, extras: { socketId: "Socket_DriverExit" } });
-                }
-                applyOptionalScreenSocket(chassisNode, specs);
-
-                const glb = await exportKhrGlb(vRoot, specs, sceneExtras);
+                Object.assign(existingBundle.sockets, collectCanonicalSockets(gltf.scene).sockets);
+                const glb = await exportVehicleAssembly(existingBundle, specs);
                 const bundle = await loadKhrGlb(glb);
                 bundle.scene.updateMatrixWorld(true);
                 const vBox = new THREE.Box3().setFromObject(bundle.scene);
@@ -833,11 +689,74 @@ export async function bakeGateAssetGlb(
                     sizeM: [vSize.x, vSize.y, vSize.z],
                     scaleApplied: gate.scaleApplied,
                 };
-            } finally {
-                if (existingBundle) {
-                    disposeKhrBundle(existingBundle, { disposeTemplate: true });
-                }
             }
+
+            // Raw non-KHR vehicle `.glb`: wrap under dynamic KHR chassis body with box collider,
+            // required driver sockets, optional screen socket, and engine tune metadata.
+            const baseName = (gltf.scene.name || "Kolmo_vehicle").replace(/[^a-zA-Z0-9_.-]/g, "_");
+            const vRoot = new THREE.Group();
+            vRoot.name = `${baseName}_Root`;
+            disposeTempRoot = vRoot;
+            const chassisNode = new THREE.Group();
+            chassisNode.name = `${baseName}_Chassis`;
+            while (gltf.scene.children.length > 0) {
+                chassisNode.add(gltf.scene.children[0]!);
+            }
+            if (gltf.scene instanceof THREE.Mesh) {
+                chassisNode.add(gltf.scene.clone());
+            }
+            vRoot.add(chassisNode);
+
+            const colNode = new THREE.Object3D();
+            colNode.name = `${baseName}_ChassisCol`;
+            colNode.position.set(0, r3(sy * 0.5), 0);
+            chassisNode.add(colNode);
+
+            const specs: KhrExportNodeSpec[] = [
+                {
+                    nodeName: chassisNode.name,
+                    motion: {
+                        mass: massKg,
+                    },
+                },
+                {
+                    nodeName: colNode.name,
+                    collider: {
+                        shape: { type: "box", size: [r3(sx), r3(sy), r3(sz)] },
+                        friction: 0.55,
+                        restitution: 0.08,
+                    },
+                },
+            ];
+
+            if (!chassisNode.getObjectByName("Socket_DriverSeat")) {
+                const seat = new THREE.Object3D();
+                seat.name = "Socket_DriverSeat";
+                seat.position.set(0, r3(sy * 0.42), r3(sz * 0.02));
+                chassisNode.add(seat);
+                specs.push({ nodeName: seat.name, extras: { socketId: "Socket_DriverSeat" } });
+            }
+            if (!chassisNode.getObjectByName("Socket_DriverExit")) {
+                const exit = new THREE.Object3D();
+                exit.name = "Socket_DriverExit";
+                exit.position.set(r3(sx * 0.5 + 0.65), r3(Math.min(1.0, sy * 0.5)), 0);
+                chassisNode.add(exit);
+                specs.push({ nodeName: exit.name, extras: { socketId: "Socket_DriverExit" } });
+            }
+            applyOptionalScreenSocket(chassisNode, specs);
+
+            const glb = await exportKhrGlb(vRoot, specs, sceneExtras);
+            const bundle = await loadKhrGlb(glb);
+            bundle.scene.updateMatrixWorld(true);
+            const vBox = new THREE.Box3().setFromObject(bundle.scene);
+            const vSize = vBox.getSize(new THREE.Vector3());
+            return {
+                kind: "vehicle",
+                glb,
+                bundle,
+                sizeM: [vSize.x, vSize.y, vSize.z],
+                scaleApplied: gate.scaleApplied,
+            };
         }
 
         // Wrap scene children inside a clean KHR root body node for `handheld`, `building`, or `prop`

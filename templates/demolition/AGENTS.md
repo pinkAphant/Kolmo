@@ -1,4 +1,4 @@
-# Kolmo Demolition Derby — Agent Quickstart (`@pinkaphant/kolmo@^0.26.4`)
+# Kolmo Demolition Derby — Agent Quickstart (`@pinkaphant/kolmo@^0.26.5`)
 
 ## 2027 Idiomatic PMNDRS Rules (`useRef` = C Pointer in `useFrame`)
 - **Mount once in React, simulate in `useFrame`:** Mutate `sim.kinematics[i]` and scratch `THREE.Vector3`/`Quaternion` objects in-place inside `useFrame` with zero per-frame allocations and zero `useState` calls. Always read Koota via `useWorld()` rather than a hardcoded singleton.

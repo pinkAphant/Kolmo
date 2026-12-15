@@ -15,7 +15,7 @@ import {
     parseKolmogorovGene,
 } from "../cars/index.ts";
 import { createAssetVault, loadVaultGlbBundle, normalizeVaultKey } from "../vault/index.ts";
-import type { KolmoC12PieceKind } from "../world.ts";
+import { C12LayoutModuleSchema, C12LayoutPieceKindSchema, C12LayoutSchema, type C12Layout } from "../authoring/index.ts";
 import { KolmoSceneReplay } from "../replay/index.ts";
 import type {
     InstallKolmoWebMcpOptions,
@@ -38,6 +38,9 @@ export interface KolmoMcpRuntimeStoreState {
     readonly removeVaultAsset: (instanceId: string) => void;
     readonly removeGeneCar: (instanceId: string) => void;
     readonly removeC12Module: (instanceId: string) => void;
+    readonly updateC12Module: (module: McpPlacedC12Module) => void;
+    readonly getC12Layout: () => C12Layout;
+    readonly loadC12Layout: (input: unknown) => C12Layout;
     readonly clearSpawned: () => void;
     spawnGeneCar: (args: Record<string, unknown>, world: World) => McpSpawnedGeneCar;
     placeC12Module: (args: Record<string, unknown>) => McpPlacedC12Module;
@@ -45,20 +48,6 @@ export interface KolmoMcpRuntimeStoreState {
 }
 
 const MAX_PRELOADED_VAULT_BUNDLES = 32;
-const VALID_C12_KINDS = new Set<KolmoC12PieceKind>([
-    "FoundationSquare",
-    "FoundationTriangle",
-    "Street",
-    "Wall",
-    "Doorway",
-    "DoorLeaf",
-    "Floor",
-    "FloorTriangle",
-    "Roof",
-    "RoofTriangle",
-    "Stairs",
-]);
-
 let serial = 0;
 const preloadedVaultBundles = new Map<string, KhrAssetBundle>();
 
@@ -180,6 +169,23 @@ export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set, get) => 
         set((s) => ({ placedC12Modules: s.placedC12Modules.filter((it) => it.instanceId !== instanceId) }));
     },
 
+    updateC12Module: (module) => {
+        const updated = C12LayoutModuleSchema.parse(module);
+        const modules = get().placedC12Modules;
+        if (!modules.some((it) => it.instanceId === updated.instanceId)) {
+            throw new Error(`No C12 module with ID ${updated.instanceId}`);
+        }
+        set({ placedC12Modules: modules.map((it) => it.instanceId === updated.instanceId ? updated : it) });
+    },
+
+    getC12Layout: () => C12LayoutSchema.parse({ schema: "kolmo.c12-layout", schemaVersion: 1, modules: get().placedC12Modules }),
+
+    loadC12Layout: (input) => {
+        const layout = C12LayoutSchema.parse(input);
+        set({ placedC12Modules: layout.modules });
+        return get().getC12Layout();
+    },
+
     clearSpawned: () => {
         for (const bundle of preloadedVaultBundles.values()) {
             disposeKhrBundle(bundle, { disposeTemplate: true });
@@ -210,23 +216,28 @@ export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set, get) => 
     },
 
     placeC12Module: (args) => {
-        const rawKind = String(args.kind ?? "FoundationSquare") as KolmoC12PieceKind;
-        if (!VALID_C12_KINDS.has(rawKind)) {
+        const kind = C12LayoutPieceKindSchema.safeParse(args.kind ?? "FoundationSquare");
+        if (!kind.success) {
             throw new Error(
-                `Invalid C12 piece kind "${rawKind}"; expected one of ${[...VALID_C12_KINDS].join(", ")}`,
+                `Invalid C12 piece kind "${String(args.kind)}"; expected one of ${C12LayoutPieceKindSchema.options.join(", ")}`,
             );
         }
         const x = readFiniteNumber(args.x, 0, "x");
         const y = readFiniteNumber(args.y, 0, "y");
         const z = readFiniteNumber(args.z, 6, "z");
         const rawYaw = readFiniteNumber(args.yawStep, 0, "yawStep");
+        const modules = get().placedC12Modules;
+        let instanceId: string;
+        do {
+            instanceId = `mcp_c12_${++serial}`;
+        } while (modules.some((it) => it.instanceId === instanceId));
         const item: McpPlacedC12Module = {
-            instanceId: `mcp_c12_${++serial}`,
-            kind: rawKind,
+            instanceId,
+            kind: kind.data,
             position: [x, y, z],
             yawStep: ((Math.trunc(rawYaw) % 12) + 12) % 12,
         };
-        set((s) => ({ placedC12Modules: [...s.placedC12Modules, item] }));
+        set({ placedC12Modules: [...modules, item] });
         return item;
     },
 
@@ -396,6 +407,22 @@ export function createKolmoWebMcpTools(world: World = kolmoWorld): KolmoMcpToolD
             execute: (args) => useKolmoMcpStore.getState().placeC12Module(args),
         },
         {
+            name: "get_c12_layout",
+            description: "Read the versioned C12 layout shared with Kolmo Studio, including module IDs and poses.",
+            inputSchema: { type: "object", properties: {} },
+            execute: () => useKolmoMcpStore.getState().getC12Layout(),
+        },
+        {
+            name: "load_c12_layout",
+            description: "Replace the shared C12 layout with a validated kolmo.c12-layout document.",
+            inputSchema: {
+                type: "object",
+                properties: { layout: { type: "object" } },
+                required: ["layout"],
+            },
+            execute: (args) => useKolmoMcpStore.getState().loadC12Layout(args.layout),
+        },
+        {
             name: "set_replay_recording",
             description: "Start or stop 30 Hz Koota ECS scene replay capture (idle by default so gameplay runs with zero capture overhead).",
             inputSchema: {
@@ -429,7 +456,7 @@ export function createKolmoWebMcpTools(world: World = kolmoWorld): KolmoMcpToolD
 }
 
 interface ModelContextLike {
-    registerTool?: (tool: KolmoMcpToolDefinition) => void;
+    registerTool?: (tool: KolmoMcpToolDefinition, options?: { signal: AbortSignal }) => void;
     unregisterTool?: (name: string) => void;
 }
 
@@ -468,11 +495,12 @@ export function installKolmoWebMcp(
     const webMcpHostAvailable = typeof ctx?.registerTool === "function";
     const isSecureContext = Boolean(window.isSecureContext);
     const registeredTools: string[] = [];
+    const registration = new AbortController();
 
     if (webMcpHostAvailable) {
         for (const tool of tools) {
             try {
-                ctx!.registerTool!(tool);
+                ctx!.registerTool!(tool, { signal: registration.signal });
                 registeredTools.push(tool.name);
             } catch {
                 // Ignore duplicate tool registrations across HMR reloads.
@@ -567,9 +595,10 @@ export function installKolmoWebMcp(
         if (window.kolmoMcp === kolmoMcpApi) {
             delete window.kolmoMcp;
         }
-        for (const tool of tools) {
+        registration.abort();
+        for (const name of registeredTools) {
             try {
-                ctx?.unregisterTool?.(tool.name);
+                ctx?.unregisterTool?.(name);
             } catch {
                 // Ignore if host lacks unregisterTool.
             }

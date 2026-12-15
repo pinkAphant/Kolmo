@@ -7,7 +7,6 @@ export interface KolmoSiteModeMeta {
   readonly id: TemplateId;
   readonly label: string;
   readonly shortLabel: string;
-  readonly badge: string;
   readonly tagline: string;
   readonly primaryCta: string;
   readonly controlsHint: string;
@@ -20,8 +19,7 @@ export const SITE_MODES: readonly KolmoSiteModeMeta[] = [
     id: "road",
     label: "Speedway",
     shortLabel: "Speedway",
-    badge: "Track",
-    tagline: "Drive, crash-test, or wield the Toolgun across the oval loop & settlement",
+    tagline: "Take a lap or explore the town on foot",
     primaryCta: "Start Driving",
     controlsHint: "WASD Drive · Space Brake · F Board / Exit · L Headlights · Tab Studio · R Reset · Esc Menu",
     cliCmd: "npx create-kolmo@latest my-road -t road",
@@ -31,8 +29,7 @@ export const SITE_MODES: readonly KolmoSiteModeMeta[] = [
     id: "longline",
     label: "Longline",
     shortLabel: "Longline",
-    badge: "Highway",
-    tagline: "Cruise an endless desert highway past roadside stops & dunes",
+    tagline: "Cruise an endless desert highway",
     primaryCta: "Drive Highway",
     controlsHint: "WASD Drive · Space Brake · F Board / Exit · L Headlights · V Camera · R Recover · Esc Menu",
     cliCmd: "npx create-kolmo@latest my-drive -t longline",
@@ -42,8 +39,7 @@ export const SITE_MODES: readonly KolmoSiteModeMeta[] = [
     id: "dust",
     label: "Coastal Island",
     shortLabel: "Island",
-    badge: "Ocean",
-    tagline: "Explore live ocean surf, coastal roads, outposts & parked cars",
+    tagline: "Drive the ring or cross to the endless highway",
     primaryCta: "Explore Island",
     controlsHint: "WASD Move / Drive · F Board / Exit · L Headlights · V Camera · Tab Studio · R Reset · Esc Menu",
     cliCmd: "npx create-kolmo@latest my-dust -t dust",
@@ -53,8 +49,7 @@ export const SITE_MODES: readonly KolmoSiteModeMeta[] = [
     id: "tugline",
     label: "Marina",
     shortLabel: "Marina",
-    badge: "Harbour",
-    tagline: "Helm the sea tugboat & tow line over live Gerstner harbour swells",
+    tagline: "Tow a line through rolling harbour swells",
     primaryCta: "Launch Boat",
     controlsHint: "WASD / Arrows Helm · 1–3 Sea · Space Pause · R Restart · Esc Menu",
     cliCmd: "npx create-kolmo@latest my-tug -t tugline",
@@ -64,8 +59,7 @@ export const SITE_MODES: readonly KolmoSiteModeMeta[] = [
     id: "demolition",
     label: "Derby Bowl",
     shortLabel: "Derby",
-    badge: "Arena",
-    tagline: "Ram 6 procedural cars with breakaway panels & twin rocket boosters",
+    tagline: "Race into a six-car pileup",
     primaryCta: "Enter Derby",
     controlsHint: "WASD Ram & Steer · Shift Booster · L Headlights · R Flip / Reset · B New Bout · Esc Menu",
     cliCmd: "npx create-kolmo@latest my-derby -t demolition",
@@ -75,8 +69,7 @@ export const SITE_MODES: readonly KolmoSiteModeMeta[] = [
     id: "fps",
     label: "Core Vault",
     shortLabel: "Vault",
-    badge: "1P",
-    tagline: "Shatter monolithic glass & breach targets in the first-person vault",
+    tagline: "Find the targets behind the glass",
     primaryCta: "Enter Vault",
     controlsHint: "WASD Move · Space Jump · Click Fire · Esc Menu",
     cliCmd: "npm run dev",
@@ -99,16 +92,7 @@ export function resolveInitialSiteMode(search: string): TemplateId {
 }
 
 export function shouldShowTitleOnBoot(search: string): boolean {
-  const params = new URLSearchParams(search);
-  if (
-    params.get("autostart") === "1" ||
-    params.has("play") ||
-    params.has("mode") ||
-    params.has("view")
-  ) {
-    return false;
-  }
-  return true;
+  return new URLSearchParams(search).get("menu") === "1";
 }
 
 function syncMenuDocumentFlag(open: boolean): void {
@@ -121,6 +105,7 @@ function syncPlayQuery(id: TemplateId, playing: boolean): void {
   if (typeof window === "undefined") return;
   const url = new URL(window.location.href);
   if (playing) {
+    url.searchParams.delete("menu");
     url.searchParams.set("play", id);
   } else {
     url.searchParams.delete("play");
@@ -130,8 +115,8 @@ function syncPlayQuery(id: TemplateId, playing: boolean): void {
 
 export interface SiteLauncherState {
   active: TemplateId;
+  resumeView: TemplateId | null;
   menuOpen: boolean;
-  hasStarted: boolean;
   selectView: (next: TemplateId) => void;
   start: (target?: TemplateId) => void;
   openStudio: (tab: StudioTabId) => void;
@@ -147,8 +132,8 @@ if (typeof document !== "undefined") {
 
 export const useSiteLauncherStore = create<SiteLauncherState>((set, get) => ({
   active: resolveInitialSiteMode(initialSearch),
+  resumeView: null,
   menuOpen: initialMenuOpen,
-  hasStarted: !initialMenuOpen,
   selectView: (next) => {
     const { menuOpen } = get();
     set({ active: next });
@@ -159,7 +144,7 @@ export const useSiteLauncherStore = create<SiteLauncherState>((set, get) => ({
     if (typeof window !== "undefined") {
       (window as Window & { __kolmoPendingStudioTab?: StudioTabId | null }).__kolmoPendingStudioTab = null;
     }
-    set({ active: resolved, hasStarted: true, menuOpen: false });
+    set({ active: resolved, resumeView: null, menuOpen: false });
     syncMenuDocumentFlag(false);
     syncPlayQuery(resolved, true);
   },
@@ -169,7 +154,7 @@ export const useSiteLauncherStore = create<SiteLauncherState>((set, get) => ({
     if (typeof window !== "undefined") {
       (window as Window & { __kolmoPendingStudioTab?: StudioTabId | null }).__kolmoPendingStudioTab = tab;
     }
-    set({ hasStarted: true, menuOpen: false });
+    set({ resumeView: null, menuOpen: false });
     syncMenuDocumentFlag(false);
     syncPlayQuery(active, true);
     if (typeof window !== "undefined") {
@@ -180,7 +165,8 @@ export const useSiteLauncherStore = create<SiteLauncherState>((set, get) => ({
     if (typeof document !== "undefined" && document.pointerLockElement) {
       document.exitPointerLock();
     }
-    set({ menuOpen: true });
+    if (get().menuOpen) return;
+    set({ menuOpen: true, resumeView: get().active });
     syncMenuDocumentFlag(true);
     syncPlayQuery(get().active, false);
   },
@@ -188,8 +174,8 @@ export const useSiteLauncherStore = create<SiteLauncherState>((set, get) => ({
     const nextMenuOpen = shouldShowTitleOnBoot(search);
     set({
       active: resolveInitialSiteMode(search),
+      resumeView: null,
       menuOpen: nextMenuOpen,
-      hasStarted: get().hasStarted || !nextMenuOpen,
     });
     syncMenuDocumentFlag(nextMenuOpen);
   },

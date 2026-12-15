@@ -112,15 +112,14 @@ function PostStepCameraHarness({
 }): null {
     const camera = useThree((s) => s.camera);
     const smoothedUp = useRef(new THREE.Vector3(0, 1, 0));
-    const cockpitState = useRef<{ veh: import("koota").Entity | null; prevAzimuth: number }>({
-        veh: null,
-        prevAzimuth: 0,
-    });
+    const vehicleCamera = useRef({ vehicle: null, heading: 0, cockpit: false });
     if (!camStubRef.current) {
         camStubRef.current = createMockCameraControls(camera);
-        (play.camRef as React.MutableRefObject<EcctrlCameraControlsHandle | null>).current =
-            camStubRef.current as unknown as EcctrlCameraControlsHandle;
     }
+    React.useLayoutEffect(() => {
+        play.camRef.current = camStubRef.current as unknown as EcctrlCameraControlsHandle;
+        return () => { play.camRef.current = null; };
+    }, [play.camRef, camStubRef]);
 
     useFrame((state, dt) => {
         const actor = play.actorRef.current;
@@ -139,7 +138,7 @@ function PostStepCameraHarness({
             delta: dt,
             footEyeOffsetY: play.footEyeOffsetYRef.current,
             smoothedCamUp: smoothedUp.current,
-            cockpitState: cockpitState.current,
+            vehicleCamera: vehicleCamera.current,
         });
         if (actor && actorBefore) {
             assert.deepEqual([actor.currPos.toArray(), actor.currQuat.toArray()], actorBefore,
@@ -307,6 +306,30 @@ test("walk -> click-to-look -> board -> drive -> exit integration on garage CAD 
         assert.equal(world.get(WorldSessionTrait)?.mode, "car", "Session mode must switch to 'car' on board");
         assert.equal(actor.body.isEnabled(), false, "Actor capsule collider must disable while boarded so car cannot hit it");
 
+        const mounted = world.queryFirst(VehicleTrait)!.get(VehicleTrait)!;
+        assert.equal(mounted.lights?.length, 2);
+        assert.equal(mounted.lensMaterials?.length, 1, "the reverse lenses must stay independent");
+        for (const spot of mounted.lights!) {
+            assert.equal(spot.target.parent, spot);
+            const beam = spot.target.position.clone().applyQuaternion(spot.quaternion).normalize();
+            assert.ok(beam.z > 0.99 && beam.y < 0, "beam must point ahead and dip toward the road");
+        }
+        assert.equal(world.get(WorldSessionTrait)?.perspective, "fps");
+        assert.ok(cam.polarAngle < Math.PI / 2, "camera aligned on boarding");
+        const cockpitPitch = cam.polarAngle;
+        keys.toggleLights = keys.toggleView = true;
+        await act(async () => { await renderer!.advanceFrames(1, DT); });
+        keys.toggleLights = keys.toggleView = false;
+        await act(async () => { await renderer!.advanceFrames(1, DT); });
+        assert.ok(cam.polarAngle < cockpitPitch, "chase view looks down more than the cockpit");
+        assert.ok(mounted.lights!.every((lamp) => !lamp.visible));
+        assert.ok(mounted.lensMaterials!.every((lens) => lens.emissiveIntensity === 0));
+        keys.toggleLights = keys.toggleView = true;
+        await act(async () => { await renderer!.advanceFrames(1, DT); });
+        keys.toggleLights = keys.toggleView = false;
+        assert.ok(mounted.lights!.every((lamp) => lamp.visible));
+        assert.equal(cam.polarAngle, cockpitPitch);
+
         // 3. Drive forward for 90 ticks: verify forward acceleration AND 0.000 m post-step cockpit seat lag!
         keys.forward = true;
         for (let step = 0; step < 90; step++) {
@@ -440,5 +463,41 @@ test("discoverHumanoidBones + generateHumanoidLocomotionClips produce all 7 seam
                 );
             }
         }
+    }
+});
+
+test("steering across the yaw wrap keeps free look and reboarding realigns the driver", () => {
+    const world = createWorld(WorldSessionTrait);
+    const car = world.spawn(VehicleTrait, TransformTrait);
+    const actor = world.spawn(ActorTrait, TransformTrait, PilotLink(car));
+    const camera = new THREE.PerspectiveCamera();
+    const cam = createMockCameraControls(camera);
+    const vehicleCamera = { vehicle: null, heading: 0, cockpit: true };
+    const tick = (yaw: number) => {
+        car.set(TransformTrait, { qy: Math.sin(yaw / 2), qw: Math.cos(yaw / 2) });
+        syncPostStepRigPose({
+            world, rapierWorld: null, actorHandle: null, camera, vehicleCamera,
+            cam: cam as unknown as EcctrlCameraControlsHandle,
+            delta: DT, footEyeOffsetY: 0, smoothedCamUp: new THREE.Vector3(0, 1, 0),
+        });
+    };
+    try {
+        for (const perspective of ["fps", "tps"] as const) {
+            world.set(WorldSessionTrait, { perspective });
+            tick(-0.01);
+            cam.rotate(0.4, 0.05);
+            const before = cam.azimuthAngle, pitch = cam.polarAngle;
+            tick(0.01);
+            assert.ok(Math.abs(cam.azimuthAngle - before - 0.02) < 1e-6);
+            assert.equal(cam.polarAngle, pitch);
+            actor.remove(PilotLink(car));
+            tick(0.5);
+            assert.equal(vehicleCamera.vehicle, null);
+            actor.add(PilotLink(car));
+            tick(0.5);
+            assert.ok(Math.abs(cam.azimuthAngle - (0.5 - Math.PI)) < 1e-6);
+        }
+    } finally {
+        world.destroy();
     }
 });

@@ -1,0 +1,91 @@
+---
+title: Seeded worlds
+description: Author a coastal world, stream C12 districts and replay terrain and building edits.
+nav: 4
+---
+
+## Make a world
+
+Run `npm run dev`. The site opens on Road. Press **Esc** or tap **Kolmo**, then select **Island settings**. Apply a seed or roll one. Set the island diameter, open water, slope width, crossing direction and district mix. Four villages sit along the island ring. The bridge leaves the ring and continues straight inland as a highway.
+
+**Save recipe** downloads the generation inputs. **Play world** opens Dust with those inputs in the URL. The truck starts at the ring junction facing the crossing. A blank crew name starts solo play. To join the same expedition, open the same play URL on a host running the site worker.
+
+## Compile without a renderer
+
+```ts
+import {
+  compileSeededWorld, createWorldEdits, planWorldRules, WorldRecipeSchema,
+} from "@pinkaphant/kolmo/world";
+
+const recipe = WorldRecipeSchema.parse({
+  seed: 11,
+  islandDiameterM: 2400,
+  channelM: 768,
+  coastAxis: "x",
+  coastWidthM: 36,
+  zoning: ["village", "village", "town", "city_medium", "wild"],
+});
+
+const rules = planWorldRules(recipe);
+const district = rules.planSector(3);
+const plan = compileSeededWorld(recipe);
+const edits = createWorldEdits(plan.key);
+const tile = plan.tile(3);
+```
+
+The optional `world` field of a `SceneDocument` accepts the same recipe. Keep generated geometry out of scene JSON. The exact C12 poses include big integers. Save the recipe and `edits.snapshot()` as separate JSON documents.
+
+| Field | Meaning |
+| --- | --- |
+| `seed` | Unsigned 32-bit integer or nonempty string. A number and its text representation are different inputs. |
+| `islandDiameterM` | 1,500–4,500 m, measured at sea level. The road radius is 72% of the shore radius. |
+| `channelM` | 192–4,500 m of open water. The deck extends inland at both ends to meet the roads. |
+| `coastAxis` | `x` puts mainland on +X and highway along +X. `z` puts both along +Z. |
+| `coastWidthM` | 6–96 m over which the sea floor rises to the mainland plateau. Smaller values make steeper cliffs. |
+| `zoning` | One to 64 entries. Each occurrence contributes one ticket. Choose `wild`, `village`, `town`, `suburb`, `city_small`, `city_medium`, `city_large` or `ginormous`. |
+
+Longline uses `{ layout: "highway", seed: 14, coastAxis: "z" }`. Its winding desert road accepts signed sector indices, has no island and places service stops in sectors 1, 4, 7 and every third sector thereafter.
+
+## Stream and edit
+
+```tsx
+import { Game, SeededLandscape, Water, Toolgun, Firearm } from "@pinkaphant/kolmo";
+
+function Landscape() {
+  return (
+    <Game worldEdits={edits}>
+      <SeededLandscape plan={plan} edits={edits} />
+      <Water seed={plan.seed} />
+      <Toolgun worldEdits={edits} />
+      <Firearm />
+    </Game>
+  );
+}
+```
+
+Add the actor, vehicle and goals in your game. Dust uses `computeSplineSpawnPose(plan.bridge, ...)` and a compiled vehicle recipe. Keep one plan and edit store per mounted game. The compiler has no dependency on the HUD, camera or room service.
+
+- **Roads** supplies the random streams, noise and periodic spline frames. The coast rule grades the terrain in world coordinates. Sector zero keeps the bridge junction clear. Coastal indices start at zero. Each group of three inland sectors draws a tier independently of travel order.
+- **C12** plans lots and checks clearance on a bounded stretch of frontage in each occupied sector. Its tiers control building dimensions, fill, rows and storeys. Dense districts use shorter frontage to bound the number of live pieces. The generator places roadside blocks along the highway. It does not generate a cross-street network.
+- **Kolmo** grades foundation pads, retains per-piece IDs through instancing and produces column-major heightfields. The island stays resident. The mainland uses 288 m tiles with 96 cells per side. `windowAt(sector, lane)` returns two or three columns by three rows. The cache holds at most nine mainland tiles.
+- **Koota** stores `WorldStreamTrait` on the game world. The frame hook reads the pilot pose into reusable scratch space and writes only when the active port, sector, lane or mainland flag changes. Nearby districts mount physics and interiors. Distant shells stay instanced.
+
+In **Studio → Tools → Terrain**, click to dig or Shift-click to raise. Undo and redo affect local strokes. Each stroke is expressed in world coordinates so both sides of a tile boundary evaluate the same edit. The updated samples drive the visible ground and replacement heightfield collider. The road samples the same displacement at its vertices. Bridge spans stay elevated until removed.
+
+```ts
+edits.sculpt({ x: 30, z: 60, mode: "level", radius: 20, value: 12 });
+const wall = plan.ports[0]!.pieces.find(p => p.kind === "Wall")!;
+edits.remove(wall.id);
+const visible = edits.project(plan.ports[0]!);
+const restored = createWorldEdits(plan.key, JSON.parse(JSON.stringify(edits.snapshot())));
+```
+
+**Save world edits** downloads the change set. Load the matching recipe first, then its edits in Island settings. A different world key is rejected. Restored files are local to the browser tab. Edits from the former shore-parallel grid have incompatible addresses and are rejected.
+
+## Room scope
+
+Island settings prefixes a crew room with the world key. The site worker admits eight simultaneous connections. Crew avatars use relayed poses and have no damage collider. Vehicle motion and salvage scores remain local. The existing room store persists procedural removals and additive brush operations. Programmatic absolute leveling stays local. Crew names identify rooms and provide no access control.
+
+To test the room server locally, run `npm run site:build` and start `npm run site:preview -- --host 127.0.0.1 --port 4173`. In another terminal run `npm run test:room`. The test creates an isolated room, checks pose delivery between eight clients and verifies rejection of a ninth. It removes a span and sculpts terrain, disconnects everyone and checks both changes on a fresh connection.
+
+Walls, frames, leaves, floors, foundations, stairs, roofs, tree trunks and bridge spans are individual targets. Removing a piece removes its associated colliders. Dependent pieces do not undergo a structural collapse simulation. Terrain uses a single elevation per horizontal coordinate, so it supports slopes and pits but cannot represent tunnels or overhangs. Long journeys still use floating-point scene coordinates.

@@ -7,7 +7,7 @@
 import * as THREE from "three";
 import { MeshBVH } from "three-mesh-bvh";
 import { assertSceneIdentityWorldScale, type KhrSocketPose } from "@khr3/core";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeOwnedGeometries } from "../cad/finalize.ts";
 import { attachScreenSocketNode } from "./meta.ts";
 
 export type ScreenApertureAssetKind = "prop" | "building" | "handheld" | "vehicle" | "character" | "junk";
@@ -212,13 +212,7 @@ export function stampScreenApertureSocket(
         throw new Error("stampScreenApertureSocket: scene contains zero valid triangles");
     }
 
-    const mergedSceneGeo = posParts.length === 1 ? posParts[0]! : mergeGeometries(posParts, false);
-    if (posParts.length > 1) {
-        for (const g of posParts) g.dispose();
-    }
-    if (!mergedSceneGeo) {
-        throw new Error("stampScreenApertureSocket: failed to merge scene geometries for BVH");
-    }
+    const mergedSceneGeo = posParts.length === 1 ? posParts[0]! : mergeOwnedGeometries(posParts);
 
     let bestPose: {
         readonly center: [number, number, number];

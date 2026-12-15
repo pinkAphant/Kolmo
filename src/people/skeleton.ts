@@ -1,3 +1,4 @@
+import { collectCanonicalSockets } from "../cad/export.ts";
 import * as THREE from "three";
 import { BODY_SOCKET_IDS, type BodySocketId } from "./bodySi.ts";
 import type { KhrSocketPose } from "@khr3/core";
@@ -171,40 +172,5 @@ export function extractPersonSockets(root: THREE.Object3D): {
     sockets: Record<string, [number, number, number]>;
     socketPoses: Record<string, KhrSocketPose>;
 } {
-    root.updateMatrixWorld(true);
-    const invRoot = root.matrixWorld.clone().invert();
-    const sockets: Record<string, [number, number, number]> = {};
-    const socketPoses: Record<string, KhrSocketPose> = {};
-    const pos = new THREE.Vector3();
-    const quat = new THREE.Quaternion();
-    const scl = new THREE.Vector3();
-    const rel = new THREE.Matrix4();
-
-    root.traverse((node) => {
-        if (node === root) return;
-        const ud = node.userData as Record<string, unknown> | undefined;
-        const explicitId = typeof ud?.socketId === "string" ? ud.socketId : null;
-        const isNamedSocket = /^(?:Socket|IK)_/.test(node.name);
-        if (!explicitId && !isNamedSocket && !ud?.isIkAnchor) return;
-
-        rel.multiplyMatrices(invRoot, node.matrixWorld).decompose(pos, quat, scl);
-        quat.normalize();
-        const key = node.name || explicitId!;
-        const pTuple: [number, number, number] = [pos.x, pos.y, pos.z];
-        const qTuple: [number, number, number, number] = [quat.x, quat.y, quat.z, quat.w];
-        const pose: KhrSocketPose = {
-            name: key,
-            position: pTuple,
-            quaternion: qTuple,
-            parentPartName: node.parent && node.parent !== root ? (node.parent.name || null) : null,
-        };
-        sockets[key] = pTuple;
-        socketPoses[key] = pose;
-        if (explicitId && explicitId !== key) {
-            sockets[explicitId] = pTuple;
-            socketPoses[explicitId] = pose;
-        }
-    });
-
-    return { sockets, socketPoses };
+    return collectCanonicalSockets(root);
 }

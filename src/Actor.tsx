@@ -85,6 +85,8 @@ export const ACTOR_RADIUS = BODY_SI.capsuleRadius;
 export const ACTOR_FLOAT_HEIGHT = BODY_SI.floatHeight;
 export const ACTOR_GROUND_CLEARANCE = bodyRestCenterY(BODY_SI);
 const BASE_EYE_ABOVE_HALF_HEIGHT = bodyEyeOffsetY(BODY_SI) - ACTOR_HALF_HEIGHT;
+/** Standing stature encoded by BODY_SI: 2*halfHeight + 2*radius + floatHeight (1.75 m). */
+const bodyStatureM = (b: typeof BODY_SI): number => 2 * b.capsuleHalfHeight + 2 * b.capsuleRadius + b.floatHeight;
 
 /**
  * Computes `Ecctrl` `capsuleHalfHeight` for any measured `[1, 1, 1]` `.glb` stature `heightM` while keeping
@@ -343,6 +345,24 @@ export function setFirstPersonHeadCull(root: THREE.Object3D | null | undefined, 
     });
 }
 
+/** Forces `THREE.FrontSide` on every body material while `culled` (restores the authored `side` after), so a camera inside the shell sees no interior faces. */
+function setBodyBackfaceCull(root: THREE.Object3D, culled: boolean): void {
+    root.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.material) return;
+        const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+        for (const mat of mats) {
+            if (culled) {
+                if (mat.userData.__kolmoPrevSide === undefined) mat.userData.__kolmoPrevSide = mat.side;
+                mat.side = THREE.FrontSide;
+            } else if (mat.userData.__kolmoPrevSide !== undefined) {
+                mat.side = mat.userData.__kolmoPrevSide as THREE.Side;
+                delete mat.userData.__kolmoPrevSide;
+            }
+        }
+    });
+}
+
 function disposeFirstPersonHeadCullMaterials(root: THREE.Object3D | null | undefined): void {
     if (!root) return;
     root.traverse((obj) => {
@@ -376,7 +396,7 @@ function measureActorBundle(bundle: KhrAssetBundle): MeasuredActorModel {
         }
     });
     const bones = discoverHumanoidBones(bundle.scene);
-    const headRoot: THREE.Object3D | null = bundle.scene.getObjectByName("Socket_Head") ?? bones?.head ?? null;
+    const headRoot: THREE.Object3D | null = bones?.head ?? bundle.scene.getObjectByName("Socket_Head") ?? null;
     const hipsNode: THREE.Object3D | null = bones?.hips ?? null;
     const heightM = Math.max(0.5, maxY - minY);
     let hipsRestY = heightM * 0.53;
@@ -461,18 +481,29 @@ function MountedActor({
     useLayoutEffect(() => {
         const head = metrics?.headRoot;
         if (!head) return;
-        const culled = session.mode === "foot" && session.perspective === "fps";
+        const culled = session.perspective === "fps";
         setFirstPersonHeadCull(head, culled);
         return () => {
             setFirstPersonHeadCull(head, false);
         };
     }, [metrics, session.mode, session.perspective]);
 
+    // First person: the eye sits inside the body shell, so draw front faces only (stock back-face culling)
+    useLayoutEffect(() => {
+        if (!bundle) return;
+        const fps = session.perspective === "fps";
+        setBodyBackfaceCull(bundle.scene, fps);
+        return () => setBodyBackfaceCull(bundle.scene, false);
+    }, [bundle, session.mode, session.perspective]);
+
     useStrictModeDispose(bundle, (b) => disposeFirstPersonHeadCullMaterials(b.scene));
 
     const activeHalfHeight = metrics ? actorHalfHeightForStature(metrics.heightM) : ACTOR_HALF_HEIGHT;
     const activeGroundClearance = activeHalfHeight + ACTOR_RADIUS + ACTOR_FLOAT_HEIGHT;
-    const activeEyeOffsetY = activeHalfHeight + BASE_EYE_ABOVE_HALF_HEIGHT;
+    // Eye above capsule center = measured model eye height (BODY_SI eye/stature ratio on this model's height) minus capsule-center height
+    const activeEyeOffsetY = metrics
+        ? metrics.heightM * (BODY_SI.eyeHeight / bodyStatureM(BODY_SI)) - activeGroundClearance
+        : activeHalfHeight + BASE_EYE_ABOVE_HALF_HEIGHT;
 
     useLayoutEffect(() => {
         play.footEyeOffsetYRef.current = activeEyeOffsetY;

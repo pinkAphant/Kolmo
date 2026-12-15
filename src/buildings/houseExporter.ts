@@ -12,7 +12,8 @@ import {
   type PieceKind,
 } from '@khr3/c12';
 import {
-  GLB_MAGIC,
+  parseGlbJson,
+  decodeMotion,
   assertSceneIdentityWorldScale,
   computeAssemblyMassAndCom,
   computeRelativePose,
@@ -28,9 +29,9 @@ import {
   type KhrImplicitShape,
   type KhrJointDriveSpec,
   type KhrJointSpec,
-  type KhrSocketPose,
 } from '@khr3/core';
-import { makeExportStandardMaterial } from '../cad/index.ts';
+import { readUnnormalizedGlb } from '../cad/glb.ts';
+import { collectCanonicalSockets, makeExportStandardMaterial } from '../cad/index.ts';
 import type {
   C12SkinThemeId,
   CollisionPolicySummary,
@@ -389,7 +390,6 @@ export function compileKhrSceneSpecsToBundle(
     const bodyObj = objByName.get(sp.nodeName);
     if (!bodyObj || !sp.motion) continue;
 
-    const isKinematic = Boolean(sp.motion.isKinematic);
     const colliders = collidersByBody.get(bodyObj) ?? [];
     const relRoot = computeRelativePose(root, bodyObj);
     const role = typeof sp.extras?.role === 'string' ? sp.extras.role : null;
@@ -397,17 +397,6 @@ export function compileKhrSceneSpecsToBundle(
     if (sp.extras) {
       bodyObj.userData = { ...bodyObj.userData, ...sp.extras };
     }
-
-    let mass = isKinematic ? 0 : Math.max(0.05, sp.motion.mass ?? 1);
-    let centerOfMass: [number, number, number] = sp.motion.centerOfMass
-      ? [...sp.motion.centerOfMass]
-      : [0, 0, 0];
-    const inertiaDiagonal: [number, number, number] = sp.motion.inertiaDiagonal
-      ? [...sp.motion.inertiaDiagonal]
-      : [0, 0, 0];
-    const inertiaOrientation: [number, number, number, number] = sp.motion.inertiaOrientation
-      ? [...sp.motion.inertiaOrientation]
-      : [0, 0, 0, 1];
 
     let joint: KhrJointSpec | null = null;
     if (sp.joint) {
@@ -486,16 +475,7 @@ export function compileKhrSceneSpecsToBundle(
 
     bodies.push({
       nodeName: sp.nodeName,
-      isKinematic,
-      hasExplicitMotion: true,
-      hasExplicitCom: Boolean(sp.motion.centerOfMass),
-      hasExplicitInertia: Boolean(sp.motion.inertiaDiagonal),
-      hasExplicitInertiaOrientation: Boolean(sp.motion.inertiaOrientation),
-      mass,
-      centerOfMass,
-      inertiaDiagonal,
-      inertiaOrientation,
-      ...(sp.motion.gravityFactor !== undefined ? { gravityFactor: sp.motion.gravityFactor } : {}),
+      ...decodeMotion(sp.motion, true, sp.nodeName),
       localPosition: relRoot.localPosition,
       localQuaternion: relRoot.localQuaternion,
       colliders,
@@ -505,27 +485,7 @@ export function compileKhrSceneSpecsToBundle(
     });
   }
 
-  const sockets: Record<string, [number, number, number]> = Object.create(null);
-  const socketPoses: Record<string, KhrSocketPose> = Object.create(null);
-  const socketRe = /^(?:socket|ik)_(.+)$/i;
-  const sockPosVec = new THREE.Vector3();
-  const sockQuat = new THREE.Quaternion();
-  root.traverse((obj) => {
-    const match = obj.name ? socketRe.exec(obj.name) : null;
-    if (!match) return;
-    obj.getWorldPosition(sockPosVec);
-    obj.getWorldQuaternion(sockQuat);
-    let owner: THREE.Object3D | null = obj.parent;
-    while (owner && !bodyObjSet.has(owner)) owner = owner.parent;
-    const pos: [number, number, number] = [sockPosVec.x, sockPosVec.y, sockPosVec.z];
-    const quat: [number, number, number, number] = [sockQuat.x, sockQuat.y, sockQuat.z, sockQuat.w];
-    const parentPartName = owner?.name ?? null;
-    const shortName = match[1]!;
-    sockets[obj.name] = pos;
-    sockets[shortName] = pos;
-    socketPoses[obj.name] = { name: obj.name, position: pos, quaternion: quat, parentPartName };
-    socketPoses[shortName] = { name: shortName, position: pos, quaternion: quat, parentPartName };
-  });
+  const { sockets, socketPoses } = collectCanonicalSockets(root, null, bodyObjSet);
   const { totalDynamicMass, centerOfMass } = computeAssemblyMassAndCom(bodies);
 
   return {
@@ -1665,8 +1625,9 @@ export async function inspectGlbKhrMetadata(
   let pendingBundle: KhrAssetBundle | null = null;
 
   try {
-    const view = new DataView(buffer);
-    if (buffer.byteLength >= 20 && view.getUint32(0, true) === GLB_MAGIC) {
+    const json = parseGlbJson(buffer);
+    if (json.extensions?.KHR_physics_rigid_bodies !== undefined ||
+        json.nodes?.some(node => node.extensions?.KHR_physics_rigid_bodies !== undefined)) {
       pendingBundle = await loadKhrGlb(new Uint8Array(buffer));
       const bundle = pendingBundle;
       enforceFlatOpaqueMaterials(bundle.scene);
@@ -1780,14 +1741,10 @@ export async function inspectGlbKhrMetadata(
       disposeKhrBundle(pendingBundle);
       pendingBundle = null;
     }
-    if (error instanceof HouseExportValidationError) throw error;
+    throw error;
   }
 
-  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
-  const loader = new GLTFLoader();
-  const gltf = await new Promise<{ scene: THREE.Group }>((resolve, reject) => {
-    loader.parse(buffer.slice(0), '', (res) => resolve(res), (err) => reject(err));
-  });
+  const gltf = await readUnnormalizedGlb(buffer);
   enforceFlatOpaqueMaterials(gltf.scene);
   gltf.scene.traverse((obj) => {
     if (!c12Recipe && obj.userData && typeof obj.userData === 'object' && 'c12Recipe' in obj.userData) {

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useFrame } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
 import {
@@ -9,9 +9,11 @@ import {
   Hud,
   PilotLink,
   Radar,
-  RoadRibbon,
-  Settlement,
-  Terrain,
+  SeededLandscape,
+  WorldProvider,
+  WorldStreamTrait,
+  WorldSessionTrait,
+  kolmoWorld,
   Firearm,
   Toolgun,
   Vehicle,
@@ -30,15 +32,9 @@ import {
   type PilotLiveTelemetry,
 } from "@pinkaphant/kolmo";
 import { disposeKhrBundle, type KhrAssetBundle } from "@khr3/core";
-import {
-  CHUNK_SEGMENTS,
-  CHUNK_SIZE,
-  HighwayChunkCache,
-  SWAP_VEHICLES,
-  buildActiveHighwayWindow,
-  buildSectorRoad,
-  type HighwayStopSpec,
-} from "./highway.js";
+import { useTrait } from "koota/react";
+import { compileSeededWorld, createWorldEdits } from "@pinkaphant/kolmo/world";
+import { SWAP_VEHICLES, swapStops, type HighwayStopSpec } from "./swaps.js";
 
 function findRoadArcAtZ(road: KolmoRoadLike, targetZ: number): number {
   const samples = road.samples;
@@ -82,16 +78,12 @@ function HighwayDirector({
   corridorRoad,
   stops,
   starterLowestTireY,
-  sectorZRef,
-  onSectorChange,
   hudRef,
 }: {
   startZ: number;
   corridorRoad: KolmoRoadLike;
   stops: readonly HighwayStopSpec[];
   starterLowestTireY: number;
-  sectorZRef: React.RefObject<number>;
-  onSectorChange: (sectorZ: number) => void;
   hudRef: React.RefObject<HTMLSpanElement | null>;
 }) {
   const world = useWorld();
@@ -168,12 +160,6 @@ function HighwayDirector({
     const hasPilotPos = tel.position[0] !== 0 || tel.position[1] !== 0 || tel.position[2] !== 0;
     const z = hasPilotPos ? tel.position[2] : state.camera.position.z;
 
-    const nextSectorZ = Math.floor(z / CHUNK_SIZE);
-    if (nextSectorZ !== sectorZRef.current) {
-      sectorZRef.current = nextSectorZ;
-      onSectorChange(nextSectorZ);
-    }
-
     if (tel.mode !== "foot" && tel.speedKmh > statsRef.current.peakKmh) {
       statsRef.current.peakKmh = tel.speedKmh;
     }
@@ -210,18 +196,24 @@ function HighwayDirector({
 }
 
 export default function App() {
+  return <WorldProvider world={kolmoWorld}><Longline /></WorldProvider>;
+}
+
+function Longline() {
   const actorRef = useRef<EcctrlHandle>(null);
   const hudRef = useRef<HTMLSpanElement>(null);
-  const cacheRef = useRef<HighwayChunkCache | null>(null);
-  if (cacheRef.current === null) {
-    cacheRef.current = new HighwayChunkCache(9);
-  }
+  const plan = useMemo(() => compileSeededWorld({layout:"highway", seed:14, coastAxis:"z"}), []);
+  const edits = useMemo(() => createWorldEdits(plan.key), [plan]);
+  const stream = useTrait(kolmoWorld, WorldStreamTrait);
+  const sectorZ = stream?.sector ?? 0;
+  const lane = stream?.lane ?? 0;
+  const driver = useTrait(kolmoWorld, WorldSessionTrait)?.pilotedVehicleId;
 
   const starterCarBundle = useKolmogorovRecipeBundle("group-b-rally");
   const starterLowestTireY = useMemo(() => computeBundleLowestTireY(starterCarBundle), [starterCarBundle]);
 
   const starter = useMemo(() => {
-    const startRoad = buildSectorRoad(0, 1);
+    const startRoad = plan.roadAt(0);
     const carPose = computeSplineSpawnPose(startRoad, 36, 0, starterLowestTireY, 0.03);
     const s0 = startRoad.at(36);
     const lx = s0.left?.[0] ?? 1;
@@ -231,13 +223,10 @@ export default function App() {
       s0.pos[1] + ACTOR_GROUND_CLEARANCE,
       s0.pos[2] + lz * 3.2,
     ];
-    const startSectorZ = Math.floor(carPose.position[2] / CHUNK_SIZE);
-    return { carPose, actorPos, startZ: carPose.position[2], startSectorZ };
-  }, [starterLowestTireY]);
+    return { carPose, actorPos, startZ: carPose.position[2] };
+  }, [starterLowestTireY, plan]);
 
-  const [sectorZ, setSectorZ] = useState(starter.startSectorZ);
   const [stripHidden, setStripHidden] = useState(false);
-  const sectorZRef = useRef(sectorZ);
 
   const precompiledSwaps = useMemo(() => {
     const bundlesByGene = new Map<number, KhrAssetBundle>();
@@ -256,61 +245,44 @@ export default function App() {
     }
   });
 
-  const activeWindow = useMemo(
-    () => buildActiveHighwayWindow(sectorZ, cacheRef.current!, precompiledSwaps.lowestTireYByGene),
-    [sectorZ, precompiledSwaps.lowestTireYByGene],
-  );
+  const corridorRoad = useMemo(() => plan.roadAt(sectorZ - 1, 3), [plan, sectorZ]);
+  const stops = useMemo(() => swapStops(plan.windowAt(sectorZ, lane), precompiledSwaps.lowestTireYByGene),
+    [plan, sectorZ, lane, precompiledSwaps]);
+  // Retain the piloted vehicle when its original station leaves the stream.
+  const retained = useRef<HighwayStopSpec | undefined>(undefined);
+  useEffect(() => {
+    retained.current = stops.find(s => s.swapVehicle.id === driver) ??
+        (retained.current?.swapVehicle.id === driver ? retained.current : undefined);
+  }, [stops, driver]);
+  const active = retained.current;
+  const vehicles = useMemo(() => active && active.swapVehicle.id === driver && !stops.some(s => s.key === active.key)
+    ? [...stops, active] : stops, [stops, active, driver]);
 
   const radarSpec = useMemo(
     () => ({
       range: 180,
       headingUp: true,
-      roads: [radarRoadFromSpline(activeWindow.corridorRoad, { id: `highway-z-${sectorZ}`, maxStep: 12 })],
+      roads: [radarRoadFromSpline(corridorRoad, { id: `highway-z-${sectorZ}`, maxStep: 12 })],
     }),
-    [activeWindow.corridorRoad, sectorZ],
+    [corridorRoad, sectorZ],
   );
 
   return (
     <>
-      <Game skybox="dusk" dropSpawn disabledKeys={{ flip: true }}>
+      <Game worldEdits={edits} skybox="dusk" dropSpawn disabledKeys={{ flip: true }}>
         <HighwayDirector
           startZ={starter.startZ}
-          corridorRoad={activeWindow.corridorRoad}
-          stops={activeWindow.stops}
+          corridorRoad={corridorRoad}
+          stops={vehicles}
           starterLowestTireY={starterLowestTireY}
-          sectorZRef={sectorZRef}
-          onSectorChange={setSectorZ}
           hudRef={hudRef}
         />
-        {activeWindow.chunks.map((chunk) => (
-          <Terrain
-            key={chunk.key}
-            heights={chunk.heights}
-            segments={CHUNK_SEGMENTS}
-            size={[CHUNK_SIZE, CHUNK_SIZE]}
-            position={chunk.position}
-            color="#6e5842"
-            road={activeWindow.corridorRoad}
-          />
+        <SeededLandscape plan={plan} edits={edits} />
+        {vehicles.map(({ swapVehicle: car }) => (
+          <Vehicle key={car.id} id={car.id} label={car.label}
+            bundle={precompiledSwaps.bundlesByGene.get(car.gene)!}
+            position={car.pose.position} quaternion={car.pose.quaternion} />
         ))}
-        <RoadRibbon road={activeWindow.corridorRoad} />
-        {activeWindow.stops.map((stop) => {
-          const swapBundle = precompiledSwaps.bundlesByGene.get(stop.swapVehicle.gene);
-          return (
-            <Fragment key={stop.key}>
-              <Settlement batches={stop.batches} buildings={stop.buildings} skinTheme="diner" />
-              {swapBundle && (
-                <Vehicle
-                  id={stop.swapVehicle.id}
-                  label={stop.swapVehicle.label}
-                  bundle={swapBundle}
-                  position={stop.swapVehicle.pose.position}
-                  quaternion={stop.swapVehicle.pose.quaternion}
-                />
-              )}
-            </Fragment>
-          );
-        })}
         <Vehicle
           id="gt"
           label="Group B Rally"
@@ -319,16 +291,16 @@ export default function App() {
           position={starter.carPose.position}
           quaternion={starter.carPose.quaternion}
         />
-        <Actor ref={actorRef} view="tps" position={starter.actorPos} />
+        <Actor ref={actorRef} view="fps" position={starter.actorPos} />
         <Firearm />
-        <Toolgun actorRef={actorRef} />
+        <Toolgun actorRef={actorRef} worldEdits={edits} />
         <Hud />
       </Game>
       <div
         data-kolmo-hud="true"
         style={{
           position: "fixed",
-          top: "calc(max(10px, env(safe-area-inset-top)) + 48px)",
+          top: "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px) + var(--kolmo-right-utility-height, 0px))",
           right: "max(10px, env(safe-area-inset-right))",
           maxWidth: "calc(100vw - 124px)",
           zIndex: 110,

@@ -330,6 +330,12 @@ export function syncPostStepWorldKinematics(
     }
 }
 
+export interface VehicleCameraState {
+    vehicle: Entity | null;
+    heading: number;
+    cockpit: boolean;
+}
+
 export interface PostStepRigPoseOptions {
     readonly world: World;
     readonly rapierWorld: RAPIER.World | null | undefined;
@@ -341,8 +347,8 @@ export interface PostStepRigPoseOptions {
     readonly paused?: boolean;
     readonly footEyeOffsetY: number;
     readonly smoothedCamUp: THREE.Vector3;
-    /** @deprecated Unused; retained as optional for backwards compatibility. */
-    readonly cockpitState?: { veh: Entity | null; prevAzimuth: number };
+    /** Per-camera pose history. Steering rotates the orbit while preserving player free look. */
+    readonly vehicleCamera?: VehicleCameraState;
     /** Set true when caller already ran `syncPostStepWorldKinematics` earlier in the same post-step pass. */
     readonly skipKinematicsSync?: boolean;
 }
@@ -370,6 +376,7 @@ export function syncPostStepRigPose({
     paused = false,
     footEyeOffsetY,
     smoothedCamUp,
+    vehicleCamera,
     skipKinematicsSync = false,
 }: PostStepRigPoseOptions): void {
     if (rapierWorld && !skipKinematicsSync) {
@@ -414,9 +421,8 @@ export function syncPostStepRigPose({
             xfStore.qw[aid] = _vehQuat.w;
         }
 
-        _targetPos.copy(_seatWorld);
         if (perspective === "fps") {
-            _targetPos.y += 0.62;
+            _targetPos.set(0, 0.62, 0).applyQuaternion(_vehQuat).add(_seatWorld);
         } else {
             _targetPos.set(vx, vy + 0.9, vz);
         }
@@ -452,6 +458,33 @@ export function syncPostStepRigPose({
 
     if (!cam || !hasTarget) return;
 
+    const camExt = cam as EcctrlCameraControlsHandle & {
+        stepPostPhysics?: (d: number) => boolean;
+        followVehicleYaw?: (yaw: number) => void;
+    };
+    if (vehicleCamera) {
+        const cockpit = perspective === "fps";
+        if (vehEnt?.isAlive()) {
+            const { x, y, z, w } = _vehQuat;
+            // The orbit offset points opposite the chassis +Z. Keep the last heading at vertical.
+            const dx = -2 * (x * z + w * y);
+            const dz = 2 * (x * x + y * y) - 1;
+            const heading = dx * dx + dz * dz > 1e-8 ? Math.atan2(dx, dz) : vehicleCamera.heading;
+            if (vehicleCamera.vehicle !== vehEnt || vehicleCamera.cockpit !== cockpit) {
+                cam.rotateTo(heading, Math.PI / 2 - (cockpit ? 0.095 : 0.29), false);
+            } else {
+                const turn = heading - vehicleCamera.heading;
+                const yaw = Math.atan2(Math.sin(turn), Math.cos(turn));
+                if (yaw !== 0) {
+                    if (camExt.followVehicleYaw) camExt.followVehicleYaw(yaw);
+                    else cam.rotate(yaw, 0, false);
+                }
+            }
+            vehicleCamera.heading = heading;
+        }
+        vehicleCamera.vehicle = vehEnt ?? null;
+        vehicleCamera.cockpit = cockpit;
+    }
     const blend = 1 - Math.exp(-Math.max(delta, 0) * 10);
     smoothedCamUp.lerp(_camUp, blend).normalize();
     if (typeof cam.setUp === "function") {
@@ -462,7 +495,6 @@ export function syncPostStepRigPose({
     const targetChanged = !camTarget || camTarget.distanceToSquared(_targetPos) > 1e-6;
     cam.moveTo(_targetPos.x, _targetPos.y, _targetPos.z, false);
 
-    const camExt = cam as EcctrlCameraControlsHandle & { stepPostPhysics?: (d: number) => boolean };
     if (!paused || targetChanged) {
         const camDt = !paused ? delta : Math.max(delta, 1 / 60);
         if (typeof camExt.stepPostPhysics === "function") {
@@ -524,6 +556,7 @@ export function usePilotDriver({
         });
     }, []);
     const gamepadRef = useRef<StandardGamepadSnapshot>(createGamepadSnapshot());
+    const vehicleCamera = useRef<VehicleCameraState>({ vehicle: null, heading: 0, cockpit: false });
     const smoothedUpRef = useRef(new THREE.Vector3(0, 1, 0));
 
     useFrame((state, rawDt) => {
@@ -745,6 +778,7 @@ export function usePilotDriver({
                 delta: dt,
                 footEyeOffsetY,
                 smoothedCamUp: smoothedUpRef.current,
+                vehicleCamera: vehicleCamera.current,
             });
         }
     }, -2);

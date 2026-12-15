@@ -14,6 +14,7 @@ export {
     VelocityTrait,
     WorldProvider,
     WorldSessionTrait,
+    WorldStreamTrait,
     actorSimQuery,
     assemblySimQuery,
     commitActorSession,
@@ -181,25 +182,18 @@ export {
     type VehicleArchetypeId,
     type VehicleLoadout,
 } from "./cars/index.ts";
+export { C12HingedDoorLeaf, C12SinglePiece, Settlement, type SettlementProps } from "./Settlement.tsx";
 export {
-    C12HingedDoorLeaf,
-    C12SinglePiece,
     OCEAN_PALETTE,
-    Radar,
-    RoadRibbon,
-    Settlement,
-    Terrain,
     WATER_SUN,
     Water,
     createOceanGridGeometry,
     createOceanMaterial,
     type OceanMaterialUniforms,
-    type RadarProps,
-    type RoadRibbonProps,
-    type SettlementProps,
-    type TerrainProps,
     type WaterProps,
-} from "./Terrain.tsx";
+} from "./OceanWater.tsx";
+export { Radar, type RadarProps } from "./RadarView.tsx";
+export { RoadRibbon, Terrain, type RoadRibbonProps, type TerrainProps } from "./Terrain.tsx";
 export {
     createKolmoFacadeTexture,
     createKolmoPaverTexture,
@@ -330,3 +324,4 @@ export type { EcctrlHandle } from "@pinkaphant/ecctrl";
 export type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 export type { KhrAssetBundle } from "@khr3/core";
 export type { KhrVehicleJointsHandle } from "@khr3/core/ecctrl";
+export { SeededLandscape, TerrainTile } from "./SeededLandscape.tsx";

@@ -207,7 +207,7 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
             ),
             fullscreenPadTopSig: computed(() =>
                 isNarrowPortrait.value
-                    ? Math.max(126, topClearancePx.value + 124)
+                    ? Math.max(152, topClearancePx.value + 148)
                     : Math.max(12, topClearancePx.value + 12),
             ),
             fullscreenPadBottomSig: computed(() => (isNarrowPortrait.value ? 12 : isCompact.value ? 12 : 18)),

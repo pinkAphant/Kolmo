@@ -1,13 +1,6 @@
 import * as THREE from 'three';
-import {
-  extrudeProfile,
-  filletedPlate,
-  makePlaneBasis3D,
-  type HullSurfaceQuery,
-  type Vec2,
-  type Vec3,
-  type VehicleMaterialPalette,
-} from '../carSurface.ts';
+import { extrudeProfile, filletedPlate, makePlaneBasis3D, type Vec2, type Vec3 } from '../../../cad/index.ts';
+import { type HullSurfaceQuery, type VehicleMaterialPalette } from '../carSurface.ts';
 import type { IndexedHull } from '../indexedHull.ts';
 import { makeChamferBoxPart, r3, type VehicleBuildContext } from './buildContext.ts';
 import { VEHICLE_GAUGE } from '../vehicleSpecs.ts';

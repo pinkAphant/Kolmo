@@ -12,9 +12,8 @@ import {
   Hud,
   PilotLink,
   Radar,
-  RoadRibbon,
   Settlement,
-  Terrain,
+  TerrainTile,
   Firearm,
   Toolgun,
   Vehicle,
@@ -25,9 +24,6 @@ import {
   radarFootprintsFromBatches,
   radarRoadFromSpline,
   readPilotTelemetry,
-  settlementShoulderWidth,
-  heightWithHousePads,
-  housePadsFromBuildings,
   useKolmogorovRecipeBundle,
   useWorld,
   type EcctrlHandle,
@@ -36,8 +32,7 @@ import {
   type PilotLiveTelemetry,
   type SurfaceSpawnPose,
 } from "@pinkaphant/kolmo";
-import { instanceBatches, planSettlement } from "@khr3/c12";
-import { makeTerrain, roadFromPoints, sampleRapierHeightfield, type V3 } from "@khr3/roads";
+import { compileCircuit } from "@pinkaphant/kolmo/world";
 import type { VehicleInput } from "@pinkaphant/ecctrl/vehicle";
 
 const RIVAL2_RECIPE = {
@@ -136,22 +131,6 @@ function projectRoadArcS(
     s = (s + span * t) % road.length;
   }
   return { s, sampleIdx: bestIdx };
-}
-
-function buildMileHighSpeedway(): V3[] {
-  const pts: V3[] = [];
-  const rx = 148;
-  const rz = 216;
-  const steps = 40;
-  for (let i = 0; i <= steps; i++) {
-    const theta = (i / steps) * Math.PI * 2;
-    const chicane = Math.sin(theta * 2) * 14;
-    const x = Math.sin(theta) * (rx + chicane);
-    const z = Math.cos(theta) * rz;
-    const y = 3.2 + Math.sin(theta * 2 - 0.5) * 4.5 + Math.cos(theta) * 1.4;
-    pts.push([x, y, z]);
-  }
-  return pts;
 }
 
 interface SpeedwayRefereeProps {
@@ -471,7 +450,7 @@ function SpeedwayTimingStrip({
         }}
         style={{
           position: "fixed",
-          top: "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 48px))",
+          top: "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px) + var(--kolmo-right-utility-height, 0px))",
           right: "max(10px, env(safe-area-inset-right))",
           zIndex: 110,
           minHeight: 30,
@@ -495,7 +474,7 @@ function SpeedwayTimingStrip({
       data-kolmo-hud="true"
       style={{
         position: "fixed",
-        top: "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 48px))",
+        top: "calc(max(10px, env(safe-area-inset-top)) + var(--kolmo-header-offset, 0px) + var(--kolmo-right-utility-height, 0px))",
         right: "max(10px, env(safe-area-inset-right))",
         maxWidth: "calc(100vw - 124px)",
         zIndex: 110,
@@ -575,23 +554,8 @@ export default function App() {
   const vehicleRefs = useRef<Array<EcctrlVehicleHandle | null>>([null, null, null, null]);
 
   const world = useMemo(() => {
-    const builtRoad = roadFromPoints(buildMileHighSpeedway(), 6.5, 2.0);
-    const settlement = planSettlement(builtRoad, "town", 42, { centerS: 120, setback: 3 });
-    const c12Batches = instanceBatches(settlement.pieces);
-    const shoulder = settlementShoulderWidth("town", 3);
-    const land = makeTerrain(42, builtRoad, {
-      amplitude: 14,
-      noise: { wavelength: 160, octaves: 4, gain: 0.5, lacunarity: 2 },
-      maxSlope: 0.52,
-      minShoulder: shoulder,
-      verge: 5,
-    });
-    const graded = heightWithHousePads(
-      (x, z) => land.height(x, z),
-      housePadsFromBuildings(settlement.buildings),
-      { maxSlope: 0.52, road: builtRoad },
-    );
-    const hf = sampleRapierHeightfield({ ...land, height: graded }, [-288, 0, -288], 576, 160);
+    const { tile, road: builtRoad, ground: graded, settlement } = compileCircuit({ seed: 42, tier: "town" });
+    const c12Batches = settlement.batches;
     const s0 = builtRoad.at(56);
     const sHalf = builtRoad.at(builtRoad.length * 0.5);
     const lx = s0.left?.[0] ?? 1;
@@ -624,7 +588,7 @@ export default function App() {
 
     return {
       road: builtRoad,
-      heights: hf,
+      tile,
       batches: c12Batches,
       buildings: settlement.buildings,
       radarSpec,
@@ -677,10 +641,9 @@ export default function App() {
   return (
     <>
       <Game skybox="day" dropSpawn disabledKeys={{ flip: true }}>
-        <Terrain heights={world.heights} segments={160} size={[576, 576]} color="#4d5c3b" road={world.road} />
-        <RoadRibbon road={world.road} />
+        <TerrainTile tile={world.tile} />
         <Settlement batches={world.batches} buildings={world.buildings} />
-        <Actor ref={actorRef} position={world.actorPos} view="tps" />
+        <Actor ref={actorRef} position={world.actorPos} view="fps" />
         {grid.map((slot, idx) => (
           <Vehicle
             key={slot.id}

@@ -3,12 +3,13 @@ import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
 import type RAPIER from "@dimforge/rapier3d-compat";
-import { isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
+import { disposeKhrBundle, isLiveRapierBody, type KhrAssetBundle } from "@khr3/core";
 import { useKhrGlb } from "@khr3/core/react";
 import { useButtonStore } from "@pinkaphant/ecctrl/input";
 import { useTrait } from "koota/react";
 import { compileArmoryWeaponBundle } from "./firearms/index.ts";
 import { ActorTrait, PilotLink, VehicleTrait, usePilotSession, useWorld } from "./ecs/index.ts";
+import { strikePiece } from "./pieceHits.ts";
 import { strikeBreakableJunk } from "./BreakableJunk.tsx";
 import {
     HandheldSlotTrait,
@@ -37,15 +38,6 @@ const _gripNegPos = new THREE.Vector3();
 const _slideAxis = new THREE.Vector3();
 
 let _shotRay: RAPIER.Ray | null = null;
-let _defaultSidearmBundle: KhrAssetBundle | null = null;
-
-function getDefaultSidearmBundle(): KhrAssetBundle {
-    if (!_defaultSidearmBundle) {
-        _defaultSidearmBundle = compileArmoryWeaponBundle("pistol");
-    }
-    return _defaultSidearmBundle;
-}
-
 export function sidearmShotReady(nowS: number, lastShotS: number, cooldownS = SIDEARM_COOLDOWN_S): boolean {
     return nowS - lastShotS >= cooldownS;
 }
@@ -74,7 +66,8 @@ function aimRay(
 
 export interface FirearmProps {
     readonly enabled?: boolean;
-    /** Also equip the sidearm in first-person foot mode. */
+    readonly initialArchetype?: import("./firearms/index.ts").ArmorySupportedArchetypeId;
+    /** Enable the handheld overlay in first-person foot mode. */
     readonly onFoot?: boolean;
     /** Optional custom KHR weapon bundle (defaults to `compileArmoryWeaponBundle("pistol")`). */
     readonly bundle?: KhrAssetBundle;
@@ -133,7 +126,7 @@ function MountedFirearm({
     const equipped =
         enabled &&
         session.perspective === "fps" &&
-        (session.mode !== "foot" || (onFoot && footSlotAllowsFirearm));
+        session.mode === "foot" && onFoot && footSlotAllowsFirearm;
     const equippedRef = useRef(equipped);
     equippedRef.current = equipped;
 
@@ -278,13 +271,13 @@ function MountedFirearm({
         const body = hit.collider.parent();
         if (body && isLiveRapierBody(physics, body)) {
             const impulse: [number, number, number] = [_dir.x * SHOT_KICK, _dir.y * SHOT_KICK, _dir.z * SHOT_KICK];
-            const broke = strikeBreakableJunk(body.handle, impulse);
+            const broke = strikePiece(hit.collider) || strikeBreakableJunk(body.handle, impulse);
             if (!broke && body.bodyType() === rapier.RigidBodyType.Dynamic) {
                 body.applyImpulse({ x: impulse[0], y: impulse[1], z: impulse[2] }, true);
             }
         }
 
-        const toi = Math.min(hit.timeOfImpact, 40);
+        const toi = hit.timeOfImpact;
         _hit.copy(_origin).addScaledVector(_dir, toi);
         showTracer(_muzzle, _hit);
     }, [bundle, camera, drivenSlides, muzzleLocal, physics, play, rapier, showTracer, world]);
@@ -372,13 +365,17 @@ function LoadedFirearm({ src, ...rest }: Omit<FirearmProps, "bundle"> & { readon
 }
 
 function DefaultFirearm(props: Omit<FirearmProps, "src" | "bundle">): React.JSX.Element {
-    const defaultRaw = useMemo(getDefaultSidearmBundle, []);
+    const world = useWorld();
+    const slot = useTrait(world, HandheldSlotTrait);
+    const id = slot?.armory ?? props.initialArchetype ?? "pistol";
+    const defaultRaw = useMemo(() => compileArmoryWeaponBundle(id), [id]);
+    useStrictModeDispose(defaultRaw, b => disposeKhrBundle(b, { disposeTemplate: true }));
     return <ClonedFirearm {...props} raw={defaultRaw} />;
 }
 
 /**
  * Articulated `src/firearms/` CAD sidearm mounted on `Socket_Hand_R`.
- * Left click (pointer-locked) or mobile `FIRE` casts one Rapier ray from `Socket_Muzzle`,
+ * Left click (pointer-locked) or mobile `FIRE` casts a camera ray and draws from `Socket_Muzzle`,
  * cycles prismatic `Slide` blowback, and fractures `<BreakableJunk>`.
  */
 export function Firearm(props: FirearmProps): React.JSX.Element {

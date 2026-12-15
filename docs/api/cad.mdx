@@ -24,20 +24,20 @@ import {
 | `options` | Shared compiler option schemas and normalization helpers. |
 | `diagnostics` | Watertight manifold edge audits, signed-volume checks, and `ensureOutwardWinding`. |
 | `shape` | 2D contour builders, rounded polygons, arbitrary-plane extrusion (`extrudeShapeOnPlane3D`), and slicing. |
-| `loft` | Multi-section closed lofts (`loftSections`, `buildLoftedSolid`), mitered frames, and quad shells. |
-| `ops` | Core solid primitives (`extrudeProfile`, `makeChamferBox`, `makeLathe`, `makeRing`, `makeTaperedStrut`, `sweepPipe`). |
-| `finalize` | Non-indexed crease attributes (`_cadBary`, `_cadEdge`), normals, and degenerate-triangle pruning (`finalizeCadGeometry`). |
-| `profiles` | Reusable 2D structural cross-sections (I-beams, extrusions, ribs, channels). |
-| `shells` | Parametric hull/fuselage shells, recessed window frames, and multi-bay skins. |
-| `hardware` | Fasteners, hinges, handles, grab rails, bollards, cleats, and helm wheels. |
-| `materials` | Procedural RGB555 CAD material palette, edge-crease shader patching, and GLB material sanitization. |
+| `loft` | Indexed quad shells, mitered frames, arch strips, and symmetric two-station solids. |
+| `ops` | Mesh-building operations such as `extrudeProfile`, `loftSections`, `quadShellPart`, and `sweepPipe`. |
+| `finalize` | Box UVs, face normals, crease attributes, optional lattice snapping, and export vertex welding. |
+| `profiles` | Rounded rectangles, ellipses, NACA sections, and planar profile extrusion. |
+| `shells` | Lattice quad shells, multi-section lofts (`buildLoftedSolid`), and cambered sails. |
+| `hardware` | Chamfered blocks, tapered struts, lathe solids, rings, swept tubes, cleats, and helm wheels. |
+| `materials` | Procedural RGB555 materials and edge-crease shader patching. |
 | `dispose` | Safe GPU teardown (`disposeObjectTree`, `disposeMaterialResources`) respecting shared cached textures. |
-| `mass` | Exact polyhedral volume/CoM/inertia diagnostics (`computePolyhedralMassProperties`, `integrateObjectMassProperties`). |
+| `mass` | Mesh volume, center-of-mass, and inertia integration (`computeSignedGeometryVolume`, `integrateObjectMassProperties`). |
 | `wheelMaker` | Procedural tire & rim puck builder (`buildWheelPuckGroup`, `WHEEL_LIBRARY_PRESETS`). |
 | `clip` | CSG-free planar clipping and end-cap helpers for clean manifold cuts. |
 | `machined` | Precision turned barrels, hollow tubes (`buildHollowTubeZ`), grooves, springs, and matrix-baked clones (`cloneGeometryWithMatrix`). |
 | `export` | Shared `KHR_physics_rigid_bodies` glTF 2.0 `.glb` export, socket collection, and contract validation (`buildKhrSpecsForVehicle`). |
 | `seating` | Ergonomic driver/passenger seats with qualified `Socket_Seat*` attachment nodes (`buildCadSeat`). |
-| `foils` | Symmetric and cambered airfoil/hydrofoil loft sections (`buildFoilGeometry`). |
+| `foils` | Airfoil section sampling, foil loft meshes, and propeller geometry. |
 
 Physics shapes are authored declaratively via `@khr3/core` (`meshNodeName` + `convexHull: true` or compound primitive colliders) so Rapier WASM computes exact body mass, CoM, and principal inertia natively from collider density/mass.

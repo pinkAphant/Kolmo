@@ -1,6 +1,6 @@
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
-import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
+import { mergeOwnedGeometries } from "./cad/finalize.ts";
 import {
     ConvexHullCollider,
     RigidBody,
@@ -107,9 +107,7 @@ function extractBundleGeometryAndColor(
     });
     if (parts.length === 0) return null;
     if (parts.length === 1) return { geometry: parts[0]!, color: pickedColor };
-    const merged = mergeGeometries(parts, false);
-    for (const p of parts) p.dispose();
-    if (!merged) return null;
+    const merged = mergeOwnedGeometries(parts);
     merged.computeBoundingBox();
     merged.computeBoundingSphere();
     return { geometry: merged, color: pickedColor };

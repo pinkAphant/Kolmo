@@ -55,3 +55,4 @@ export {
     type ResolvedVehicleSockets,
     type VehicleResetPose,
 } from "./actions.ts";
+export { WorldStreamTrait, trackWorldStream } from "./landscape.ts";

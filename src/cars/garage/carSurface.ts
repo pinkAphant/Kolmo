@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import {
   attachRgb555CadShader,
   createCadMaterial as createSharedCadMaterial,
-  quantizeRgb555Bayer,
 } from '../../cad/index.ts';
 import {
   createHullSkinEvaluator,
@@ -15,8 +14,6 @@ import {
   resolvePanelColor,
   type VehicleLoadout,
 } from './vehicleSpecs.ts';
-
-export { quantizeRgb555Bayer };
 
 /**
  * Attaches exact `1px` `fwidth()` crease/panel-edge ink borders (`_cadBary` + `_cadEdge`) and
@@ -76,6 +73,7 @@ export interface VehicleMaterialPalette {
   readonly mirror: THREE.MeshPhysicalMaterial;
   readonly trim: THREE.MeshPhysicalMaterial;
   readonly headlight: THREE.MeshPhysicalMaterial;
+  readonly reverseLens: THREE.MeshPhysicalMaterial;
   readonly amber: THREE.MeshPhysicalMaterial;
   readonly taillight: THREE.MeshPhysicalMaterial;
   readonly chmsl: THREE.MeshPhysicalMaterial;
@@ -136,6 +134,7 @@ export function createVehicleMaterialPalette(
     metalness: 0.1,
   });
 
+  const reverseLens = createCadMaterial('Mat_ReverseLens', 0xd4d6d5, flat, { roughness: 0.24, noGrime: true });
   const headlight = createCadMaterial('Mat_Headlight', 0xfefce8, flat, {
     emissive: 0xfef08a,
     roughness: 0.2,
@@ -160,7 +159,7 @@ export function createVehicleMaterialPalette(
     noGrime: true,
   });
 
-  return { flatShading: flat, panel, glass, mirror, trim, headlight, amber, taillight, chmsl };
+  return { flatShading: flat, panel, glass, mirror, trim, headlight, reverseLens, amber, taillight, chmsl };
 }
 
 /**
@@ -244,5 +243,3 @@ export function createHullSurface(
     outerSkinPoint,
   };
 }
-
-export * from '../../cad/ops.ts';

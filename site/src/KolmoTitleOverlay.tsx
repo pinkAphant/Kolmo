@@ -2,16 +2,18 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { SITE_MODES, getSiteModeMeta, type KolmoSiteModeMeta, type TemplateId } from "./modeState.ts";
 import { playPanelClack } from "./menuClack.ts";
 
+const IslandSettings = React.lazy(() => import("./IslandSettings.tsx"));
+
 export interface KolmoTitleOverlayProps {
   readonly open: boolean;
-  readonly isPauseMenu: boolean;
+  readonly resumeView: TemplateId | null;
   readonly activeView: TemplateId;
   readonly onSelectView: (view: TemplateId) => void;
   readonly onStart: (view?: TemplateId) => void;
   readonly onOpenStudio: (tab: "catalog" | "import" | "tools" | "person") => void;
 }
 
-const INTERACTIVE_TAGS = new Set(["BUTTON", "A", "INPUT", "TEXTAREA", "SELECT"]);
+const INTERACTIVE_TAGS = new Set(["SUMMARY", "BUTTON", "A", "INPUT", "TEXTAREA", "SELECT"]);
 const BREACH_ZOOM_MS = 230;
 
 export type PanelMechanismKind = "door" | "panel";
@@ -26,7 +28,7 @@ export interface BreachTransitionState {
 }
 
 /**
- * Classifies each world slot on the interlocking Rust left-rail as either a hinged Door
+ * Classifies each world slot on the interlocking left-rail as either a hinged Door
  * (swings open `rotateY(-84deg)` around its left hinge pin) or a riveted CAD Hull Panel
  * (shears its pins and busts outward in 3D space), exposing a clear aperture straight into
  * the live 3D diorama before the camera zooms through that exact spot.
@@ -46,14 +48,14 @@ export function getModeMechanism(id: TemplateId): PanelMechanismKind {
 
 function getFocusableElements(root: HTMLElement): HTMLElement[] {
   const selector =
-    'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+    'summary, a[href], button:not([disabled]):not([tabindex="-1"]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
   return Array.from(root.querySelectorAll<HTMLElement>(selector)).filter(
     (el) => el.offsetParent !== null && !el.hasAttribute("aria-hidden"),
   );
 }
 
-function formatPrimaryDoorLabel(meta: KolmoSiteModeMeta, isPauseMenu: boolean): string {
-  return isPauseMenu ? `Continue · ${meta.shortLabel}` : meta.primaryCta;
+function formatPrimaryDoorLabel(meta: KolmoSiteModeMeta, resumeView: TemplateId | null): string {
+  return meta.id === resumeView ? "Resume" : meta.primaryCta;
 }
 
 function computeElementAperturePct(el: HTMLElement | null): { x: number; y: number } {
@@ -128,32 +130,18 @@ function BaySchematicGlyph({ id }: { readonly id: TemplateId }): React.JSX.Eleme
   }
 }
 
-/**
- * Rust / Facepunch-inspired Asymmetric Left-Rail Main Menu with Interlocking CAD Panels & Doors:
- *
- * 1. Classic Left-Hand Vertical Stack (`kolmo-launcher-column`, `max-width: 416px`): leaves the entire
- *    center & right 70% of the live 3D WebGL diorama unobstructed.
- * 2. Click-Clack Interlocked Manifold: every world plate and action door shares flush 1px machined
- *    seams with zero gap between buttons. Clicking an unarmed plate latches it with a 2-stage
- *    click-clack detent; clicking an already-latched plate (or the primary Hangar Door / Studio /
- *    Gate panel) swings the hinged door open or busts the riveted panel right off its pins and
- *    zooms the camera straight through that open aperture into the 3D world!
- * 3. `0.000 px` Text Reflow Shift: single-cell CSS Grid overlay stacks (`kolmo-text-stack`) lock
- *    every dynamic string (tagline, primary door CTA, bottom controls strip) to the exact maximum
- *    bounding box across all 6 modes permanently.
- */
 export function KolmoTitleOverlay({
   open,
-  isPauseMenu,
+  resumeView,
   activeView,
   onSelectView,
   onStart,
   onOpenStudio,
 }: KolmoTitleOverlayProps): React.JSX.Element | null {
+  const settings = useRef<HTMLDialogElement>(null);
+  const [settingsOpen, setSettingsOpen] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const startBtnRef = useRef<HTMLButtonElement>(null);
-  const studioBtnRef = useRef<HTMLButtonElement>(null);
-  const gateBtnRef = useRef<HTMLButtonElement>(null);
   const radioRefs = useRef<Array<HTMLButtonElement | null>>([]);
   const breachTimerRef = useRef<number | null>(null);
   const [breach, setBreach] = useState<BreachTransitionState | null>(null);
@@ -165,6 +153,7 @@ export function KolmoTitleOverlay({
         breachTimerRef.current = null;
       }
       setBreach(null);
+      setSettingsOpen(false);
       return;
     }
     startBtnRef.current?.focus();
@@ -223,7 +212,7 @@ export function KolmoTitleOverlay({
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (breachTimerRef.current !== null) return;
+      if (settings.current?.open || breachTimerRef.current !== null) return;
       const dialog = dialogRef.current;
       if (e.key === "Tab" && dialog) {
         const focusables = getFocusableElements(dialog);
@@ -244,10 +233,10 @@ export function KolmoTitleOverlay({
         return;
       }
 
-      if (e.code === "Escape" && isPauseMenu) {
+      if (e.code === "Escape" && resumeView && !e.repeat) {
         e.preventDefault();
         playPanelClack("latch");
-        onStart(activeView);
+        onStart(resumeView);
         return;
       }
 
@@ -258,6 +247,7 @@ export function KolmoTitleOverlay({
           e.preventDefault();
           playPanelClack("clack", digit - 1);
           onSelectView(target.id);
+          radioRefs.current[digit - 1]?.focus();
           return;
         }
       }
@@ -279,7 +269,7 @@ export function KolmoTitleOverlay({
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, isPauseMenu, activeView, onSelectView, onStart, launchThroughAperture]);
+  }, [open, resumeView, activeView, onSelectView, onStart, launchThroughAperture]);
 
   if (!open) return null;
 
@@ -327,31 +317,8 @@ export function KolmoTitleOverlay({
       style={breachStyle}
       className="kolmo-launcher-scrim"
     >
-      {/* Top Minimal Telemetry Strip */}
-      <header className="kolmo-launcher-topbar">
-        <span className="kolmo-launcher-kicker">
-          <span className="kolmo-kicker-led" aria-hidden="true" />
-          <span>KHR-3 · PHYSICS SANDBOX · C12 WORLDS</span>
-        </span>
-        {isPauseMenu && (
-          <button
-            type="button"
-            onClick={() => {
-              playPanelClack("latch");
-              onStart(activeView);
-            }}
-            className="kolmo-resume-btn"
-          >
-            <span className="kolmo-latch-pip" aria-hidden="true" />
-            <span>Resume [Esc]</span>
-          </button>
-        )}
-      </header>
-
-      {/* Rust Facepunch-Inspired Asymmetric Left-Rail Stack: All Panels & Doors Click-Clacked Together */}
       <div className="kolmo-launcher-column">
         <div className="kolmo-chassis-manifold">
-          {/* Top Stamped Nameplate: KOLMO Lockup + Zero-Reflow Tagline Stack */}
           <div className="kolmo-nameplate">
             <div className="kolmo-nameplate-top">
               <svg
@@ -383,13 +350,14 @@ export function KolmoTitleOverlay({
                   KOLMO
                 </text>
               </svg>
-              <span className="kolmo-bay-readout" aria-hidden="true">
-                0{activeIdx + 1}/06
-              </span>
+              {resumeView && resumeView !== activeView && (
+                <button type="button" className="kolmo-resume-btn" onClick={() => onStart(resumeView)}>
+                  Resume {getSiteModeMeta(resumeView).shortLabel}
+                </button>
+              )}
             </div>
 
-            {/* Single-Cell CSS Grid Stack: reserves exact max bounding box across all 6 taglines -> 0.000px shift */}
-            <div className="kolmo-text-stack kolmo-tagline-stack">
+            <div className="kolmo-text-stack kolmo-tagline-stack" aria-live="polite">
               {SITE_MODES.map((m) => {
                 const isCurrent = m.id === activeView;
                 return (
@@ -406,7 +374,6 @@ export function KolmoTitleOverlay({
             </div>
           </div>
 
-          {/* Rust Vertical World Rail: 6 Flush-Seamed Doors & Breakaway Hull Panels */}
           <div
             role="radiogroup"
             aria-label="Select world"
@@ -433,52 +400,29 @@ export function KolmoTitleOverlay({
                     aria-checked={selected}
                     data-mech={mech}
                     data-breach-piece={isSlotBreaching ? mech : undefined}
-                    onPointerEnter={(e) => {
-                      if (e.pointerType === "mouse" && !selected && !breach) {
-                        playPanelClack("tick", idx);
-                      }
-                    }}
                     onClick={(e) => {
                       const btn = e.currentTarget;
                       if (e.detail !== 0) btn.blur();
                       if (!selected) {
-                        // First click latches this plate flush with a crisp 2-stage click-clack
                         playPanelClack("clack", idx);
                         onSelectView(m.id);
                       } else {
-                        // Clicking an already-latched plate swings its door open or busts its shear-pins off & zooms through!
                         launchThroughAperture(btn, slotKey, mech, m.id, idx, () => onStart(m.id));
                       }
-                    }}
-                    onDoubleClick={(e) => {
-                      const btn = e.currentTarget;
-                      onSelectView(m.id);
-                      launchThroughAperture(btn, slotKey, mech, m.id, idx, () => onStart(m.id));
                     }}
                     onKeyDown={(e) => handleRadioKeyDown(e, idx)}
                     className="kolmo-rail-plate"
                   >
                     <span className="kolmo-plate-hardware" aria-hidden="true" />
-                    <span className="kolmo-rail-code" aria-hidden="true">
-                      0{idx + 1}
-                    </span>
+                    <BaySchematicGlyph id={m.id} />
                     <span className="kolmo-rail-title">{m.label}</span>
-                    <span className="kolmo-rail-right">
-                      <BaySchematicGlyph id={m.id} />
-                      <span className="kolmo-rail-badge">{m.badge}</span>
-                      <span className="kolmo-rail-mech-tag" aria-hidden="true">
-                        {selected ? (mech === "door" ? "OPEN ▸" : "BUST ▸") : mech === "door" ? "DOOR" : "PANEL"}
-                      </span>
-                    </span>
                   </button>
                 </div>
               );
             })}
           </div>
 
-          {/* Bottom Interlocked Action Doors & Breakaway Utility Panels (shared 1px seams, zero layout shift) */}
-          <div className="kolmo-action-manifold">
-            {/* Primary Hangar Door: swings open on left hinge pin and zooms through */}
+          <div className="kolmo-action-manifold" data-studio={studioArmed}>
             <div
               data-slot-open={breach?.slotKey === "primary-door" ? "door" : undefined}
               className="kolmo-action-aperture kolmo-action-aperture-primary"
@@ -488,7 +432,7 @@ export function KolmoTitleOverlay({
                 type="button"
                 data-start="true"
                 data-breach-piece={breach?.slotKey === "primary-door" ? "door" : undefined}
-                aria-label={formatPrimaryDoorLabel(activeMeta, isPauseMenu)}
+                aria-label={formatPrimaryDoorLabel(activeMeta, resumeView)}
                 onClick={(e) => {
                   const btn = e.currentTarget;
                   if (e.detail !== 0) btn.blur();
@@ -510,7 +454,7 @@ export function KolmoTitleOverlay({
                       key={m.id}
                       data-active={m.id === activeView ? "true" : "false"}
                     >
-                      {formatPrimaryDoorLabel(m, isPauseMenu)}
+                      {formatPrimaryDoorLabel(m, resumeView)}
                     </span>
                   ))}
                 </span>
@@ -520,13 +464,11 @@ export function KolmoTitleOverlay({
               </button>
             </div>
 
-            {/* CAD Studio Panel: busts off its 4 corner rivets and zooms straight into Studio */}
             <div
               data-slot-open={breach?.slotKey === "aux-studio" ? "panel" : undefined}
               className="kolmo-action-aperture"
             >
               <button
-                ref={studioBtnRef}
                 type="button"
                 disabled={!studioArmed}
                 data-breach-piece={breach?.slotKey === "aux-studio" ? "panel" : undefined}
@@ -543,22 +485,18 @@ export function KolmoTitleOverlay({
                     () => onOpenStudio("catalog"),
                   );
                 }}
-                title={studioArmed ? "Pop CAD Studio hatch [Tab]" : "Toolgun Studio locked in fixed-rig world"}
+                title="Open Studio"
                 className="kolmo-panel-aux"
               >
-                <span className="kolmo-panel-rivets" aria-hidden="true" />
-                <span className="kolmo-aux-kicker" aria-hidden="true">CAD</span>
                 <span>Studio</span>
               </button>
             </div>
 
-            {/* SI .glb Gate Panel: busts off its 4 corner rivets and zooms into Asset Gate */}
             <div
               data-slot-open={breach?.slotKey === "aux-gate" ? "panel" : undefined}
               className="kolmo-action-aperture"
             >
               <button
-                ref={gateBtnRef}
                 type="button"
                 disabled={!studioArmed}
                 data-breach-piece={breach?.slotKey === "aux-gate" ? "panel" : undefined}
@@ -575,41 +513,44 @@ export function KolmoTitleOverlay({
                     () => onOpenStudio("import"),
                   );
                 }}
-                title={studioArmed ? "Pop [1,1,1] SI .glb Asset Gate hatch" : "SI .glb Gate locked in fixed-rig world"}
+                title="Import a .glb file"
                 className="kolmo-panel-aux kolmo-panel-gate"
               >
-                <span className="kolmo-panel-rivets" aria-hidden="true" />
-                <span className="kolmo-aux-kicker" aria-hidden="true">SI</span>
-                <span>.glb Gate</span>
+                <span>Import</span>
               </button>
             </div>
           </div>
         </div>
       </div>
 
-      {/* Zero-Reflow Stacked Control Strip + Utility Links along Bottom Safe Margin */}
       <footer className="kolmo-launcher-footer">
-        <div className="kolmo-text-stack kolmo-hint-stack kolmo-desktop-only">
-          {SITE_MODES.map((m) => {
-            const isCurrent = m.id === activeView;
-            return (
-              <span
-                key={m.id}
-                data-active={isCurrent ? "true" : "false"}
-                aria-hidden={isCurrent ? undefined : true}
-              >
+        <details className="kolmo-controls">
+          <summary>Controls</summary>
+          <div className="kolmo-text-stack">
+            {SITE_MODES.map((m) => (
+              <span key={m.id} data-active={m.id === activeView} aria-hidden={m.id !== activeView}>
                 {m.controlsHint}
               </span>
-            );
-          })}
-        </div>
+            ))}
+          </div>
+        </details>
         <span className="kolmo-footer-links">
+          <button type="button" aria-haspopup="dialog" onClick={() => {
+            setSettingsOpen(true);
+            settings.current?.showModal();
+          }}>Island settings</button>
           <a href="/wheel-lab.html">Wheel Lab</a>
           <a href="https://github.com/pinkAphant/Kolmo" target="_blank" rel="noreferrer">
             GitHub ↗
           </a>
         </span>
       </footer>
+      <dialog ref={settings} className="kolmo-island-dialog" aria-label="Island settings"
+        onClose={() => setSettingsOpen(false)}>
+        {settingsOpen && <React.Suspense fallback="Loading settings…">
+          <IslandSettings close={() => settings.current?.close()} />
+        </React.Suspense>}
+      </dialog>
     </div>
   );
 }

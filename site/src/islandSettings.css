@@ -1,0 +1,71 @@
+.island-settings {
+  background: var(--kolmo-dock);
+  color: #ecf5ee;
+  font-size: 14px;
+}
+.island-settings aside {
+  padding: 28px;
+  background: var(--kolmo-dock);
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+.island-settings h1 {
+  font-size: 30px;
+  margin: 0 0 12px;
+  letter-spacing: -1.3px;
+}
+.island-settings a,
+.island-settings output {
+  color: #ffbd65;
+  font-weight: 700;
+}
+.island-settings output {
+  float: right;
+}
+.island-settings form div {
+  display: flex;
+  gap: 6px;
+}
+.island-settings input,
+.island-settings select,
+.island-settings button,
+.island-settings .play {
+  font: inherit;
+  border: 1px solid #496066;
+  border-radius: 5px;
+  padding: 9px;
+  margin-top: 8px;
+  background: #0f2026;
+  color: inherit;
+  min-width: 0;
+}
+.island-settings input,
+.island-settings select {
+  width: 100%;
+  accent-color: #ffb755;
+}
+.island-settings button,
+.island-settings select {
+  cursor: pointer;
+}
+.island-settings input[type="range"] {
+  padding: 0;
+}
+.island-settings .play {
+  text-align: center;
+  padding: 13px;
+  background: #ffb755;
+  color: #172129;
+  font-weight: 800;
+}
+.island-settings p {
+  margin: 0;
+  color: #b3c9c9;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.island-settings [role="alert"] {
+  color: #ffaf98;
+}
+.island-settings form button { flex: none; }

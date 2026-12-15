@@ -50,6 +50,8 @@ import {
     type WardrobeLayerSpec,
 } from "./people/index.ts";
 import { DEFAULT_SUIKA_TIERS } from "./Suika.tsx";
+import { C12LayoutModuleSchema } from "./authoring/index.ts";
+import { useKolmoMcpStore } from "./mcp/index.ts";
 import type { KolmoArmedAsset, ToolgunMode } from "./Toolgun.tsx";
 import type { KolmoC12PieceKind } from "./world.ts";
 
@@ -185,7 +187,7 @@ const SCREEN_LABELS: Readonly<Record<ScreenArchetypeId, { readonly label: string
 const FIXED_SCREEN_IDS: ReadonlySet<ScreenArchetypeId> = new Set(["jumbotron", "led-marquee", "fuel-totem"]);
 
 const GATE_KINDS: readonly GateAssetKind[] = ["vehicle", "character", "handheld", "building", "prop", "junk"];
-const TOOLGUN_MODES: readonly ToolgunMode[] = ["spawn", "wheel", "c12", "suika", "shatter", "decal", "inspect"];
+const TOOLGUN_MODES: readonly ToolgunMode[] = ["spawn", "wheel", "c12", "suika", "terrain", "shatter", "decal", "inspect"];
 
 const PERSON_OUTFIT_PRESETS: ReadonlyArray<{
     readonly id: GarmentPresetId;
@@ -209,6 +211,7 @@ export interface ToolgunStudioProps {
     readonly onClose: () => void;
     readonly world: World;
     readonly mode: ToolgunMode;
+    readonly worldEdits?: import("./worldEdits.ts").WorldEdits;
     readonly onModeChange: (mode: ToolgunMode) => void;
     readonly armedAsset: KolmoArmedAsset | null;
     readonly onArmAsset: (asset: KolmoArmedAsset) => void;
@@ -296,6 +299,115 @@ const S_INPUT: React.CSSProperties = {
     // >= 16px prevents iOS Safari forced viewport auto-zoom on input focus
     fontSize: 16,
 };
+
+function C12LayoutEditor(): React.JSX.Element {
+    const modules = useKolmoMcpStore((s) => s.placedC12Modules);
+    const [selectedId, setSelectedId] = useState("");
+    const [status, setStatus] = useState("");
+    const [importing, setImporting] = useState(false);
+    const selected = modules.find((module) => module.instanceId === selectedId);
+
+    function saveModule(event: React.FormEvent<HTMLFormElement>): void {
+        event.preventDefault();
+        const fields = new FormData(event.currentTarget);
+        const result = C12LayoutModuleSchema.safeParse({
+            instanceId: selected?.instanceId ?? "new",
+            kind: fields.get("kind"),
+            position: [Number(fields.get("x")), Number(fields.get("y")), Number(fields.get("z"))],
+            yawStep: Number(fields.get("yawStep")),
+        });
+        if (!result.success) {
+            setStatus("Enter finite coordinates and select a valid module and rotation.");
+            return;
+        }
+        const store = useKolmoMcpStore.getState();
+        const { kind, position: [x, y, z], yawStep } = result.data;
+        if (selected) {
+            store.updateC12Module(result.data);
+        } else {
+            setSelectedId(store.placeC12Module({ kind, x, y, z, yawStep }).instanceId);
+        }
+        setStatus(selected ? "Module updated in the game." : "Module added to the game.");
+    }
+
+    async function importLayout(event: React.ChangeEvent<HTMLInputElement>): Promise<void> {
+        const file = event.currentTarget.files?.[0];
+        event.currentTarget.value = "";
+        if (!file) return;
+        setImporting(true);
+        try {
+            const layout = useKolmoMcpStore.getState().loadC12Layout(JSON.parse(await file.text()));
+            setSelectedId("");
+            setStatus(`Loaded ${layout.modules.length} modules.`);
+        } catch (error) {
+            setStatus(`Could not load the layout. ${error instanceof Error ? error.message : String(error)}`);
+        } finally {
+            setImporting(false);
+        }
+    }
+
+    function downloadLayout(): void {
+        const layout = useKolmoMcpStore.getState().getC12Layout();
+        const url = URL.createObjectURL(new Blob([JSON.stringify(layout, null, 2) + "\n"], { type: "application/json" }));
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = "c12-layout.json";
+        link.click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    const row: React.CSSProperties = { display: "flex", gap: 8, flexWrap: "wrap", alignItems: "end" };
+    const field: React.CSSProperties = { display: "grid", gap: 4 };
+    return (
+        <section aria-labelledby="kolmo-c12-layout-title" style={{ display: "grid", gap: 8 }}>
+            <h3 id="kolmo-c12-layout-title" style={{ margin: 0 }}>Shared C12 Layout</h3>
+            <label style={field}>
+                Layout module
+                <select style={S_INPUT} value={selected?.instanceId ?? ""} onChange={(event) => setSelectedId(event.target.value)}>
+                    <option value="">New module</option>
+                    {modules.map(({ instanceId, kind }) => (
+                        <option key={instanceId} value={instanceId}>{C12_LABELS[kind]} · {instanceId}</option>
+                    ))}
+                </select>
+            </label>
+            <form key={JSON.stringify(selected ?? null)} style={row} onSubmit={saveModule}>
+                <label style={field}>
+                    Piece
+                    <select name="kind" defaultValue={selected?.kind ?? "Wall"} style={S_INPUT}>
+                        {C12_KINDS.map((kind) => <option key={kind} value={kind}>{C12_LABELS[kind]}</option>)}
+                    </select>
+                </label>
+                {(["x", "y", "z"] as const).map((axis, index) => (
+                    <label key={axis} style={field}>
+                        {axis.toUpperCase()} (m)
+                        <input name={axis} type="number" required step="any" style={{ ...S_INPUT, width: "7ch" }}
+                            defaultValue={selected?.position[index] ?? (axis === "z" ? 6 : 0)} />
+                    </label>
+                ))}
+                <label style={field}>
+                    Yaw
+                    <select name="yawStep" defaultValue={selected?.yawStep ?? 0} style={S_INPUT}>
+                        {Array.from({ length: 12 }, (_, step) => <option key={step} value={step}>{step * 30}°</option>)}
+                    </select>
+                </label>
+                <button type="submit" style={S_BTN_ACTIVE}>{selected ? "Apply Changes" : "Add Module"}</button>
+                {selected && <button type="button" style={S_BTN} onClick={() => {
+                    useKolmoMcpStore.getState().removeC12Module(selected.instanceId);
+                    setSelectedId("");
+                    setStatus("Module removed from the game.");
+                }}>Remove Module</button>}
+            </form>
+            <div style={row}>
+                <button type="button" style={S_BTN} onClick={downloadLayout}>Download Layout JSON</button>
+                <label style={field}>
+                    Replace Layout from JSON
+                    <input type="file" accept=".json,application/json" disabled={importing} onChange={importLayout} />
+                </label>
+            </div>
+            <div role="status" style={{ whiteSpace: "pre-wrap" }}>{status}</div>
+        </section>
+    );
+}
 
 interface CloudLibraryEntry extends VaultAssetEntry {
     readonly resolvedUrl: string;
@@ -713,6 +825,7 @@ export default function ToolgunStudio({
     world,
     mode,
     onModeChange,
+    worldEdits,
     armedAsset,
     onArmAsset,
     onMountActorBundle,
@@ -1484,7 +1597,10 @@ export default function ToolgunStudio({
                                         >
                                             <button
                                                 type="button"
-                                                onClick={() => equipProceduralHandheld(() => compileArmoryWeaponBundle(wid))}
+                                                onClick={() => {
+                                                    world.set(HandheldSlotTrait, { active: "firearm", armory: wid });
+                                                    onClose();
+                                                }}
                                                 style={{
                                                     background: "transparent",
                                                     border: "none",
@@ -1990,10 +2106,11 @@ export default function ToolgunStudio({
 
                 {tab === "tools" ? (
                     <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1120 }}>
+                        <C12LayoutEditor />
                         <div>
                             <div style={{ color: "#94a3b8", marginBottom: 6, fontWeight: 600 }}>Toolgun Mode</div>
                             <div style={{ display: "flex", flexWrap: "wrap", gap: 8 }}>
-                                {TOOLGUN_MODES.map((m) => (
+                                {TOOLGUN_MODES.filter(m => m !== "terrain" || worldEdits).map((m) => (
                                     <button
                                         key={m}
                                         type="button"
@@ -2012,6 +2129,18 @@ export default function ToolgunStudio({
                             </div>
                         </div>
 
+                        {mode === "terrain" && worldEdits && <div>
+                            <p>Click to dig. Shift-click to raise. Each stroke moves the ground up to 1.5 m within a 14 m radius.</p>
+                            <button type="button" style={S_BTN} onClick={worldEdits.undoTerrain}>Undo terrain</button>
+                            <button type="button" style={S_BTN} onClick={worldEdits.redoTerrain}>Redo terrain</button>
+                            <button type="button" style={S_BTN} onClick={() => {
+                                const a = document.createElement("a");
+                                a.href = URL.createObjectURL(new Blob([JSON.stringify(worldEdits.snapshot())], { type: "application/json" }));
+                                a.download = worldEdits.key + ".json";
+                                a.click();
+                                setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+                            }}>Save world edits</button>
+                        </div>}
                         {mode === "c12" ? (
                             <div>
                                 <div style={{ color: "#94a3b8", marginBottom: 6 }}>

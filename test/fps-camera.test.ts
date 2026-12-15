@@ -70,7 +70,6 @@ test("FPS pointer rotation is immediate and the rig pins the camera to the eye",
             delta: 1 / 60,
             footEyeOffsetY: 0,
             smoothedCamUp: new THREE.Vector3(0, 1, 0),
-            cockpitState: { veh: null, prevAzimuth: 0 },
         });
 
         assert.ok(camera.position.distanceTo(eye) < 1e-12, "orbit offset must be discarded");

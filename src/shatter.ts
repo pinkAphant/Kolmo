@@ -1,8 +1,6 @@
+import { readUnnormalizedGlb } from "./cad/glb.ts";
 import * as THREE from "three";
-import { GLTFLoader, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
-    attachStandardGltfDecoders,
-    ensureHeadlessFileReader,
     exportKhrGlb,
     loadKhrGlb,
     type KhrAssetBundle,
@@ -752,24 +750,6 @@ export interface SplitGlbItem {
     readonly sizeM: [number, number, number];
 }
 
-function createSheetGltfLoader(): GLTFLoader {
-    const loader = new GLTFLoader();
-    attachStandardGltfDecoders(loader);
-    const headless = typeof document === "undefined" && (typeof createImageBitmap === "undefined" || typeof self === "undefined");
-    if (headless) {
-        loader.register((parser: GLTFParser) => ({
-            name: "kolmo_sheet_headless_tex",
-            loadTexture(textureIndex: number): Promise<THREE.Texture> {
-                const tex = new THREE.Texture();
-                tex.flipY = false;
-                parser.associations.set(tex, { textures: textureIndex } as never);
-                return Promise.resolve(tex);
-            },
-        }));
-    }
-    return loader;
-}
-
 function splitDisconnectedMeshIslands(mesh: THREE.Mesh): THREE.Mesh[] {
     const nonIdx = mesh.geometry.index ? mesh.geometry.toNonIndexed() : mesh.geometry;
     const pos = nonIdx.getAttribute("position");
@@ -882,7 +862,6 @@ function splitDisconnectedMeshIslands(mesh: THREE.Mesh): THREE.Mesh[] {
  * Splits a multi-mesh or disconnected-island GLB sheet into independent `[1, 1, 1]` SI KHR dynamic rigid-body bundles.
  */
 export async function splitGlbSheetToBundles(glbBytes: ArrayBuffer | Uint8Array, options: SplitGlbSheetOptions = {}): Promise<SplitGlbItem[]> {
-    ensureHeadlessFileReader();
     const ab = glbBytes instanceof Uint8Array
         ? (glbBytes.buffer.slice(glbBytes.byteOffset, glbBytes.byteOffset + glbBytes.byteLength) as ArrayBuffer)
         : glbBytes;
@@ -890,7 +869,7 @@ export async function splitGlbSheetToBundles(glbBytes: ArrayBuffer | Uint8Array,
     const maxSpanM = options.maxSpanM ?? 6.0;
     const density = Math.max(50, options.densityKgPerM3 ?? 420);
 
-    const gltf = await createSheetGltfLoader().parseAsync(ab, "");
+    const gltf = await readUnnormalizedGlb(ab);
     const tempRoots: THREE.Object3D[] = [];
     try {
         preserveNearestTextures(gltf.scene, false);

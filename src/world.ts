@@ -1,4 +1,11 @@
+import { makeTerrain, roadFromPoints, type V3 } from "@khr3/roads";
 import * as THREE from "three";
+import { planWorldRules, WORLD_SECTOR_M, type WorldDistrict } from "./worldRules.ts";
+import type { SeededWorldOptions } from "./worldRecipe.ts";
+export { WorldRecipeSchema, type WorldRecipe, type SeededWorldOptions } from "./worldRecipe.ts";
+export { WORLD_SECTOR_M, planWorldRules, type WorldDistrict } from "./worldRules.ts";
+
+export { createWorldEdits, addressableBatches, sculptHeightfield, type TerrainStroke, type WorldEdits, type WorldChanges } from "./worldEdits.ts";
 import { createC12GeometryLibrary } from "./buildings/c12Geometries.ts";
 import {
     PIECE_KINDS,
@@ -83,6 +90,7 @@ export type KolmoC12PieceKind = PieceKind;
 
 export interface KolmoC12Batch {
     readonly kind: KolmoC12PieceKind;
+    readonly pieceIds?: readonly string[];
     readonly count: number;
     /** Column-major `4x4` instance transforms (`count * 16` floats). */
     readonly matrices: Float32Array;
@@ -158,7 +166,11 @@ export interface HousePadGradeOptions {
 const padSmooth = (t: number): number => t * t * (3 - 2 * t);
 const PAD_SHOULDER_K = 1.5;
 
+const ROAD_CELL = 32;
+const ROAD_REACH = 16;
 export interface RoadSpatialIndex {
+    /** Segments whose expanded XZ bounds touch each cell, used for narrow road queries. */
+    readonly cells?: ReadonlyMap<number, ReadonlyMap<number, readonly number[]>>;
     readonly closed: boolean;
     readonly samples: readonly KolmoRoadSample[];
     readonly minX: number;
@@ -184,7 +196,31 @@ export function buildRoadSpatialIndex(road: KolmoRoadLike, fallbackStep = 2): Ro
         if (p[2] < minZ) minZ = p[2];
         if (p[2] > maxZ) maxZ = p[2];
     }
+    const cells = new Map<number, Map<number, number[]>>();
+    const count = samples.length - 1 + Number(Boolean(road.closed));
+    for (let i = 0; i < count; i++) {
+        const a = samples[i]!.pos, b = samples[(i+1) % samples.length]!.pos;
+        const x0 = Math.floor((Math.min(a[0], b[0])-ROAD_REACH)/ROAD_CELL);
+        const x1 = Math.floor((Math.max(a[0], b[0])+ROAD_REACH)/ROAD_CELL);
+        const z0 = Math.floor((Math.min(a[2], b[2])-ROAD_REACH)/ROAD_CELL);
+        const z1 = Math.floor((Math.max(a[2], b[2])+ROAD_REACH)/ROAD_CELL);
+        // Sparse hand-authored splines can have kilometre-long segments.
+        if ((x1-x0+1)*(z1-z0+1) > 256) {
+            cells.clear();
+            break;
+        }
+        for (let x = x0; x <= x1; x++) {
+            let column = cells.get(x);
+            if (!column) cells.set(x, column = new Map());
+            for (let z = z0; z <= z1; z++) {
+                let list = column.get(z);
+                if (!list) column.set(z, list = []);
+                list.push(i);
+            }
+        }
+    }
     return {
+        cells: cells.size ? cells : undefined,
         closed: Boolean(road.closed),
         samples,
         minX,
@@ -204,8 +240,12 @@ export function distanceToRoadIndexXZ(index: RoadSpatialIndex, x: number, z: num
         return Infinity;
     }
     let bestSq = Infinity;
-    const segmentCount = samples.length - 1 + (index.closed ? 1 : 0);
-    for (let i = 0; i < segmentCount; i++) {
+    const narrow = index.cells && maxDist <= ROAD_REACH;
+    const nearby = narrow ? index.cells!.get(Math.floor(x/ROAD_CELL))?.get(Math.floor(z/ROAD_CELL)) : undefined;
+    if (narrow && !nearby) return Infinity;
+    const segmentCount = nearby?.length ?? (samples.length - 1 + (index.closed ? 1 : 0));
+    for (let j = 0; j < segmentCount; j++) {
+        const i = nearby ? nearby[j]! : j;
         const a = samples[i]!;
         const b = samples[(i + 1) % samples.length]!;
         const dx = b.pos[0] - a.pos[0];
@@ -267,6 +307,7 @@ export function heightWithHousePads(
 ): (x: number, z: number) => number {
     const minBlend = Math.max(1, options.minBlend ?? 8);
     const tanMax = Math.tan(options.maxSlope ?? 0.45);
+    const frames = pads.map(p => ({ cos: Math.cos(p.yaw), sin: Math.sin(p.yaw) }));
     const road = options.road;
     const roadIndex = road ? buildRoadSpatialIndex(road, 2) : null;
     const roadWidth = road
@@ -282,13 +323,12 @@ export function heightWithHousePads(
             const pad = pads[i]!;
             const dx = x - pad.cx;
             const dz = z - pad.cz;
-            const c = Math.cos(pad.yaw);
-            const s = Math.sin(pad.yaw);
+            const { cos: c, sin: s } = frames[i]!;
             const localX = dx * c - dz * s;
             const localZ = dx * s + dz * c;
             const ox = Math.max(0, Math.abs(localX) - pad.halfWidth);
             const oz = Math.max(0, Math.abs(localZ) - pad.halfDepth);
-            const outside = Math.hypot(ox, oz);
+            const outside = Math.sqrt(ox*ox + oz*oz);
             if (outside < bestOutside) {
                 bestOutside = outside;
                 bestY = pad.y;
@@ -302,6 +342,8 @@ export function heightWithHousePads(
 }
 
 export interface RoadRibbonOptions {
+    /** World-space deformation of the underlying road bed in metres. */
+    readonly displacement?: (x: number, z: number) => number;
     /** Sample spacing fallback in metres when `road.samples` is absent (`default: 2.0`). */
     readonly sampleStep?: number;
     /** Lateral gravel shoulder bevel ratio relative to `halfWidth` (`default: 0.36`). */
@@ -371,6 +413,9 @@ export function buildRoadRibbonGeometry(road: KolmoRoadLike, options: RoadRibbon
             positions[vIdx] = cur.pos[0] + lx * lat;
             positions[vIdx + 1] = cur.pos[1] + yOffsets[k]!;
             positions[vIdx + 2] = cur.pos[2] + lz * lat;
+            if (options.displacement) {
+                positions[vIdx + 1] += options.displacement(positions[vIdx]!, positions[vIdx + 2]!);
+            }
 
             const uIdx = (i * vertsPerRow + k) * 2;
             uvs[uIdx] = uCoords[k]!;
@@ -677,4 +722,166 @@ export function computeSplineSpawnPose(
         quaternion: [_darbouxQuat.x, _darbouxQuat.y, _darbouxQuat.z, _darbouxQuat.w],
         normal: [_darbouxEy.x, _darbouxEy.y, _darbouxEy.z],
     };
+}
+
+export interface WorldTile {
+    readonly sector?: number;
+    readonly trees: ReturnType<ReturnType<typeof planWorldRules>["trees"]>;
+    readonly id: string;
+    readonly position: [number, number, number];
+    readonly size: [number, number];
+    readonly segments: number;
+    readonly heights: Float32Array;
+    readonly color: string;
+    readonly road?: import("@khr3/roads").Road;
+    readonly settlement?: WorldDistrict;
+}
+
+/** One grid convention for every playable surface, including bounded arenas. */
+export function compileTerrainTile(input: Omit<WorldTile, "heights" | "position" | "trees"> & {
+    position?: WorldTile["position"];
+    trees?: WorldTile["trees"];
+    height: (x:number,z:number)=>number;
+}): WorldTile {
+    const { height, position = [0,0,0], trees = [], ...tile } = input;
+    const [w,d] = tile.size;
+    if (![w,d].every(v => Number.isFinite(v) && v > 0) || !Number.isSafeInteger(tile.segments) || tile.segments < 1)
+        throw new RangeError("Invalid terrain grid");
+    const heights = sampleRapierHeightfieldFromFn(height, position[0]-w/2, position[2]-d/2, w,d,tile.segments);
+    return {...tile, position, trees, heights};
+}
+
+function buildMileHighSpeedway(): V3[] {
+  const pts: V3[] = [];
+  const rx = 148;
+  const rz = 216;
+  const steps = 40;
+  for (let i = 0; i <= steps; i++) {
+    const theta = (i / steps) * Math.PI * 2;
+    const chicane = Math.sin(theta * 2) * 14;
+    const x = Math.sin(theta) * (rx + chicane);
+    const z = Math.cos(theta) * rz;
+    const y = 3.2 + Math.sin(theta * 2 - 0.5) * 4.5 + Math.cos(theta) * 1.4;
+    pts.push([x, y, z]);
+  }
+  return pts;
+}
+
+export function compileCircuit({seed,tier}: {seed:number; tier: SettlementTier}) {
+    const builtRoad = roadFromPoints(buildMileHighSpeedway(), 6.5, 2.0);
+    const district = planSettlement(builtRoad, tier, seed, { centerS: 120, setback: 3 });
+    const settlement = { ...district, batches: instanceBatches(district.pieces) };
+    const shoulder = settlementShoulderWidth(tier, 3);
+    const land = makeTerrain(seed, builtRoad, {
+      amplitude: 14,
+      noise: { wavelength: 160, octaves: 4, gain: 0.5, lacunarity: 2 },
+      maxSlope: 0.52,
+      minShoulder: shoulder,
+      verge: 5,
+    });
+    const graded = heightWithHousePads(
+      (x, z) => land.height(x, z),
+      housePadsFromBuildings(settlement.buildings),
+      { maxSlope: 0.52, road: builtRoad },
+    );
+    const tile = compileTerrainTile({id: "circuit", size:[576,576], segments:160, height:graded, color:"#4d5c3b", road:builtRoad});
+    return {tile,road:builtRoad,ground:graded,settlement};
+}
+
+/**
+ * Sunken concave `128 m` demolition derby bowl:
+ * - Central spine mound (`+1.65 m` ridge along X) for launches
+ * - Concave combat dish rising cleanly to a `+3.2 m` rim lip at `r = 46 m`
+ * - Steep outer ring-out trench (`-6.5 m`) beyond `r = 50 m`
+ */
+export function bowlHeight(x: number, z: number, radius: number): number {
+  const r = Math.hypot(x, z);
+  const spine = 1.65 * Math.exp(-(z * z) / 56) * Math.exp(-(x * x) / 680);
+  if (r <= radius) {
+    const u = r / radius;
+    const dish = -1.8 + 4.9 * Math.pow(u, 2.3);
+    return dish + spine;
+  }
+  const over = Math.min(1, (r - radius) / 8.5);
+  const smooth = over * over * (3 - 2 * over);
+  const lipY = 3.1 + spine;
+  return lipY * (1 - smooth) + -6.5 * smooth;
+}
+
+/** Compile one repeatable world. Only requested mainland tiles occupy the bounded cache. */
+function buildSeededWorld(options: SeededWorldOptions) {
+    const layout = planWorldRules(options);
+    const { axis, coastal, point, ports, diameter, key } = layout;
+    const cache = new Map<string, WorldTile>();
+    const size = WORLD_SECTOR_M;
+    function tile(index: number, lane = 0): WorldTile {
+        if (!Number.isSafeInteger(index) || !Number.isSafeInteger(lane) || (coastal && index < 0)) {
+            throw new RangeError("Invalid mainland tile address");
+        }
+        const id = key + ".s" + index + ".l" + lane;
+        const cached = cache.get(id);
+        if (cached) {
+            cache.delete(id);
+            cache.set(id, cached);
+            return cached;
+        }
+        const region = lane === 0 ? layout.planSector(index) : undefined;
+        const settlement = region?.settlement ?? undefined;
+        const height = settlement ? heightWithHousePads(layout.mainlandHeight,
+            housePadsFromBuildings(settlement.buildings, 3), { road: region!.road }) : layout.mainlandHeight;
+        const pos = point(layout.sectorStart(index) + size/2, lane * size, 0);
+        const built = compileTerrainTile({
+            id, sector: index, position: pos, size: [size, size], segments: 96,
+            height,
+            color: layout.biomeAt(index).color, road: region?.road, settlement,
+            trees: coastal ? layout.trees(id, pos, size, 96, index) : [],
+        });
+        cache.set(id, built);
+        if (cache.size > 9) cache.delete(cache.keys().next().value!);
+        return built;
+    }
+
+    function windowAt(index: number, lane = 0) {
+        const tiles: WorldTile[] = [];
+        for (let i = coastal ? Math.max(0,index - 1) : index - 1; i <= index + 1; i++) {
+            for (let j = lane - 1; j <= lane + 1; j++) tiles.push(tile(i, j));
+        }
+        return tiles;
+    }
+
+    if (!layout.coastal) {
+        return { ...layout, ground: layout.mainlandHeight, island: undefined, deck: undefined,
+            tile, windowAt, get cachedTiles() { return cache.size; } };
+    }
+    const { ring } = layout;
+    const span = diameter + 120;
+    const segments = Math.ceil(span / 6);
+    const ground = heightWithHousePads(layout.islandHeight, housePadsFromBuildings(ports.flatMap(p => p.buildings)), { road: ring });
+    const island = compileTerrainTile({
+        id: key + ".island", position: [0, 0, 0], size: [span, span], segments,
+        height: ground,
+        color: "#699448", road: ring,
+        trees: layout.trees(key + ".island", [0,0,0], span, segments),
+    });
+    const a = ring.at(0).pos;
+    const b = layout.bridge.at(layout.bridge.length).pos;
+    const spanCount = Math.ceil(layout.bridge.length / 48);
+    const deck = {
+        spans: Array.from({ length: spanCount }, (_, i) => ({
+            id: key + ".bridge." + i, z: layout.bridge.length * ((i + 0.5) / spanCount - 0.5),
+            first: i === 0, last: i === spanCount - 1,
+        })),
+        center: [(a[0] + b[0]) / 2, a[1] - 0.4, (a[2] + b[2]) / 2] as [number, number, number],
+        length: layout.bridge.length, width: layout.bridge.halfWidth * 2, depth: 0.8,
+        yaw: axis === "x" ? Math.PI / 2 : 0,
+    };
+    return { ...layout, ground, island, deck, tile, windowAt, get cachedTiles() { return cache.size; } };
+}
+export type SeededWorld = ReturnType<typeof buildSeededWorld>;
+
+export function compileSeededWorld(options: SeededWorldOptions & { layout?: "coastal" }): Extract<SeededWorld, { coastal: true }>;
+export function compileSeededWorld(options: SeededWorldOptions & { layout: "highway" }): Extract<SeededWorld, { coastal: false }>;
+export function compileSeededWorld(options: SeededWorldOptions): SeededWorld;
+export function compileSeededWorld(options: SeededWorldOptions): SeededWorld {
+    return buildSeededWorld(options);
 }

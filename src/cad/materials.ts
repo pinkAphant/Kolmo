@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { applyBoxUVs, applyCadCreaseAttributes } from './ops.ts';
+import { applyBoxUVs, applyCadCreaseAttributes } from './finalize.ts';
 
 const BAYER_4X4: readonly number[] = [
   0, 8, 2, 10,
@@ -7,6 +7,28 @@ const BAYER_4X4: readonly number[] = [
   3, 11, 1, 9,
   15, 7, 13, 5,
 ];
+
+/**
+ * Byte-space terrain and facade dither uses steps of eight, unlike normalized CAD channels.
+ */
+export function writeDitheredPixel(
+    data: Uint8Array,
+    idx: number,
+    x: number,
+    y: number,
+    r: number,
+    g: number,
+    b: number,
+): void {
+    const threshold = (BAYER_4X4[((y & 3) << 2) | (x & 3)]! / 16 - 0.5) * 8.0;
+    const qr = Math.max(0, Math.min(255, Math.round((r + threshold) / 8) * 8));
+    const qg = Math.max(0, Math.min(255, Math.round((g + threshold) / 8) * 8));
+    const qb = Math.max(0, Math.min(255, Math.round((b + threshold) / 8) * 8));
+    data[idx] = qr;
+    data[idx + 1] = qg;
+    data[idx + 2] = qb;
+    data[idx + 3] = 255;
+}
 
 function hash2D(x: number, y: number, seed: number): number {
   let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(seed | 0, 1442695041);

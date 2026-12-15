@@ -29,6 +29,11 @@ export class KolmoRoom extends Server<any> {
     }
 
     override onConnect(connection: Connection, _ctx: ConnectionContext): void {
+        if (this.name.startsWith("w1-") && Array.from(this.getConnections()).length > 8) {
+            connection.send(JSON.stringify({ type: "room:error", error: "Crew full" }));
+            connection.close(4008, "Crew full");
+            return;
+        }
         const snapshot = this.store.readSnapshot(this.name);
         const msg: KolmoRoomServerMessage = {
             type: "room:snapshot",

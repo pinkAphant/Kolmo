@@ -26,7 +26,7 @@ export const SKY_PALETTE: Record<KolmoSky, { background: string; ambient: number
 export const SkyTrait = trait({ sky: "day" as KolmoSky });
 export const ToolgunTrait = trait({ armedName: "" });
 export type HandheldSlotId = "toolgun" | "firearm" | "none";
-export const HandheldSlotTrait = trait({ active: "toolgun" as HandheldSlotId });
+export const HandheldSlotTrait = trait({ active: "toolgun" as HandheldSlotId, armory: null as import("./firearms/index.ts").ArmorySupportedArchetypeId | null });
 
 export interface ActiveWaterState {
     readonly surface: WaterSurface;
@@ -241,10 +241,14 @@ export function usePlayBuoyancy(
 }
 
 const pressed = new Set<string>();
+// Preserve a short press even when keyup arrives before the next rendered frame.
+const pendingToggles = new Set<string>();
 let keyUsers = 0;
 
 export function bindKeys(): () => void {
     const down = (event: KeyboardEvent): void => {
+        if (typingTarget() || document.documentElement.dataset.kolmoMenuOpen === "true") return;
+        if (!event.repeat && (event.code === "KeyL" || event.code === "KeyV")) pendingToggles.add(event.code);
         pressed.add(event.code);
     };
     const up = (event: KeyboardEvent): void => {
@@ -252,6 +256,7 @@ export function bindKeys(): () => void {
     };
     const blur = (): void => {
         pressed.clear();
+        pendingToggles.clear();
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
@@ -262,7 +267,7 @@ export function bindKeys(): () => void {
         window.removeEventListener("keydown", down);
         window.removeEventListener("keyup", up);
         window.removeEventListener("blur", blur);
-        if (keyUsers === 0) pressed.clear();
+        if (keyUsers === 0) blur();
     };
 }
 
@@ -292,7 +297,8 @@ const keysScratch: KolmoDriverKeys = {
 };
 
 export function readKeys(): KolmoDriverKeys {
-    if (typingTarget()) {
+    if (typingTarget() || (typeof document !== "undefined" && document.documentElement.dataset.kolmoMenuOpen === "true")) {
+        pendingToggles.clear();
         keysScratch.forward = false;
         keysScratch.backward = false;
         keysScratch.leftward = false;
@@ -318,8 +324,8 @@ export function readKeys(): KolmoDriverKeys {
     keysScratch.brake = pressed.has("KeyC");
     keysScratch.interact = pressed.has("KeyE") || pressed.has("KeyF");
     keysScratch.flip = pressed.has("KeyR");
-    keysScratch.toggleView = pressed.has("KeyV");
-    keysScratch.toggleLights = pressed.has("KeyL");
+    keysScratch.toggleView = pendingToggles.delete("KeyV") || pressed.has("KeyV");
+    keysScratch.toggleLights = pendingToggles.delete("KeyL") || pressed.has("KeyL");
     keysScratch.yawLeft = pressed.has("KeyQ");
     keysScratch.yawRight = pressed.has("KeyZ");
     keysScratch.descend = pressed.has("ControlLeft") || pressed.has("ControlRight");

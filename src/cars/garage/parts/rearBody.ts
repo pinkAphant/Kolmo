@@ -1,12 +1,12 @@
 import * as THREE from 'three';
 import {
+  computeUnitFaceNormal,
   filletedPlate,
   loftSections,
   quadShellPart,
   type ShellFace,
   type Vec3,
-} from '../carSurface.ts';
-import { computeUnitFaceNormal } from '../../../cad/index.ts';
+} from '../../../cad/index.ts';
 import type { IndexedHull } from '../indexedHull.ts';
 import { computePickupBedEnvelope, makeChamferBoxPart, r3, U, type VehicleBuildContext } from './buildContext.ts';
 import { buildRearHeaderChmsl } from './cab.ts';
@@ -467,7 +467,7 @@ export function buildRearBodyAssembly(ctx: VehicleBuildContext): void {
       filletedPlate(`taillight_${side}_bezel`, [tlW, tlH, tlDepth], [0, 0, -tlDepth * 0.35], mats.trim, 0.28, flatShading),
       filletedPlate(`taillight_${side}_brake`, [lensW, brakeH, lensT], [0, tlH * 0.23, -tlDepth * 0.72], mats.taillight, 0.24, flatShading),
       filletedPlate(`taillight_${side}_turn`, [lensW, turnH, lensT], [0, -tlH * 0.14, -tlDepth * 0.72], mats.amber, 0.24, flatShading),
-      filletedPlate(`taillight_${side}_rev`, [lensW, revH, lensT], [0, -tlH * 0.36, -tlDepth * 0.72], mats.headlight, 0.24, flatShading),
+      filletedPlate(`taillight_${side}_rev`, [lensW, revH, lensT], [0, -tlH * 0.36, -tlDepth * 0.72], mats.reverseLens, 0.24, flatShading),
       makeSocket(`Socket_Taillight_${side.toUpperCase()}`, [0, 0, -tlDepth]),
     );
     chassisGroup.add(tl);
