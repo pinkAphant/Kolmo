@@ -75,7 +75,10 @@ export class KolmoRoom extends Server<any> {
         }
 
         if (msg.type === "peer:pose") {
-            const relay: KolmoRoomServerMessage = { type: "peer:pose", pose: msg.pose };
+            const relay: KolmoRoomServerMessage = {
+                type: "peer:pose",
+                pose: { ...msg.pose, peerId: connection.id },
+            };
             this.broadcast(JSON.stringify(relay), [connection.id]);
             return;
         }

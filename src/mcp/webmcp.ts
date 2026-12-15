@@ -133,6 +133,9 @@ export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set, get) => 
         if (rawKey.startsWith("//")) {
             throw new Error(`Invalid vault asset key/url: ${rawKey}`);
         }
+        if (rawKey.startsWith("/") && (/[\x00-\x1f\x7f\\?#]/.test(rawKey) || rawKey.split("/").some((s) => s === ".."))) {
+            throw new Error(`Invalid relative vault asset path: ${rawKey}`);
+        }
         const isDirectUrl = /^https?:\/\//i.test(rawKey) || rawKey.startsWith("/");
         const assetKey = isDirectUrl
             ? rawKey
@@ -149,6 +152,9 @@ export const useKolmoMcpStore = create<KolmoMcpRuntimeStoreState>((set, get) => 
         const label = assetKey.split("/").pop()?.replace(/\.glb$/i, "") || assetKey;
         const explicitInstanceId =
             typeof args.instanceId === "string" && args.instanceId.trim() ? args.instanceId.trim() : undefined;
+        if (explicitInstanceId && get().spawnedVaultAssets.some((it) => it.instanceId === explicitInstanceId)) {
+            throw new Error(`Duplicate vault asset instanceId "${explicitInstanceId}"`);
+        }
         const item: McpSpawnedVaultAsset = {
             instanceId: explicitInstanceId ?? `mcp_vault_${++serial}`,
             assetKey,

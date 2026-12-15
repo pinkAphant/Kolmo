@@ -289,13 +289,21 @@ export function createKolmoMcpServer(): McpServer {
                 const msg = err instanceof Error ? err.message : String(err);
                 // Fall back to manifest.json only when /api/tree endpoint is absent (404/405).
                 if (/HTTP (?:404|405)\b/.test(msg)) {
-                    const all = await client.list();
-                    const items = all.filter((it) => /\.glb$/i.test(it.key) && (!pfx || it.key.startsWith(pfx)));
-                    const payload = { baseUrl: client.baseUrl, prefix: pfx, folders: [], items };
-                    return {
-                        content: [{ type: "text", text: `Found ${items.length} .glb assets in ${client.baseUrl}` }],
-                        structuredContent: payload,
-                    };
+                    try {
+                        const all = await client.list();
+                        const items = all.filter((it) => /\.glb$/i.test(it.key) && (!pfx || it.key.startsWith(pfx)));
+                        const payload = { baseUrl: client.baseUrl, prefix: pfx, folders: [], items };
+                        return {
+                            content: [{ type: "text", text: `Found ${items.length} .glb assets in ${client.baseUrl}` }],
+                            structuredContent: payload,
+                        };
+                    } catch (fallbackErr) {
+                        const fMsg = fallbackErr instanceof Error ? fallbackErr.message : String(fallbackErr);
+                        return {
+                            isError: true,
+                            content: [{ type: "text", text: `Failed to list vault assets: ${fMsg}` }],
+                        };
+                    }
                 }
                 return {
                     isError: true,

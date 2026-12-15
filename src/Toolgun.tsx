@@ -79,7 +79,7 @@ import {
     useStrictModeDispose,
 } from "./playContext.ts";
 import { DiegeticScreen } from "./DiegeticScreen.tsx";
-import { buildWheelPuckGroup, makeChamferBox } from "./cad/index.ts";
+import { buildWheelPuckGroup, disposeObjectTree, makeChamferBox } from "./cad/index.ts";
 import { attachScreenSocketNode } from "./screens/meta.ts";
 
 export type ToolgunMode = "spawn" | "wheel" | "c12" | "suika" | "shatter" | "decal" | "inspect";
@@ -334,6 +334,7 @@ export function updateWheelOnBundle(
             rebuilt.quaternion.copy(w.object.quaternion);
             const parent = w.object.parent ?? next.scene;
             parent.remove(w.object);
+            disposeObjectTree(w.object);
             parent.add(rebuilt);
             obj = rebuilt;
         }
@@ -378,8 +379,12 @@ export function popWheelFromBundle(
         const w = next.wheels[i]!;
         if (removeNames.has(w.nodeName)) {
             if (w.object.parent) w.object.parent.remove(w.object);
+            disposeObjectTree(w.object);
             const byName = next.scene.getObjectByName(w.nodeName);
-            if (byName?.parent) byName.parent.remove(byName);
+            if (byName?.parent) {
+                byName.parent.remove(byName);
+                if (byName !== w.object) disposeObjectTree(byName);
+            }
         } else {
             remaining.push(w);
         }
@@ -2478,7 +2483,14 @@ export function Toolgun({
         let prevTouchFireBtn = Boolean(useButtonStore.getState().buttons.fire);
         const unsubTouchFire = useButtonStore.subscribe((st) => {
             const next = Boolean(st.buttons.fire);
-            if (next && !prevTouchFireBtn && session.mode === "foot") {
+            if (
+                next &&
+                !prevTouchFireBtn &&
+                slotActiveRef.current &&
+                readEnabled(enabledRef.current) &&
+                !stateRef.current.studioOpen &&
+                session.mode === "foot"
+            ) {
                 fireToolgun(false);
             }
             prevTouchFireBtn = next;
@@ -2520,6 +2532,7 @@ export function Toolgun({
         pushCappedShards,
         play.cameraColliderMeshes,
         play.camRef,
+        session.mode,
         session.mode,
         suikaStore,
         world,

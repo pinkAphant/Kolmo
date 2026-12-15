@@ -277,7 +277,7 @@ async function handleGetAsset(key: string, request: Request, env: KolmoSiteEnv):
     const ifNoneMatch = request.headers.get("If-None-Match");
     if (request.method === "HEAD") {
         const meta = await env.KOLMO_ASSETS.head(key);
-        if (!meta) return jsonResponse({ error: "Asset not found", key }, 404);
+        if (!meta) return jsonResponse({ error: "Asset not found", key }, 404, undefined, true);
         const etag = meta.httpEtag ?? (meta.etag ? `"${meta.etag}"` : undefined);
         if (matchesIfNoneMatch(ifNoneMatch, etag)) {
             return new Response(null, {
@@ -559,9 +559,14 @@ async function generateKolmoPngIcon(size: number): Promise<Uint8Array> {
 
     const cs = new CompressionStream("deflate");
     const writer = cs.writable.getWriter();
-    writer.write(raw);
-    writer.close();
-    const compressed = new Uint8Array(await new Response(cs.readable).arrayBuffer());
+    const writeDone = (async () => {
+        await writer.write(raw);
+        await writer.close();
+    })();
+    const [compressed] = await Promise.all([
+        new Response(cs.readable).arrayBuffer().then((buf) => new Uint8Array(buf)),
+        writeDone,
+    ]);
 
     const ihdr = new Uint8Array(13);
     const ihdrView = new DataView(ihdr.buffer);
@@ -601,7 +606,12 @@ async function generateKolmoPngIcon(size: number): Promise<Uint8Array> {
 function getKolmoPngIcon(size: number): Promise<Uint8Array> {
     let cached = iconPngCache.get(size);
     if (!cached) {
-        cached = generateKolmoPngIcon(size);
+        cached = generateKolmoPngIcon(size).catch((err) => {
+            if (iconPngCache.get(size) === cached) {
+                iconPngCache.delete(size);
+            }
+            throw err;
+        });
         iconPngCache.set(size, cached);
     }
     return cached;
@@ -706,7 +716,10 @@ export async function handleKolmoSiteRequest(
     }
 
     const pngSize = PNG_ICON_ROUTES[path];
-    if (pngSize !== undefined && (request.method === "GET" || request.method === "HEAD")) {
+    if (pngSize !== undefined) {
+        if (request.method !== "GET" && request.method !== "HEAD") {
+            return jsonResponse({ error: "Method not allowed" }, 405);
+        }
         const png = await getKolmoPngIcon(pngSize);
         return new Response(request.method === "HEAD" ? null : (png as BodyInit), {
             status: 200,
@@ -744,18 +757,19 @@ export async function handleKolmoSiteRequest(
     }
 
     if (path.startsWith("/api/assets/") && path !== "/api/assets/tree") {
+        const headOnly = request.method === "HEAD";
         const rawKey = path.slice("/api/assets/".length);
         const cleanKey = sanitizeAssetKey(rawKey);
         if (!cleanKey) {
-            return jsonResponse({ error: "Invalid .glb asset key" }, 400);
+            return jsonResponse({ error: "Invalid .glb asset key" }, 400, undefined, headOnly);
         }
         if (request.method === "PUT") {
             return handlePutAsset(cleanKey, request, env);
         }
-        if (request.method === "GET" || request.method === "HEAD") {
+        if (request.method === "GET" || headOnly) {
             return handleGetAsset(cleanKey, request, env);
         }
-        return jsonResponse({ error: "Method not allowed" }, 405);
+        return jsonResponse({ error: "Method not allowed" }, 405, undefined, headOnly);
     }
 
     if (path.startsWith("/assets/")) {

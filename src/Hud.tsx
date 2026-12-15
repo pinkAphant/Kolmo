@@ -295,7 +295,10 @@ function UiKitHud({ world, actorId }: { readonly world: World; readonly actorId?
         const effectiveMode = actorId ? live.mode : (session?.mode ?? "foot");
         const showCrosshair = effectiveMode === "foot" && persp === "fps";
         const nextGear = formatVehicleGearBadge(live.gear);
-        const nextControls = `V view · N ${sky} · L lights ${lights ? "on" : "off"}`;
+        const nextControls =
+            lights >= 0
+                ? `V view · N ${sky} · L lights ${lights ? "on" : "off"}`
+                : `V view · N ${sky}`;
         const nextBar: `${number}%` = `${qBar}%`;
         const nextOpacity = showCrosshair ? 0.92 : 0;
         const nextCardDisplay: "flex" | "none" = live.mode === "foot" ? "none" : "flex";

@@ -23,6 +23,7 @@ export const KOLMO_SINGLETON_DEDUPE: string[] = [
 
 const GLB_HEADER_MAGIC = 0x46546c67; // "glTF" little-endian
 const MAX_LOCAL_GLB_BYTES = 25 * 1024 * 1024;
+const MAX_JSON_BODY_BYTES = 1024 * 1024;
 
 interface BridgeCommand {
     readonly id: string;
@@ -36,11 +37,25 @@ interface PendingWaiter {
     readonly timer: ReturnType<typeof setTimeout>;
 }
 
-function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
+function readJsonBody(req: IncomingMessage, maxBytes = MAX_JSON_BODY_BYTES): Promise<Record<string, unknown>> {
     return new Promise((resolve, reject) => {
         const chunks: Buffer[] = [];
-        req.on("data", (c: Buffer) => chunks.push(c));
+        let total = 0;
+        let settled = false;
+        req.on("data", (c: Buffer) => {
+            if (settled) return;
+            total += c.byteLength;
+            if (total > maxBytes) {
+                settled = true;
+                reject(new Error(`JSON payload exceeds ${maxBytes} bytes`));
+                req.destroy();
+                return;
+            }
+            chunks.push(c);
+        });
         req.on("end", () => {
+            if (settled) return;
+            settled = true;
             try {
                 const raw = Buffer.concat(chunks).toString("utf8").trim();
                 resolve(raw ? (JSON.parse(raw) as Record<string, unknown>) : {});
@@ -48,7 +63,11 @@ function readJsonBody(req: IncomingMessage): Promise<Record<string, unknown>> {
                 reject(err);
             }
         });
-        req.on("error", reject);
+        req.on("error", (err) => {
+            if (settled) return;
+            settled = true;
+            reject(err);
+        });
     });
 }
 
@@ -56,27 +75,40 @@ function readBinaryBody(req: IncomingMessage, maxBytes: number): Promise<Buffer>
     return new Promise((resolve, reject) => {
         const chunks: Buffer[] = [];
         let total = 0;
+        let settled = false;
         req.on("data", (c: Buffer) => {
+            if (settled) return;
             total += c.byteLength;
             if (total > maxBytes) {
+                settled = true;
                 reject(new Error(`Payload exceeds ${maxBytes} bytes`));
                 req.destroy();
                 return;
             }
             chunks.push(c);
         });
-        req.on("end", () => resolve(Buffer.concat(chunks)));
-        req.on("error", reject);
+        req.on("end", () => {
+            if (settled) return;
+            settled = true;
+            resolve(Buffer.concat(chunks));
+        });
+        req.on("error", (err) => {
+            if (settled) return;
+            settled = true;
+            reject(err);
+        });
     });
 }
 
-function writeJson(res: ServerResponse, status: number, payload: unknown): void {
+function writeJson(res: ServerResponse, status: number, payload: unknown, headOnly = false): void {
+    const body = JSON.stringify(payload);
     res.statusCode = status;
     res.setHeader("Content-Type", "application/json; charset=utf-8");
+    res.setHeader("Content-Length", String(Buffer.byteLength(body, "utf8")));
     res.setHeader("Access-Control-Allow-Origin", "*");
-    res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, OPTIONS");
+    res.setHeader("Access-Control-Allow-Methods", "GET, HEAD, POST, PUT, OPTIONS");
     res.setHeader("Access-Control-Allow-Headers", "Content-Type, Authorization");
-    res.end(JSON.stringify(payload));
+    res.end(headOnly ? undefined : body);
 }
 
 export function sanitizeLocalAssetPrefix(raw: string): string {
@@ -205,20 +237,25 @@ export function kolmoMcpBridgePlugin(basePath = "/__kolmo_mcp"): Plugin {
                 return;
             }
             const parsed = new URL(rawUrl, "http://kolmo.local");
-            if ((parsed.pathname === "/api/assets/tree" || parsed.pathname === "/api/tree") && req.method === "GET") {
-                try {
-                    const pfx = parsed.searchParams.get("prefix") ?? "";
-                    writeJson(res, 200, await listLocalPublicAssets(assetsRoot, pfx));
-                } catch (err) {
-                    writeJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
+            const headOnly = req.method === "HEAD";
+            if (parsed.pathname === "/api/assets/tree" || parsed.pathname === "/api/tree") {
+                if (req.method === "GET" || headOnly) {
+                    try {
+                        const pfx = parsed.searchParams.get("prefix") ?? "";
+                        writeJson(res, 200, await listLocalPublicAssets(assetsRoot, pfx), headOnly);
+                    } catch (err) {
+                        writeJson(res, 400, { error: err instanceof Error ? err.message : String(err) }, headOnly);
+                    }
+                    return;
                 }
+                writeJson(res, 405, { error: "Method not allowed" });
                 return;
             }
             if (parsed.pathname.startsWith("/api/assets/") && parsed.pathname !== "/api/assets/tree") {
                 const rawKey = parsed.pathname.slice("/api/assets/".length);
                 const cleanKey = sanitizeLocalAssetKey(rawKey);
                 if (!cleanKey) {
-                    writeJson(res, 400, { error: "Invalid .glb asset key" });
+                    writeJson(res, 400, { error: "Invalid .glb asset key" }, headOnly);
                     return;
                 }
                 if (req.method === "PUT") {
@@ -229,6 +266,10 @@ export function kolmoMcpBridgePlugin(basePath = "/__kolmo_mcp"): Plugin {
                     } catch (err) {
                         writeJson(res, 400, { error: err instanceof Error ? err.message : String(err) });
                     }
+                    return;
+                }
+                if (req.method !== "GET" && !headOnly) {
+                    writeJson(res, 405, { error: "Method not allowed" });
                     return;
                 }
             }

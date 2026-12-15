@@ -594,6 +594,7 @@ export class KolmoDecalPool {
         worldNormal: THREE.Vector3,
         options: StampDecalOptions = {},
     ): DecalRingMesh | null {
+        if (!isDecalSurfaceEligible(targetMesh)) return null;
         const ring = getOrAttachDecalRingMesh(targetMesh, {
             maxSlots: this.maxDecals,
             material: options.material ?? this.defaultMaterial,

@@ -18,7 +18,7 @@ function Tire({ spec, x, side }: { spec: WheelPuckSpec; x: number; side: 1 | -1 
     [spec, side],
   );
   useStrictModeDispose(group, (stale) => disposeObjectTree(stale));
-  return <primitive object={group} position={[x, spec.radius * 1.1, 0]} />;
+  return <primitive object={group} position={[x, spec.radius * 1.1, 0]} dispose={null} />;
 }
 
 const SLIDERS: [keyof WheelPuckSpec, string, number, number, number][] = [

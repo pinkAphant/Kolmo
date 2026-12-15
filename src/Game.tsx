@@ -777,6 +777,8 @@ function KolmoRoomSceneLayer({
 
     useEffect(() => {
         const localIds = localPlacedIdsRef.current;
+        localIds.clear();
+        setRemotePieces([]);
         const client = new KolmoRoomClient({
             roomId,
             mode: "coop",
@@ -814,6 +816,7 @@ function KolmoRoomSceneLayer({
             }
             unsub();
             client.close();
+            localIds.clear();
         };
     }, [roomId, roomHost, world]);
 

@@ -63,12 +63,14 @@ export interface BreakableJunkProps {
 interface LiveShardState {
     readonly shard: ShatterShard;
     readonly position: [number, number, number];
+    readonly quaternion: [number, number, number, number];
     readonly velocity: [number, number, number];
     readonly massKg: number;
 }
 
 const _invExtractRoot = new THREE.Matrix4();
 const _meshExtractMat = new THREE.Matrix4();
+const _fractureEuler = new THREE.Euler();
 const _fractureQuat = new THREE.Quaternion();
 const _fractureOffset = new THREE.Vector3();
 const _fractureDir = new THREE.Vector3();
@@ -132,6 +134,7 @@ function BreakableShardBody({
             type="dynamic"
             colliders={false}
             position={item.position}
+            quaternion={item.quaternion}
             linearVelocity={item.velocity}
             linearDamping={0.16}
             angularDamping={0.24}
@@ -240,9 +243,22 @@ function MountedBreakableJunk({
             const rb = bodyRef.current;
             const live = rb && isLiveRapierBody(rapierWorld, rb) ? rb : null;
             const t = live ? live.translation() : { x: position[0], y: position[1], z: position[2] };
-            const q = live ? live.rotation() : { x: 0, y: 0, z: 0, w: 1 };
             const baseVel = live && !fixed ? live.linvel() : { x: 0, y: 0, z: 0 };
-            _fractureQuat.set(q.x, q.y, q.z, q.w);
+            if (live) {
+                const q = live.rotation();
+                _fractureQuat.set(q.x, q.y, q.z, q.w);
+            } else if (rotation) {
+                _fractureEuler.set(rotation[0], rotation[1], rotation[2]);
+                _fractureQuat.setFromEuler(_fractureEuler);
+            } else {
+                _fractureQuat.set(0, 0, 0, 1);
+            }
+            const shardQuat: [number, number, number, number] = [
+                _fractureQuat.x,
+                _fractureQuat.y,
+                _fractureQuat.z,
+                _fractureQuat.w,
+            ];
 
             const octants = shatterGeometryIntoOctants(source.geometry);
             if (octants.length === 0) return;
@@ -260,6 +276,7 @@ function MountedBreakableJunk({
                 return {
                     shard,
                     position: [t.x + _fractureOffset.x, t.y + _fractureOffset.y, t.z + _fractureOffset.z],
+                    quaternion: shardQuat,
                     velocity: [
                         baseVel.x + (impactVel?.x ?? 0) * 0.22 + _fractureDir.x * burstSpeed,
                         baseVel.y + (impactVel?.y ?? 0) * 0.22 + _fractureDir.y * burstSpeed,
@@ -271,7 +288,7 @@ function MountedBreakableJunk({
             setShards(built);
             onBreak?.(built.length, [t.x, t.y, t.z]);
         },
-        [rapierWorld, position, fixed, source.geometry, massKg, radiusM, defaultDensity, burstSpeed, onBreak],
+        [rapierWorld, position, rotation, fixed, source.geometry, massKg, radiusM, defaultDensity, burstSpeed, onBreak],
     );
 
     const triggerFractureRef = useRef(triggerFracture);

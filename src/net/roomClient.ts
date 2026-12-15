@@ -181,7 +181,9 @@ export class KolmoRoomClient {
                 }
             }
         } else if (msg.type === "room:applied") {
-            this.applyCommandLocally(msg.command, msg.revision);
+            if (msg.revision > this.revision) {
+                this.applyCommandLocally(msg.command, msg.revision);
+            }
         } else if (msg.type === "peer:pose") {
             this.peers.set(msg.pose.peerId, msg.pose);
         }
