@@ -125,6 +125,17 @@ test("TouchControls omits Open Studio button in non-Toolgun worlds and renders i
   studioWorld.destroy();
 });
 
+test("Wheel Lab passes the clean URL and query through to the static asset handler", async () => {
+  const env = createMockWorkerEnv();
+  const url = "https://kolmo.local/wheel-lab?seed=47";
+  env.ASSETS.fetch = async request => {
+    assert.equal(request.url, url);
+    return new Response("Wheel Lab");
+  };
+  const response = await handleKolmoSiteRequest(new Request(url), env);
+  assert.equal(await response.text(), "Wheel Lab");
+});
+
 test("site/worker.ts handles HEAD with null body + Content-Length and rejects disallowed verbs on /api/assets/tree with 405 JSON", async () => {
   const env = createMockWorkerEnv();
 

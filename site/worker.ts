@@ -677,12 +677,6 @@ export async function handleKolmoSiteRequest(
         }
     }
 
-    if (path === "/wheel-lab" || path === "/wheel-lab/") {
-        const rewriteUrl = new URL("/wheel-lab.html", url.origin);
-        rewriteUrl.search = url.search;
-        return env.ASSETS.fetch(new Request(rewriteUrl.toString(), request));
-    }
-
     if (path === "/manifest.webmanifest") {
         if (request.method !== "GET" && request.method !== "HEAD") {
             return jsonResponse({ error: "Method not allowed" }, 405);
