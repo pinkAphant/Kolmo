@@ -1,4 +1,4 @@
-# `@pinkaphant/kolmo` (`0.26.5`)
+# `@pinkaphant/kolmo` (`0.26.6`)
 
 **Live Hub (all 5 playable templates + FPS Vault & Wheel Lab, mobile + desktop):** https://kolmo.optimuspi.workers.dev/
 

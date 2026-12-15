@@ -190,7 +190,7 @@ async function readLiveGameState(): Promise<Record<string, unknown> | null> {
 
 export function createKolmoMcpServer(): McpServer {
     const pkgPath = new URL(/* @vite-ignore */ "../../package.json", import.meta.url);
-    let pkgVersion = "0.26.5";
+    let pkgVersion = "0.26.6";
     try {
         pkgVersion = (JSON.parse(readFileSync(fileURLToPath(pkgPath), "utf8")) as { version?: string }).version ?? pkgVersion;
     } catch {

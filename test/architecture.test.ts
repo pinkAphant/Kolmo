@@ -189,6 +189,20 @@ test("no src/<name>.ts file is shadowed by a same-named src/<name>/ directory", 
 // zero .DS_Store, zero templates/*/package-lock.json, zero templates/**/*.test.*
 // ---------------------------------------------------------------------------
 
+test("template overrides agree with direct dependency specs so npm install accepts fresh projects", () => {
+  for (const file of findFilesMatch(templatesRoot, (relative) => /^[^/]+\/package\.json$/.test(relative))) {
+    const manifest = JSON.parse(fs.readFileSync(file, "utf8"));
+    const direct = { ...manifest.dependencies, ...manifest.devDependencies };
+    for (const [name, override] of Object.entries(manifest.overrides ?? {})) {
+      if (!Object.hasOwn(direct, name)) continue;
+      assert.ok(
+        override === direct[name] || override === `$${name}`,
+        `${path.relative(repoRoot, file)} overrides ${name}@${direct[name]} with ${override} (EOVERRIDE)`,
+      );
+    }
+  }
+});
+
 test("clean tree: zero .DS_Store, zero templates/*/package-lock.json, zero templates/**/*.test.*", () => {
   const dsStore = findFilesMatch(repoRoot, (relative) => relative.endsWith(".DS_Store"));
   assert.equal(

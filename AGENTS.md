@@ -1,4 +1,4 @@
-# Kolmo — Repo Agent Guide (`@pinkaphant/kolmo@0.26.5`)
+# Kolmo — Repo Agent Guide (`@pinkaphant/kolmo@0.26.6`)
 
 Read [docs/getting-started/stack.mdx](./docs/getting-started/stack.mdx) before touching physics, vehicles, or another repo. `wheen`, `NoFog*`, `Clarity*`, `dream*`, and the archived `threejs-khr-*` standalone workbenches are sealed — all CAD and domain compilers live directly inside `Kolmo/src/`.
 

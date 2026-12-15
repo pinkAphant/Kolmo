@@ -1,6 +1,6 @@
 {
   "name": "@pinkaphant/kolmo",
-  "version": "0.26.5",
+  "version": "0.26.6",
   "description": "Minimal Koota ECS pilot/vehicle 3D physics game engine, 5 built-in npx game templates, live R2 asset vault, Kolmogorov procedural vehicles, Sandbox Toolgun Studio + Wheel Toolgun, [1,1,1] SI Asset Gate, Suika/Shatter/Decals, UIKit signal HUD, WebMCP + MCP App studio, and Khronos glTF 2.0 scene replay.",
   "license": "MIT",
   "type": "module",

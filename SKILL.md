@@ -1,9 +1,9 @@
 ---
 name: kolmo
-description: Build 3D driving, walking, space 6DOF, ocean, Suika, decal, shatter, person/wardrobe, diegetic screen, and Toolgun sandbox games with @pinkaphant/kolmo@^0.26.5, @khr3/core@^0.4.3, @pinkaphant/ecctrl@2.0.4-beta.19, and three@^0.184.0.
+description: Build 3D driving, walking, space 6DOF, ocean, Suika, decal, shatter, person/wardrobe, diegetic screen, and Toolgun sandbox games with @pinkaphant/kolmo@^0.26.6, @khr3/core@^0.4.3, @pinkaphant/ecctrl@2.0.4-beta.19, and three@^0.184.0.
 ---
 
-# `@pinkaphant/kolmo` Skill (`0.26.5`)
+# `@pinkaphant/kolmo` Skill (`0.26.6`)
 
 ## 2027 PMNDRS Frame-Loop Contract (`useRef` = C Pointer in `useFrame`)
 1. **React mounts the scene graph once. `useFrame` runs the simulation.**

@@ -1,4 +1,4 @@
-# Dust (Coastal Island) — Agent Quickstart (`@pinkaphant/kolmo@^0.26.5`)
+# Dust (Coastal Island) — Agent Quickstart (`@pinkaphant/kolmo@^0.26.6`)
 
 ## 2027 Idiomatic PMNDRS Rules (`useRef` = C Pointer in `useFrame`)
 - **Mount once in React, simulate in `useFrame`:** Treat `useRef` handles (`actorRef`, scratch `PilotLiveTelemetry`) like C pointers dereferenced inside `useFrame` with zero heap allocations and zero `useState` calls per frame. Never run physics, movement, or timers inside `useEffect` / `setInterval`.
