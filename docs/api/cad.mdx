@@ -1,0 +1,64 @@
+---
+title: /cad
+description: Shared headless CAD kernel every Kolmo asset compiler builds on.
+nav: 3
+---
+
+`@pinkaphant/kolmo/cad` is pure Three.js and `@khr3/core`: zero React, R3F, Zustand, Rapier, or DOM globals. All geometry uses right-handed SI metres (`+Y` up, `+Z` forward, `+X` port/left, `[1, 1, 1]` world scale).
+
+```ts
+import {
+  buildLoftedSolid,
+  buildWheelPuckGroup,
+  disposeObjectTree,
+  extrudeProfile,
+  makeChamferBox,
+  snapVertexScalar,
+} from "@pinkaphant/kolmo/cad";
+```
+
+| Module | Responsibility |
+| --- | --- |
+| `types` | Shared `Vec2`, `Vec3`, `ShellFace`, and CAD kernel interfaces. |
+| `lattice` | Exact dyadic coordinate snapping (`128` steps/m macro, `1024` steps/m vertices). |
+| `options` | Shared compiler option schemas and normalization helpers. |
+| `diagnostics` | Watertight manifold edge audits, signed-volume checks, and `ensureOutwardWinding`. |
+| `shape` | 2D contour builders, rounded polygons, arbitrary-plane extrusion (`extrudeShapeOnPlane3D`), and slicing. |
+| `loft` | Indexed quad shells, mitered frames, arch strips, and symmetric two-station solids. |
+| `ops` | Mesh-building operations such as `extrudeProfile`, `loftSections`, `quadShellPart`, and `sweepPipe`. |
+| `finalize` | Box UVs, face normals, crease attributes, optional lattice snapping, and export vertex welding. |
+| `profiles` | Rounded rectangles, ellipses, NACA sections, and planar profile extrusion. |
+| `shells` | Lattice quad shells, multi-section lofts (`buildLoftedSolid`), and cambered sails. |
+| `hardware` | Chamfered blocks, tapered struts, lathe solids, rings, swept tubes, cleats, and helm wheels. |
+| `materials` | Procedural RGB555 materials and edge-crease shader patching. |
+| `dispose` | Safe GPU teardown (`disposeObjectTree`, `disposeMaterialResources`) respecting shared cached textures. |
+| `mass` | Mesh volume, center-of-mass, and inertia integration (`computeSignedGeometryVolume`, `integrateObjectMassProperties`). |
+| `wheelMaker` | Procedural tire & rim puck builder (`buildWheelPuckGroup`, `WHEEL_LIBRARY_PRESETS`). |
+| `clip` | CSG-free planar clipping and end-cap helpers for clean manifold cuts. |
+| `machined` | Precision turned barrels, hollow tubes (`buildHollowTubeZ`), grooves, springs, and matrix-baked clones (`cloneGeometryWithMatrix`). |
+| `export` | Shared `KHR_physics_rigid_bodies` glTF 2.0 `.glb` export, socket collection, and contract validation (`buildKhrSpecsForVehicle`). |
+| `seating` | Ergonomic driver/passenger seats with qualified `Socket_Seat*` attachment nodes (`buildCadSeat`). |
+| `foils` | Airfoil section sampling, foil loft meshes, and propeller geometry. |
+
+## Build a mesh in Node.js
+
+After installing the package or building the checkout, run this from the project root. The example makes a panel measuring 1 metre by 0.5 metres by 0.1 metres and prints its bounds.
+
+```sh
+node --input-type=module <<'JS'
+import { makeChamferBox } from '@pinkaphant/kolmo/cad'
+const panel = makeChamferBox([1, 0.5, 0.1], 0.01)
+try {
+  panel.computeBoundingBox()
+  console.log(panel.boundingBox.min.toArray(), panel.boundingBox.max.toArray())
+} finally {
+  panel.dispose()
+}
+JS
+```
+
+## Collider density
+
+Set `density` in kg/m³ on a solid collider. Rapier derives mass, center of mass and inertia. For example, a 2 × 1 × 2 m box at 100 kg/m³ weighs 400 kg. A sensor contributes zero mass in Kolmo.
+
+On `<Vehicle>`, `density` overrides the mass budget on the solid chassis colliders. Removing the override restores each body’s authored mass budget, or Rapier’s default of 1 kg/m³ for a body without one. Keep authored budgets separate from measured runtime values.

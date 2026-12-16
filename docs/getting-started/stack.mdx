@@ -1,0 +1,34 @@
+---
+title: Stack
+description: Who owns what across khr3, ecctrl, and Kolmo, and how a frame ticks.
+nav: 1
+---
+
+# Architecture & Ownership Boundaries
+
+Every coordinate across the stack is right-handed SI metres (`+Y` up, `+Z` forward, `+X` port/left, `[1, 1, 1]` world scale) with `<Physics timeStep="vary">`.
+
+## 1. Layer Ownership
+
+| Layer | Package(s) | Responsibility |
+| --- | --- | --- |
+| Physics & Controller | `@pinkaphant/ecctrl` (`@react-three/rapier`) | Character capsule (`<Ecctrl>`), vehicles/wheels/propellers (`<EcctrlVehicle>`, `ShapeCastWheel`), custom gravity, `CurveLUT` math, camera controls, keyboard/touch/gamepad input stores. Reads mass, CoM, and inertia directly from Rapier `RigidBody`s. |
+| Khronos & World Kernels | `@khr3/core`, `@khr3/c12` | `KHR_physics_rigid_bodies` + `KHR_implicit_shapes` glTF loader/exporter, exact-scalar C12 architecture lattice (`@khr3/c12`). |
+| Game Engine Runtime | `@pinkaphant/kolmo` (root `.`, `./ecs`, `./ecs/headless`, `./vehicle-damage`, `./tsl`, `./net`) | Koota flat SoA ECS (`TransformTrait`, `VelocityTrait`, `VehicleDamageTrait`, `PilotLink`, `PersistentPartTrait`), `<Actor>`, `<Vehicle>`, `<Prop>`, `<Terrain>`, `<Water>`, `<Settlement>`, `<Hud>`, `<DiegeticScreen>`, `<TouchControls>`, `<Toolgun>`, PartyServer multiplayer (`./net`), and WebGPU/TSL helpers (`./tsl`). |
+| Procedural CAD Kits | `./cars`, `./firearms`, `./blades`, `./aircraft`, `./watercraft`, `./buildings`, `./people`, `./screens`, `./cad` | Headless synchronous `[1, 1, 1]` SI compilers and shared `src/cad/` geometry kernel. Domain compilers live on dedicated subpaths rather than the root barrel. |
+
+## React Three Fiber integration
+
+Import `Game` from `@pinkaphant/kolmo` and `kolmoWorld` from `@pinkaphant/kolmo/ecs`. Mount `<Game world={kolmoWorld}>` once inside a container with a height. It supplies the Fiber canvas, Koota and play contexts, the camera, touch controls and a paused Rapier provider stepped by one ecctrl `TimeControl`. Put scene objects inside `Game` and pass DOM controls through its `overlay` prop. Keep additional canvases, physics providers and clocks outside that scene.
+
+When writing a custom host instead of using `Game`, create one `createKolmoRuntimeOverlayStore()` per host and pass it as `play.runtimeStore`. Call `store.getState().disposeAll()` when the host is permanently removed.
+
+Keep a single owner for Rapier stepping. In a host using ecctrl `TimeControl`, mount one paused Rapier provider with a varying timestep. Publish `world.timestep` before controllers run, scale continuous impulses by that timestep and skip them while paused. Update refs in `useFrame` and read body transforms after physics. Test pause, slow motion and controllers mounted after startup.
+
+The lockfile uses `@pinkaphant/ecctrl@2.0.4-beta.19`. Pass input to `setMovement`. This version reads `forward` and `backward` for wheels and signed `throttle` for watercraft. `buildCarVehicleInput` translates gamepad triggers and clears the previous direction on release.
+
+## Collider density
+
+Set `density` in kg/m³ on a solid collider. Rapier derives mass, center of mass and inertia. For example, a 2 × 1 × 2 m box at 100 kg/m³ weighs 400 kg. A sensor contributes zero mass in Kolmo.
+
+On `<Vehicle>`, `density` overrides the mass budget on the solid chassis colliders. Removing the override restores each body’s authored mass budget, or Rapier’s default of 1 kg/m³ for a body without one. Keep authored budgets separate from measured runtime values.

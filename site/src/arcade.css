@@ -1,0 +1,31 @@
+.arcade-maker { display:grid; grid-template-columns:minmax(0,1fr) 320px; height:100%;  background:#101118; color:#eeeef6; font-size:13px; }
+.arcade-maker .am-stage { min-width:0; min-height:0; position:relative; padding:10px 10px 45px; background:radial-gradient(circle,#202033,transparent 72%); }
+.arcade-maker .am-caption { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); width:max-content; max-width:calc(100% - 24px); padding:6px 12px; border-radius:6px; background:#101118ed; text-align:center; overflow-wrap:anywhere; color:#e3def5; pointer-events:none; }
+.arcade-maker aside { overflow:auto; padding:22px; background:#191a24; border-left:1px solid #343444; }
+.arcade-maker h1 { margin:0 0 16px; font-size:21px; }
+.arcade-maker fieldset { border:0; margin:0; padding:0; min-width:0; display:grid; gap:12px; }
+.arcade-maker h2 { margin:8px 0 0; font-size:11px; color:#b9b3ce; text-transform:uppercase; letter-spacing:.15em; }
+.arcade-maker label { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+.arcade-maker output { margin-left:auto; color:#ceb4ff; font-variant-numeric:tabular-nums; }
+.arcade-maker input { accent-color:#b38afb; }
+.arcade-maker input[type=range] { width:100%; margin:0; }
+.arcade-maker :is(button,select,a,.am-upload) { display:block; width:100%; color:inherit; background:#272837; border:1px solid #414259; border-radius:7px; font:inherit; padding:9px; text-align:center; cursor:pointer; }
+.arcade-maker :is(button,a,.am-upload):hover { background:#383a51; }
+.arcade-maker .am-upload { position:relative; overflow:hidden; }
+.arcade-maker .am-upload input { position:absolute; inset:0; opacity:0; width:100%; cursor:pointer; }
+.arcade-maker .am-upload:focus-within { outline:2px solid #cbb5ff; }
+.arcade-maker a[download] { color:#201339; background:#c4a6ff; font-weight:700; }
+.arcade-maker a[download]:hover { background:#d6c2ff; }
+.arcade-maker :focus-visible { outline:2px solid #cbb5ff; outline-offset:3px; }
+.am-navigation { display:flex; gap:6px; }
+.am-navigation select { min-width:0; flex:1; }
+.arcade-maker .am-navigation button { width:40px; padding:0; font-size:18px; }
+.arcade-maker p { margin:0; overflow-wrap:anywhere; color:#cbb5ff; }
+.am-colors { display:grid; grid-template-columns:1fr 1fr; gap:7px; text-transform:capitalize; }
+.am-colors input { background:none; padding:0; border:0; width:30px; height:32px; cursor:pointer; }
+@media(max-width:720px) {
+  .arcade-maker { grid-template-columns:1fr; grid-template-rows:44% 56%; }
+  .arcade-maker aside { padding:14px 20px max(20px, env(safe-area-inset-bottom)); }
+  .arcade-maker :is(button,select,a,.am-upload) { min-height:44px; }
+  .arcade-maker .am-navigation button { width:44px; }
+}

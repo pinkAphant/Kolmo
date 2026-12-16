@@ -1,0 +1,66 @@
+---
+title: Architecture
+description: Runtime responsibilities, host integration, Koota ECS, Rapier WASM mass delegation, multiplayer rooms, and CAD compilers.
+nav: 2
+---
+
+# Kolmo Engine Architecture
+
+Kolmo unifies one React Three Fiber + Rapier + Koota ECS game runtime with 8 headless `[1, 1, 1]` SI CAD domain compilers, a single-bucket Cloudflare R2 asset vault, and PartyServer Durable Object multiplayer rooms.
+
+## 1. Layer Ownership
+
+| Layer | Package / Subpath | Responsibility |
+| --- | --- | --- |
+| Physics & Controllers | `@pinkaphant/ecctrl` (`@react-three/rapier`) | Character capsule (`<Ecctrl>`), vehicles/wheels/thrusters (`<EcctrlVehicle>`, `ShapeCastWheel`), custom gravity, `CurveLUT` tire math, camera controls, keyboard/touch/gamepad stores. |
+| Khronos & World Kernels | `@khr3/core`, `@khr3/c12` | `KHR_physics_rigid_bodies` + `KHR_implicit_shapes` glTF loader/exporter, exact-scalar C12 architecture lattice (`@khr3/c12`). |
+| Game Engine Runtime | `@pinkaphant/kolmo` (`.`, `./ecs`, `./ecs/headless`, `./vehicle-damage`, `./tsl`, `./water`, `./water/react`, `./decals`, `./shatter`, `./suika`, `./radar`, `./replay`, `./remix`, `./gate`, `./vault`, `./mcp`, `./net`) | Koota flat SoA ECS, `<Actor>`, `<Vehicle>`, `<Prop>`, `<Terrain>`, `<Water>`, `<Settlement>`, `<Hud>`, `<DiegeticScreen>`, `<TouchControls>`, `<Toolgun>`, `<Firearm>`, `<BreakableJunk>`, and `<SuikaCannon>`. |
+| 8 Headless CAD Compilers | `./cars`, `./aircraft`, `./watercraft`, `./buildings`, `./firearms`, `./blades`, `./people`, `./screens` (built on `./cad`) | Synchronous pure Three.js + `@khr3/core` compilers producing `[1, 1, 1]` SI `KhrAssetBundle`s and `.glb` binaries with zero React, DOM, or Rapier imports. |
+
+## 2. Coordinate & SI Asset Gate Invariants
+
+- **Right-handed SI metres:** `+Y` up, `+Z` forward, `+X` port/left, `-X` starboard/right, unit `[1, 1, 1]` world scale on every node (`assertSceneIdentityWorldScale`).
+- **Diegetic screens:** `Socket_Screen*` local `+Z` faces outward from the glass toward the viewer (`+Y` text-up, `+X` text-right) with `<DiegeticScreen>` seated `+1.5 mm` proud of the aperture.
+- **Asset Gate (`@pinkaphant/kolmo/gate`):** `bakeGateAssetGlb` normalizes imported external `.glb` files (vehicles, props, characters, handhelds) onto `[1, 1, 1]` SI scale with `minY = 0` ground seating, canonical sockets, and valid `KHR_physics_rigid_bodies` schemas.
+
+## 3. Collider density
+
+Set `density` in kg/m³ on a solid collider. Rapier derives mass, center of mass and inertia. For example, a 2 × 1 × 2 m box at 100 kg/m³ weighs 400 kg. A sensor contributes zero mass in Kolmo.
+
+On `<Vehicle>`, `density` overrides the mass budget on the solid chassis colliders. Removing the override restores each body’s authored mass budget, or Rapier’s default of 1 kg/m³ for a body without one. Keep authored budgets separate from measured runtime values.
+
+## 4. Koota Flat SoA ECS
+
+`@pinkaphant/kolmo/ecs/headless` defines zero-React SoA traits usable in Node, Cloudflare Workers, and the browser, while `@pinkaphant/kolmo/ecs` provides React hooks (`useWorld`, `useActorEntity`, `useVehicleEntity`, `useAssemblyEntity`, `usePilotDriver`, `usePilotSession`):
+
+- **Kinematics & Telemetry:** `TransformTrait`, `VelocityTrait`, `VehicleTelemetryTrait` — read without heap allocations via `readPilotTelemetry(world, scratch)` or Koota `updateEach`.
+- **Relationships & Session:** `PilotLink`, `PilotedTag`, `ActorTrait`, `VehicleTrait`, `AssemblyTrait`, `ActorSessionTrait`, `WorldSessionTrait`.
+- **Damage & Persistence:** 20-byte packed `VehicleDamageTrait` + `DamageDirty` dirty flag (`dirtyVehicleDamageQuery` + `flushDirtyVehicleDamage`), and `PersistentPartTrait` for cross-session detachable donor parts (`serializePersistentParts`, `restorePersistentParts`).
+
+## 5. React Three Fiber integration
+
+Import `Game` from `@pinkaphant/kolmo` and `kolmoWorld` from `@pinkaphant/kolmo/ecs`. Mount `<Game world={kolmoWorld}>` once inside a container with a height. It supplies the Fiber canvas, Koota and play contexts, the camera, touch controls and a paused Rapier provider stepped by one ecctrl `TimeControl`. Put scene objects inside `Game` and pass DOM controls through its `overlay` prop. Keep additional canvases, physics providers and clocks outside that scene.
+
+When writing a custom host instead of using `Game`, create one `createKolmoRuntimeOverlayStore()` per host and pass it as `play.runtimeStore`. Call `store.getState().disposeAll()` when the host is permanently removed.
+
+Keep a single owner for Rapier stepping. In a host using ecctrl `TimeControl`, mount one paused Rapier provider with a varying timestep. Publish `world.timestep` before controllers run, scale continuous impulses by that timestep and skip them while paused. Update refs in `useFrame` and read body transforms after physics. Test pause, slow motion and controllers mounted after startup.
+
+The lockfile uses `@pinkaphant/ecctrl@2.0.4-beta.19`. Pass input to `setMovement`. This version reads `forward` and `backward` for wheels and signed `throttle` for watercraft. `buildCarVehicleInput` translates gamepad triggers and clears the previous direction on release.
+
+## 6. Single-Bucket R2 Vault & PartyServer Multiplayer
+
+- **R2 Asset Vault (`site/worker.ts`, `@pinkaphant/kolmo/vault`):** Single-bucket `KOLMO_ASSETS` binding (zero legacy fallback buckets). `GET`/`HEAD` requests support `If-None-Match` (`304 Not Modified`) and `X-Content-Type-Options: nosniff`; `GET /api/assets/tree` supports R2 cursor pagination; `PUT /api/assets/*` streams bounded bodies up to `25 MiB`, validates binary glTF 2.0 header + chunk-0 JSON bounds, and enforces constant-time Bearer token auth (`KOLMO_UPLOAD_TOKEN`) and allowlisted write CORS (`KOLMO_ALLOWED_ORIGINS`) when configured.
+- **Multiplayer Rooms (`src/net/*`, `KolmoRoom` Durable Object):** `partyserver` (`hibernate: true`) backed by Durable Object SQLite (`SqlRoomStore`) persists C12 pieces, `PersistentPart` damage records, wire rules, and room metadata across hibernation wakeups. `KolmoRoomClient` runs the identical command bus in local `solo` mode and WebSocket `coop` mode.
+
+## 7. The 8 Headless CAD Compilers
+
+Every compiler lives under `src/<domain>/` and composes the single shared CAD kernel in [`src/cad/`](/api/cad):
+
+1. **`@pinkaphant/kolmo/cars`** — `uint32` Kolmogorov gene & named `CarRecipe` procedural vehicles (`compileKolmogorovCarBundle`, `compileKolmogorovRecipeBundle`, `compileKolmogorovSpacecraftBundle`, `exportKolmogorovCarGlb`).
+2. **`@pinkaphant/kolmo/aircraft`** — Fixed-wing, helicopter, quad-drone, starfighter, and jetpack compilers (`compileAircraftBundle`).
+3. **`@pinkaphant/kolmo/watercraft`** — 12 lofted marine vessels with hydrostatic displacement cells (`compileVesselBundle`).
+4. **`@pinkaphant/kolmo/buildings`** — Exact-lattice `@khr3/c12` buildings, auto-furnished interiors, and catalog props (`compileBuildingBundle`).
+5. **`@pinkaphant/kolmo/firearms`** — Articulated machined firearms with KHR joints and ballistic specs (`compileArmoryWeaponBundle`).
+6. **`@pinkaphant/kolmo/blades`** — Lofted melee weapons and servo chainsaws (`compileMeleeBundle`).
+7. **`@pinkaphant/kolmo/people`** — Rigged humanoid scaffolds, wardrobe fitting, auto-rigging, and animation retargeting (`compilePersonBundle`, `fitWardrobeToPersonBundle`, `autoRigCharacterBundle`).
+8. **`@pinkaphant/kolmo/screens`** — 12 procedural diegetic display assemblies and mesh aperture stamping (`compileScreenBundle`, `stampScreenApertureSocket`).

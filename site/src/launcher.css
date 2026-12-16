@@ -1,0 +1,819 @@
+/* Stage host: while the Left-Rail Main Menu is open, keep the 3D WebGL canvas alive as a pure diorama
+   and suppress every single DOM gameplay HUD, timing banner, radar, and touch button layer. */
+:root {
+  --kolmo-canvas: oklch(13.5% 0.007 265);
+  --kolmo-dock: oklch(16.5% 0.008 265);
+  --kolmo-plate: oklch(18.5% 0.009 265);
+  --kolmo-plate-hot: oklch(23% 0.013 262);
+  --kolmo-seam: oklch(29% 0.012 265);
+  --kolmo-seam-bright: oklch(39% 0.015 265);
+  --kolmo-ink: oklch(94.5% 0.008 85);
+  --kolmo-muted: oklch(68% 0.011 265);
+  --kolmo-amber: oklch(81% 0.165 78);
+  --kolmo-amber-hi: oklch(86% 0.155 82);
+  --kolmo-cyan: oklch(78% 0.135 205);
+  --kolmo-valid: oklch(79% 0.150 158);
+}
+
+.kolmo-stage-host {
+  position: relative;
+  width: 100%;
+  height: 100%;
+}
+
+.kolmo-stage-host[data-menu-open="true"] {
+  pointer-events: none;
+}
+
+.kolmo-stage-host[data-menu-open="true"] [data-kolmo-hud],
+.kolmo-stage-host[data-menu-open="true"] aside,
+.kolmo-stage-host[data-menu-open="true"] .ui,
+.kolmo-stage-host[data-menu-open="true"] .hud,
+.kolmo-stage-host[data-menu-open="true"] .touch,
+html[data-kolmo-hud-hidden="true"] [data-kolmo-hud="true"]:not([data-kolmo-hud-restore="true"]) {
+  opacity: 0 !important;
+  visibility: hidden !important;
+  pointer-events: none !important;
+}
+
+/* Zero-Reflow Single-Cell CSS Grid Stack:
+   All 6 mode strings share grid-area: slot; inactive strings remain in layout flow with visibility: hidden
+   so container width & height equal max(all modes) permanently -> 0.000 px layout shift on switch. */
+.kolmo-text-stack {
+  display: grid;
+  grid-template-areas: "slot";
+  align-items: center;
+}
+
+.kolmo-text-stack > * {
+  grid-area: slot;
+  margin: 0;
+}
+
+.kolmo-text-stack > [data-active="false"] {
+  visibility: hidden;
+  pointer-events: none;
+  user-select: none;
+}
+
+/* Asymmetric Left-Rail Scrim (zero backdrop-blur so WebGL frames stay crisp) */
+.kolmo-launcher-scrim {
+  --kolmo-breach-x: 22%;
+  --kolmo-breach-y: 52%;
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  overflow-y: auto;
+  overflow-x: clip;
+  scrollbar-gutter: stable;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  perspective: 1100px;
+  transform-origin: var(--kolmo-breach-x) var(--kolmo-breach-y);
+  padding:
+    max(14px, env(safe-area-inset-top))
+    max(16px, env(safe-area-inset-right))
+    max(14px, env(safe-area-inset-bottom))
+    max(16px, env(safe-area-inset-left));
+  background: linear-gradient(
+    180deg,
+    rgba(7, 11, 18, 0.34) 0%,
+    rgba(7, 11, 18, 0.72) 34%,
+    rgba(7, 11, 18, 0.92) 100%
+  );
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  will-change: transform, opacity;
+}
+
+@media (min-width: 640px) {
+  .kolmo-launcher-scrim {
+    padding:
+      max(28px, env(safe-area-inset-top))
+      max(42px, env(safe-area-inset-right))
+      max(28px, env(safe-area-inset-bottom))
+      max(42px, env(safe-area-inset-left));
+    background: linear-gradient(
+      95deg,
+      rgba(7, 11, 19, 0.95) 0%,
+      rgba(7, 11, 19, 0.80) 34%,
+      rgba(7, 11, 19, 0.24) 64%,
+      rgba(7, 11, 19, 0.04) 100%
+    );
+  }
+}
+
+/* Camera Breach Zoom: once a door swings open or a hull panel busts off,
+   the entire chassis zooms straight through that exact aperture (`--kolmo-breach-x/y`) into the 3D scene! */
+@keyframes kolmoApertureBreachZoom {
+  0% {
+    transform: scale(1);
+    opacity: 1;
+  }
+  32% {
+    transform: scale(1.06);
+    opacity: 0.98;
+  }
+  100% {
+    transform: scale(3.85);
+    opacity: 0;
+  }
+}
+
+/* Hinged Door Swing: unlatches and swings 84deg open around its left hinge pin */
+@keyframes kolmoDoorSwingOpen {
+  0% {
+    transform: perspective(760px) rotateY(0deg);
+    opacity: 1;
+  }
+  35% {
+    transform: perspective(760px) rotateY(-46deg);
+    opacity: 1;
+  }
+  100% {
+    transform: perspective(760px) rotateY(-86deg) translateX(-4px);
+    opacity: 0.14;
+  }
+}
+
+/* Riveted Hull Panel Bust-Off: shears its 4 corner pins, pops toward camera, and tumbles clear */
+@keyframes kolmoPanelBustOff {
+  0% {
+    transform: perspective(760px) translate3d(0, 0, 0) rotateX(0deg) rotateZ(0deg);
+    opacity: 1;
+  }
+  24% {
+    transform: perspective(760px) translate3d(8px, -7px, 46px) rotateX(14deg) rotateY(-12deg) rotateZ(-4deg);
+    opacity: 1;
+  }
+  100% {
+    transform: perspective(760px) translate3d(52px, 68px, 140px) rotateX(-34deg) rotateY(24deg) rotateZ(15deg);
+    opacity: 0;
+  }
+}
+
+.kolmo-launcher-scrim[data-breaching] {
+  pointer-events: none;
+  animation: kolmoApertureBreachZoom 235ms cubic-bezier(0.32, 0.02, 0.68, 0.99) forwards;
+}
+
+[data-breach-piece="door"] {
+  transform-origin: 0% 50%;
+  z-index: 8;
+  animation: kolmoDoorSwingOpen 205ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+[data-breach-piece="panel"] {
+  transform-origin: 50% 50%;
+  z-index: 9;
+  animation: kolmoPanelBustOff 215ms cubic-bezier(0.24, 0.88, 0.36, 1) forwards;
+}
+
+/* Top Minimal Telemetry Strip */
+.kolmo-launcher-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-block-size: 32px;
+}
+
+.kolmo-launcher-kicker {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  color: rgba(203, 213, 225, 0.82);
+  white-space: nowrap;
+  overflow: clip;
+}
+
+.kolmo-kicker-led {
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 1px;
+  background: var(--kolmo-valid);
+  box-shadow: 0 0 8px oklch(79% 0.150 158 / 0.72);
+  flex-shrink: 0;
+}
+
+.kolmo-resume-btn {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-block-size: 34px;
+  border-radius: 3px;
+  border: 1px solid var(--kolmo-seam-bright);
+  background: var(--kolmo-dock);
+  padding: 5px 12px;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--kolmo-ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 2px 0 rgba(0, 0, 0, 0.55);
+  transition: background 90ms ease, border-color 90ms ease, transform 55ms ease;
+}
+
+.kolmo-resume-btn:hover {
+  border-color: var(--kolmo-amber);
+  background: var(--kolmo-plate-hot);
+}
+
+.kolmo-resume-btn:active {
+  transform: translateY(1px);
+}
+
+.kolmo-latch-pip {
+  inline-size: 4px;
+  block-size: 10px;
+  border-radius: 1px;
+  background: var(--kolmo-amber);
+}
+
+/* Left-Rail Column (`max-width: 416px` leaves the 3D showcase crisp & wide open) */
+.kolmo-launcher-column {
+  margin: auto 0;
+  inline-size: 100%;
+  max-inline-size: 416px;
+  padding-block: 6px;
+}
+
+/* Click-Clack Unified Chassis Manifold:
+   Every nameplate, rail door/panel, and bottom action door is locked together with a shared 1px machined seam */
+.kolmo-chassis-manifold {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 1px;
+  border-radius: 4px;
+  background: var(--kolmo-seam);
+  box-shadow:
+    0 20px 48px rgba(0, 0, 0, 0.6),
+    0 0 0 1px rgba(0, 0, 0, 0.78);
+}
+
+.kolmo-nameplate {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 13px 15px 12px;
+  border-radius: 3px 3px 0 0;
+  background: linear-gradient(180deg, oklch(18.5% 0.010 265 / 0.96) 0%, oklch(15.5% 0.008 265 / 0.96) 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+}
+
+.kolmo-nameplate-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.kolmo-launcher-logo {
+  display: block;
+  block-size: 42px;
+  inline-size: auto;
+  max-inline-size: 244px;
+  flex-shrink: 0;
+}
+
+@media (min-width: 640px) {
+  .kolmo-launcher-logo {
+    block-size: 48px;
+    max-inline-size: 276px;
+  }
+}
+
+.kolmo-bay-readout {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  padding: 3px 7px;
+  border-radius: 2px;
+  border: 1px solid var(--kolmo-seam);
+  background: rgba(8, 11, 17, 0.82);
+  color: var(--kolmo-amber);
+  white-space: nowrap;
+}
+
+.kolmo-tagline-stack {
+  align-items: start;
+}
+
+.kolmo-launcher-tagline {
+  font-size: 12.5px;
+  line-height: 1.42;
+  color: #cbd5e1;
+}
+
+/* Vertical World Rail: 6 Interlocked Doors & Riveted Hull Panels */
+.kolmo-rail-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  background: var(--kolmo-seam);
+}
+
+/* The recessed aperture cavity behind each plate: transparent window straight into the live 3D scene
+   with glowing amber breach framing when its door swings open or its panel busts off! */
+.kolmo-rail-aperture,
+.kolmo-action-aperture {
+  position: relative;
+  display: flex;
+  background: rgba(6, 10, 16, 0.14);
+}
+
+.kolmo-rail-aperture[data-slot-open],
+.kolmo-action-aperture[data-slot-open] {
+  background: radial-gradient(
+    circle at 50% 50%,
+    rgba(251, 191, 36, 0.16) 0%,
+    rgba(56, 189, 248, 0.06) 55%,
+    rgba(4, 8, 14, 0.04) 100%
+  );
+  box-shadow: inset 0 0 0 1.5px var(--kolmo-amber-hi), 0 0 22px rgba(251, 191, 36, 0.42);
+}
+
+.kolmo-rail-plate {
+  position: relative;
+  cursor: pointer;
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 42px;
+  border: none;
+  border-radius: 0;
+  background: oklch(16.8% 0.008 265 / 0.94);
+  padding: 0 12px 0 15px;
+  font-family: inherit;
+  color: #cbd5e1;
+  text-align: left;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.05),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.45);
+  transition: background 85ms ease, color 85ms ease, transform 50ms ease, box-shadow 85ms ease;
+  touch-action: manipulation;
+}
+
+/* Hardware detailing along left edge:
+   - `[data-mech="door"]`: dual machined hinge barrels on left edge
+   - `[data-mech="panel"]`: 4 corner shear-pin rivets */
+.kolmo-plate-hardware {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  inline-size: 4px;
+  background: oklch(26% 0.01 265);
+  transition: background 85ms ease;
+}
+
+.kolmo-rail-plate[data-mech="door"] .kolmo-plate-hardware::before,
+.kolmo-rail-plate[data-mech="door"] .kolmo-plate-hardware::after {
+  content: "";
+  position: absolute;
+  inset-inline-start: 0;
+  inline-size: 5px;
+  block-size: 7px;
+  border-radius: 0 1px 1px 0;
+  background: oklch(40% 0.015 265);
+}
+
+.kolmo-rail-plate[data-mech="door"] .kolmo-plate-hardware::before {
+  top: 6px;
+}
+
+.kolmo-rail-plate[data-mech="door"] .kolmo-plate-hardware::after {
+  bottom: 6px;
+}
+
+.kolmo-rail-plate[data-mech="panel"]::before,
+.kolmo-rail-plate[data-mech="panel"]::after {
+  content: "";
+  position: absolute;
+  inset-inline-end: 6px;
+  inline-size: 3px;
+  block-size: 3px;
+  border-radius: 50%;
+  background: oklch(42% 0.014 265);
+  box-shadow: -378px 0 0 oklch(42% 0.014 265);
+  pointer-events: none;
+}
+
+.kolmo-rail-plate[data-mech="panel"]::before {
+  top: 5px;
+}
+
+.kolmo-rail-plate[data-mech="panel"]::after {
+  bottom: 5px;
+}
+
+.kolmo-rail-plate:hover {
+  background: var(--kolmo-plate-hot);
+  color: #ffffff;
+}
+
+.kolmo-rail-plate:hover .kolmo-plate-hardware {
+  background: oklch(54% 0.04 240);
+}
+
+.kolmo-rail-plate:active {
+  transform: translateY(1px);
+  background: oklch(14.5% 0.008 265);
+  box-shadow: inset 0 2px 5px rgba(0, 0, 0, 0.65);
+}
+
+.kolmo-rail-plate[aria-checked="true"] {
+  background: linear-gradient(90deg, oklch(23.5% 0.034 78 / 0.97) 0%, oklch(19.8% 0.013 262 / 0.97) 52%);
+  color: #ffffff;
+  box-shadow:
+    inset 0 1px 0 rgba(251, 191, 36, 0.28),
+    inset 0 -1px 0 rgba(251, 191, 36, 0.16);
+}
+
+.kolmo-rail-plate[aria-checked="true"] .kolmo-plate-hardware {
+  background: var(--kolmo-amber);
+}
+
+.kolmo-rail-plate[aria-checked="true"][data-mech="door"] .kolmo-plate-hardware::before,
+.kolmo-rail-plate[aria-checked="true"][data-mech="door"] .kolmo-plate-hardware::after {
+  background: var(--kolmo-amber-hi);
+}
+
+.kolmo-rail-code {
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: #64748b;
+  flex-shrink: 0;
+}
+
+.kolmo-rail-plate[aria-checked="true"] .kolmo-rail-code {
+  color: var(--kolmo-amber);
+}
+
+.kolmo-rail-title {
+  font-size: 13.5px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  white-space: nowrap;
+  overflow: clip;
+  text-overflow: ellipsis;
+}
+
+.kolmo-rail-right {
+  margin-inline-start: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.kolmo-rail-glyph {
+  display: block;
+  inline-size: 22px;
+  block-size: 15px;
+  color: #64748b;
+  transition: color 85ms ease;
+}
+
+.kolmo-rail-plate:hover .kolmo-rail-glyph {
+  color: #cbd5e1;
+}
+
+.kolmo-rail-plate[aria-checked="true"] .kolmo-rail-glyph {
+  color: var(--kolmo-amber);
+}
+
+.kolmo-rail-badge {
+  min-inline-size: 52px;
+  text-align: right;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #7c8ba1;
+}
+
+.kolmo-rail-plate[aria-checked="true"] .kolmo-rail-badge {
+  color: #fde68a;
+}
+
+/* Fixed-width tabular mechanism tag (`DOOR` / `PANEL` / `OPEN ▸` / `BUST ▸`) -> 6ch constant slot, 0.000px jitter */
+.kolmo-rail-mech-tag {
+  inline-size: 6.2ch;
+  text-align: center;
+  padding: 2px 0;
+  border-radius: 2px;
+  border: 1px solid oklch(30% 0.012 265);
+  background: rgba(9, 12, 19, 0.72);
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: #64748b;
+}
+
+.kolmo-rail-plate[aria-checked="true"] .kolmo-rail-mech-tag {
+  border-color: rgba(251, 191, 36, 0.65);
+  background: rgba(245, 158, 11, 0.16);
+  color: var(--kolmo-amber-hi);
+}
+
+.kolmo-action-manifold {
+  display: grid;
+  background: var(--kolmo-seam);
+  border-radius: 0 0 3px 3px;
+}
+
+.kolmo-door-primary {
+  position: relative;
+  cursor: pointer;
+  flex: 1 1 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-block-size: 46px;
+  border: none;
+  border-radius: 0 0 0 3px;
+  background: var(--kolmo-amber);
+  padding: 0 13px 0 15px;
+  font-family: inherit;
+  font-size: 13.5px;
+  font-weight: 800;
+  letter-spacing: 0.015em;
+  color: #090b10;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), inset 0 -2px 0 rgba(0, 0, 0, 0.22);
+  transition: background 85ms ease, transform 50ms ease;
+  touch-action: manipulation;
+}
+
+.kolmo-door-hinge-pins {
+  position: absolute;
+  inset-block: 6px;
+  inset-inline-start: 4px;
+  inline-size: 3px;
+  border-block: 6px solid rgba(9, 11, 16, 0.55);
+  pointer-events: none;
+}
+
+.kolmo-door-primary:hover {
+  background: var(--kolmo-amber-hi);
+}
+
+.kolmo-door-primary:active {
+  transform: translateY(1px);
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.34);
+}
+
+.kolmo-cta-label-stack {
+  justify-items: start;
+  white-space: nowrap;
+}
+
+.kolmo-door-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  inline-size: 18px;
+  block-size: 22px;
+  border-radius: 2px;
+  background: rgba(9, 11, 16, 0.16);
+  font-size: 12px;
+  line-height: 1;
+}
+
+@media (max-width: 480px) {
+  .kolmo-nameplate {
+    padding: 10px 12px;
+    gap: 6px;
+  }
+  .kolmo-launcher-logo {
+    block-size: 36px;
+  }
+  .kolmo-launcher-tagline {
+    font-size: 11.5px;
+  }
+  .kolmo-rail-plate {
+    min-block-size: 38px;
+    padding: 0 10px 0 13px;
+  }
+  .kolmo-rail-glyph {
+    display: none;
+  }
+  .kolmo-door-primary {
+    font-size: 12.5px;
+    padding: 0 10px 0 13px;
+  }
+
+}
+
+/* Compact mobile landscape (e.g. iPhone Landscape 844×390): keep left-rail footprint tight inside 100dvh */
+@media (max-height: 520px) and (orientation: landscape) {
+  .kolmo-launcher-scrim {
+    padding:
+      max(8px, env(safe-area-inset-top))
+      max(18px, env(safe-area-inset-right))
+      max(8px, env(safe-area-inset-bottom))
+      max(18px, env(safe-area-inset-left));
+  }
+  .kolmo-launcher-topbar {
+    min-block-size: 24px;
+  }
+  .kolmo-launcher-column {
+    max-inline-size: 460px;
+    padding-block: 2px;
+  }
+  .kolmo-nameplate {
+    padding: 7px 11px;
+    gap: 2px;
+  }
+  .kolmo-launcher-logo {
+    block-size: 28px;
+  }
+  .kolmo-tagline-stack {
+    display: none;
+  }
+  .kolmo-rail-stack {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .kolmo-rail-plate {
+    min-block-size: 34px;
+    padding: 0 8px 0 11px;
+  }
+  .kolmo-rail-glyph,
+  .kolmo-rail-badge {
+    display: none;
+  }
+  .kolmo-door-primary {
+    min-block-size: 36px;
+  }
+}
+
+.kolmo-rail-plate:focus-visible,
+.kolmo-door-primary:focus-visible,
+.kolmo-resume-btn:focus-visible,
+.kolmo-pill-brand:focus-visible {
+  position: relative;
+  z-index: 4;
+  outline: 2px solid var(--kolmo-amber-hi);
+  outline-offset: -2px;
+}
+
+/* Bottom Telemetry & Links Footer */
+.kolmo-launcher-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-block-size: 18px;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: rgba(148, 163, 184, 0.88);
+}
+
+.kolmo-hint-stack {
+  justify-items: start;
+}
+
+.kolmo-footer-links {
+  display: inline-flex;
+  align-items: center;
+  gap: 14px;
+  margin-inline-start: auto;
+}
+
+.kolmo-footer-links a:hover {
+  color: #f8fafc;
+}
+
+@media (pointer: coarse), (max-width: 639px) {
+  .kolmo-desktop-only {
+    display: none !important;
+  }
+}
+
+/* Centered Interlocked CAD Header Strip (KolmoModeHeader) — zero font-weight shift */
+.kolmo-mode-header {
+  pointer-events: none;
+  position: fixed;
+  inset-inline: 0;
+  top: max(10px, env(safe-area-inset-top));
+  z-index: 150;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 0 max(12px, env(safe-area-inset-right)) 0 max(12px, env(safe-area-inset-left));
+  font-family: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+}
+
+.kolmo-mode-pill {
+  pointer-events: auto;
+  display: flex;
+  align-items: stretch;
+  gap: 1px;
+  max-inline-size: calc(100dvw - 24px);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+  border-radius: 4px;
+  padding: 1px;
+  background: var(--kolmo-seam);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(0, 0, 0, 0.65);
+}
+
+.kolmo-mode-pill::-webkit-scrollbar {
+  display: none;
+}
+
+.kolmo-pill-brand {
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  border: none;
+  border-radius: 3px 0 0 3px;
+  background: var(--kolmo-dock);
+  padding: 6px 10px;
+  font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--kolmo-amber);
+  transition: background 85ms ease, color 85ms ease;
+}
+
+.kolmo-pill-brand:hover {
+  background: var(--kolmo-plate-hot);
+  color: var(--kolmo-amber-hi);
+}
+
+.kolmo-pill-brand:active {
+  background: var(--kolmo-canvas);
+}
+
+.kolmo-footer-links button {
+  background: none;
+  padding: 0;
+  border: 0;
+  font: inherit;
+  color: var(--kolmo-amber);
+  cursor: pointer;
+}
+.kolmo-island-dialog {
+  margin: auto;
+  padding: 0;
+  width: min(410px, 94vw);
+  max-height: 90dvh;
+  overflow: auto;
+  background: var(--kolmo-dock);
+  color: var(--kolmo-ink);
+  border: 1px solid var(--kolmo-seam-bright);
+  border-radius: 10px;
+}
+.kolmo-island-dialog::backdrop { background: rgb(0 0 0 / 65%); }
+
+.maker-status {
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 1rem;
+  height: 100%;
+  padding: 1.5rem;
+  text-align: center;
+  color: #dbeafe;
+  background: #090b0f;
+}
+.maker-status h1 { margin: 0; font-size: clamp(1.25rem, 4vw, 2rem); }
+.maker-status p { margin: 0; color: #b5c4d8; }
+.maker-status button {
+  min-height: 44px;
+  border: 0;
+  border-radius: 8px;
+  padding: 0.75rem 1.25rem;
+  background: #b5eaff;
+  color: #09121f;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+.maker-status button:focus-visible { outline: 3px solid white; outline-offset: 4px; }

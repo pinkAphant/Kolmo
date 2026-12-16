@@ -1,0 +1,325 @@
+import * as THREE from 'three';
+import { FingerName, FingerPoseTag, VrmHumanoidBoneName, WeaponIkAnchorId } from '../types/bodySchema';
+
+export interface DigitJointPose {
+  curl: [number, number, number];
+  spread: number;
+  twist?: number;
+}
+
+export type HandPoseSpec = Partial<Record<FingerName, DigitJointPose>>;
+
+const FIRING_RIGHT: HandPoseSpec = {
+  Thumb: { curl: [0.32, 0.28, 0.16], spread: 0.24, twist: 0.65 },
+  Index: { curl: [0.58, 0.92, 0.65], spread: 0.02 },
+  Middle: { curl: [1.18, 1.32, 0.9], spread: -0.02 },
+  Ring: { curl: [1.22, 1.35, 0.92], spread: -0.03 },
+  Pinky: { curl: [1.26, 1.38, 0.95], spread: -0.05 },
+};
+
+const TRIGGER_READY_RIGHT: HandPoseSpec = {
+  ...FIRING_RIGHT,
+  Index: { curl: [0.03, 0.05, 0.03], spread: 0.12 },
+};
+
+const RELAXED_HAND: HandPoseSpec = {
+  Thumb: { curl: [0.12, 0.14, 0.08], spread: 0.15, twist: 0.2 },
+  Index: { curl: [0.18, 0.24, 0.16], spread: 0.04 },
+  Middle: { curl: [0.22, 0.28, 0.18], spread: 0.0 },
+  Ring: { curl: [0.26, 0.32, 0.22], spread: -0.03 },
+  Pinky: { curl: [0.3, 0.36, 0.25], spread: -0.06 },
+};
+
+const OPEN_PALM: HandPoseSpec = {
+  Thumb: { curl: [-0.06, -0.04, -0.02], spread: 0.32, twist: 0.1 },
+  Index: { curl: [-0.08, -0.06, -0.04], spread: 0.12 },
+  Middle: { curl: [-0.08, -0.06, -0.04], spread: 0.0 },
+  Ring: { curl: [-0.08, -0.06, -0.04], spread: -0.1 },
+  Pinky: { curl: [-0.08, -0.06, -0.04], spread: -0.18 },
+};
+
+export const FINGER_POSE_PRESETS: Record<FingerPoseTag, { left: HandPoseSpec; right: HandPoseSpec }> = {
+  relaxed: { left: RELAXED_HAND, right: RELAXED_HAND },
+  pistol_grip: {
+    left: {
+      Thumb: { curl: [0.2, 0.18, 0.12], spread: 0.2, twist: 0.35 },
+      Index: { curl: [0.78, 0.95, 0.65], spread: 0.02 },
+      Middle: { curl: [0.92, 1.08, 0.72], spread: 0 },
+      Ring: { curl: [0.98, 1.12, 0.78], spread: -0.02 },
+      Pinky: { curl: [1.05, 1.15, 0.8], spread: -0.04 },
+    },
+    right: FIRING_RIGHT,
+  },
+  trigger_ready: { left: RELAXED_HAND, right: TRIGGER_READY_RIGHT },
+  forend_pump: {
+    left: {
+      Thumb: { curl: [0.35, 0.25, 0.15], spread: 0.22, twist: 0.45 },
+      Index: { curl: [0.65, 0.75, 0.5], spread: 0.04 },
+      Middle: { curl: [0.7, 0.8, 0.55], spread: 0 },
+      Ring: { curl: [0.72, 0.82, 0.58], spread: -0.02 },
+      Pinky: { curl: [0.75, 0.85, 0.6], spread: -0.04 },
+    },
+    right: FIRING_RIGHT,
+  },
+  forend_vertical: {
+    left: {
+      Thumb: { curl: [0.42, 0.35, 0.22], spread: 0.28, twist: 0.6 },
+      Index: { curl: [1.1, 1.22, 0.82], spread: 0.02 },
+      Middle: { curl: [1.18, 1.28, 0.88], spread: 0 },
+      Ring: { curl: [1.22, 1.32, 0.9], spread: -0.02 },
+      Pinky: { curl: [1.26, 1.36, 0.92], spread: -0.04 },
+    },
+    right: FIRING_RIGHT,
+  },
+  forend_angled: {
+    left: {
+      Thumb: { curl: [0.22, 0.18, 0.1], spread: 0.3, twist: 0.35 },
+      Index: { curl: [0.55, 0.68, 0.42], spread: 0.06 },
+      Middle: { curl: [0.68, 0.8, 0.52], spread: 0.01 },
+      Ring: { curl: [0.76, 0.88, 0.58], spread: -0.02 },
+      Pinky: { curl: [0.82, 0.92, 0.62], spread: -0.05 },
+    },
+    right: FIRING_RIGHT,
+  },
+  launcher_grip: {
+    left: {
+      Thumb: { curl: [0.28, 0.22, 0.14], spread: 0.24, twist: 0.4 },
+      Index: { curl: [0.48, 0.58, 0.38], spread: 0.04 },
+      Middle: { curl: [0.52, 0.62, 0.42], spread: 0 },
+      Ring: { curl: [0.55, 0.65, 0.45], spread: -0.02 },
+      Pinky: { curl: [0.58, 0.68, 0.48], spread: -0.04 },
+    },
+    right: FIRING_RIGHT,
+  },
+  open_palm: { left: OPEN_PALM, right: OPEN_PALM },
+};
+
+interface CalibratedPhalanx {
+  bone: THREE.Bone;
+  side: 'left' | 'right';
+  finger: FingerName;
+  phalanx: 0 | 1 | 2;
+  restQuat: THREE.Quaternion;
+  curlAxis: THREE.Vector3;
+  spreadAxis: THREE.Vector3;
+  twistAxis: THREE.Vector3;
+}
+
+const VRM_DIGIT_MAP: Record<'left' | 'right', Record<FingerName, [VrmHumanoidBoneName, VrmHumanoidBoneName, VrmHumanoidBoneName]>> = {
+  left: {
+    Thumb: ['leftThumbMetacarpal', 'leftThumbProximal', 'leftThumbDistal'],
+    Index: ['leftIndexProximal', 'leftIndexIntermediate', 'leftIndexDistal'],
+    Middle: ['leftMiddleProximal', 'leftMiddleIntermediate', 'leftMiddleDistal'],
+    Ring: ['leftRingProximal', 'leftRingIntermediate', 'leftRingDistal'],
+    Pinky: ['leftLittleProximal', 'leftLittleIntermediate', 'leftLittleDistal'],
+  },
+  right: {
+    Thumb: ['rightThumbMetacarpal', 'rightThumbProximal', 'rightThumbDistal'],
+    Index: ['rightIndexProximal', 'rightIndexIntermediate', 'rightIndexDistal'],
+    Middle: ['rightMiddleProximal', 'rightMiddleIntermediate', 'rightMiddleDistal'],
+    Ring: ['rightRingProximal', 'rightRingIntermediate', 'rightRingDistal'],
+    Pinky: ['rightLittleProximal', 'rightLittleIntermediate', 'rightLittleDistal'],
+  },
+};
+
+const _qCurl = new THREE.Quaternion();
+const _qSpread = new THREE.Quaternion();
+const _qTwist = new THREE.Quaternion();
+const _qGoal = new THREE.Quaternion();
+const _targetWorld = new THREE.Vector3();
+const _proxWorld = new THREE.Vector3();
+const _distWorld = new THREE.Vector3();
+const _curDir = new THREE.Vector3();
+const _desDir = new THREE.Vector3();
+const _deltaWorldQ = new THREE.Quaternion();
+const _boneWorldQ = new THREE.Quaternion();
+const _parentWorldQ = new THREE.Quaternion();
+const _alignGoalQ = new THREE.Quaternion();
+
+const FINGER_CONTACT_KEY: Record<'left' | 'right', Record<FingerName, WeaponIkAnchorId>> = {
+  right: {
+    Thumb: 'IK_Thumb_Primary',
+    Index: 'IK_Index_Primary',
+    Middle: 'IK_Middle_Primary',
+    Ring: 'IK_Ring_Primary',
+    Pinky: 'IK_Pinky_Primary',
+  },
+  left: {
+    Thumb: 'IK_Thumb_Secondary',
+    Index: 'IK_Index_Secondary',
+    Middle: 'IK_Middle_Secondary',
+    Ring: 'IK_Ring_Secondary',
+    Pinky: 'IK_Pinky_Secondary',
+  },
+};
+
+function resolveFingerContactAnchor(
+  anchors: Partial<Record<WeaponIkAnchorId, THREE.Object3D>>,
+  side: 'left' | 'right',
+  finger: FingerName
+): THREE.Object3D | undefined {
+  const primary = anchors[FINGER_CONTACT_KEY[side][finger]];
+  if (primary) return primary;
+  if (finger === 'Pinky') {
+    return anchors[side === 'right' ? 'IK_Little_Primary' : 'IK_Little_Secondary'];
+  }
+  return undefined;
+}
+
+export interface BodyFingerPoser {
+  apply: (
+    tag: FingerPoseTag,
+    triggerSqueeze: number,
+    weight?: number,
+    anchors?: Partial<Record<WeaponIkAnchorId, THREE.Object3D>>
+  ) => void;
+  reset: () => void;
+  boneCount: number;
+}
+
+/**
+ * Rig-agnostic anatomical finger poser supporting both horizontal T-pose VRM/GLB skeletons
+ * (digits extending along ±X, palm facing -Y) and A/down-pose skeletons (digits extending -Y).
+ */
+export function createBodyFingerPoser(
+  bones: Partial<Record<VrmHumanoidBoneName, THREE.Bone>>
+): BodyFingerPoser {
+  const calibrated: CalibratedPhalanx[] = [];
+
+  const upL = bones.leftUpperArm;
+  const loL = bones.leftLowerArm;
+  let isHorizontalTPose = Boolean(loL && Math.abs(loL.position.x) > Math.abs(loL.position.y) * 1.15);
+  if (upL && loL) {
+    upL.updateWorldMatrix(true, true);
+    const wUp = upL.getWorldPosition(new THREE.Vector3());
+    const wLo = loL.getWorldPosition(new THREE.Vector3());
+    isHorizontalTPose = Math.abs(wLo.x - wUp.x) > Math.abs(wLo.y - wUp.y) * 1.15;
+  }
+
+  const invWorldQ = new THREE.Quaternion();
+  for (const side of ['left', 'right'] as const) {
+    const sign = side === 'left' ? 1 : -1;
+    const fingerEntries = Object.entries(VRM_DIGIT_MAP[side]) as Array<
+      [FingerName, [VrmHumanoidBoneName, VrmHumanoidBoneName, VrmHumanoidBoneName]]
+    >;
+    for (const [finger, keys] of fingerEntries) {
+      keys.forEach((k, idx) => {
+        const b = bones[k];
+        if (!b) return;
+        b.getWorldQuaternion(invWorldQ).invert();
+        const worldCurl = new THREE.Vector3(0, 0, -sign);
+        const worldSpread = isHorizontalTPose ? new THREE.Vector3(0, sign, 0) : new THREE.Vector3(1, 0, 0);
+        const worldTwist = isHorizontalTPose ? new THREE.Vector3(sign, 0, 0) : new THREE.Vector3(0, -1, 0);
+        calibrated.push({
+          bone: b,
+          side,
+          finger,
+          phalanx: idx as 0 | 1 | 2,
+          restQuat: b.quaternion.clone(),
+          curlAxis: worldCurl.applyQuaternion(invWorldQ).normalize(),
+          spreadAxis: worldSpread.applyQuaternion(invWorldQ).normalize(),
+          twistAxis: worldTwist.applyQuaternion(invWorldQ).normalize(),
+        });
+      });
+    }
+  }
+
+  const byDigit = {
+    left: new Map<FingerName, CalibratedPhalanx[]>(),
+    right: new Map<FingerName, CalibratedPhalanx[]>(),
+  };
+  for (const p of calibrated) {
+    const arr = byDigit[p.side].get(p.finger) ?? [];
+    arr.push(p);
+    arr.sort((a, b) => a.phalanx - b.phalanx);
+    byDigit[p.side].set(p.finger, arr);
+  }
+
+  const apply = (
+    tag: FingerPoseTag,
+    triggerSqueeze: number,
+    weight = 1.0,
+    anchors?: Partial<Record<WeaponIkAnchorId, THREE.Object3D>>
+  ) => {
+    const preset = FINGER_POSE_PRESETS[tag] ?? FINGER_POSE_PRESETS.relaxed;
+    const sq = THREE.MathUtils.clamp(triggerSqueeze, 0, 1);
+    const w = THREE.MathUtils.clamp(weight, 0, 1);
+
+    for (const p of calibrated) {
+      const handSpec = p.side === 'left' ? preset.left : preset.right;
+      const digit = handSpec[p.finger];
+      if (!digit) continue;
+
+      let curlAngle = digit.curl[p.phalanx];
+      if (p.side === 'right' && p.finger === 'Index') {
+        curlAngle += sq * (p.phalanx === 0 ? 0.35 : 0.45);
+      }
+
+      _qCurl.setFromAxisAngle(p.curlAxis, curlAngle);
+      if (p.phalanx === 0) {
+        _qSpread.setFromAxisAngle(p.spreadAxis, digit.spread);
+        _qTwist.setFromAxisAngle(p.twistAxis, digit.twist ?? 0);
+        _qGoal.copy(p.restQuat).multiply(_qSpread).multiply(_qTwist).multiply(_qCurl);
+      } else {
+        _qGoal.copy(p.restQuat).multiply(_qCurl);
+      }
+
+      p.bone.quaternion.slerp(_qGoal, w);
+    }
+
+    if (!anchors) return;
+
+    for (const side of ['right', 'left'] as const) {
+      const handBone = side === 'right' ? bones.rightHand : bones.leftHand;
+      let hasContact = false;
+      for (const finger of Object.keys(FINGER_CONTACT_KEY[side]) as FingerName[]) {
+        if (resolveFingerContactAnchor(anchors, side, finger)) {
+          hasContact = true;
+          break;
+        }
+      }
+      if (!hasContact || !handBone) continue;
+      handBone.updateMatrixWorld(true);
+
+      for (const finger of Object.keys(FINGER_CONTACT_KEY[side]) as FingerName[]) {
+        const contactObj = resolveFingerContactAnchor(anchors, side, finger);
+        const chain = byDigit[side].get(finger);
+        if (!contactObj || !chain || chain.length === 0) continue;
+
+        const rootPhalanx = chain[0];
+        const tipPhalanx = chain[chain.length - 1];
+        contactObj.getWorldPosition(_targetWorld);
+        rootPhalanx.bone.getWorldPosition(_proxWorld);
+        tipPhalanx.bone.getWorldPosition(_distWorld);
+
+        _curDir.subVectors(_distWorld, _proxWorld);
+        _desDir.subVectors(_targetWorld, _proxWorld);
+        const curLen = _curDir.length();
+        const desLen = _desDir.length();
+        if (curLen < 1e-5 || desLen < 1e-5) continue;
+
+        _curDir.divideScalar(curLen);
+        _desDir.divideScalar(desLen);
+        _deltaWorldQ.setFromUnitVectors(_curDir, _desDir);
+
+        rootPhalanx.bone.getWorldQuaternion(_boneWorldQ);
+        if (rootPhalanx.bone.parent) {
+          rootPhalanx.bone.parent.getWorldQuaternion(_parentWorldQ);
+          _alignGoalQ.copy(_deltaWorldQ).multiply(_boneWorldQ).premultiply(_parentWorldQ.invert()).normalize();
+        } else {
+          _alignGoalQ.copy(_deltaWorldQ).multiply(_boneWorldQ).normalize();
+        }
+        rootPhalanx.bone.quaternion.slerp(_alignGoalQ, w);
+        rootPhalanx.bone.updateMatrixWorld(true);
+      }
+    }
+  };
+
+  const reset = () => {
+    for (const p of calibrated) {
+      p.bone.quaternion.copy(p.restQuat);
+    }
+  };
+
+  return { apply, reset, boneCount: calibrated.length };
+}

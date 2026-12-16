@@ -1,0 +1,118 @@
+.km-shell {
+  --accent: #f6be58;
+  --line-color: #30343b;
+  --panel-color: #181b20;
+  color-scheme: dark;
+  height: 100dvh;
+  display: grid;
+  grid-template-columns: 159px minmax(0,1fr);
+  grid-template-rows: minmax(0,1fr);
+  background: #101217;
+  color: #f2f4f7;
+  font: 13px/1.45 "Plus Jakarta Sans", system-ui, sans-serif;
+}
+.km-shell[data-compact=true] { grid-template-columns: 54px minmax(0,1fr); }
+.km-shell[data-compact=true] .km-nav :is(span,small) { display:none; }
+.km-nav {
+  padding: max(10px,env(safe-area-inset-top)) 8px max(10px,env(safe-area-inset-bottom));
+  overflow-y: auto;
+  border-right: 1px solid var(--line-color);
+  background: #101216;
+  scrollbar-width: thin;
+  scrollbar-color: #393f49 transparent;
+}
+.km-nav > div { padding: 9px 0; border-top: 1px solid #282c33; }
+.km-nav small, .cad-heading small {
+  display: block;
+  color: #919aa6;
+  font: 600 10px/1.5 "JetBrains Mono",monospace;
+  letter-spacing: .1em;
+  text-transform: uppercase;
+  padding: 3px 10px 6px;
+}
+.km-nav :is(a,button) {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 34px;
+  width: 100%;
+  padding: 6px 10px;
+  font: 600 12px/1.4 "Plus Jakarta Sans",system-ui,sans-serif;
+  text-decoration: none;
+  white-space: nowrap;
+  border: 0;
+  border-radius: 5px;
+  background: none;
+  color: #bfc5cd;
+  cursor: pointer;
+}
+.km-nav svg { flex: none; }
+.km-nav .km-logo {
+  color: #fff;
+  padding-block: 10px;
+  margin-bottom: 8px;
+  font-weight: 800;
+  font-size: 15px;
+  letter-spacing: .15em;
+}
+.km-logo svg { color: var(--accent); }
+.km-nav :is(a,button):hover { background: #242932; color: white; }
+.km-nav a[aria-current=page] { background: #362d1f; color: var(--accent); }
+.km-content { position: relative; min-width: 0; min-height: 0; overflow: hidden; isolation: isolate; contain: layout paint; }
+.km-content > :is(.workbench,.h-dvh) { height: 100%; min-height: 0; }
+.km-message { height: 100%; display: flex; flex-direction: column; gap: 14px; justify-content: center; align-items: center; padding: 24px; overflow-wrap: anywhere; }
+.km-back { position:absolute; left:16px; top:16px; background:#151a22; color:#fff; padding:9px 12px; border:1px solid #647084; border-radius:6px; cursor:pointer; }
+.cad-studio { height: 100%; display:grid; grid-template-columns:minmax(0,1fr) 290px; grid-template-rows:minmax(0,1fr); }
+.cad-stage { position:relative; min-width:0; min-height:0; background:radial-gradient(ellipse at 50% 46%, #303b47, #171c23 80%); }
+.cad-heading, .cad-stats { position:absolute; left:22px; pointer-events:none; }
+.cad-heading { top:20px; right:104px; }
+.cad-heading small { color:var(--accent); padding:0; }
+.cad-heading h1 { margin:4px 0; font-size:clamp(16px,1.55vw,24px); line-height:1.2; overflow-wrap:anywhere; }
+.cad-stats { left:0; bottom:0; padding:12px 20px; font:11px/1.5 "JetBrains Mono",monospace; color:#cdd7e1; background:#11161ccc; }
+.cad-views { display:flex; position:absolute; right:16px; top:18px; gap:4px; }
+.cad-studio aside { display:flex; flex-direction:column; padding:14px 16px; gap:14px; min-height:0; background:var(--panel-color); border-left:1px solid var(--line-color); overflow:auto; }
+.cad-studio fieldset { display:flex; flex-direction:column; gap:14px; padding:0 5px 0 0; margin:0; min-width:0; border:0; overflow:auto; flex:1 1 auto; min-height:128px; scrollbar-width:thin; }
+.cad-actions { display:flex; gap:6px; align-items:center; }
+.cad-actions strong { margin-right:auto; }
+.cad-studio :is(button,select,input:not([type]),.cad-file) {
+  display:flex; align-items:center; justify-content:center; gap:6px;
+  color:#e4e9ee; font:inherit; font-weight:600; background:#252a32;
+  min-width:0; min-height:32px; padding:6px 9px; border:1px solid #393f4a; border-radius:5px; cursor:pointer;
+}
+.cad-studio :is(button,.cad-file):hover { background:#353c46; }
+.cad-studio :is(button,select,input):disabled { opacity:.45; cursor:default; }
+.km-nav :focus-visible,.cad-studio :focus-visible,.cad-file:focus-within { outline:2px solid var(--accent); outline-offset:-2px; }
+.cad-studio :is([aria-pressed=true],output) { color:var(--accent); font-variant-numeric:tabular-nums; }
+.cad-studio :is(input,select) { width:100%; accent-color:var(--accent); margin:0; }
+.cad-studio input:not([type]) { user-select:text; font:12px monospace; cursor:text; }
+.cad-studio label,.cad-studio form { display:grid; gap:6px; color:#c5cad1; font-size:12px; }
+.cad-studio details { border-top:1px solid var(--line-color); }
+.cad-studio summary { cursor:pointer; padding-top:11px; font-weight:700; }
+.cad-studio .cad-control { grid-template-columns:1fr auto; align-items:center; margin-top:12px; }
+.cad-control :is(select,input[type=range]) { grid-column:1/-1; }
+.cad-control input[type=checkbox] { width:16px; height:16px; }
+.cad-control input[type=color] { width:50px; height:28px; border:0; padding:0; background:transparent; cursor:pointer; }
+.cad-studio footer { display:grid; gap:8px; border-top:1px solid var(--line-color); padding-top:4px; }
+.cad-studio footer :is(button,.cad-file) { flex:1; white-space:nowrap; font-size:12px; min-height:35px; }
+.cad-studio footer .cad-primary { color:#231a06; background:var(--accent); }
+.cad-studio footer .cad-primary:hover { background:#ffd388; }
+.cad-file { position:relative; overflow:hidden; }
+.cad-file input { position:absolute; inset:0; opacity:0; cursor:pointer; }
+.cad-studio [role=status] { overflow-wrap:anywhere; font-size:12px; color:#fcce87; user-select:text; }
+@media(max-width:880px) {
+  .km-shell,.km-shell[data-compact=true] { grid-template-columns:100%; grid-template-rows:52px minmax(0,1fr); }
+  .km-nav,.km-nav > div { display:flex; align-items:center; gap:4px; border:0; padding:4px; }
+  .km-nav { overflow-x:auto; overflow-y:hidden; scrollbar-width:none; border-bottom:1px solid var(--line-color); }
+  .km-nav .km-logo,.km-nav small { display:none; }
+  .km-nav a { min-height:40px; gap:6px; width:auto; }
+  .km-shell[data-compact=true] .km-nav span { display:inline; }
+}
+@media(max-width:680px) {
+  .cad-studio { grid-template-columns:100%; grid-template-rows:43% minmax(0,1fr); }
+  .cad-studio aside { border-left:0; border-top:1px solid var(--line-color); padding:10px 14px; gap:9px; }
+  .cad-studio fieldset { flex:none; overflow:visible; padding:0; }
+  .cad-heading { top:12px; left:14px; }
+  .cad-views { top:10px; right:10px; }
+  .cad-stats { font-size:10px; padding:6px 12px; }
+  .cad-studio :is(button,select,.cad-file) { min-height:40px; }
+}

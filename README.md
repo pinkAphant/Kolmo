@@ -1,0 +1,173 @@
+# `@pinkaphant/kolmo`
+
+Kolmo is a game engine for the PMNDRS ecosystem. Build a level and its assets in the browser, or generate them in Node.js. React Three Fiber renders the scene, Koota tracks game state, Rapier resolves contacts and joints, and ecctrl drives characters, vehicles, cameras and simulation time.
+
+## Open the editor
+
+From a checkout, run `npm ci` and `npm run site:dev`. Open the local URL printed by Cloudflare. Choose a station in the sidebar. Direct links use `?play=cars`, `?play=aircraft`, `?play=watercraft`, `?play=buildings`, `?play=props`, `?play=people`, `?play=screens` or `?play=arcade`. Wheel Lab lives at `/wheel-lab`. Use `?play=tools` for world editing, `?play=catalog` to place assets, `?play=import` to prepare a GLB and `?play=person` to fit an avatar.
+
+## Install
+
+In an existing React Three Fiber project, run
+
+```sh
+npm install @pinkaphant/kolmo
+```
+
+## Build a mesh in Node.js
+
+After installing the package or building the checkout, run this from the project root. The example makes a panel measuring 1 metre by 0.5 metres by 0.1 metres and prints its bounds.
+
+```sh
+node --input-type=module <<'JS'
+import { makeChamferBox } from '@pinkaphant/kolmo/cad'
+const panel = makeChamferBox([1, 0.5, 0.1], 0.01)
+try {
+  panel.computeBoundingBox()
+  console.log(panel.boundingBox.min.toArray(), panel.boundingBox.max.toArray())
+} finally {
+  panel.dispose()
+}
+JS
+```
+
+## Use Kolmo with React Three Fiber
+
+In a React 19.2 project, install Kolmo alongside Fiber 9 and Three.js. Commit the application lockfile and use `npm ci` in CI. Running `npm install` when adding or updating packages updates the lockfile.
+
+```sh
+npm install @pinkaphant/kolmo react@^19.2 react-dom@^19.2 three@^0.184 @react-three/fiber@^9.6.1
+```
+
+In an existing React entry point, render `App` into an element with a defined height. Canvas supplies the context for `useFrame`. The frame callback mutates the mesh ref and uses the frame delta to keep the rotation speed independent of refresh rate. [Fiber installation](https://r3f.docs.pmnd.rs/getting-started/installation) and [Fiber performance guidance](https://r3f.docs.pmnd.rs/advanced/pitfalls).
+
+```tsx
+import { useEffect, useMemo, useRef } from "react";
+import { Canvas, useFrame } from "@react-three/fiber";
+import { makeChamferBox } from "@pinkaphant/kolmo/cad";
+import type { Mesh } from "three";
+
+function Panel() {
+  const mesh = useRef<Mesh>(null);
+  const geometry = useMemo(() => makeChamferBox([1, 0.5, 0.1], 0.01), []);
+
+  useEffect(() => () => geometry.dispose(), [geometry]);
+
+  useFrame((_, delta) => {
+    if (mesh.current) mesh.current.rotation.y += delta * 0.5;
+  });
+
+  return (
+    <mesh ref={mesh} geometry={geometry}>
+      <meshNormalMaterial />
+    </mesh>
+  );
+}
+
+export default function App() {
+  return (
+    <Canvas style={{ height: 400 }} camera={{ position: [0, 0, 2] }}>
+      <Panel />
+    </Canvas>
+  );
+}
+```
+
+## React Three Fiber integration
+
+Import `Game` from `@pinkaphant/kolmo` and `kolmoWorld` from `@pinkaphant/kolmo/ecs`. Mount `<Game world={kolmoWorld}>` once inside a container with a height. It supplies the Fiber canvas, Koota and play contexts, the camera, touch controls and a paused Rapier provider stepped by one ecctrl `TimeControl`. Put scene objects inside `Game` and pass DOM controls through its `overlay` prop. Keep additional canvases, physics providers and clocks outside that scene.
+
+When writing a custom host instead of using `Game`, create one `createKolmoRuntimeOverlayStore()` per host and pass it as `play.runtimeStore`. Call `store.getState().disposeAll()` when the host is permanently removed.
+
+Set `density` in kg/m³ on a solid collider. Rapier derives mass, center of mass and inertia. For example, a 2 × 1 × 2 m box at 100 kg/m³ weighs 400 kg. A sensor contributes zero mass in Kolmo.
+
+On `<Vehicle>`, `density` overrides the mass budget on the solid chassis colliders. Removing the override restores each body’s authored mass budget, or Rapier’s default of 1 kg/m³ for a body without one. Keep authored budgets separate from measured runtime values.
+
+Keep a single owner for Rapier stepping. In a host using ecctrl `TimeControl`, mount one paused Rapier provider with a varying timestep. Publish `world.timestep` before controllers run, scale continuous impulses by that timestep and skip them while paused. Update refs in `useFrame` and read body transforms after physics. Test pause, slow motion and controllers mounted after startup.
+
+### Mount a vehicle
+
+Place the car above a solid floor. Normal gravity lets the wheels settle against the surface. The vehicle density is in kg/m³.
+
+```tsx
+import { RigidBody } from "@react-three/rapier";
+import { Game, Vehicle, useKolmogorovCarBundle } from "@pinkaphant/kolmo";
+import { kolmoWorld } from "@pinkaphant/kolmo/ecs";
+
+function Car() {
+  const bundle = useKolmogorovCarBundle(42);
+  return <Vehicle bundle={bundle} position={[0, 0.5, 0]} density={250} />;
+}
+
+export default function Preview() {
+  return (
+    <div style={{ height: 400 }}>
+      <Game world={kolmoWorld}>
+        <ambientLight intensity={1.5} />
+        <directionalLight position={[3, 6, 4]} intensity={2} />
+        <RigidBody type="fixed" colliders="cuboid" position={[0, -0.1, 0]}>
+          <mesh>
+            <boxGeometry args={[16, 0.2, 16]} />
+            <meshStandardMaterial color="#334155" />
+          </mesh>
+        </RigidBody>
+        <Car />
+      </Game>
+    </div>
+  );
+}
+```
+
+## Modules
+
+- `@pinkaphant/kolmo` — `<TouchControls>`, `<Actor>`, `<Vehicle defaultPiloted />`, `<Prop>`, `<BreakableJunk buoyant />`, `<Firearm>`, `<DiegeticScreen>`, `<SuikaCannon>`, `<SuikaBody>`, `useKolmogorovCarBundle`, `useKolmogorovRecipeBundle`, `useKolmogorovSpacecraftBundle`, `useClonedKhrBundle`, `useStrictModeDispose`, `usePlay`, `usePlayBuoyancy`, `compileKolmogorovCarBundle`, `compileKolmogorovRecipeBundle`, `compileKolmogorovSpacecraftBundle`, `<Terrain>`, `<Settlement>`, `<C12HingedDoorLeaf>`, `<C12SinglePiece>`, `<Water>`, `<Toolgun>`, `<Hud actorId />`, `<Radar>`, `ECCTRL_EXCLUDE_RAY_USERDATA`, `shatterGeometryIntoOctants`, `cloneDeformableVehicleGeometries`, `deformVehicleSceneAndRefitDecals`, `flushDirtyVehicleDamage`.
+- `@pinkaphant/kolmo/ecs` (`./ecs` + pure headless `./ecs/headless`) — `ActorSessionTrait`, `commitActorSession`, `findActorById`, `readPilotTelemetry` (pose + velocity + telemetry), `kolmoActions` (`boardVehicle`, `exitVehicle`, `flipVehicleUpright`, `resetVehicle`, `toggleAssemblyJoints`), 20-byte `VehicleDamageTrait` + `DamageDirty` + `dirtyVehicleDamageQuery`, `PersistentPartTrait`, `syncPostStepWorldKinematics`, `syncPostStepRigPose`, `usePilotDriver`, `usePilotSession`.
+- `@pinkaphant/kolmo/cars`, `/aircraft`, `/watercraft`, `/buildings`, `/firearms`, `/blades`, `/people`, `/screens`, `/cad` — 8 headless `[1, 1, 1]` SI `KHR_physics_rigid_bodies` domain compilers (`compileKolmogorovCarBundle`, `compileAircraftBundle`, `compileVesselBundle`, `compileBuildingBundle`, `compileArmoryWeaponBundle`, `compileMeleeBundle`, `compilePersonBundle`, `fitWardrobeToPersonBundle`, `autoRigCharacterBundle`, `compileScreenBundle`, `stampScreenApertureSocket`).
+- `@pinkaphant/kolmo/decals` — `DecalRingMesh`, `getOrAttachDecalRingMesh`, `KolmoDecalPool`, `createKolmoImpactDecalTexture`.
+- `@pinkaphant/kolmo/shatter` — `applyLaminatedGlassShader`, `stampLaminatedGlassCrack`, `fractureGlassPaneVoronoi`, `GlassShardPool`, `shatterGeometryIntoOctants`, `splitGlbSheetToBundles`, `decimateClusterMesh`.
+- `@pinkaphant/kolmo/gate` — `[1, 1, 1]` SI Asset Gate (`bakeGateAssetGlb` with static character auto-rigging, `loadRawGatePreview`).
+- `@pinkaphant/kolmo/vault` — Live Cloudflare R2 vault client (`createAssetVault`, `loadVaultGlbBundle`, `loadVaultManifestGlbBundle`, `vaultAssetUrl`).
+- `@pinkaphant/kolmo/suika` — `<SuikaCannon>`, `<SuikaBody>`, `SuikaMergeArbiter`, `DEFAULT_SUIKA_TIERS`, `buildSuikaPolyhedronData`.
+- `@pinkaphant/kolmo/net`, `/net/server`, `/water`, `/water/react`, `/mcp`, `/mcp-server`, `/replay`, `/remix`, `/authoring`, `/radar`, `/vite`.
+
+## Vite and Cloudflare
+
+In `vite.config.ts`, import `kolmoMcpBridgePlugin` and `KOLMO_SINGLETON_DEDUPE` from `@pinkaphant/kolmo/vite`. Node also resolves the older root imports. Browser code uses the runtime entry so it never loads the plugin’s `node:fs` or `node:path` dependencies.
+
+Run `npm run site:dev` and open `/?play=arcade` at the printed address. The [Cloudflare CLI](https://developers.cloudflare.com/cf/projects/) delegates the site build to Vite. The library has its own build command. The Worker handles API requests, rooms, R2 assets, icons and the manifest. Vite emits browser bundles under `/static/`.
+
+Check `/api/health` for JSON with `ok: true`. An unknown path such as `/api/missing` and a missing GLB under `/assets/` should return HTTP 404. Keep these routes ahead of the [single-page application fallback](https://developers.cloudflare.com/workers/static-assets/routing/single-page-application/) in `cloudflare.config.ts`.
+
+## Build and inspect the npm package
+
+From the repository root, run the checks below and inspect the pack manifest. `npm run verify` builds the library and checks the package. The final command lists what npm would ship. `--ignore-scripts` reuses that build and skips `prepack`. [npm pack](https://docs.npmjs.com/cli/v11/commands/npm-pack/).
+
+```sh
+npm ci
+npm run verify
+npm pack --dry-run --ignore-scripts --json
+```
+
+When adding an entry point, update `package.json` exports and the library build inputs. Each public runtime entry needs a JavaScript file and a TypeScript declaration in the tarball. Use `files` to control the shipped contents and `peerDependencies` for shared React, Fiber, Three.js and Rapier instances. The release script enforces fewer than 500 entries and limits of 16 MiB packed and 48 MiB unpacked. [npm package.json reference](https://docs.npmjs.com/cli/v11/configuring-npm/package-json).
+
+Run `npm pack` to create a tarball, then run `npm install /absolute/path/to/the-package.tgz` in a consumer project. Build the consumer with the imports it uses. Kolmo releases use the repository’s publish workflow with npm Trusted Publishing. [npm Trusted Publishing](https://docs.npmjs.com/trusted-publishers/).
+
+## Verify a checkout
+
+Use Node 24 with npm, as in CI. From the repository root, run `npm ci` once for a clean checkout, then run
+
+```sh
+npm run verify
+```
+
+The command prints diagnostics and a result for each check. It exits nonzero on failure. If the library build fails, it skips the two checks that consume `dist` and still runs the Cloudflare build.
+
+| Command | What it checks |
+| --- | --- |
+| `npm run typecheck` | TypeScript for the library and site. Fix the first file and line reported, then rerun. |
+| `npm run build` | Vite library bundles and TypeScript declarations in `dist`. |
+| `npm test` | Public imports, documentation examples, vehicle input, mounted Rapier colliders and Worker routes. |
+| `npm run pack:check` | npm dry run against the current build, including exported paths, binaries and package limits. |
+| `npm run site:build` | Cloudflare Worker and browser bundles. Check both outputs for warnings. |
+
+For documentation changes, also run `npm run docs:build`. The MDX site is written to `docs-out`. None of these commands publish or deploy.
