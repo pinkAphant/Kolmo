@@ -9,18 +9,14 @@ import type { World } from "koota";
 import { WorldProvider, syncPostStepRigPose, useWorld, type KolmoDriverKeys } from "./ecs/index.ts";
 import { PlayContext, createKolmoRuntimeOverlayStore, usePlay, useStrictModeDispose, type PlayContextValue } from "./playContext.ts";
 import { TouchControls } from "./TouchControls.tsx";
+import { applyDriverKey, driverBindings } from "./driverKeys.ts";
 
 const Studio = lazy(() => import("./ToolgunStudio.tsx"));
 // Keep the browser-only Drei camera adapter out of Node's engine entry point.
 const EcctrlCameraControls = lazy(() =>
     import("@pinkaphant/ecctrl/camera").then(({ EcctrlCameraControls }) => ({ default: EcctrlCameraControls }))
 );
-const bindings: Record<string, keyof KolmoDriverKeys> = {
-    KeyW: "forward", KeyA: "leftward", KeyS: "backward", KeyD: "rightward",
-    Space: "jump", ShiftLeft: "run", KeyE: "interact", KeyF: "flip",
-    KeyV: "toggleView", KeyL: "toggleLights", ControlLeft: "descend",
-    KeyQ: "yawLeft", KeyZ: "yawRight", KeyX: "brake",
-};
+
 
 function createPlay(): PlayContextValue {
     const keys: KolmoDriverKeys = {
@@ -54,19 +50,14 @@ function useDriverKeys(play: PlayContextValue, disabled: boolean) {
     useEffect(() => {
         const keys = play.getKeys();
         function reset() {
-            for (const action of Object.values(bindings)) keys[action] = false;
+            for (const action of Object.values(driverBindings)) keys[action] = false;
             useButtonStore.getState().resetAllButtons();
             for (const id of Object.keys(useJoystickStore.getState().joysticks)) useJoystickStore.getState().resetJoystick(id);
             play.actorRef.current?.resetMovement();
         }
         if (disabled) return reset();
         function change(event: KeyboardEvent) {
-            const action = bindings[event.code];
-            if (!action) return;
-            if (event.type === "keydown" && (event.metaKey || event.altKey || event.ctrlKey ||
-                (event.target instanceof HTMLElement && event.target.closest("input,textarea,select,[contenteditable]")))) return;
-            if (event.code === "Space") event.preventDefault();
-            keys[action] = event.type === "keydown";
+            applyDriverKey(keys, event);
         }
         window.addEventListener("keydown", change);
         window.addEventListener("keyup", change);

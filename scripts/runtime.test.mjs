@@ -99,3 +99,19 @@ test("Rapier applies live density changes on the same chassis and restores autho
   await mount(authored, 150, 600);
   await mount(authored, undefined, 650);
 });
+
+test("Game's bound ControlLeft descends while Ctrl shortcuts do not drive the player", async () => {
+  const { applyDriverKey } = await import("../src/driverKeys.ts");
+  const keys = { descend: false, forward: false };
+  const press = (code, type, ctrlKey) => applyDriverKey(keys, { code, type, ctrlKey });
+  press("ControlLeft", "keydown", true);
+  assert.equal(keys.descend, true);
+  press("KeyW", "keydown", true);
+  assert.equal(keys.forward, false);
+  press("ControlLeft", "keyup", false);
+  assert.equal(keys.descend, false);
+  press("KeyW", "keydown", false);
+  assert.equal(keys.forward, true);
+  press("KeyW", "keyup", true);
+  assert.equal(keys.forward, false);
+});

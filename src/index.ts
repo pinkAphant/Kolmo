@@ -309,3 +309,7 @@ export type { KhrAssetBundle } from "@khr3/core";
 export type { KolmoAssetBundle, KolmoBodySpec, KolmoSocketPose } from "./cad/bundle.ts";
 
 export { Game, type GameProps } from "./Game.tsx";
+
+export { createTerrainWorld, type TerrainWorld, type TerrainWorldOptions, type TerrainWorldTile } from "./terrainWorld.ts";
+export { StreamedTerrain, type StreamedTerrainProps } from "./StreamedTerrain.tsx";
+export { type WorldChanges, type TerrainStroke } from "./worldEdits.ts";

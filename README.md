@@ -171,3 +171,22 @@ The command prints diagnostics and a result for each check. It exits nonzero on 
 | `npm run site:build` | Cloudflare Worker and browser bundles. Check both outputs for warnings. |
 
 For documentation changes, also run `npm run docs:build`. The MDX site is written to `docs-out`. None of these commands publish or deploy.
+
+### Streaming editable terrain
+
+Kolmo manages the active tile window and sparse terrain edits; `@khr3/world` generates deterministic heights. `StreamedTerrain` mounts the same column-major samples as Three.js terrain meshes and Rapier heightfields inside `Game`. A focus update within a tile does not rebuild the window. Moving across a boundary preserves overlapping tiles and releases the old meshes and colliders. Edits survive eviction and can be serialized without storing generated geometry.
+
+```tsx
+import { Game, StreamedTerrain, createTerrainWorld } from "@pinkaphant/kolmo";
+import { kolmoWorld } from "@pinkaphant/kolmo/ecs";
+
+const terrain = createTerrainWorld({ seed: 42, tileSize: 128, segments: 64, radius: 1 });
+const scene = <Game world={kolmoWorld}><StreamedTerrain world={terrain} /></Game>;
+// Call as the player crosses the world (metres, X/Z):
+terrain.setFocus(256, -128);
+terrain.edits.sculpt({ x: 256, z: -128, radius: 12, value: 2, mode: "add" });
+const saved = terrain.edits.snapshot();
+const restored = createTerrainWorld({ seed: 42, tileSize: 128, segments: 64 }, saved);
+```
+
+The caller owns the terrain world and must call `dispose()` when finished. Tile arrays are read-only by convention; use `edits` to change them. Segment counts are powers of two (1 through 256); radius is 0 through 4. This is a terrain lifecycle API, not a replacement for the existing World station's roads, zoning or island geology.
