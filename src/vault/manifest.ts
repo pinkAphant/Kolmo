@@ -1,4 +1,4 @@
-import { loadKhrGlb } from "@khr3/core";
+import { loadKhrGlb } from "../cad/khr/index.ts";
 import { readKolmoBundle, assetMetadataOptions } from "../cad/vehicleGlb.ts";
 import { createAssetVault, normalizeVaultKey, resolveVaultBaseUrl } from "./client.ts";
 import { type KolmoAssetBundle } from "../cad/bundle.ts";

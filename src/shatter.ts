@@ -5,7 +5,7 @@ import {
     loadKhrGlb,
     exportKhrGlb,
     type KhrExportNodeSpec,
-} from "@khr3/core";
+} from "./cad/khr/index.ts";
 import { inspectAndNormalizeSiAsset } from "./gate.ts";
 import { preserveNearestTextures } from "./textures.ts";
 import { disposeObjectTree } from "./cad/dispose.ts";

@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { disposeKhrBundle } from "@khr3/core";
+import { disposeKhrBundle } from "./cad/khr/index.ts";
 import { type KolmoAssetBundle } from "./cad/bundle.ts";
 import {
     compileKolmogorovCarBundle,

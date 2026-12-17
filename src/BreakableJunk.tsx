@@ -1,4 +1,4 @@
-import { useKhrGlb } from "@khr3/core/react";
+import { useKhrGlb } from "./runtime/useKhrGlb.ts";
 import React, { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { mergeOwnedGeometries } from "./cad/finalize.ts";

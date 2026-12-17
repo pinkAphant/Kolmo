@@ -1,10 +1,10 @@
-import { useKhrGlb } from "@khr3/core/react";
+import { useKhrGlb } from "./runtime/useKhrGlb.ts";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
 import { useRapier } from "@react-three/rapier";
 import type RAPIER from "@dimforge/rapier3d-compat";
-import { disposeKhrBundle } from "@khr3/core";
+import { disposeKhrBundle } from "./cad/khr/index.ts";
 import { isLiveRapierBody } from "./ecs/liveBody.ts";
 import { type KolmoAssetBundle } from "./cad/bundle.ts";
 import { readKolmoBundle, registerVehicleExtensions } from "./cad/vehicleGlb.ts";

@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from "react";
 import { createPortal, useFrame, type ThreeEvent } from "@react-three/fiber";
 import { RigidBody, TrimeshCollider } from "@react-three/rapier";
-import { KhrCollider } from "@khr3/core/react";
+import { KhrCollider } from "./runtime/KhrCollider.tsx";
 import * as THREE from "three";
 import type { ArcadeLayout, ArcadeStation } from "./arcade/index.ts";
 import { readScreenSocketSizeM, readScreenSocketTech } from "./screens/meta.ts";

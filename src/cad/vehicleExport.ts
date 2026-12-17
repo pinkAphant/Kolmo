@@ -3,7 +3,7 @@ import { ConvexGeometry } from "three/examples/jsm/geometries/ConvexGeometry.js"
 import { patchGlbJsonChunk } from "./export.ts";
 import { exportVehicleGlb, wheelExtras, type VehicleExportNode } from "./vehicleGlb.ts";
 import { type KolmoAssetBundle, type KolmoBodySpec } from "./bundle.ts";
-import { type KhrColliderSpec } from "@khr3/core";
+import { exportJointKind, type KhrColliderSpec } from "./khr/index.ts";
 
 function prepareExportGeometries(root: THREE.Object3D): {
     restore: () => void;
@@ -183,7 +183,7 @@ export async function exportVehicleAssembly(
                         : {}),
                     joint: {
                         connectedNodeName: b.joint.connectedNodeName,
-                        kind: b.joint.kind,
+                        kind: exportJointKind(b.joint.kind, b.nodeName),
                         axis: b.joint.axis,
                         limits: b.joint.limits,
                         enableCollision: b.joint.enableCollision,

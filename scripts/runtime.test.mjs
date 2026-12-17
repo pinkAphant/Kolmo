@@ -39,8 +39,7 @@ function vehicleFixture(mass) {
   wheel.name = "Wheel";
   wheel.position.z = 1;
   scene.add(object, wheel);
-  scene.userData.OMI_vehicle_wheel = [{ radius: 0.25, width: 0.15, propulsion: true }];
-  wheel.userData.gltfExtensions = { OMI_vehicle_wheel: { wheel: 0 } };
+  wheel.userData.ecctrl = { radius: 0.25, width: 0.15, steer: false, drive: true, brake: true, travel: 0.12 };
   const pose = { localPosition: [0, 0, 0], localQuaternion: [0, 0, 0, 1] };
   const body = {
     ...pose, object, nodeName: object.name, isKinematic: false, joint: null, mass,
@@ -54,8 +53,7 @@ test("reading the same GLB scene twice preserves its wheel and thruster tables",
   const rotor = new THREE.Group();
   rotor.name = "Rotor";
   source.scene.add(rotor);
-  source.scene.userData.OMI_vehicle_thruster = [{ maxForce: 450 }];
-  rotor.userData.gltfExtensions = { OMI_vehicle_thruster: { thruster: 0 } };
+  rotor.userData.ecctrl = { maxThrust: 450 };
   for (let i = 0; i < 2; ++i) {
     const bundle = readKolmoBundle(source);
     assert.equal(bundle.wheels[0].radius, 0.25);

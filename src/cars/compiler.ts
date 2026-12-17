@@ -11,7 +11,7 @@ import {
     type FlightConfig,
     type KolmoSocketPose,
 } from "../cad/bundle.ts";
-import { decodeMotion, type KhrColliderSpec } from "@khr3/core";
+import { decodeMotion, type KhrColliderSpec } from "../cad/khr/index.ts";
 
 import { makeLathe } from "../cad/index.ts";
 import {
@@ -659,4 +659,4 @@ export function computeBundleLowestTireY(
     }
     return Number.isFinite(lowest) ? lowest : fallbackY;
 }
-export { loadKhrGlb } from "@khr3/core";
+export { loadKhrGlb } from "../cad/khr/index.ts";

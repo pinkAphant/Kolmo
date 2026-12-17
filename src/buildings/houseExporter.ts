@@ -19,13 +19,14 @@ import {
   computeRelativePose,
   disposeKhrBundle,
   ensureHeadlessFileReader,
+  exportJointKind,
   exportKhrGlb,
   extractMeshColliderShape,
   type KhrColliderSpec,
   type KhrExportNodeSpec,
   type KhrImplicitShape,
   type KhrJointDriveSpec,
-} from '@khr3/core';
+} from '../cad/khr/index.ts';
 import {
   assertSceneIdentityWorldScale,
   computeAssemblyMassAndCom,
@@ -1398,7 +1399,7 @@ function buildC12HouseSceneGraph(
 
             dynSpec.joint = {
               connectedNodeName,
-              kind: db.joint.kind,
+              kind: exportJointKind(db.joint.kind, dynGroup.name),
               axis: [Number(ax.x.toFixed(5)), Number(ax.y.toFixed(5)), Number(ax.z.toFixed(5))],
               limits,
               enableCollision: db.joint.enableCollision,
@@ -1702,7 +1703,9 @@ export async function inspectGlbKhrMetadata(
           bodyMode: 'dynamic',
           ...(body.mass !== undefined ? { mass: body.mass } : null),
           colliderKind,
-          jointKind: body.joint ? body.joint.kind : 'none',
+          jointKind: body.joint && (body.joint.kind === "revolute" || body.joint.kind === "prismatic" || body.joint.kind === "fixed")
+            ? body.joint.kind
+            : "none",
           connectedNodeName: body.joint?.connectedNodeName ?? 'Structure_Static',
           axis: [
             Number(worldAxis.x.toFixed(5)),

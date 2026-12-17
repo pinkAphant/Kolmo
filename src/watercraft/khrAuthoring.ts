@@ -14,7 +14,7 @@ import {
     extractMeshColliderShape,
     validateKhrGlb,
     type KhrColliderSpec,
-} from "@khr3/core";
+} from "../cad/khr/index.ts";
 import { readKolmoBundle, assetMetadataOptions, exportVehicleGlb, type VehicleExportNode } from "../cad/vehicleGlb.ts";
 import { validateSiScene } from "../gate.ts";
 import {

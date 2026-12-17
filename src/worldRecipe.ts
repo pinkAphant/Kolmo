@@ -1,4 +1,4 @@
-import { SETTLEMENT_TIERS } from "@khr3/c12";
+import { SETTLEMENT_TIERS } from "./buildings/houseSchema.ts";
 import { z } from "zod";
 
 export const WorldRecipeSchema = z.strictObject({

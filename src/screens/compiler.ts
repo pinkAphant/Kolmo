@@ -28,7 +28,7 @@ import {
     type KhrColliderSpec,
     type KhrExportNodeSpec,
     type KhrImplicitShape,
-} from "@khr3/core";
+} from "../cad/khr/index.ts";
 import {
     buildLoftedSolid,
     createCadMaterial,

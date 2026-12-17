@@ -1,4 +1,4 @@
-import type { KhrColliderSpec, KhrJointDriveSpec } from '@khr3/core';
+import type { KhrColliderSpec, KhrJointDriveSpec } from '../cad/khr/index.ts';
 import type { KolmoAssetBundle } from '../cad/bundle.ts';
 
 function rounded(value: number): number {

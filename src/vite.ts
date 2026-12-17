@@ -3,7 +3,7 @@ import type { Plugin, ViteDevServer } from "vite";
 
 /**
  * Vite `resolve.dedupe` list keeping React, Three.js, React Three Fiber, Rapier WASM,
- * `@pinkaphant/ecctrl`, `@khr3/core`, UIKit, signals, and Koota as singletons across linked workspaces.
+ * `@pinkaphant/ecctrl`, `@khr3/r3f`, UIKit, signals, and Koota as singletons across linked workspaces.
  */
 export const KOLMO_SINGLETON_DEDUPE: string[] = [
     "react",
@@ -16,7 +16,7 @@ export const KOLMO_SINGLETON_DEDUPE: string[] = [
     "@preact/signals-core",
     "@dimforge/rapier3d-compat",
     "@pinkaphant/ecctrl",
-    "@khr3/core",
+    "@khr3/r3f",
     "koota",
     "zustand",
 ];

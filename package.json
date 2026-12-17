@@ -156,10 +156,10 @@
     "access": "public"
   },
   "dependencies": {
-    "@khr3/c12": "^0.7.0",
-    "@khr3/core": "^0.7.0",
-    "@khr3/roads": "^0.7.0",
-    "@khr3/world": "^0.7.0",
+    "@khr3/c12": "^0.13.1",
+    "@khr3/r3f": "^0.13.1",
+    "@khr3/roads": "^0.13.1",
+    "@khr3/world": "^0.13.1",
     "@modelcontextprotocol/ext-apps": "^2.0.4",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@preact/signals-core": "^1.14.5",
@@ -191,7 +191,7 @@
   },
   "peerDependencies": {
     "@dimforge/rapier3d-compat": "^0.19.2",
-    "@pinkaphant/ecctrl": "^2.0.4-beta.19",
+    "@pinkaphant/ecctrl": "2.0.4-beta.19",
     "@react-three/drei": ">=10.7.7",
     "@react-three/fiber": "^9.6.1",
     "@react-three/rapier": "^2.2.0",
@@ -215,7 +215,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.3",
     "@dimforge/rapier3d-compat": "0.19.2",
-    "@pinkaphant/ecctrl": "^2.0.4-beta.19",
+    "@pinkaphant/ecctrl": "2.0.4-beta.19",
     "@pixiv/three-vrm": "^3.6.1",
     "@react-three/drei": "^10.7.7",
     "@react-three/fiber": "^9.6.1",

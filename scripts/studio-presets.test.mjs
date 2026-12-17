@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { disposeKhrBundle, loadKhrGlb, parseGlbJson, validateKhrGlb } from "@khr3/core";
+import { disposeKhrBundle, loadKhrGlb, parseGlbJson, validateKhrGlb } from "../src/cad/khr/index.ts";
 import { assetMetadataOptions, readKolmoBundle } from "@pinkaphant/kolmo/cad";
 import { CAR_RECIPE_PRESETS, compileKolmogorovRecipeBundle, exportKhrBundleToGlb } from "@pinkaphant/kolmo/cars";
 import { ARCHETYPE_SPECS, compileAircraftBundle } from "@pinkaphant/kolmo/aircraft";

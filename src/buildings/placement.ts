@@ -15,7 +15,6 @@ import {
     localSockets,
     mergeBatches,
     nearestYaw,
-    planSettlement,
     poseToFloat,
     snapPose,
     socketFor,
@@ -28,9 +27,6 @@ import {
     type PiecePose,
     type PlacedPiece,
     type PlacementIndex,
-    type Settlement as C12SettlementPlan,
-    type SettlementOptions,
-    type SettlementTier,
     type Socket,
     type SocketKind,
 } from "@khr3/c12";
@@ -50,7 +46,6 @@ export {
     localSockets,
     mergeBatches,
     nearestYaw,
-    planSettlement,
     poseToFloat,
     snapPose,
     socketFor,
@@ -58,16 +53,14 @@ export {
     worldSockets,
     wrapYaw,
     type Building,
-    type C12SettlementPlan,
     type PieceKind,
     type PiecePose,
     type PlacedPiece,
     type PlacementIndex,
-    type SettlementOptions,
-    type SettlementTier,
     type Socket,
     type SocketKind,
 };
+export { SETTLEMENT_TIERS, type SettlementTier } from "./houseSchema.ts";
 
 export const C12_MODULE_METRES = SIDE_METRES;
 export const C12_STOREY_METRES = STOREY_METRES;

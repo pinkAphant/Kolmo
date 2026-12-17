@@ -6,7 +6,7 @@ import {
   type KolmoSocketPose,
 } from '../cad/bundle.ts';
 import { collectCanonicalSockets } from '../cad/export.ts';
-import { ensureHeadlessFileReader, exportKhrGlb, type KhrExportNodeSpec } from '@khr3/core';
+import { ensureHeadlessFileReader, exportKhrGlb, type KhrExportNodeSpec } from '../cad/khr/index.ts';
 import {
   bakeFlatNormalsForExport,
   computeSignedGeometryVolume,

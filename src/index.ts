@@ -280,7 +280,6 @@ export {
     localSockets,
     mergeBatches,
     nearestYaw,
-    planSettlement,
     poseToFloat,
     snapPose,
     snapToolgunC12Placement,
@@ -289,14 +288,12 @@ export {
     worldSockets,
     wrapYaw,
     type Building,
-    type C12SettlementPlan,
     type KolmoC12Batch,
     type KolmoC12PieceKind,
     type PieceKind,
     type PiecePose,
     type PlacedPiece,
     type PlacementIndex,
-    type SettlementOptions,
     type SettlementTier,
     type Socket,
     type SocketKind,
@@ -305,7 +302,7 @@ export * from "./vehicleDamage.ts";
 export { inspectAndNormalizeSiAsset, validateSiScene, type SiExtentRange, type SiGateOptions, type SiGateResult } from "./gate.ts";
 export type { EcctrlHandle } from "@pinkaphant/ecctrl";
 export type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
-export type { KhrAssetBundle } from "@khr3/core";
+export type { KhrAssetBundle } from "./cad/khr/index.ts";
 export type { KolmoAssetBundle, KolmoBodySpec, KolmoSocketPose } from "./cad/bundle.ts";
 
 export { Game, type GameProps } from "./Game.tsx";

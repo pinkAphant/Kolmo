@@ -1,8 +1,17 @@
 import * as THREE from "three";
 import {
-    assertUnitScale, cloneKhrBundle, KhrValidationError,
+    cloneKhrBundle, KhrValidationError,
     type KhrAssetBundle, type KhrBodySpec, type KhrJointSpec, type QuatTuple, type Vec3Tuple,
-} from "@khr3/core";
+} from "./khr/index.ts";
+
+/** Throws when a node's world scale is not approximately unit scale. */
+export function assertUnitScale(scale: unknown, owner: string): void {
+    const s = scale as { x: number; y: number; z: number };
+    const tol = 1e-4;
+    if (!(Math.abs(s.x - 1) < tol && Math.abs(s.y - 1) < tol && Math.abs(s.z - 1) < tol)) {
+        throw new KhrValidationError(`Non-unit scale on "${owner}": [${s.x}, ${s.y}, ${s.z}]`);
+    }
+}
 import type { CarConfigType, DroneConfigType, ShapeCastWheelProps, ThrustPropellerProps } from "@pinkaphant/ecctrl/vehicle";
 
 export interface KolmoSocketPose {

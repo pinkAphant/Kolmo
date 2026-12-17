@@ -1,4 +1,4 @@
-import { useKhrGlb } from "@khr3/core/react";
+import { useKhrGlb } from "./runtime/useKhrGlb.ts";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";

@@ -4,7 +4,7 @@ import type { RapierRigidBody } from "@react-three/rapier";
 import { trait, type World } from "koota";
 import { createStore, useStore, type StoreApi } from "zustand";
 import { cloneKolmoBundle, type KolmoAssetBundle } from "./cad/bundle.ts";
-import { disposeKhrBundle } from "@khr3/core";
+import { disposeKhrBundle } from "./cad/khr/index.ts";
 import type { BodySocketId } from "./people/bodySi.ts";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";

@@ -24,7 +24,7 @@ import {
     disposeKhrBundle,
     type KhrColliderSpec,
     type KhrExportNodeSpec,
-} from "@khr3/core";
+} from "../cad/khr/index.ts";
 import { exportVehicleGlb } from "../cad/vehicleGlb.ts";
 import { disposeObjectTree } from "../cad/index.ts";
 import {

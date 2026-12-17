@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { parseGlbJson, patchGlbJsonChunk as corePatchGlbJsonChunk } from '@khr3/core';
+import { parseGlbJson, patchGlbJsonChunk as corePatchGlbJsonChunk } from './khr/index.ts';
 import { solveWheelLoads, type EcctrlWheelTag, type KolmoAssetBundle, type KolmoSocketPose } from './bundle.ts';
 import { type VehicleExportNode } from './vehicleGlb.ts';
 import type { CarConfigType } from '@pinkaphant/ecctrl/vehicle';
@@ -852,69 +852,38 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return value as Record<string, unknown>;
 }
 
-function omiEntries(ext: unknown): [string, unknown][] {
-  const rec = asRecord(ext);
-  if (!rec) return [];
-  return Object.entries(rec).filter(([key]) => key.startsWith('OMI_'));
-}
-
-function placeOmiEntries(
-  target: { extensions?: Record<string, unknown> },
-  entries: readonly [string, unknown][],
-): string[] {
-  const placed: string[] = [];
-  for (const [key, value] of entries) {
-    target.extensions = target.extensions ?? {};
-    if (target.extensions[key] === undefined) target.extensions[key] = value;
-    placed.push(key);
+function stripOmiHolder(holder: { extensions?: Record<string, unknown>; extras?: Record<string, unknown> }): void {
+  if (holder.extensions) {
+    for (const key of Object.keys(holder.extensions)) {
+      if (key.startsWith("OMI_")) delete holder.extensions[key];
+    }
   }
-  return placed;
-}
-
-function addOmiExtensionNames(gltf: GltfRootJson, names: Iterable<string>): void {
-  const used = new Set(gltf.extensionsUsed ?? []);
-  let changed = false;
-  for (const name of names) {
-    if (!name.startsWith('OMI_') || used.has(name)) continue;
-    used.add(name);
-    changed = true;
-  }
-  if (changed) gltf.extensionsUsed = Array.from(used);
-}
-
-function stripStuffedOmi(holder: { extras?: Record<string, unknown> }): void {
   const stuffed = asRecord(holder.extras?.gltfExtensions);
   if (!stuffed) return;
   for (const key of Object.keys(stuffed)) {
-    if (key.startsWith('OMI_')) delete stuffed[key];
+    if (key.startsWith("OMI_")) delete stuffed[key];
   }
   if (Object.keys(stuffed).length === 0 && holder.extras) delete holder.extras.gltfExtensions;
 }
 
-function snapshotParsedOmi(gltf: GltfRootJson) {
-  return {
-    root: [...omiEntries(asRecord(gltf.extras)?.gltfExtensions), ...omiEntries(gltf.extensions)],
-    nodes: (gltf.nodes ?? []).map((node) => [
-      ...omiEntries(asRecord(node.extras)?.gltfExtensions),
-      ...omiEntries(node.extensions),
-    ]),
-    used: (gltf.extensionsUsed ?? []).filter((name) => name.startsWith('OMI_')),
-  };
-}
-
-function restoreParsedOmi(gltf: GltfRootJson, snap: ReturnType<typeof snapshotParsedOmi>): void {
-  const placed = [...placeOmiEntries(gltf, snap.root), ...snap.used];
-  (gltf.nodes ?? []).forEach((node, index) => {
-    placed.push(...placeOmiEntries(node, snap.nodes[index] ?? []));
-  });
-  addOmiExtensionNames(gltf, placed);
-  stripStuffedOmi(gltf);
-  for (const node of gltf.nodes ?? []) stripStuffedOmi(node);
+function stripOmiExtensions(gltf: GltfRootJson): void {
+  stripOmiHolder(gltf);
+  for (const node of gltf.nodes ?? []) stripOmiHolder(node);
+  if (gltf.extensionsUsed) {
+    const used = gltf.extensionsUsed.filter((name) => !name.startsWith("OMI_"));
+    if (used.length === 0) delete gltf.extensionsUsed;
+    else gltf.extensionsUsed = used;
+  }
+  if (gltf.extensionsRequired) {
+    const required = gltf.extensionsRequired.filter((name) => !name.startsWith("OMI_"));
+    if (required.length === 0) delete gltf.extensionsRequired;
+    else gltf.extensionsRequired = required;
+  }
 }
 
 /**
- * Patches the JSON chunk of a GLB binary via `@khr3/core`'s `patchGlbJsonChunk`
- * while normalizing `OMI_*` extensions out of `extras.gltfExtensions`.
+ * Patches the JSON chunk of a GLB binary and drops `OMI_*` physics and vehicle extensions.
+ * `KHR_physics_rigid_bodies`, `KHR_implicit_shapes`, and `extras.ecctrl` stay.
  */
 export function patchGlbJsonChunk(
   originalBuffer: ArrayBuffer,
@@ -922,9 +891,8 @@ export function patchGlbJsonChunk(
 ): ArrayBuffer {
   return corePatchGlbJsonChunk(originalBuffer, (rawGltf) => {
     const gltf = rawGltf as GltfRootJson;
-    const parsedOmi = snapshotParsedOmi(gltf);
     mutator(gltf);
-    restoreParsedOmi(gltf, parsedOmi);
+    stripOmiExtensions(gltf);
   });
 }
 

@@ -2,7 +2,7 @@ import { readKolmoBundle, assetMetadataOptions } from "./cad/vehicleGlb.ts";
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import * as THREE from "three";
 import { resolveConfiguredVaultUrl, type VaultAssetEntry } from "./vault/client.ts";
-import { loadKhrGlb, disposeKhrBundle } from "@khr3/core";
+import { loadKhrGlb, disposeKhrBundle } from "./cad/khr/index.ts";
 import { type KolmoAssetBundle } from "./cad/bundle.ts";
 import type { World } from "koota";
 import { ARCHETYPE_SPECS as AIRCRAFT_SPECS, compileAircraftBundle, type VehicleArchetypeId as AircraftArchetypeId } from "./aircraft/index.ts";

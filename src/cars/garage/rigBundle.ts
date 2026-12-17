@@ -15,7 +15,7 @@ import {
   disposeKhrBundle,
   type KhrColliderSpec,
   type KhrJointDriveSpec,
-} from '@khr3/core';
+} from '../../cad/khr/index.ts';
 import type { CarConfigType } from '@pinkaphant/ecctrl/vehicle';
 import { buildEcctrlVehicleTune, collectCanonicalSockets, prepareVehicleRig, normalizeJointAxis, clearSharedCachedTextures } from '../../cad/index.ts';
 import { W16_QUAD_TURBO_TORQUE_CURVE, STREET_DRIFT_COUNTERSTEER_CURVE } from '../curves.ts';

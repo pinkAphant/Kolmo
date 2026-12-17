@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { getStore, unpackEntity, type Entity, type World } from "koota";
 import type RAPIER from "@dimforge/rapier3d-compat";
-import { KhrValidationError } from "@khr3/core";
+import { KhrValidationError } from "../cad/khr/index.ts";
 import { isLiveRapierBody } from "./liveBody.ts";
 import { type KolmoAssetBundle } from "../cad/bundle.ts";
 import {

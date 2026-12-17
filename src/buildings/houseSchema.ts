@@ -1,4 +1,8 @@
-import type { PieceKind, PiecePoseJSON, PlacedPiece, SettlementTier } from '@khr3/c12';
+import type { PieceKind, PiecePoseJSON, PlacedPiece } from '@khr3/c12';
+
+/** Zoning tiers Kolmo authors onto settlements. `@khr3/c12@0.13` does not export a settlement planner. */
+export const SETTLEMENT_TIERS = ["village", "town", "suburb", "city_small", "city_medium"] as const;
+export type SettlementTier = (typeof SETTLEMENT_TIERS)[number];
 
 export type C12SkinThemeId = 'rambler' | 'marine' | 'shoji' | 'diner' | 'industrial';
 export type InteriorStyleId = 'auto' | 'none' | 'living' | 'marine' | 'diner' | 'workshop';

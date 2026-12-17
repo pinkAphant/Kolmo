@@ -9,7 +9,7 @@ import {
     exportKhrGlb,
     exportSceneToRawGlb,
     type KhrExportNodeSpec,
-} from "@khr3/core";
+} from "./cad/khr/index.ts";
 import { type KolmoAssetBundle } from "./cad/bundle.ts";
 import { countMeshTriangles, disposeObjectTree } from "./cad/dispose.ts";
 import { autoRigCharacterBundle, exportPersonBundleToKhrGlb } from "./people/index.ts";

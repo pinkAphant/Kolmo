@@ -1,4 +1,4 @@
-import { useKhrGlb } from "@khr3/core/react";
+import { useKhrGlb } from "./runtime/useKhrGlb.ts";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import * as THREE from "three";
 import { useFrame, useThree } from "@react-three/fiber";
@@ -17,7 +17,7 @@ import {
     type KolmoJointSpec,
     type KolmoSocketPose,
 } from "./cad/bundle.ts";
-import { disposeKhrBundle } from "@khr3/core";
+import { disposeKhrBundle } from "./cad/khr/index.ts";
 import { isLiveRapierBody } from "./ecs/liveBody.ts";
 import {
     GLASS_PANE,
@@ -780,7 +780,7 @@ function MountedVisualHeldToolgun({
     const drivenJoints = useMemo<DrivenVisualJoint[]>(() => {
         const out: DrivenVisualJoint[] = [];
         for (const b of bundle.bodies) {
-            if (!b.joint || b.joint.kind === "fixed") continue;
+            if (!b.joint || (b.joint.kind !== "revolute" && b.joint.kind !== "prismatic")) continue;
             const lim = b.joint.limits;
             const fireTarget = lim ? (Math.abs(lim[0]) >= Math.abs(lim[1]) ? lim[0] : lim[1]) : -0.04;
             out.push({

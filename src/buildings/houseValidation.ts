@@ -3,7 +3,7 @@ import {
   type KhrAssetBundle,
   type KhrColliderShape,
   type KhrJointSpec,
-} from '@khr3/core';
+} from '../cad/khr/index.ts';
 import { assertSceneIdentityWorldScale, finiteNumberArray, nearScalar } from '../cad/index.ts';
 
 export interface ExpectedBodyManifest {

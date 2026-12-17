@@ -1,4 +1,4 @@
-import { loadKhrGlb } from "@khr3/core";
+import { loadKhrGlb } from "../cad/khr/index.ts";
 import { assetMetadataOptions } from "../cad/vehicleGlb.ts";
 import * as THREE from "three";
 import { disposeObjectTree } from "../cad/index.ts";

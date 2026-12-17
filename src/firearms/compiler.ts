@@ -6,7 +6,7 @@ import {
     type KolmoJointSpec,
     type KolmoSocketPose,
 } from "../cad/bundle.ts";
-import { type KhrImplicitShape, type KhrJointDriveSpec } from "@khr3/core";
+import { type KhrImplicitShape, type KhrJointDriveSpec } from "../cad/khr/index.ts";
 import { sanitizeShaderMaterials } from "./glbPhysicsExporter.ts";
 import { createArmoryMaterials, enforceFlatShadingOnOpaqueMaterials } from "./materials.ts";
 import type { ModularLoadout, WeaponArchetypeId, WeaponJointSpec } from "./physicsSchema.ts";

@@ -7,7 +7,7 @@ import {
   validateKhrGlb,
   type KhrExportNodeSpec,
   type KhrImplicitShape,
-} from "@khr3/core";
+} from "../cad/khr/index.ts";
 import {
   cloneGeometryWithMatrix,
   patchGlbJsonChunk,

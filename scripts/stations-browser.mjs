@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { resolve, basename } from "node:path";
 import { chromium } from "playwright";
-import { disposeKhrBundle, loadKhrGlb, parseGlbJson, validateKhrGlb } from "@khr3/core";
+import { disposeKhrBundle, loadKhrGlb, parseGlbJson, validateKhrGlb } from "../src/cad/khr/index.ts";
 
 import { server } from "./stations-server.mjs";
 

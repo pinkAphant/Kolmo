@@ -1,7 +1,8 @@
 import React, { useCallback, useMemo, useRef } from "react";
 import type { RapierRigidBody } from "@react-three/rapier";
 import type { KolmoAssetBundle } from "./cad/bundle.ts";
-import { useKhrGlb, KhrAssembly, type KhrAssemblyHandle } from "@khr3/core/react";
+import { useKhrGlb } from "./runtime/useKhrGlb.ts";
+import { KhrAssembly, type KhrAssemblyHandle } from "./runtime/KhrAssembly.tsx";
 import { readKolmoBundle, registerVehicleExtensions } from "./cad/vehicleGlb.ts";
 import { useAssemblyEntity } from "./ecs/index.ts";
 import { preserveNearestTextures } from "./textures.ts";

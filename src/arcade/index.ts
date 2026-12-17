@@ -1,5 +1,5 @@
 import * as THREE from "three";
-import type { KhrColliderSpec } from "@khr3/core";
+import type { KhrColliderSpec } from "../cad/khr/index.ts";
 import {
   buildChamferBox, createCadMaterial, disposeObjectTree, extrudeProfileGeometry, type Vec2,
 } from "../cad/index.ts";

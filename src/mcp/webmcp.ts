@@ -2,7 +2,7 @@ import { useEffect } from "react";
 import { create } from "zustand";
 import { useWorld } from "koota/react";
 import { getStore, unpackEntity, type World } from "koota";
-import { disposeKhrBundle } from "@khr3/core";
+import { disposeKhrBundle } from "../cad/khr/index.ts";
 import { type KolmoAssetBundle } from "../cad/bundle.ts";
 import {
     ActorTrait,

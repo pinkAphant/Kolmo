@@ -16,7 +16,7 @@ import {
   ensureHeadlessFileReader,
   type KhrColliderSpec,
   type KhrJointDriveSpec,
-} from '@khr3/core';
+} from '../cad/khr/index.ts';
 import { readKolmoBundle, assetMetadataOptions, exportVehicleGlb as writeVehicleGlb } from '../cad/vehicleGlb.ts';
 import { type DroneConfigType } from '@pinkaphant/ecctrl/vehicle';
 import type { CarConfigType } from '@pinkaphant/ecctrl/vehicle';
