@@ -303,7 +303,6 @@ export function Game({ world = kolmoWorld, children, overlay, disabledKeys, paus
         runtimeStore,
         setActorOverrideBundle: (bundle) => runtimeStore.getState().setActorOverrideBundle(bundle),
         setBundleOverride: (id, bundle) => runtimeStore.getState().setBundleOverride(id, bundle),
-        setToolgunStudioProps: (props) => runtimeStore.getState().setToolgunStudioProps(props),
         getViewModelSocket: (id: BodySocketId) => (id === "Socket_Hand_R" ? handRef.current : null),
         triggerWeaponRecoil: () => {
             recoil.current = 0.07;

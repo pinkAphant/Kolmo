@@ -289,7 +289,7 @@ const KNOWN_IK_ANCHOR_SET = new Set<string>(KNOWN_IK_ANCHOR_IDS);
 
 /**
  * Collects canonical `IK_Palm_*`, `IK_Thumb_*..IK_Pinky_*`, and `Socket_Grip_*` anchor nodes on an
- * equipped item (remote, toolgun, firearm, steering wheel) for live 2-bone arm IK + finger contact posing.
+ * equipped item (remote, firearm, steering wheel) for live 2-bone arm IK + finger contact posing.
  */
 export function extractWeaponIkAnchors(
     root: THREE.Object3D,

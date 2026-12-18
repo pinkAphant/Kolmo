@@ -62,8 +62,6 @@ export default defineConfig({
       "@pinkaphant/kolmo/ecs": resolve(rootDir, "src/ecs/index.ts"),
       "@pinkaphant/kolmo/firearms": resolve(rootDir, "src/firearms/index.ts"),
       "@pinkaphant/kolmo/gate": resolve(rootDir, "src/gate.ts"),
-      "@pinkaphant/kolmo/mcp-server": resolve(rootDir, "src/mcp/server.ts"),
-      "@pinkaphant/kolmo/mcp": resolve(rootDir, "src/mcp/index.ts"),
       "@pinkaphant/kolmo/net/server": resolve(rootDir, "src/net/roomServer.ts"),
       "@pinkaphant/kolmo/net": resolve(rootDir, "src/net/index.ts"),
       "@pinkaphant/kolmo/people": resolve(rootDir, "src/people/index.ts"),

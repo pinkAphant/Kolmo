@@ -131,7 +131,7 @@ export default function Preview() {
 
 ## Modules
 
-- `@pinkaphant/kolmo` — `<TouchControls>`, `<Actor>`, `<Vehicle defaultPiloted />`, `<Prop>`, `<BreakableJunk buoyant />`, `<Firearm>`, `<DiegeticScreen>`, `<SuikaCannon>`, `<SuikaBody>`, `useKolmogorovCarBundle`, `useKolmogorovRecipeBundle`, `useKolmogorovSpacecraftBundle`, `useClonedKhrBundle`, `useStrictModeDispose`, `usePlay`, `usePlayBuoyancy`, `compileKolmogorovCarBundle`, `compileKolmogorovRecipeBundle`, `compileKolmogorovSpacecraftBundle`, `<Terrain>`, `<Settlement>`, `<C12HingedDoorLeaf>`, `<C12SinglePiece>`, `<Water>`, `<Toolgun>`, `<Hud actorId />`, `<Radar>`, `ECCTRL_EXCLUDE_RAY_USERDATA`, `shatterGeometryIntoOctants`, `cloneDeformableVehicleGeometries`, `deformVehicleSceneAndRefitDecals`, `flushDirtyVehicleDamage`.
+- `@pinkaphant/kolmo` — `<TouchControls>`, `<Actor>`, `<Vehicle defaultPiloted />`, `<Prop>`, `<BreakableJunk buoyant />`, `<Firearm>`, `<DiegeticScreen>`, `<SuikaCannon>`, `<SuikaBody>`, `useKolmogorovCarBundle`, `useKolmogorovRecipeBundle`, `useKolmogorovSpacecraftBundle`, `useClonedKhrBundle`, `useStrictModeDispose`, `usePlay`, `usePlayBuoyancy`, `compileKolmogorovCarBundle`, `compileKolmogorovRecipeBundle`, `compileKolmogorovSpacecraftBundle`, `<Terrain>`, `<Settlement>`, `<C12HingedDoorLeaf>`, `<C12SinglePiece>`, `<Water>`, `<Hud actorId />`, `<Radar>`, `ECCTRL_EXCLUDE_RAY_USERDATA`, `shatterGeometryIntoOctants`, `cloneDeformableVehicleGeometries`, `deformVehicleSceneAndRefitDecals`, `flushDirtyVehicleDamage`.
 - `@pinkaphant/kolmo/ecs` (`./ecs` + pure headless `./ecs/headless`) — `ActorSessionTrait`, `commitActorSession`, `findActorById`, `readPilotTelemetry` (pose + velocity + telemetry), `kolmoActions` (`boardVehicle`, `exitVehicle`, `flipVehicleUpright`, `resetVehicle`, `toggleAssemblyJoints`), 20-byte `VehicleDamageTrait` + `DamageDirty` + `dirtyVehicleDamageQuery`, `PersistentPartTrait`, `syncPostStepWorldKinematics`, `syncPostStepRigPose`, `usePilotDriver`, `usePilotSession`.
 - `@pinkaphant/kolmo/cars`, `/aircraft`, `/watercraft`, `/buildings`, `/firearms`, `/blades`, `/people`, `/screens`, `/cad` — 8 headless `[1, 1, 1]` SI `KHR_physics_rigid_bodies` domain compilers (`compileKolmogorovCarBundle`, `compileAircraftBundle`, `compileVesselBundle`, `compileBuildingBundle`, `compileArmoryWeaponBundle`, `compileMeleeBundle`, `compilePersonBundle`, `fitWardrobeToPersonBundle`, `autoRigCharacterBundle`, `compileScreenBundle`, `stampScreenApertureSocket`).
 - `@pinkaphant/kolmo/decals` — `DecalRingMesh`, `getOrAttachDecalRingMesh`, `KolmoDecalPool`, `createKolmoImpactDecalTexture`.
@@ -139,7 +139,7 @@ export default function Preview() {
 - `@pinkaphant/kolmo/gate` — `[1, 1, 1]` SI Asset Gate (`bakeGateAssetGlb` with static character auto-rigging, `loadRawGatePreview`).
 - `@pinkaphant/kolmo/vault` — Live Cloudflare R2 vault client (`createAssetVault`, `loadVaultGlbBundle`, `loadVaultManifestGlbBundle`, `vaultAssetUrl`).
 - `@pinkaphant/kolmo/suika` — `<SuikaCannon>`, `<SuikaBody>`, `SuikaMergeArbiter`, `DEFAULT_SUIKA_TIERS`, `buildSuikaPolyhedronData`.
-- `@pinkaphant/kolmo/net`, `/net/server`, `/water`, `/water/react`, `/mcp`, `/mcp-server`, `/replay`, `/remix`, `/authoring`, `/radar`, `/vite`.
+- `@pinkaphant/kolmo/net`, `/net/server`, `/water`, `/water/react`, `/replay`, `/remix`, `/authoring`, `/radar`, `/vite`.
 
 ## Vite and Cloudflare
 

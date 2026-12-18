@@ -10,7 +10,6 @@ import { C12SinglePiece } from "../Settlement.tsx";
 import { Vehicle } from "../Vehicle.tsx";
 import { Actor } from "../Actor.tsx";
 import { Firearm } from "../Firearm.tsx";
-import { Toolgun } from "../Toolgun.tsx";
 import { BreakableJunk } from "../BreakableJunk.tsx";
 import { SeatHandoff } from "../ecs/seatHandoff.tsx";
 import { KolmoAssetBoundary, HandheldSlotTrait } from "../playContext.ts";
@@ -72,7 +71,6 @@ function Hotbar(): null {
         }
         const onKey = (event: KeyboardEvent): void => {
             if (event.code === "Digit1") world.set(HandheldSlotTrait, { active: "firearm", armory: "pistol" });
-            if (event.code === "Digit2") world.set(HandheldSlotTrait, { active: "toolgun", armory: null });
         };
         window.addEventListener("keydown", onKey);
         return () => window.removeEventListener("keydown", onKey);
@@ -124,7 +122,6 @@ export function SandboxWorld(): React.JSX.Element {
             </Suspense>
             <Actor position={[0, 1.4, 14]} view="tps" />
             <Firearm />
-            <Toolgun enabled />
             <BreakableJunk position={[3, 1.2, 18]} color="#c2410c" />
             <BreakableJunk position={[-2.5, 1.4, 20]} color="#a16207" seed={9} />
         </>

@@ -15,7 +15,7 @@ import {
     readPilotTelemetry,
     type PilotLiveTelemetry,
 } from "./ecs/index.ts";
-import { PlayContext, SkyTrait, ToolgunTrait, typingTarget } from "./playContext.ts";
+import { PlayContext, SkyTrait, typingTarget } from "./playContext.ts";
 import { ECCTRL_EXCLUDE_RAY_USERDATA } from "./shatter.ts";
 
 export interface HudProps {
@@ -68,7 +68,6 @@ export function formatHudStrings(
     const actorSession = actorId && actorEnt?.isAlive() ? actorEnt.get(ActorSessionTrait) : undefined;
     const session = actorSession ?? world.get(WorldSessionTrait);
     const persp = (session?.perspective ?? "fps").toUpperCase();
-    const armed = world.has(ToolgunTrait) ? world.get(ToolgunTrait)?.armedName ?? "" : "";
     const sky = world.has(SkyTrait) ? world.get(SkyTrait)?.sky ?? "day" : "day";
 
     let lightsTag = "";
@@ -90,8 +89,7 @@ export function formatHudStrings(
         live.mode === "foot"
             ? `ON FOOT`
             : `${Math.max(0, Math.round(smoothRpm))} RPM / G${live.gear}`;
-    const gun = armed && live.mode === "foot" ? ` / [T/RMB] ${armed}` : "";
-    const controlsText = `[V] View / [N] ${sky}${lightsTag}${gun}`;
+    const controlsText = `[V] View / [N] ${sky}${lightsTag}`;
     const effectiveMode = actorId ? live.mode : (session?.mode ?? "foot");
     const showCrosshair = effectiveMode === "foot" && (session?.perspective ?? "fps") === "fps";
 

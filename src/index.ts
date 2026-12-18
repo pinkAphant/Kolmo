@@ -197,33 +197,12 @@ export {
     preserveNearestTextures,
     writeDitheredPixel,
 } from "./textures.ts";
-export {
-    Toolgun,
-    WHEEL_MIRROR_CENTERLINE_M,
-    attachWheelToBundle,
-    compileKolmogorovToolgunBundle,
-    computeToolgunSnapPose,
-    findMirroredWheelMate,
-    popWheelFromBundle,
-    sampleToolgunGround,
-    updateWheelOnBundle,
-    type AttachWheelToBundleOptions,
-    type KolmoArmedAsset,
-    type SelectedLiveTire,
-    type ToolgunMode,
-    type ToolgunProps,
-    type ToolgunSnapPose,
-    type UpdateWheelOnBundleOptions,
-    type UpdateWheelOnBundlePatch,
-} from "./Toolgun.tsx";
-export type { ToolgunStudioProps } from "./ToolgunStudio.tsx";
 export { Hud, type HudProps } from "./Hud.tsx";
 export {
     HandheldSlotTrait,
     PlayContext,
     createKolmoRuntimeOverlayStore,
     SkyTrait,
-    ToolgunTrait,
     useClonedKhrBundle,
     usePlay,
     usePlayBuoyancy,
@@ -282,7 +261,6 @@ export {
     nearestYaw,
     poseToFloat,
     snapPose,
-    snapToolgunC12Placement,
     socketFor,
     triangleCorners,
     worldSockets,

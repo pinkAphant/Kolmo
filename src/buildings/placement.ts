@@ -19,7 +19,6 @@ import {
     snapPose,
     socketFor,
     triangleCorners,
-    vToFloat,
     worldSockets,
     wrapYaw,
     type Building,
@@ -95,75 +94,6 @@ export function createC12WindowGlassGeometry(): THREE.BufferGeometry {
     pane.computeBoundingBox();
     pane.computeBoundingSphere();
     return pane;
-}
-
-/**
- * Resolves the best C12 lattice pose for interactive Toolgun placement:
- * snaps magnetically to open `@khr3/c12` `worldSockets` within `maxSnapDistM` (`2.2 m`) using `PlacementIndex`,
- * falling back to the `0.25 m` / `1.50 m` `@khr3/c12` `latticePose` on terrain when starting a new structure.
- */
-export function snapToolgunC12Placement(
-    index: PlacementIndex,
-    kind: KolmoC12PieceKind,
-    targetPoint: readonly [number, number, number],
-    yawStep: number,
-    maxSnapDistM = 2.2,
-): PiecePose {
-    const wantedSocketKind = socketFor(kind);
-    let bestPose: PiecePose | null = null;
-    let bestDistSq = maxSnapDistM * maxSnapDistM;
-
-    for (let i = 0; i < index.pieces.length; i++) {
-        const placed = index.pieces[i]!;
-        const sockets: Socket[] =
-            placed.kind === "Wall" || placed.kind === "Doorway"
-                ? [
-                      {
-                          kind: "edge",
-                          mid: {
-                              x: placed.pose.pos.x,
-                              y: {
-                                  a: placed.pose.pos.y.a + (3n << BigInt(placed.pose.pos.y.k)),
-                                  b: placed.pose.pos.y.b,
-                                  k: placed.pose.pos.y.k,
-                              },
-                              z: placed.pose.pos.z,
-                          },
-                          yaw: placed.pose.yaw,
-                      },
-                  ]
-                : worldSockets(placed.kind, placed.pose);
-
-        for (let sIdx = 0; sIdx < sockets.length; sIdx++) {
-            const sock = sockets[sIdx]!;
-            if (sock.kind !== wantedSocketKind) continue;
-            const mid = vToFloat(sock.mid);
-            const dx = mid[0] - targetPoint[0];
-            const dy = mid[1] - targetPoint[1];
-            const dz = mid[2] - targetPoint[2];
-            const distSq = dx * dx + dy * dy + dz * dz;
-            if (distSq > bestDistSq) continue;
-            const candidate = snapPose(kind, sock, yawStep);
-            const rotated: PiecePose =
-                kind === "Wall" || kind === "Doorway" || kind === "DoorLeaf"
-                    ? { pos: candidate.pos, yaw: wrapYaw(candidate.yaw + (yawStep % 2 !== 0 ? 6 : 0)) }
-                    : kind === "Floor" || kind === "Roof"
-                      ? { pos: candidate.pos, yaw: wrapYaw(candidate.yaw + 3 * (yawStep % 4)) }
-                      : candidate;
-            if (canPlaceWithIndex(index, kind, rotated).ok) {
-                bestDistSq = distSq;
-                bestPose = rotated;
-            }
-        }
-    }
-
-    if (bestPose) return bestPose;
-
-    const halfModSteps = 6; // 1.50 m
-    const xSteps = Math.round(floatToSteps(targetPoint[0]) / halfModSteps) * halfModSteps;
-    const ySteps = Math.round(floatToSteps(targetPoint[1]));
-    const zSteps = Math.round(floatToSteps(targetPoint[2]) / halfModSteps) * halfModSteps;
-    return latticePose(xSteps, zSteps, wrapYaw(yawStep), ySteps);
 }
 
 /**

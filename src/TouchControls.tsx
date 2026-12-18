@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useState } from "react";
 import { Joystick, VirtualButton } from "@pinkaphant/ecctrl/input";
 import { useTrait } from "koota/react";
 import { usePilotSession, useWorld, type KolmoDriverKeys } from "./ecs/index.ts";
-import { HandheldSlotTrait, PlayContext, ToolgunTrait } from "./playContext.ts";
+import { HandheldSlotTrait, PlayContext } from "./playContext.ts";
 
 export interface TouchControlsProps {
     /**
@@ -205,21 +205,7 @@ const IconCamera = ({ fps }: { readonly fps: boolean }) => (
     </svg>
 );
 
-const IconStudioCube = () => (
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#7dd3fc" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M12 2.5 20 7v10l-8 4.5L4 17V7l8-4.5Z" />
-        <path d="M12 21.5V12M20 7l-8 5-8-5" />
-    </svg>
-);
-
-const IconHeldSlot = ({ slot }: { readonly slot: "toolgun" | "firearm" | "none" }) => {
-    if (slot === "toolgun") {
-        return (
-            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#fcd34d" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L4 17l3 3 5.3-5.3a4 4 0 0 0 5.4-5.4l-2.6 2.6-2-2 2.6-2.6Z" />
-            </svg>
-        );
-    }
+const IconHeldSlot = ({ slot }: { readonly slot: "firearm" | "none" }) => {
     if (slot === "firearm") {
         return (
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#f87171" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -235,13 +221,6 @@ const IconHeldSlot = ({ slot }: { readonly slot: "toolgun" | "firearm" | "none" 
         </svg>
     );
 };
-
-const IconRotate = () => (
-    <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M21 12a9 9 0 1 1-2.64-6.36L21 8" />
-        <path d="M21 3v5h-5" />
-    </svg>
-);
 
 const IconHeadlights = () => (
     <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -333,7 +312,7 @@ const IconExitVehicle = () => (
 
 /**
  * Multi-touch iOS / iPadOS / Android controls backed directly by `@pinkaphant/ecctrl/input` (`Joystick` + `VirtualButton`).
- * Mutates `useJoystickStore` / `useButtonStore` imperatively so `usePilotDriver`, `<Firearm>`, `<SuikaCannon>`, and `<Toolgun>`
+ * Mutates `useJoystickStore` / `useButtonStore` imperatively so `usePilotDriver`, `<Firearm>`, and `<SuikaCannon>`
  * consume touch input at 60/120 Hz with zero React re-renders per frame, plus drag-through thumb camera aiming on `Fire`.
  */
 export function TouchControls({ mode = "auto", disabledKeys }: TouchControlsProps): React.JSX.Element | null {
@@ -341,7 +320,6 @@ export function TouchControls({ mode = "auto", disabledKeys }: TouchControlsProp
     const world = useWorld();
     const session = usePilotSession();
     const handheld = useTrait(world, HandheldSlotTrait);
-    const toolgun = useTrait(world, ToolgunTrait);
     const [touchDetected, setTouchDetected] = useState<boolean>(() => (mode === "auto" ? detectTouchCapable() : mode));
     const [controlsHidden, setControlsHidden] = useState<boolean>(false);
     const [menuOpen, setMenuOpen] = useState<boolean>(readMenuOpen);
@@ -401,8 +379,7 @@ export function TouchControls({ mode = "auto", disabledKeys }: TouchControlsProp
 
     const cycleHandheld = (): void => {
         if (!world.has(HandheldSlotTrait)) return;
-        const cur = handheld?.active ?? "toolgun";
-        const next = cur === "toolgun" ? "firearm" : cur === "firearm" ? "none" : "toolgun";
+        const next = handheld?.active === "firearm" ? "none" : "firearm";
         world.set(HandheldSlotTrait, { active: next });
     };
 
@@ -427,10 +404,8 @@ export function TouchControls({ mode = "auto", disabledKeys }: TouchControlsProp
     const isFlight = session.mode === "flight";
     const nearVehicle = !inVehicle && Boolean(session.nearVehicleLabel || session.nearVehicleId);
     const nearInteractable = nearVehicle && !disabledKeys?.interact;
-    const activeSlot = handheld?.active ?? "toolgun";
-    const showRotatePill = !inVehicle && activeSlot === "toolgun" && Boolean(toolgun?.armedName);
+    const activeSlot = handheld?.active ?? "firearm";
     const hasHandheld = world.has(HandheldSlotTrait);
-    const hasToolgun = world.has(ToolgunTrait) || hasHandheld;
 
     // Top-right single-row icon strip (36x36 squircles with 6px spacing -> 42px stride)
     let rightSlot = 0;
@@ -442,11 +417,9 @@ export function TouchControls({ mode = "auto", disabledKeys }: TouchControlsProp
 
     const hideOffset = nextRightOffset();
     const viewOffset = disabledKeys?.toggleView ? -1 : nextRightOffset();
-    const studioOffset = hasToolgun ? nextRightOffset() : -1;
     const lightsOffset = inVehicle && !disabledKeys?.toggleLights ? nextRightOffset() : -1;
     const flipOffset = inVehicle && !isFlight && !disabledKeys?.flip ? nextRightOffset() : -1;
     const slotOffset = !inVehicle && hasHandheld ? nextRightOffset() : -1;
-    const rotateOffset = showRotatePill ? nextRightOffset() : -1;
 
     return (
         <div data-kolmo-hud="true">
@@ -503,28 +476,6 @@ export function TouchControls({ mode = "auto", disabledKeys }: TouchControlsProp
                 </button>
             ) : null}
 
-            {studioOffset >= 0 ? (
-                <button
-                    type="button"
-                    aria-label="Open Studio"
-                    onClick={() => window.dispatchEvent(new CustomEvent("kolmo:toggle-studio", { detail: { tab: "catalog" } }))}
-                    style={makeUtilityWrapper(topAnchor, studioOffset)}
-                >
-                    <IconStudioCube />
-                </button>
-            ) : null}
-
-            {showRotatePill && rotateOffset >= 0 ? (
-                <button
-                    type="button"
-                    aria-label="Rotate placement 30 degrees"
-                    onClick={() => window.dispatchEvent(new CustomEvent("kolmo:toolgun-rotate"))}
-                    style={makeUtilityWrapper(topAnchor, rotateOffset)}
-                >
-                    <IconRotate />
-                </button>
-            ) : null}
-
             {/* Dynamic lower-left third thumb zone:
                 - Captures touch anywhere in the lower-left ~40vw × 52dvh region (capped so center/right remain free for camera drag & pinch).
                 - Spawns the ring & knob dynamically right where the thumb first touches down (`floating`) and fades idle so it never blocks the 3D view. */}
@@ -568,7 +519,7 @@ export function TouchControls({ mode = "auto", disabledKeys }: TouchControlsProp
             {/* Bottom-right mode-adaptive thumb arc / vehicle pedals */}
             {!inVehicle ? (
                 <>
-                    {/* Primary thumb rest: Fire / Use Toolgun with simultaneous drag-aim */}
+                    {/* Primary thumb rest: Fire with simultaneous drag-aim */}
                     <VirtualButton
                         id="fire"
                         aria-label="Use tool or fire"

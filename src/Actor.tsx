@@ -289,7 +289,7 @@ export interface ActorProps {
     readonly rightHandIkTarget?: ActorIkTargetSource;
     /** Optional world-space left-hand 2-bone IK target (`Object3D`, `Vector3`, `[x,y,z]`, or live `RefObject`). */
     readonly leftHandIkTarget?: ActorIkTargetSource;
-    /** Optional equipped item (`Object3D` or `RefObject`) carrying `IK_Palm_*` / `IK_Index_*` / `IK_Thumb_*` anchors (e.g. remote, toolgun, firearm). */
+    /** Optional equipped item (`Object3D` or `RefObject`) carrying `IK_Palm_*` / `IK_Index_*` / `IK_Thumb_*` anchors (e.g. remote, firearm). */
     readonly equippedObject?: THREE.Object3D | React.RefObject<THREE.Object3D | null> | null;
     /** Active VRM finger curl/spread preset (`"relaxed"`, `"pistol_grip"`, `"trigger_ready"`, `"open_palm"`, etc.). */
     readonly fingerPose?: FingerPoseTag;

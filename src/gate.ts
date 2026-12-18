@@ -326,7 +326,7 @@ export interface GateBakeConfig {
     readonly engineHorsepower?: number;
     /** When true, runs direction-aware BVH `stampScreenApertureSocket(bodyNode, { assetKind: kind })` onto the baked asset. */
     readonly stampScreen?: boolean;
-    /** Optional explicit `Socket_Screen` override (e.g. from interactive click-to-stamp in `<ToolgunStudio>`). */
+    /** Optional explicit `Socket_Screen` override (e.g. from interactive click-to-stamp). */
     readonly screenSocketOverride?: {
         readonly position: readonly [number, number, number];
         readonly quaternion: readonly [number, number, number, number];

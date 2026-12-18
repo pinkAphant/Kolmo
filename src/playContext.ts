@@ -10,7 +10,6 @@ import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import type { KolmoDriverKeys } from "./ecs/index.ts";
-import type { ToolgunStudioProps } from "./ToolgunStudio.tsx";
 import type { WaterSurface } from "./water/index.ts";
 import { useBuoyancy, type PhysicsClock } from "./water/react.ts";
 
@@ -25,9 +24,8 @@ export const SKY_PALETTE: Record<KolmoSky, { background: string; ambient: number
 };
 
 export const SkyTrait = trait({ sky: "day" as KolmoSky });
-export const ToolgunTrait = trait({ armedName: "" });
-export type HandheldSlotId = "toolgun" | "firearm" | "none";
-export const HandheldSlotTrait = trait({ active: "toolgun" as HandheldSlotId, armory: null as import("./firearms/index.ts").ArmorySupportedArchetypeId | null });
+export type HandheldSlotId = "firearm" | "none";
+export const HandheldSlotTrait = trait({ active: "none" as HandheldSlotId, armory: null as import("./firearms/index.ts").ArmorySupportedArchetypeId | null });
 
 export interface ActiveWaterState {
     readonly surface: WaterSurface;
@@ -37,11 +35,9 @@ export interface ActiveWaterState {
 export interface KolmoRuntimeOverlayState {
     readonly actorOverrideBundle: KolmoAssetBundle | null;
     readonly bundleOverrides: Readonly<Record<string, KolmoAssetBundle>>;
-    readonly toolgunStudioProps: ToolgunStudioProps | null;
     readonly setActorOverrideBundle: (bundle: KolmoAssetBundle | null) => void;
     readonly setBundleOverride: (id: string, bundle: KolmoAssetBundle) => void;
     readonly clearBundleOverride: (id: string) => void;
-    readonly setToolgunStudioProps: (props: ToolgunStudioProps | null) => void;
     readonly disposeAll: () => void;
 }
 
@@ -53,15 +49,14 @@ function scheduleBundleDispose(bundle: KolmoAssetBundle | null | undefined): voi
 }
 
 /**
- * Per-`<Game>` Zustand store holding volatile Toolgun Studio props and live bundle overrides so
- * leaf components (`<Actor>`, `<Vehicle>`, `<Prop>`, `<ToolgunStudioHost>`) subscribe surgically
+ * Per-`<Game>` Zustand store holding live bundle overrides so
+ * leaf components (`<Actor>`, `<Vehicle>`, `<Prop>`) subscribe surgically
  * without churning `PlayContext` or re-rendering `<Game>` / `<Canvas>`.
  */
 export function createKolmoRuntimeOverlayStore(): StoreApi<KolmoRuntimeOverlayState> {
     return createStore<KolmoRuntimeOverlayState>((set, get) => ({
         actorOverrideBundle: null,
         bundleOverrides: {},
-        toolgunStudioProps: null,
         setActorOverrideBundle: (bundle) => {
             const prev = get().actorOverrideBundle;
             if (prev === bundle) return;
@@ -86,14 +81,11 @@ export function createKolmoRuntimeOverlayStore(): StoreApi<KolmoRuntimeOverlaySt
             });
             scheduleBundleDispose(prev);
         },
-        setToolgunStudioProps: (props) => {
-            set({ toolgunStudioProps: props });
-        },
         disposeAll: () => {
             const state = get();
             const prevActor = state.actorOverrideBundle;
             const prevOverrides = Object.values(state.bundleOverrides);
-            set({ actorOverrideBundle: null, bundleOverrides: {}, toolgunStudioProps: null });
+            set({ actorOverrideBundle: null, bundleOverrides: {} });
             if (prevActor) disposeKhrBundle(prevActor);
             for (const b of prevOverrides) {
                 disposeKhrBundle(b);
@@ -118,14 +110,12 @@ export interface PlayContextValue {
     /** Mutable array passed directly to `<EcctrlCameraControls colliderMeshes={...} />` so terrain/roads block camera ground-clipping. */
     readonly cameraColliderMeshes: THREE.Object3D[];
     readonly registerCameraCollider: (obj: THREE.Object3D | null) => (() => void) | void;
-    /** Per-`<Game>` Zustand store for volatile Studio props & live actor/vehicle bundle overrides. */
+    /** Per-`<Game>` Zustand store for live actor/vehicle bundle overrides. */
     readonly runtimeStore?: StoreApi<KolmoRuntimeOverlayState>;
-    /** Allows `[Tab]` `<ToolgunStudio>` Asset Gate to swap the live `<Actor>` `.glb` bundle on the fly. */
+    /** Swaps the live `<Actor>` `.glb` bundle on the fly. */
     readonly setActorOverrideBundle: (bundle: KolmoAssetBundle | null) => void;
-    /** Live in-scene Toolgun wheel/chassis bundle override setter keyed by `<Vehicle id>` / `<Prop id>`. */
+    /** Live in-scene wheel/chassis bundle override setter keyed by `<Vehicle id>` / `<Prop id>`. */
     readonly setBundleOverride?: (id: string, bundle: KolmoAssetBundle) => void;
-    /** Mounts `<ToolgunStudio>` in `Game.tsx`'s `react-dom` tree outside R3F's `<Canvas>` reconciler. */
-    readonly setToolgunStudioProps: (props: ToolgunStudioProps | null) => void;
     readonly getViewModelSocket: (id: BodySocketId) => THREE.Group | null;
     readonly triggerWeaponRecoil: () => void;
 }
@@ -141,7 +131,7 @@ export function usePlay(): PlayContextValue {
 }
 
 /**
- * Surgical leaf selector into `<Game>`'s per-mount runtime overlay store (actor/vehicle bundle overrides & Studio props).
+ * Surgical leaf selector into `<Game>`'s per-mount runtime overlay store (actor/vehicle bundle overrides).
  */
 export function usePlayRuntimeSelector<T>(selector: (state: KolmoRuntimeOverlayState) => T): T {
     const play = usePlay();
@@ -155,7 +145,7 @@ export function assignHandle<T>(ref: Ref<T> | undefined, value: T | null): (() =
 }
 
 /**
- * Isolates individual `<Actor src>` / `<Vehicle src>` / `<Prop src>` / `<Toolgun src>` streaming boundaries so a slow
+ * Isolates individual `<Actor src>` / `<Vehicle src>` / `<Prop src>` streaming boundaries so a slow
  * or offline remote `.glb` never suspends or crashes the surrounding `<Game>` / `<PhysicsWorld>`.
  */
 export class KolmoAssetBoundary extends React.Component<

@@ -25,8 +25,6 @@ export default defineConfig({
         "ecs-headless": "src/ecs/headless.ts",
         firearms: "src/firearms/index.ts",
         gate: "src/gate.ts",
-        mcp: "src/mcp/index.ts",
-        "mcp-server": "src/mcp/server.ts",
         net: "src/net/index.ts",
         "net-server": "src/net/roomServer.ts",
         people: "src/people/index.ts",

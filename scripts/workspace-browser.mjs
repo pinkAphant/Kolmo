@@ -29,7 +29,7 @@ async function ready(page, id) {
   await page.locator('.km-content[data-station="' + id + '"] canvas').first().waitFor();
   await page.waitForFunction(() => !document.querySelector(".km-content .km-message"));
   assert.equal(await page.locator('.km-content [role="alert"]').count(), 0);
-  const panel = { tools: "Toolgun Mode", catalog: "Garage Vehicles", import: "Blue arrow points forward", person: "Stature:" }[id];
+  const panel = { catalog: "Garage Vehicles", import: "Blue arrow points forward", person: "Stature:" }[id];
   if (panel) await page.getByRole("dialog", { name: "Kolmo Studio" }).getByText(panel, { exact: false }).first().waitFor();
 }
 async function launch(page, station) {

@@ -11,8 +11,7 @@
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
   "bin": {
-    "kolmo": "bin/kolmo.mjs",
-    "kolmo-mcp": "dist/mcp-server.js"
+    "kolmo": "bin/kolmo.mjs"
   },
   "exports": {
     ".": {
@@ -70,14 +69,6 @@
     "./gate": {
       "types": "./dist/gate.d.ts",
       "import": "./dist/gate.js"
-    },
-    "./mcp": {
-      "types": "./dist/mcp/index.d.ts",
-      "import": "./dist/mcp.js"
-    },
-    "./mcp-server": {
-      "types": "./dist/mcp/server.d.ts",
-      "import": "./dist/mcp-server.js"
     },
     "./net": {
       "types": "./dist/net/index.d.ts",
@@ -160,8 +151,6 @@
     "@khr3/r3f": "^0.13.1",
     "@khr3/roads": "^0.13.1",
     "@khr3/world": "^0.13.1",
-    "@modelcontextprotocol/ext-apps": "^2.0.4",
-    "@modelcontextprotocol/sdk": "^1.32.2",
     "@preact/signals-core": "^1.14.5",
     "@react-three/uikit": "^1.0.78",
     "maath": "^0.10.8",
@@ -176,7 +165,7 @@
     "test": "node --test scripts/*.test.mjs",
     "pack:check": "node scripts/publish-all.mjs --check",
     "typecheck": "tsc --noEmit",
-    "build": "node -e \"import('node:fs').then(fs => fs.rmSync('dist',{recursive:true,force:true}))\" && vite build --config vite.lib.config.ts && tsc -p tsconfig.build.json && node -e \"import('node:fs').then(fs => { fs.chmodSync('dist/mcp-server.js', 0o755); fs.chmodSync('bin/kolmo.mjs', 0o755); })\"",
+    "build": "node -e \"import('node:fs').then(fs => fs.rmSync('dist',{recursive:true,force:true}))\" && vite build --config vite.lib.config.ts && tsc -p tsconfig.build.json && node -e \"import('node:fs').then(fs => { fs.chmodSync('bin/kolmo.mjs', 0o755); })\"",
     "dev": "vite --host 127.0.0.1 --port 5173",
     "deploy": "cf deploy",
     "site:dev": "cf dev",
