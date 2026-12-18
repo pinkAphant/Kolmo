@@ -1,0 +1,10 @@
+node_modules/
+dist/
+.DS_Store
+*.local
+/.cache
+/.cloudflare
+/.wrangler
+/dist-site
+/docs-out
+.tmp-kolmo-*
