@@ -2,7 +2,6 @@ import { useKhrGlb } from "./runtime/useKhrGlb.ts";
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
-import { getStore, unpackEntity } from "koota";
 import { BODY_MOVE_TUNE, BODY_SI, bodyEyeOffsetY, bodyRestCenterY } from "./people/bodySi.ts";
 import { nasalTipHeadLocal } from "./people/skeleton.ts";
 import { assertSceneIdentityWorldScale, type KolmoAssetBundle } from "./cad/bundle.ts";
@@ -16,7 +15,8 @@ import {
     type EcctrlHandle,
 } from "@pinkaphant/ecctrl";
 import {
-    TransformTrait,
+    PilotLink,
+    VehicleTrait,
     kolmoActions,
     usePilotDriver,
     usePilotSession,
@@ -679,16 +679,19 @@ function MountedActor({
         }
         if (sessionModeRef.current !== "foot" && seatedMountRef.current) {
             const ent = actorEnt.current;
-            if (ent && ent.isAlive() && ent.has(TransformTrait)) {
-                const { entityId } = unpackEntity(ent);
-                const xf = getStore(world, TransformTrait);
-                seatedMountRef.current.position.set(xf.x[entityId] ?? 0, xf.y[entityId] ?? 0, xf.z[entityId] ?? 0);
-                seatedMountRef.current.quaternion.set(
-                    xf.qx[entityId] ?? 0,
-                    xf.qy[entityId] ?? 0,
-                    xf.qz[entityId] ?? 0,
-                    xf.qw[entityId] ?? 1,
-                );
+            const vehicle = ent?.isAlive() ? ent.targetFor(PilotLink) : undefined;
+            const data = vehicle?.isAlive() ? vehicle.get(VehicleTrait) : undefined;
+            const body = data?.handle?.body;
+            if (data && body && isLiveRapierBody(rapierWorld, body)) {
+                const t = body.translation();
+                const r = body.rotation();
+                const seat = data.seatOffset;
+                const mount = seatedMountRef.current;
+                mount.quaternion.set(r.x, r.y, r.z, r.w);
+                mount.position.set(seat[0], seat[1], seat[2]).applyQuaternion(mount.quaternion);
+                mount.position.x += t.x;
+                mount.position.y += t.y;
+                mount.position.z += t.z;
             }
         }
         if (animRig) {
