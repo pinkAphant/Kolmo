@@ -1,0 +1,267 @@
+* { box-sizing: border-box; }
+html, body, #root, .kolmo-root {
+  margin: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #101714;
+  color: #edf2ee;
+  color-scheme: dark;
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}
+::selection { background: #3e5a38; color: #f4faf2; }
+button:focus-visible, input:focus-visible {
+  outline: 2px solid #d7ecc8;
+  outline-offset: 2px;
+}
+.kolmo-canvas-stage { position: fixed; inset: 0; }
+.kolmo-menu-shell {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.kolmo-brand-overlay, .kolmo-nav-sheet, .kolmo-modal-overlay, .kolmo-hud { pointer-events: auto; }
+.kolmo-brand-overlay {
+  display: flex;
+  justify-content: space-between;
+  padding: max(24px, env(safe-area-inset-top)) 28px 0;
+  pointer-events: none;
+}
+.kolmo-logo { margin: 0; font-size: 32px; letter-spacing: 0.12em; font-weight: 800; }
+.kolmo-world-tag, .kolmo-wilderness-tag { letter-spacing: 0.14em; font-size: 12px; color: #c9ddd0; }
+.kolmo-nav-sheet {
+  background: #121a16;
+  border-top: 1px solid rgba(215, 236, 200, 0.16);
+  padding: 16px 16px max(14px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  max-height: min(72dvh, 720px);
+  overflow: auto;
+  scrollbar-color: rgba(215, 236, 200, 0.4) transparent;
+  box-shadow: 0 -12px 32px rgba(0, 0, 0, 0.28);
+}
+@media (min-width: 720px) {
+  .kolmo-logo { font-size: 42px; }
+  .kolmo-nav-sheet {
+    width: min(440px, calc(100vw - 48px));
+    margin: 0 0 24px 24px;
+    border-radius: 16px;
+    border: 1px solid rgba(215, 236, 200, 0.16);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.32);
+  }
+}
+@media (min-width: 1100px) {
+  .kolmo-nav-sheet.is-workshop { width: min(760px, calc(100vw - 48px)); }
+}
+@media (max-width: 719px) {
+  .kolmo-wilderness-tag { display: none; }
+  .kolmo-brand-overlay { padding: max(16px, env(safe-area-inset-top)) 16px 0; }
+}
+.kolmo-mode-pills { display: flex; gap: 8px; }
+.kolmo-pill, .kolmo-menu-row, .kolmo-workshop-card, .kolmo-primary-row, button {
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+.kolmo-pill {
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  padding: 10px 16px;
+  min-height: 44px;
+  letter-spacing: 0.06em;
+}
+.kolmo-pill.is-active { background: rgba(215, 236, 200, 0.12); border-color: rgba(215, 236, 200, 0.4); }
+.kolmo-world-actions, .kolmo-workshop-panel { display: flex; flex-direction: column; gap: 8px; }
+.kolmo-row-label { display: inline-flex; align-items: center; gap: 8px; }
+.kolmo-primary-row, .kolmo-menu-row, .kolmo-workshop-card {
+  text-align: left;
+  background: transparent;
+  border: none;
+  padding: 12px 4px;
+}
+.kolmo-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.kolmo-primary-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border: 1px solid rgba(169, 204, 152, 0.4);
+  background: #3d5340;
+  border-radius: 8px;
+  padding: 14px 16px;
+  min-height: 52px;
+}
+.kolmo-card-grid { display: grid; grid-template-columns: 1fr; gap: 8px; }
+@media (min-width: 480px) {
+  .kolmo-card-grid { grid-template-columns: 1fr 1fr; }
+}
+@media (min-width: 1100px) {
+  .kolmo-nav-sheet.is-workshop .kolmo-card-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+.kolmo-workshop-card {
+  border: 1px solid rgba(215, 236, 200, 0.14);
+  border-radius: 12px;
+  padding: 12px;
+  background: #18211c;
+  display: grid;
+  grid-template-columns: 36px 1fr;
+  grid-template-rows: auto auto;
+  column-gap: 10px;
+  row-gap: 2px;
+  align-items: center;
+  min-height: 64px;
+}
+.kolmo-card-mark {
+  grid-row: 1 / span 2;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: #243328;
+  color: #d7ecc8;
+}
+.kolmo-workshop-card strong { grid-column: 2; font-size: 15px; }
+.kolmo-workshop-card small { grid-column: 2; }
+.kolmo-workshop-card small, .kolmo-note { color: #c5d6cb; font-size: 13px; }
+@media (hover: hover) {
+  .kolmo-workshop-card:hover, .kolmo-menu-row:hover { background: #1e2a22; }
+  .kolmo-primary-row:hover { background: #4a6248; }
+  .kolmo-pill:hover { background: rgba(215, 236, 200, 0.08); }
+}
+.kolmo-inline-drawer { display: flex; gap: 8px; }
+.kolmo-inline-drawer button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; }
+.kolmo-inline-drawer input, .kolmo-gate-dialog input {
+  flex: 1;
+  min-width: 0;
+  background: #0c1210;
+  border: 1px solid rgba(215, 236, 200, 0.2);
+  color: #edf2ee;
+  caret-color: #d7ecc8;
+  border-radius: 8px;
+  padding: 10px 12px;
+  min-height: 44px;
+}
+.kolmo-sheet-footer, .kolmo-dialog-header, .kolmo-dialog-footer {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+}
+.kolmo-sheet-footer { border-top: 1px solid rgba(215, 236, 200, 0.12); padding-top: 10px; font-size: 12px; color: #c5d6cb; }
+.kolmo-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 25;
+  background: rgba(10, 15, 13, 0.72);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+.kolmo-gate-dialog {
+  width: min(480px, 100%);
+  background: #141d18;
+  border: 1px solid rgba(255,255,255,0.12);
+  border-radius: 14px;
+  padding: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.kolmo-gate-dialog h2 { margin: 0; font-size: 18px; }
+.kolmo-gate-dialog button, .kolmo-hud button {
+  background: #4d6b47;
+  border: 1px solid rgba(190, 228, 174, 0.35);
+  border-radius: 8px;
+  padding: 8px 12px;
+}
+.kolmo-gate-dialog button:disabled { opacity: 0.4; }
+.kolmo-gate-ok { color: #cbeac4; }
+.kolmo-gate-bad { color: #f3c1bd; }
+.kolmo-hud { position: fixed; inset: 0; z-index: 20; touch-action: none; }
+.kolmo-touch-left, .kolmo-touch-right { position: absolute; top: 0; bottom: 0; width: 50%; }
+.kolmo-touch-left { left: 0; }
+.kolmo-touch-right { right: 0; }
+.kolmo-joy-base {
+  position: fixed;
+  width: 128px;
+  height: 128px;
+  border-radius: 50%;
+  border: 1.5px solid rgba(255,255,255,0.32);
+  background: rgba(32, 42, 36, 0.42);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  opacity: 0;
+  pointer-events: none;
+}
+.kolmo-joy-knob {
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: rgba(24, 34, 29, 0.85);
+  border: 1.5px solid rgba(255,255,255,0.45);
+}
+.kolmo-hud-top {
+  position: absolute;
+  top: max(14px, env(safe-area-inset-top));
+  left: 16px;
+  right: 16px;
+  display: flex;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.kolmo-hud-top button { pointer-events: auto; }
+.kolmo-hud-icon-btn {
+  width: 44px;
+  height: 44px;
+  display: grid;
+  place-items: center;
+  padding: 0;
+}
+.kolmo-crosshair {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  color: #f4faf2;
+  pointer-events: none;
+}
+.kolmo-actions {
+  position: absolute;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(18px, env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.kolmo-action-btn {
+  min-width: 76px;
+  min-height: 56px;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+@media (pointer: fine) and (hover: hover) {
+  .kolmo-touch-left, .kolmo-touch-right, .kolmo-actions, .kolmo-joy-base { display: none; }
+  .kolmo-hud { pointer-events: none; }
+  .kolmo-hud-top button { pointer-events: auto; }
+}

@@ -1,0 +1,12 @@
+**/node_modules/
+**/.git/
+**/.github/
+**/.cache/
+**/.vite/
+**/.cloudflare/
+**/.wrangler/
+**/coverage/
+**/.DS_Store
+**/*.log
+**/*.local
+.tmp-kolmo-*

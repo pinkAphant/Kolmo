@@ -1,0 +1,248 @@
+{
+  "name": "@pinkaphant/kolmo",
+  "version": "0.30.2",
+  "description": "Game engine for the PMNDRS ecosystem with React Three Fiber, Koota, Rapier, ecctrl and procedural CAD tools.",
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "sideEffects": false,
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "bin": {
+    "kolmo": "bin/kolmo.mjs",
+    "kolmo-mcp": "dist/mcp-server.js"
+  },
+  "exports": {
+    ".": {
+      "node": {
+        "types": "./dist/node.d.ts",
+        "import": "./dist/node.js"
+      },
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./arcade": {
+      "types": "./dist/arcade/index.d.ts",
+      "import": "./dist/arcade.js"
+    },
+    "./aircraft": {
+      "types": "./dist/aircraft/index.d.ts",
+      "import": "./dist/aircraft.js"
+    },
+    "./authoring": {
+      "types": "./dist/authoring/index.d.ts",
+      "import": "./dist/authoring.js"
+    },
+    "./blades": {
+      "types": "./dist/blades/index.d.ts",
+      "import": "./dist/blades.js"
+    },
+    "./buildings": {
+      "types": "./dist/buildings/index.d.ts",
+      "import": "./dist/buildings.js"
+    },
+    "./cad": {
+      "types": "./dist/cad/index.d.ts",
+      "import": "./dist/cad.js"
+    },
+    "./cars": {
+      "types": "./dist/cars/index.d.ts",
+      "import": "./dist/cars.js"
+    },
+    "./decals": {
+      "types": "./dist/decals.d.ts",
+      "import": "./dist/decals.js"
+    },
+    "./ecs": {
+      "types": "./dist/ecs/index.d.ts",
+      "import": "./dist/ecs.js"
+    },
+    "./ecs/headless": {
+      "types": "./dist/ecs/headless.d.ts",
+      "import": "./dist/ecs-headless.js"
+    },
+    "./firearms": {
+      "types": "./dist/firearms/index.d.ts",
+      "import": "./dist/firearms.js"
+    },
+    "./gate": {
+      "types": "./dist/gate.d.ts",
+      "import": "./dist/gate.js"
+    },
+    "./mcp": {
+      "types": "./dist/mcp/index.d.ts",
+      "import": "./dist/mcp.js"
+    },
+    "./mcp-server": {
+      "types": "./dist/mcp/server.d.ts",
+      "import": "./dist/mcp-server.js"
+    },
+    "./net": {
+      "types": "./dist/net/index.d.ts",
+      "import": "./dist/net.js"
+    },
+    "./net/server": {
+      "types": "./dist/net/roomServer.d.ts",
+      "workerd": "./dist/net-server.js"
+    },
+    "./people": {
+      "types": "./dist/people/index.d.ts",
+      "import": "./dist/people.js"
+    },
+    "./radar": {
+      "types": "./dist/radar.d.ts",
+      "import": "./dist/radar.js"
+    },
+    "./replay": {
+      "types": "./dist/replay/index.d.ts",
+      "import": "./dist/replay.js"
+    },
+    "./remix": {
+      "types": "./dist/remix.d.ts",
+      "import": "./dist/remix.js"
+    },
+    "./screens": {
+      "types": "./dist/screens/index.d.ts",
+      "import": "./dist/screens.js"
+    },
+    "./shatter": {
+      "types": "./dist/shatter.d.ts",
+      "import": "./dist/shatter.js"
+    },
+    "./suika": {
+      "types": "./dist/Suika.d.ts",
+      "import": "./dist/suika.js"
+    },
+    "./tsl": {
+      "types": "./dist/tsl/index.d.ts",
+      "import": "./dist/tsl.js"
+    },
+    "./vault": {
+      "types": "./dist/vault/index.d.ts",
+      "import": "./dist/vault.js"
+    },
+    "./vehicle-damage": {
+      "types": "./dist/vehicleDamage.d.ts",
+      "import": "./dist/vehicleDamage.js"
+    },
+    "./vite": {
+      "types": "./dist/vite.d.ts",
+      "import": "./dist/vite.js"
+    },
+    "./water": {
+      "types": "./dist/water/index.d.ts",
+      "import": "./dist/water.js"
+    },
+    "./water/react": {
+      "types": "./dist/water/react.d.ts",
+      "import": "./dist/water-react.js"
+    },
+    "./watercraft": {
+      "types": "./dist/watercraft/index.d.ts",
+      "import": "./dist/watercraft.js"
+    },
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "bin/kolmo.mjs",
+    "dist",
+    "SKILL.md",
+    "LICENSE",
+    "README.md"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
+  "dependencies": {
+    "@khr3/c12": "^0.13.1",
+    "@khr3/r3f": "^0.13.1",
+    "@khr3/roads": "^0.13.1",
+    "@khr3/world": "^0.13.1",
+    "@modelcontextprotocol/ext-apps": "^2.0.4",
+    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@preact/signals-core": "^1.14.5",
+    "@react-three/uikit": "^1.0.78",
+    "maath": "^0.10.8",
+    "partyserver": "^0.5.10",
+    "partysocket": "^1.3.0",
+    "three-mesh-bvh": "^0.8.3",
+    "zod": "^4.2.0",
+    "zustand": "^5.0.0"
+  },
+  "scripts": {
+    "verify": "node scripts/verify.mjs",
+    "test": "node --test scripts/*.test.mjs",
+    "pack:check": "node scripts/publish-all.mjs --check",
+    "typecheck": "tsc --noEmit",
+    "build": "node -e \"import('node:fs').then(fs => fs.rmSync('dist',{recursive:true,force:true}))\" && vite build --config vite.lib.config.ts && tsc -p tsconfig.build.json && node -e \"import('node:fs').then(fs => { fs.chmodSync('dist/mcp-server.js', 0o755); fs.chmodSync('bin/kolmo.mjs', 0o755); })\"",
+    "dev": "vite --host 127.0.0.1 --port 5173",
+    "deploy": "cf deploy",
+    "site:dev": "cf dev",
+    "site:build": "cf build",
+    "site:preview": "vite preview",
+    "docs:build": "NEXT_PUBLIC_LIBNAME=Kolmo NEXT_PUBLIC_LIBNAME_SHORT=kolmo HOME_REDIRECT=/getting-started/introduction GITHUB=https://github.com/pinkAphant/Kolmo SPONSOR_CARD=false npx @pmndrs/docs@4 build docs docs-out --format website",
+    "prepack": "npm run build >&2",
+    "release:all": "npm run build && node scripts/publish-all.mjs --publish",
+    "test:stations": "node scripts/stations-browser.mjs",
+    "test:workspace": "node scripts/workspace-browser.mjs",
+    "house:r2": "node scripts/house-r2.mjs"
+  },
+  "peerDependencies": {
+    "@dimforge/rapier3d-compat": "^0.19.2",
+    "@pinkaphant/ecctrl": "2.0.4-beta.20",
+    "@react-three/drei": ">=10.7.7",
+    "@react-three/fiber": "^9.6.1",
+    "@react-three/rapier": "^2.2.0",
+    "@types/three": ">=0.184.0",
+    "koota": "^0.6.6",
+    "react": ">=19.2.0",
+    "react-dom": ">=19.2.0",
+    "three": "^0.184.0"
+  },
+  "peerDependenciesMeta": {
+    "@react-three/drei": {
+      "optional": true
+    },
+    "react-dom": {
+      "optional": true
+    },
+    "@types/three": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@cloudflare/vite-plugin": "^2.0.3",
+    "@dimforge/rapier3d-compat": "0.19.2",
+    "@pinkaphant/ecctrl": "2.0.4-beta.20",
+    "@pixiv/three-vrm": "^3.6.1",
+    "@react-three/drei": "^10.7.7",
+    "@react-three/fiber": "^9.6.1",
+    "@react-three/rapier": "^2.2.0",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^22.15.0",
+    "@types/react": "^19.2.16",
+    "@types/react-dom": "^19.2.3",
+    "@types/three": "0.184.0",
+    "@vitejs/plugin-react": "^6.0.0",
+    "cf": "^1.1.0",
+    "koota": "^0.6.6",
+    "lucide-react": "^0.546.0",
+    "playwright": "^1.65.1",
+    "react": "^19.2.7",
+    "react-dom": "^19.2.7",
+    "tailwindcss": "^4.3.5",
+    "three": "^0.184.0",
+    "typescript": "^5.8.3",
+    "vite": "^8.0.0"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/pinkAphant/Kolmo.git"
+  },
+  "allowScripts": {
+    "fsevents@2.3.3": true,
+    "workerd@1.20261208.1": true
+  }
+}
