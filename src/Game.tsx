@@ -97,7 +97,7 @@ function viewIsFps(world: World): boolean {
 
 function pilotedVehicle(world: World): EcctrlVehicleHandle | null {
     const phase = possessionPhase();
-    if (possessionManaged() && phase !== "seated" && phase !== "driving" && phase !== "exiting") return null;
+    if (possessionManaged() && phase !== "driving") return null;
     for (const ent of world.query(VehicleTrait)) {
         if (!ent.has(PilotedTag)) continue;
         const handle = ent.get(VehicleTrait)?.handle;
@@ -234,7 +234,7 @@ function LiveCamera({ handRef, recoil }: { handRef: React.RefObject<THREE.Group 
         if (!hand) return;
         hand.visible = fps && !vehicle;
         hand.position.z = -0.45 - (recoil.current ?? 0);
-    }, 1);
+    });
     return (
         <>
         {/* The default camera is not in the scene, so its children would never draw. */}

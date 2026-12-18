@@ -1,4 +1,4 @@
-export type PossessionPhase = "foot" | "opening" | "seated" | "driving" | "exiting";
+export type PossessionPhase = "foot" | "driving";
 
 let phase: PossessionPhase = "foot";
 let armed = false;
@@ -26,7 +26,7 @@ export function claimPossession(): () => void {
     };
 }
 
-/** With a handoff mounted, `setMovement` is live only after the door has latched shut. */
+/** With a handoff mounted, `setMovement` is live only while driving. */
 export function vehicleInputArmed(): boolean {
     return handoffs === 0 || armed;
 }
@@ -37,7 +37,7 @@ export function setPossession(next: PossessionPhase, drive: boolean): void {
 }
 
 export function footControlsLive(): boolean {
-    return phase === "foot" || phase === "opening";
+    return phase === "foot";
 }
 
 export function setEnterPrompt(text: string): void {

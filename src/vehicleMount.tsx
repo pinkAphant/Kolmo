@@ -1,17 +1,14 @@
 import { use, useCallback, useEffect, useMemo, useRef, type Ref } from "react";
 import * as THREE from "three";
 import { useFrame, useLoader } from "@react-three/fiber";
-import { RigidBody, useBeforePhysicsStep, useRapier, type RapierRigidBody } from "@react-three/rapier";
 import type { Entity } from "koota";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import {
     KhrCollider,
-    KhrJoint,
     applyBodyMotion,
     readScene,
     type KhrParsedAsset,
     type KhrParsedBody,
-    type KhrParsedJoint,
 } from "@khr3/r3f";
 import {
     EcctrlVehicle,
@@ -29,14 +26,11 @@ import { exportKhrBundleToGlb } from "./cad/vehicleExport.ts";
 import { wheelJounceLift, type KolmoAssetBundle } from "./cad/bundle.ts";
 import { assignHandle } from "./playContext.ts";
 import { hideColliderOnly } from "./cad/colliderOnly.ts";
-import { contactImpulseNs, isGlassSurface, jointFrameAxis, openBound, relativeJointTwist, stepRevoluteLatch, type DoorPhase, type Quat } from "./impact.ts";
-import { registerImpactBody, type ImpactKind } from "./vehicleImpact.ts";
 
 const loader = new GLTFLoader();
 const gltfCache = new WeakMap<object, Promise<GLTF>>();
 const bytesCache = new Map<ArrayBuffer, Promise<GLTF>>();
 const _qa = new THREE.Quaternion();
-const _qb = new THREE.Quaternion();
 const _local = new THREE.Vector3();
 const _worldQuat = new THREE.Quaternion();
 const _chassisQuat = new THREE.Quaternion();
@@ -49,13 +43,6 @@ export interface VehicleSeat {
 export interface KolmoVehicleHandle extends EcctrlVehicleHandle {
     asset: KhrParsedAsset;
     seats: readonly VehicleSeat[];
-    seatLocal: THREE.Vector3;
-    exitLocal: THREE.Vector3;
-    doorName: string | null;
-    openAngle: number;
-    setDoorOpen(doorIdOrJointName: string, open: boolean): void;
-    toggleDoor(doorIdOrJointName: string): void;
-    hingeAngle(name?: string): number | null;
     /** SpotLights parented to the rendered chassis body; beams aim along chassis +Z. */
     headlights: readonly THREE.SpotLight[];
 }
@@ -259,39 +246,6 @@ function applyChassisMass(body: EcctrlVehicleHandle["body"] | null | undefined, 
     }
 }
 
-function asQuat(value: { x: number; y: number; z: number; w: number }): Quat {
-    return value;
-}
-
-function DoorLatch({ link, isOpen }: { link: KhrParsedJoint; isOpen: () => boolean }): null {
-    const { rapier } = useRapier();
-    const phase = useRef<DoorPhase>(isOpen() ? "opening" : "closed");
-    const prevOpen = useRef(isOpen());
-    useFrame(() => {
-        const open = isOpen();
-        if (open !== prevOpen.current) {
-            prevOpen.current = open;
-            phase.current = open ? "opening" : phase.current === "closed" ? "closed" : "closing";
-        }
-        const joint = link.ref.current;
-        if (!(joint instanceof rapier.RevoluteImpulseJoint)) return;
-        const drive = link.drives[0];
-        const stepped = stepRevoluteLatch({
-            joint,
-            phase: phase.current,
-            axisIndex: link.axis,
-            frameA: asQuat(link.a.quaternion),
-            frameB: asQuat(link.b.quaternion),
-            bounds: link.bounds,
-            stiffness: Math.min(drive?.stiffness ?? 48, 90),
-            damping: Math.max(drive?.damping ?? 10, 8),
-            motorModel: rapier.MotorModel.AccelerationBased,
-        });
-        phase.current = stepped.phase;
-    });
-    return null;
-}
-
 function findNamed(asset: KhrParsedAsset, name: string | undefined): THREE.Object3D | null {
     if (!name) return null;
     const inScene = asset.scene.getObjectByName(name);
@@ -320,20 +274,6 @@ function chassisLocalOffset(node: THREE.Object3D | null, chassis: KhrParsedBody,
     node.getWorldPosition(out).sub(chassis.position);
     out.applyQuaternion(_qa.copy(chassis.rotation).invert());
     return out;
-}
-
-/** The body a chassis joint swings. Authoring tools put the chassis on either end. */
-function hingedPart(link: KhrParsedJoint, chassis: KhrParsedBody): KhrParsedBody {
-    return link.first === chassis ? link.second : link.first;
-}
-
-function doorLink(asset: KhrParsedAsset, chassis: KhrParsedBody, name: string | null | undefined): KhrParsedJoint | undefined {
-    const revolute = asset.joints.filter((link) => link.axis !== undefined && !link.spherical && (link.axis ?? 0) >= 3);
-    if (name) {
-        const match = revolute.find((link) => link.name === name || hingedPart(link, chassis).object.name === name);
-        if (match) return match;
-    }
-    return revolute.find((link) => /door/i.test(link.name) || /door/i.test(hingedPart(link, chassis).object.name)) ?? revolute[0];
 }
 
 const HEADLIGHT_SOCKETS = {
@@ -379,24 +319,10 @@ function headlightSockets(asset: KhrParsedAsset, chassis: KhrParsedBody): readon
     return out;
 }
 
-function hingeAngleOf(link: KhrParsedJoint | undefined): number | null {
-    const joint = link?.ref.current;
-    if (!link || !joint || typeof joint.body1 !== "function") return null;
-    const axis = { x: 0, y: 0, z: 0 };
-    jointFrameAxis(link.axis, { set(x, y, z) { axis.x = x; axis.y = y; axis.z = z; } });
-    return relativeJointTwist(joint.body1().rotation(), link.a.quaternion, joint.body2().rotation(), link.b.quaternion, axis);
-}
-
 export function MountedVehicle({ asset, ...props }: VehicleMountProps & { readonly asset: KhrParsedAsset }): React.JSX.Element {
     const chassis = pickChassis(asset);
     const rig = useMemo(() => readAnchors(asset, chassis), [asset, chassis]);
-    const openDoorsRef = useRef<Set<string>>(new Set());
     const root = asRecord(asset.scene.userData.ecctrl);
-    const setDoorOpen = useCallback((name: string, open: boolean) => {
-        if (open) openDoorsRef.current.add(name);
-        else openDoorsRef.current.delete(name);
-    }, []);
-    const links = asset.joints.filter((joint) => joint.first === chassis || joint.second === chassis);
     const parts = asset.bodies.filter((body) => body !== chassis);
     const sockets = useMemo(() => headlightSockets(asset, chassis), [asset, chassis]);
     // Live list of beams parented to the chassis body. Runtime <spotLight> ref callbacks commit before
@@ -412,13 +338,6 @@ export function MountedVehicle({ asset, ...props }: VehicleMountProps & { readon
     }, []);
     const vehicleHandle = useRef<EcctrlVehicleHandle | null>(null);
     const massReady = useRef(false);
-    const bindings = asRecord(root?.ecctrl) ?? root;
-    const doorName = typeof bindings?.doorJoint === "string" ? bindings.doorJoint : null;
-    const toggleDoor = useCallback((name: string) => {
-        setDoorOpen(name, !openDoorsRef.current.has(name));
-    }, [setDoorOpen]);
-    const { world } = useRapier();
-
     // React 19 ref callback with cleanup: decorate the ecctrl handle and forward it in one commit.
     // KhrJoint reads chassis.ref in its layout effect, so the body is bound here rather than in a passive effect.
     const onVehicleRef = useCallback((handle: EcctrlVehicleHandle | null) => {
@@ -437,26 +356,10 @@ export function MountedVehicle({ asset, ...props }: VehicleMountProps & { readon
             }
             headlights.current.push(node);
         });
-        const link = doorLink(asset, chassis, doorName);
         const next = handle as KolmoVehicleHandle;
         next.asset = asset;
         next.seats = rig.seats;
-        next.seatLocal = chassisLocalOffset(
-            findNamed(asset, typeof bindings?.seatNode === "string" ? bindings.seatNode : "Socket_DriverSeat"),
-            chassis,
-            new THREE.Vector3(0.05, 0.2, 0),
-        );
-        next.exitLocal = chassisLocalOffset(
-            findNamed(asset, typeof bindings?.exitNode === "string" ? bindings.exitNode : "Socket_DriverExit"),
-            chassis,
-            new THREE.Vector3(1.4, 0.2, 0),
-        );
-        next.doorName = link ? hingedPart(link, chassis).object.name : doorName;
-        next.openAngle = typeof bindings?.doorOpenAngle === "number" ? bindings.doorOpenAngle : openBound(link?.bounds);
-        next.setDoorOpen = setDoorOpen;
-        next.toggleDoor = toggleDoor;
         next.headlights = headlights.current;
-        next.hingeAngle = (name?: string) => hingeAngleOf(doorLink(asset, chassis, name ?? next.doorName));
         if (props.assetCell) props.assetCell.current = asset;
         const forwarded = assignHandle(props.vehicleRef, next);
         return () => {
@@ -465,42 +368,17 @@ export function MountedVehicle({ asset, ...props }: VehicleMountProps & { readon
             if (typeof forwarded === "function") forwarded();
             else assignHandle(props.vehicleRef, null);
         };
-    }, [asset, bindings, chassis, doorName, props.assetCell, props.vehicleRef, rig.seats, setDoorOpen, toggleDoor]);
+    }, [asset, chassis, props.assetCell, props.vehicleRef, rig.seats]);
 
     useEffect(() => {
         massReady.current = false;
     }, [asset, chassis, props.density]);
 
-    useEffect(() => {
-        const cleanups: Array<() => void> = [];
-        const bind = (body: RapierRigidBody | null | undefined, kind: ImpactKind, name: string, object: THREE.Object3D) => {
-            if (!body) return;
-            cleanups.push(registerImpactBody(body, {
-                kind,
-                name,
-                object,
-                cracks: 0,
-                getEntity: () => props.entityCell?.current ?? null,
-                getVehicle: () => vehicleHandle.current as import("./vehicleImpact.ts").ImpactVehicle | null,
-                getChassis: () => vehicleHandle.current?.body ?? null,
-            }));
-        };
-        bind(vehicleHandle.current?.body, "panel", chassis.object.name || "Chassis", chassis.object);
-        for (const part of parts) {
-            const glass = isGlassSurface(part.object.name, part.object.userData);
-            const door = /door/i.test(part.object.name);
-            bind(part.ref.current, glass ? "glass" : door ? "door" : "panel", part.object.name, part.object);
-        }
-        return () => {
-            for (const cleanup of cleanups) cleanup();
-        };
-    }, [chassis.object, parts, props.entityCell]);
-
-    // Collider density/mass is a Rapier write: run it in the pre-step hook once colliders exist.
-    useBeforePhysicsStep(() => {
+    // Once colliders exist, set mass ahead of `TimeControl` (-2) so it holds for the first step and while paused.
+    useFrame(() => {
         if (massReady.current) return;
         massReady.current = applyChassisMass(vehicleHandle.current?.body, chassis, props.density);
-    });
+    }, -3);
 
     return (
         <group position={props.position} rotation={props.rotation} quaternion={props.quaternion}>

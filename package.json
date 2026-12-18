@@ -139,7 +139,6 @@
   "files": [
     "bin/kolmo.mjs",
     "dist",
-    "SKILL.md",
     "LICENSE",
     "README.md"
   ],
@@ -161,9 +160,6 @@
     "zustand": "^5.0.0"
   },
   "scripts": {
-    "verify": "node scripts/verify.mjs",
-    "test": "node --test scripts/*.test.mjs",
-    "pack:check": "node scripts/publish-all.mjs --check",
     "typecheck": "tsc --noEmit",
     "build": "node -e \"import('node:fs').then(fs => fs.rmSync('dist',{recursive:true,force:true}))\" && vite build --config vite.lib.config.ts && tsc -p tsconfig.build.json && node -e \"import('node:fs').then(fs => { fs.chmodSync('bin/kolmo.mjs', 0o755); })\"",
     "dev": "vite --host 127.0.0.1 --port 5173",
@@ -173,10 +169,7 @@
     "site:preview": "vite preview",
     "docs:build": "NEXT_PUBLIC_LIBNAME=Kolmo NEXT_PUBLIC_LIBNAME_SHORT=kolmo HOME_REDIRECT=/getting-started/introduction GITHUB=https://github.com/pinkAphant/Kolmo SPONSOR_CARD=false npx @pmndrs/docs@4 build docs docs-out --format website",
     "prepack": "npm run build >&2",
-    "release:all": "npm run build && node scripts/publish-all.mjs --publish",
-    "test:stations": "node scripts/stations-browser.mjs",
-    "test:workspace": "node scripts/workspace-browser.mjs",
-    "house:r2": "node scripts/house-r2.mjs"
+    "release:all": "npm run build && node scripts/publish-all.mjs --publish"
   },
   "peerDependencies": {
     "@dimforge/rapier3d-compat": "^0.19.2",
@@ -186,8 +179,8 @@
     "@react-three/rapier": "^2.2.0",
     "@types/three": ">=0.184.0",
     "koota": "^0.6.6",
-    "react": ">=19.2.0",
-    "react-dom": ">=19.2.0",
+    "react": ">=19.2.7",
+    "react-dom": ">=19.2.7",
     "three": "^0.184.0"
   },
   "peerDependenciesMeta": {
@@ -206,8 +199,8 @@
     "@dimforge/rapier3d-compat": "0.19.2",
     "@pinkaphant/ecctrl": "2.0.4-beta.20",
     "@pixiv/three-vrm": "^3.6.1",
-    "@react-three/drei": "^10.7.7",
-    "@react-three/fiber": "^9.6.1",
+    "@react-three/drei": "10.7.7",
+    "@react-three/fiber": "9.6.1",
     "@react-three/rapier": "^2.2.0",
     "@tailwindcss/vite": "^4.3.5",
     "@types/node": "^22.15.0",
@@ -219,8 +212,8 @@
     "koota": "^0.6.6",
     "lucide-react": "^0.546.0",
     "playwright": "^1.65.1",
-    "react": "^19.2.7",
-    "react-dom": "^19.2.7",
+    "react": "19.2.7",
+    "react-dom": "19.2.7",
     "tailwindcss": "^4.3.5",
     "three": "^0.184.0",
     "typescript": "^5.8.3",

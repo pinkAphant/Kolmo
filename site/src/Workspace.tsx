@@ -127,7 +127,7 @@ function Workspace(): React.JSX.Element {
         const tick = (): void => {
             frame = requestAnimationFrame(tick);
             const phase = possessionPhase();
-            const next = phase === "driving" || phase === "seated" ? "driving" : "foot";
+            const next = phase;
             setContext((current) => (current === next ? current : next));
         };
         frame = requestAnimationFrame(tick);

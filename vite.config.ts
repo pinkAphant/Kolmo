@@ -1,4 +1,3 @@
-import { verifiedCatalog, copyStarterAssets } from "./scripts/houseCatalog.ts";
 import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { cloudflare } from "@cloudflare/vite-plugin";
@@ -10,25 +9,6 @@ import { KOLMO_SINGLETON_DEDUPE, kolmoMcpBridgePlugin } from "./src/vite.ts";
 const rootDir = import.meta.dirname;
 const sitePublic = resolve(rootDir, "site/public");
 const hasCloudflareConfig = ["cloudflare.config.ts", "wrangler.toml", "wrangler.json", "wrangler.jsonc"].some((name) => existsSync(resolve(rootDir, name)));
-
-// Keep cf dev self-contained. Only a verified production catalog can
-// replace public/house with the curated starter models and R2 URLs.
-const houseAssets: import("vite").Plugin = {
-  name: "kolmo:house-assets",
-  apply: "build",
-  applyToEnvironment: env => env.name === "client",
-  config() {
-    const remote = verifiedCatalog();
-    if (!remote) return;
-    return {
-      environments: { client: { build: { copyPublicDir: false } } },
-      define: { "import.meta.env.KOLMO_HOUSE_DIGESTS": JSON.stringify(JSON.stringify(remote)) },
-    };
-  },
-  writeBundle(options) {
-    if (!this.environment.config.build.copyPublicDir && options.dir) copyStarterAssets(options.dir);
-  },
-};
 
 // Rapier compat embeds the same binary it ships on disk. Let wasm-bindgen
 // fetch the hashed asset on init instead of parsing base64 in the JS bundle.
@@ -47,7 +27,7 @@ const rapierWasm: import("vite").Plugin = {
 export default defineConfig({
   base: "/",
   publicDir: existsSync(sitePublic) ? sitePublic : false,
-  plugins: [houseAssets, rapierWasm, react(), tailwindcss(), kolmoMcpBridgePlugin(), ...(hasCloudflareConfig ? [cloudflare()] : [])],
+  plugins: [rapierWasm, react(), tailwindcss(), kolmoMcpBridgePlugin(), ...(hasCloudflareConfig ? [cloudflare()] : [])],
   resolve: {
     alias: {
       "@pinkaphant/kolmo/arcade": resolve(rootDir, "src/arcade/index.ts"),

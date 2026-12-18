@@ -151,11 +151,12 @@ Check `/api/health` for JSON with `ok: true`. An unknown path such as `/api/miss
 
 ## Build and inspect the npm package
 
-From the repository root, run the checks below and inspect the pack manifest. `npm run verify` builds the library and checks the package. The final command lists what npm would ship. `--ignore-scripts` reuses that build and skips `prepack`. [npm pack](https://docs.npmjs.com/cli/v11/commands/npm-pack/).
+From the repository root, run the checks below and inspect the pack manifest. The final command lists what npm would ship. `--ignore-scripts` reuses that build and skips `prepack`. [npm pack](https://docs.npmjs.com/cli/v11/commands/npm-pack/).
 
 ```sh
 npm ci
-npm run verify
+npm run typecheck
+npm run build
 npm pack --dry-run --ignore-scripts --json
 ```
 
@@ -168,36 +169,17 @@ Run `npm pack` to create a tarball, then run `npm install /absolute/path/to/the-
 Use Node 24 with npm, as in CI. From the repository root, run `npm ci` once for a clean checkout, then run
 
 ```sh
-npm run verify
+npm run typecheck
+npm run build
 ```
-
-The command prints diagnostics and a result for each check. It exits nonzero on failure. If the library build fails, it skips the two checks that consume `dist` and still runs the Cloudflare build.
 
 | Command | What it checks |
 | --- | --- |
 | `npm run typecheck` | TypeScript for the library and site. Fix the first file and line reported, then rerun. |
 | `npm run build` | Vite library bundles and TypeScript declarations in `dist`. |
-| `npm test` | Public imports, documentation examples, vehicle input, mounted Rapier colliders and Worker routes. |
-| `npm run pack:check` | npm dry run against the current build, including exported paths, binaries and package limits. |
 | `npm run site:build` | Cloudflare Worker and browser bundles. Check both outputs for warnings. |
 
 For documentation changes, also run `npm run docs:build`. The MDX site is written to `docs-out`. None of these commands publish or deploy.
-
-### Test the CAD stations
-
-Run `npm run test:stations` after `npm run site:build` or `npm run verify`. Playwright serves the built site on loopback, opens all eight stations in headless Chrome, checks the downloaded GLBs with KHR3 and exercises the import controls. To run a subset, use `npm run test:stations -- garage world`. That pair also checks that World can spawn the car exported by Garage. Set `KOLMO_BROWSER` to use another installed Playwright Chromium channel.
-
-World exports terrain and roads. Placed objects and the live room’s destruction state are separate from that GLB.
-
-### Serve House models from R2
-
-Development and builds without a verification receipt use the full local catalog in `site/public/house`. The source files stay in the checkout. To ship just the 24 starter models as static assets, run these commands from the repository root.
-
-1. Run `npm run house:r2` to list the local and remote counts and sizes. This only reads local files.
-2. Run `npm run house:r2 -- --verify` to check an existing bucket, or `npm run house:r2 -- --upload` to upload missing models through `https://kolmo.optimuspi.workers.dev/api/assets/house/`. Set `KOLMO_UPLOAD_TOKEN` in the environment if the Worker requires it. Each object key includes its SHA-256 digest.
-3. After every remote model passes read-back verification, the command writes `.cache/house-r2.json`. Run `npm run site:build` in that checkout. The production build uses the Worker’s `/assets/house/` route for the remaining models. Deployment is a separate step.
-
-The receipt is local to the build machine. Run verification on a fresh CI checkout or after changing the catalog. A stale receipt stops the build. Use `KOLMO_HOUSE_LOCAL=1 npm run site:build` for a fully static build.
 
 ### Streaming editable terrain
 

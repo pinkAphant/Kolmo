@@ -1,7 +1,8 @@
 import React, { useCallback, useContext, useEffect, useImperativeHandle, useMemo, useRef, type Ref } from "react";
 import * as THREE from "three";
 import type { Entity, World } from "koota";
-import { useBeforePhysicsStep, useRapier, type RapierRigidBody } from "@react-three/rapier";
+import { useFrame } from "@react-three/fiber";
+import { useRapier, type RapierRigidBody } from "@react-three/rapier";
 import type { ImpulseJoint } from "@dimforge/rapier3d-compat";
 import {
     DamageDirty,
@@ -422,7 +423,7 @@ function VehicleRecord({
     const { world: rapierWorld } = useRapier();
     const ent = useVehicleEntity({ id, label, bundle, vehicleRef, rapierWorld, headlightsOn, defaultPiloted });
     const stamped = useRef<KhrParsedAsset | null>(null);
-    useBeforePhysicsStep(() => {
+    useFrame(() => {
         const entity = ent.current;
         entityCell.current = entity;
         const asset = assetCell.current;
