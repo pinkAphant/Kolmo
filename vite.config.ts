@@ -1,4 +1,5 @@
 import { verifiedCatalog, copyStarterAssets } from "./scripts/houseCatalog.ts";
+import { existsSync } from "node:fs";
 import { resolve } from "node:path";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import tailwindcss from "@tailwindcss/vite";
@@ -7,6 +8,8 @@ import { defineConfig } from "vite";
 import { KOLMO_SINGLETON_DEDUPE, kolmoMcpBridgePlugin } from "./src/vite.ts";
 
 const rootDir = import.meta.dirname;
+const sitePublic = resolve(rootDir, "site/public");
+const hasWrangler = ["wrangler.toml", "wrangler.json", "wrangler.jsonc"].some((name) => existsSync(resolve(rootDir, name)));
 
 // Keep cf dev self-contained. Only a verified production catalog can
 // replace public/house with the curated starter models and R2 URLs.
@@ -43,8 +46,8 @@ const rapierWasm: import("vite").Plugin = {
 
 export default defineConfig({
   base: "/",
-  publicDir: resolve(rootDir, "site/public"),
-  plugins: [houseAssets, rapierWasm, react(), tailwindcss(), kolmoMcpBridgePlugin(), cloudflare()],
+  publicDir: existsSync(sitePublic) ? sitePublic : false,
+  plugins: [houseAssets, rapierWasm, react(), tailwindcss(), kolmoMcpBridgePlugin(), ...(hasWrangler ? [cloudflare()] : [])],
   resolve: {
     alias: {
       "@pinkaphant/kolmo/arcade": resolve(rootDir, "src/arcade/index.ts"),
@@ -89,7 +92,9 @@ export default defineConfig({
         rolldownOptions: {
           input: {
             index: resolve(rootDir, "index.html"),
-            "wheel-lab": resolve(rootDir, "wheel-lab.html"),
+            ...(existsSync(resolve(rootDir, "wheel-lab.html"))
+              ? { "wheel-lab": resolve(rootDir, "wheel-lab.html") }
+              : {}),
           },
           output: {
             // UI Kit registers R3F elements by constructor name in the station HUDs.

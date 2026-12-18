@@ -14,10 +14,10 @@ export function usePilotSession(actorId?: string): PilotSessionSnapshot {
     const actors = useQuery(ActorTrait);
     const actorEnt = actorId
         ? actors.find((ent) => ent.get(ActorTrait)?.id === actorId)
-        : undefined;
+        : actors[0];
     const actorSnap = useTrait(actorEnt, ActorSessionTrait);
-    const worldSnap = useTrait(actorId ? undefined : world, WorldSessionTrait);
-    return (actorId ? actorSnap : worldSnap) ?? DEFAULT_PILOT_SESSION;
+    const worldSnap = useTrait(world, WorldSessionTrait);
+    return actorSnap ?? worldSnap ?? DEFAULT_PILOT_SESSION;
 }
 
 export {

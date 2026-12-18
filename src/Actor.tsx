@@ -4,6 +4,7 @@ import * as THREE from "three";
 import { useFrame } from "@react-three/fiber";
 import { getStore, unpackEntity } from "koota";
 import { BODY_MOVE_TUNE, BODY_SI, bodyEyeOffsetY, bodyRestCenterY } from "./people/bodySi.ts";
+import { nasalTipHeadLocal } from "./people/skeleton.ts";
 import { assertSceneIdentityWorldScale, type KolmoAssetBundle } from "./cad/bundle.ts";
 import { isLiveRapierBody } from "./ecs/liveBody.ts";
 import { readKolmoBundle, registerVehicleExtensions } from "./cad/vehicleGlb.ts";
@@ -313,6 +314,8 @@ interface MeasuredActorModel {
  * Shadow-preserving first-person head/hair cull: disables `colorWrite` and `depthWrite` on cloned
  * per-mesh material instances under `root` so the local 1P camera never clips into eyes/hair while
  * `WebGLShadowMap` still casts the full head shadow onto the world.
+ * The scaffold body is one `SkinnedMesh` on the skeleton, not a child of the head bone.
+ * That shell is `FrontSide` via `setBodyBackfaceCull`, not this write mask.
  */
 export function setFirstPersonHeadCull(root: THREE.Object3D | null | undefined, culled: boolean): void {
     if (!root) return;
@@ -350,22 +353,53 @@ export function setFirstPersonHeadCull(root: THREE.Object3D | null | undefined, 
     });
 }
 
-/** Forces `THREE.FrontSide` on every body material while `culled` (restores the authored `side` after), so a camera inside the shell sees no interior faces. */
+/**
+ * `FrontSide` on the live body material, including the one `SkinnedMesh` on the
+ * skeleton. Head-bone children are sockets, not that mesh. `side` is read when
+ * the program compiles, so a real change sets `needsUpdate`.
+ */
 function setBodyBackfaceCull(root: THREE.Object3D, culled: boolean): void {
     root.traverse((obj) => {
         const mesh = obj as THREE.Mesh;
         if (!mesh.isMesh || !mesh.material) return;
         const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
         for (const mat of mats) {
+            if (!mat) continue;
             if (culled) {
                 if (mat.userData.__kolmoPrevSide === undefined) mat.userData.__kolmoPrevSide = mat.side;
-                mat.side = THREE.FrontSide;
+                if (mat.side !== THREE.FrontSide) {
+                    mat.side = THREE.FrontSide;
+                    mat.needsUpdate = true;
+                }
             } else if (mat.userData.__kolmoPrevSide !== undefined) {
-                mat.side = mat.userData.__kolmoPrevSide as THREE.Side;
+                const prev = mat.userData.__kolmoPrevSide as THREE.Side;
+                if (mat.side !== prev) {
+                    mat.side = prev;
+                    mat.needsUpdate = true;
+                }
                 delete mat.userData.__kolmoPrevSide;
             }
         }
     });
+}
+
+/** Head-local nasal tip for a rig that was not stamped with `Socket_Nose`. Canonical head joint is `0.88 * stature`. */
+function ensureNosePivot(scene: THREE.Object3D, heightM: number): THREE.Object3D | null {
+    const stamped = scene.getObjectByName("Socket_Nose");
+    if (stamped) return stamped;
+    const head = discoverHumanoidBones(scene)?.head ?? null;
+    const headSocket = scene.getObjectByName("Socket_Head");
+    const host = head ?? headSocket;
+    if (!host) return null;
+    const node = new THREE.Object3D();
+    node.name = "Socket_Nose";
+    node.userData.socketId = "Socket_Nose";
+    node.userData.__kolmoSyntheticNose = true;
+    const [x, y, z] = nasalTipHeadLocal(heightM, heightM * 0.88);
+    if (head) node.position.set(x, y, z);
+    else node.position.set(x, y - 0.045 * heightM, z - 0.045 * heightM);
+    host.add(node);
+    return node;
 }
 
 function disposeFirstPersonHeadCullMaterials(root: THREE.Object3D | null | undefined): void {
@@ -488,22 +522,29 @@ function MountedActor({
     }, [session.mode, rapierWorld]);
 
     useLayoutEffect(() => {
-        const head = metrics?.headRoot;
-        if (!head) return;
-        const culled = session.perspective === "fps";
-        setFirstPersonHeadCull(head, culled);
+        if (!bundle || !metrics) {
+            play.fpsPivotRef.current = null;
+            return;
+        }
+        const pivot = ensureNosePivot(bundle.scene, metrics.heightM);
+        play.fpsPivotRef.current = pivot;
         return () => {
-            setFirstPersonHeadCull(head, false);
+            if (play.fpsPivotRef.current === pivot) play.fpsPivotRef.current = null;
+            if (pivot?.userData.__kolmoSyntheticNose) pivot.parent?.remove(pivot);
         };
-    }, [metrics, session.mode, session.perspective]);
+    }, [bundle, metrics, play.fpsPivotRef]);
 
-    // First person: the eye sits inside the body shell, so draw front faces only (stock back-face culling)
     useLayoutEffect(() => {
         if (!bundle) return;
+        const head = metrics?.headRoot ?? null;
         const fps = session.perspective === "fps";
+        setFirstPersonHeadCull(head, fps);
         setBodyBackfaceCull(bundle.scene, fps);
-        return () => setBodyBackfaceCull(bundle.scene, false);
-    }, [bundle, session.mode, session.perspective]);
+        return () => {
+            setFirstPersonHeadCull(head, false);
+            setBodyBackfaceCull(bundle.scene, false);
+        };
+    }, [bundle, metrics, session.mode, session.perspective]);
 
     useStrictModeDispose(bundle, (b) => disposeFirstPersonHeadCullMaterials(b.scene));
 
@@ -528,14 +569,20 @@ function MountedActor({
         } else if (bundle.scene.animations && bundle.scene.animations.length > 0) {
             clips = bundle.scene.animations;
         } else {
-            const bones = discoverHumanoidBones(bundle.scene);
-            if (!bones) return null;
-            clips = [...generateHumanoidLocomotionClips(bones), generateHumanoidDrivingClip(bones)];
+            clips = [];
         }
-        if (clips.length === 0) return null;
+        const bones = discoverHumanoidBones(bundle.scene);
+        const generated = bones
+            ? [...generateHumanoidLocomotionClips(bones), generateHumanoidDrivingClip(bones)]
+            : [];
+        const clipByName = new Map<string, THREE.AnimationClip>();
+        for (const clip of generated) clipByName.set(clip.name.toLowerCase(), clip);
+        for (const clip of clips) clipByName.set(clip.name.toLowerCase(), clip);
+        const playable = [...clipByName.values()];
+        if (playable.length === 0) return null;
         const mixer = new THREE.AnimationMixer(bundle.scene);
         const byName = new Map<string, THREE.AnimationAction>();
-        for (const clip of clips) {
+        for (const clip of playable) {
             byName.set(clip.name.toLowerCase(), mixer.clipAction(clip));
         }
         const resolveAction = (...candidates: string[]): THREE.AnimationAction | null => {

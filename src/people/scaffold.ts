@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import {
     buildCanonicalSiHumanoidSkeleton,
+    nasalBridgeLayout,
     stampCanonicalPersonSockets,
     type BuiltHumanoidSkeleton,
 } from "./skeleton.ts";
@@ -411,7 +412,8 @@ export function buildAnatomicalBodyGeometry(
             builder.addBeveledRelief(eyeX, 0.916 * h, 0.0745 * h, 0.009 * h, 0.01 * h, 0.0045 * h, eyes, 8);
             builder.addBeveledRelief(eyeX, 0.934 * h, 0.0695 * h, 0.02 * h, 0.004 * h, 0.0045 * h, hair, 6, -sign * 0.08);
         }
-        builder.addNasalBridge(0, 0.898 * h, 0.0725 * h, 0.012 * h, 0.016 * h, 0.012 * h, skin);
+        const nose = nasalBridgeLayout(h);
+        builder.addNasalBridge(nose.cx, nose.cy, nose.cz, nose.w, nose.h, nose.d, skin);
         builder.addBeveledRelief(0, 0.876 * h, 0.0625 * h, 0.025 * h, 0.005 * h, 0.006 * h, mouth, 6);
     }
 

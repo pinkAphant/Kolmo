@@ -126,10 +126,7 @@ function MountedFirearm({
 
     const handheldSlot = useTrait(world, HandheldSlotTrait);
     const footSlotAllowsFirearm = handheldSlot ? handheldSlot.active === "firearm" : true;
-    const equipped =
-        enabled &&
-        session.perspective === "fps" &&
-        session.mode === "foot" && onFoot && footSlotAllowsFirearm;
+    const equipped = enabled && session.mode === "foot" && onFoot && footSlotAllowsFirearm;
     const equippedRef = useRef(equipped);
     equippedRef.current = equipped;
 

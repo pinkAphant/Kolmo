@@ -126,6 +126,13 @@ export function computeAssemblyMassAndCom(bodies: readonly KhrBodySpec[]) {
 }
 
 export const STANDARD_GRAVITY = 9.81;
+/** Static sag as a fraction of travel. `solveWheelLoads` sizes the spring so rest compression is this. */
+export const WHEEL_STATIC_SAG = 0.35;
+
+/** How far above the authored hub the ShapeCastWheel origin sits, so rest sag puts the tire back on that hub. */
+export function wheelJounceLift(travel: number): number {
+    return Math.max(0, travel * (1 - WHEEL_STATIC_SAG));
+}
 
 /** Size the stock ecctrl suspension for 35% static compression at the authored hub pose. */
 export function solveWheelLoads(wheels: readonly EcctrlWheelTag[], massKg: number, gravity = STANDARD_GRAVITY) {

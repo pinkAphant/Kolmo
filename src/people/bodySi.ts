@@ -14,8 +14,14 @@ export interface BodySiConstants {
     readonly floatHeight: number;
     /** Eye height above the floor in metres. */
     readonly eyeHeight: number;
-    /** Camera dolly distance in first person (metres). */
+    /** Camera dolly distance in first person (metres). The lens sits this far behind the orbit target. */
     readonly firstPersonDistance: number;
+    /**
+     * How far the first-person lens sits in front of the nasal tip (metres).
+     * The orbit target must lead the tip by `firstPersonDistance + firstPersonLensClearance`,
+     * or the lens remains inside the skull.
+     */
+    readonly firstPersonLensClearance: number;
     /** Camera dolly distance in third person (metres). */
     readonly thirdPersonDistance: number;
 }
@@ -27,6 +33,7 @@ export const BODY_SI: BodySiConstants = Object.freeze({
     floatHeight: 0.15,
     eyeHeight: 1.62,
     firstPersonDistance: 0.02,
+    firstPersonLensClearance: 0.04,
     thirdPersonDistance: 3.2,
 });
 

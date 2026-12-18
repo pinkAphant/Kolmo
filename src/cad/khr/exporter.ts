@@ -574,13 +574,6 @@ export async function exportKhrGlb(
             return list[0];
         };
 
-        const requireMeshIdx = (name: string): number => {
-            const mesh = nodes[requireNodeIdx(name)].mesh;
-            if (mesh === undefined)
-                throw new KhrValidationError(`exportKhrGlb: node "${name}" has no mesh`);
-            return mesh;
-        };
-
         const shapes: Record<string, unknown>[] = [];
         const shapeMap = new Map<string, number>();
         const materials: Record<string, unknown>[] = [];
@@ -635,7 +628,7 @@ export async function exportKhrGlb(
                         throw new KhrValidationError(`exportKhrGlb: mesh collider on "${spec.nodeName}" requires explicit boolean convexHull`);
                     }
                     col.geometry = {
-                        mesh: requireMeshIdx(spec.collider.meshNodeName),
+                        node: requireNodeIdx(spec.collider.meshNodeName),
                         convexHull: spec.collider.convexHull,
                     };
                 }
@@ -664,7 +657,7 @@ export async function exportKhrGlb(
                 else {
                     if (typeof t.convexHull !== "boolean")
                         throw new KhrValidationError(`exportKhrGlb: mesh trigger on "${spec.nodeName}" requires explicit boolean convexHull`);
-                    khr.trigger = { geometry: { mesh: requireMeshIdx(t.meshNodeName!), convexHull: t.convexHull } };
+                    khr.trigger = { geometry: { node: requireNodeIdx(t.meshNodeName!), convexHull: t.convexHull } };
                 }
                 const filter = encodeCollisionFilter(t, spec.nodeName);
                 if (filter)

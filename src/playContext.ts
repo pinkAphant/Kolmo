@@ -110,6 +110,8 @@ export interface PlayContextValue {
     readonly camRef: React.RefObject<EcctrlCameraControlsHandle | null>;
     readonly rapierWorldRef: React.MutableRefObject<import("@dimforge/rapier3d-compat").World | null>;
     readonly footEyeOffsetYRef: React.MutableRefObject<number>;
+    /** First-person orbit target. `Socket_Nose` on the head, at the nasal tip. */
+    readonly fpsPivotRef: React.MutableRefObject<THREE.Object3D | null>;
     readonly postStepCameraRig: boolean;
     readonly afterCameraRef: React.MutableRefObject<Set<(camera: THREE.Camera) => void>>;
     readonly waterRef: React.RefObject<ActiveWaterState | null>;
@@ -250,6 +252,7 @@ export function bindKeys(): () => void {
     const down = (event: KeyboardEvent): void => {
         if (typingTarget() || document.documentElement.dataset.kolmoMenuOpen === "true") return;
         if (!event.repeat && (event.code === "KeyL" || event.code === "KeyV")) pendingToggles.add(event.code);
+        if (event.code === "Space" || event.code.startsWith("Arrow")) event.preventDefault();
         pressed.add(event.code);
     };
     const up = (event: KeyboardEvent): void => {
@@ -297,6 +300,32 @@ const keysScratch: KolmoDriverKeys = {
     descend: false,
 };
 
+const touchAxes = { x: 0, y: 0, jump: false, interact: false, brake: false, run: false };
+const lookPending: [number, number] = [0, 0];
+
+/** Thumbstick and on-screen actions. `readKeys` folds these into the same driver state as the keyboard. */
+export function setTouchAxes(next: Partial<typeof touchAxes>): void {
+    if (next.x !== undefined) touchAxes.x = next.x;
+    if (next.y !== undefined) touchAxes.y = next.y;
+    if (next.jump !== undefined) touchAxes.jump = next.jump;
+    if (next.interact !== undefined) touchAxes.interact = next.interact;
+    if (next.brake !== undefined) touchAxes.brake = next.brake;
+    if (next.run !== undefined) touchAxes.run = next.run;
+}
+
+/** Pointer-look deltas, consumed once per camera frame. */
+export function pushLook(dx: number, dy: number): void {
+    lookPending[0] += dx;
+    lookPending[1] += dy;
+}
+
+export function consumeLook(): readonly [number, number] {
+    const out: [number, number] = [lookPending[0], lookPending[1]];
+    lookPending[0] = 0;
+    lookPending[1] = 0;
+    return out;
+}
+
 export function readKeys(): KolmoDriverKeys {
     if (typingTarget() || (typeof document !== "undefined" && document.documentElement.dataset.kolmoMenuOpen === "true")) {
         pendingToggles.clear();
@@ -316,14 +345,14 @@ export function readKeys(): KolmoDriverKeys {
         keysScratch.descend = false;
         return keysScratch;
     }
-    keysScratch.forward = pressed.has("KeyW") || pressed.has("ArrowUp");
-    keysScratch.backward = pressed.has("KeyS") || pressed.has("ArrowDown");
-    keysScratch.leftward = pressed.has("KeyA") || pressed.has("ArrowLeft");
-    keysScratch.rightward = pressed.has("KeyD") || pressed.has("ArrowRight");
-    keysScratch.jump = pressed.has("Space");
-    keysScratch.run = pressed.has("ShiftLeft") || pressed.has("ShiftRight");
-    keysScratch.brake = pressed.has("KeyC");
-    keysScratch.interact = pressed.has("KeyE") || pressed.has("KeyF");
+    keysScratch.forward = pressed.has("KeyW") || pressed.has("ArrowUp") || touchAxes.y > 0.2;
+    keysScratch.backward = pressed.has("KeyS") || pressed.has("ArrowDown") || touchAxes.y < -0.2;
+    keysScratch.leftward = pressed.has("KeyA") || pressed.has("ArrowLeft") || touchAxes.x < -0.2;
+    keysScratch.rightward = pressed.has("KeyD") || pressed.has("ArrowRight") || touchAxes.x > 0.2;
+    keysScratch.jump = pressed.has("Space") || touchAxes.jump;
+    keysScratch.run = pressed.has("ShiftLeft") || pressed.has("ShiftRight") || touchAxes.run;
+    keysScratch.brake = pressed.has("KeyC") || touchAxes.brake;
+    keysScratch.interact = pressed.has("KeyE") || pressed.has("KeyF") || touchAxes.interact;
     keysScratch.flip = pressed.has("KeyR");
     keysScratch.toggleView = pendingToggles.delete("KeyV") || pressed.has("KeyV");
     keysScratch.toggleLights = pendingToggles.delete("KeyL") || pressed.has("KeyL");

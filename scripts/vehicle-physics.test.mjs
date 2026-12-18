@@ -150,7 +150,7 @@ test("latched mattress rests and two copies collide instead of phasing", async (
     function worldWithGround() {
         const world = new RAPIER.World({ x: 0, y: -9.81, z: 0 });
         const ground = world.createRigidBody(RAPIER.RigidBodyDesc.fixed());
-        world.createCollider(RAPIER.ColliderDesc.cuboid(40, 0.2, 40).setTranslation(0, -0.2, 0).setFriction(0.02), ground);
+        world.createCollider(RAPIER.ColliderDesc.cuboid(40, 0.2, 40).setTranslation(0, -0.2, 0).setFriction(0.8), ground);
         return world;
     }
     const restWorld = worldWithGround();

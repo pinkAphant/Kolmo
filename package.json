@@ -177,7 +177,7 @@
     "pack:check": "node scripts/publish-all.mjs --check",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.site.json --noEmit",
     "build": "node -e \"import('node:fs').then(fs => fs.rmSync('dist',{recursive:true,force:true}))\" && vite build --config vite.lib.config.ts && tsc -p tsconfig.build.json && node -e \"import('node:fs').then(fs => { fs.chmodSync('dist/mcp-server.js', 0o755); fs.chmodSync('bin/kolmo.mjs', 0o755); })\"",
-    "dev": "cf dev",
+    "dev": "vite --host 127.0.0.1 --port 5173",
     "deploy": "cf deploy",
     "site:dev": "cf dev",
     "site:build": "cf build",

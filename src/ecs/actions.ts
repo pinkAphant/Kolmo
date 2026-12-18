@@ -306,7 +306,7 @@ export function kolmoActions(world: World): KolmoActionsHandle {
         if (actorHandle?.body && rapierWorld && isLiveRapierBody(rapierWorld, actorHandle.body)) {
             actorHandle.body.setLinvel(_zeroVec, false);
             actorHandle.body.setAngvel(_zeroVec, false);
-            actorHandle.body.setEnabled(false);
+            actorHandle.collider?.setEnabled(false);
         }
 
         actor.add(PilotLink(vehicleEnt));
@@ -386,6 +386,7 @@ export function kolmoActions(world: World): KolmoActionsHandle {
                 _exitWorld.copy(_exitLocal).applyQuaternion(_vehQuat).add(_vehPos);
             }
             actorHandle.body.setEnabled(true);
+            actorHandle.collider?.setEnabled(true);
             actorHandle.body.setTranslation({ x: _exitWorld.x, y: _exitWorld.y, z: _exitWorld.z }, true);
             actorHandle.body.setLinvel(_zeroVec, false);
             actorHandle.body.setAngvel(_zeroVec, false);

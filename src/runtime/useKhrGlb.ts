@@ -1,10 +1,11 @@
-import { useLayoutEffect, useMemo, useRef } from "react";
+import { useMemo } from "react";
 import { useLoader, useThree } from "@react-three/fiber";
-import { GLTFLoader, type GLTF, type GLTFLoaderPlugin, type GLTFParser } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { readScene } from "@khr3/r3f";
-import { cloneScene, registerBundleResources, disposeKhrBundle } from "../cad/khr/clone.ts";
-import { KHR_BUNDLE_USERDATA_KEY, attachStandardGltfDecoders, configureSharedKtx2Renderer, createKhrGltfPlugin, hasKtx2SupportDetection } from "../cad/khr/loader.ts";
-import { type KhrAssetBundle, KhrValidationError, type UseKhrGlbOptions } from "../cad/khr/types.ts";
+import { disposeKhrBundle } from "../cad/khr/clone.ts";
+import { KHR_BUNDLE_USERDATA_KEY, attachStandardGltfDecoders, configureSharedKtx2Renderer, hasKtx2SupportDetection } from "../cad/khr/loader.ts";
+import { type KhrAssetBundle, type UseKhrGlbOptions } from "../cad/khr/types.ts";
+import { bundleFromParsed } from "./parsedBundle.ts";
 
 const cachedTemplates = new WeakMap<typeof GLTFLoader, Map<string, KhrAssetBundle>>();
 const clearedUrls = new WeakMap<typeof GLTFLoader, Set<string>>();
@@ -34,7 +35,6 @@ class KhrGLTFLoader extends GLTFLoader {
         const Proto = this.constructor as typeof GLTFLoader;
         clearedUrls.get(Proto)?.delete(url);
         super.load(url, (gltf) => {
-            readScene(gltf, url);
             rememberLoadedTemplate(this, url, gltf);
             onLoad(gltf);
         }, onProgress, onError);
@@ -46,7 +46,6 @@ interface ScopedLoaderEntry {
     readonly registerExtensions: (loader: GLTFLoader) => void;
 }
 
-const khrPlugin = createKhrGltfPlugin();
 const configuredLoaders = new WeakSet<GLTFLoader>();
 const customExtendedLoaders = new WeakSet<GLTFLoader>();
 const fnIds = new WeakMap<NonNullable<UseKhrGlbOptions["extendLoader"]>, number>();
@@ -54,10 +53,7 @@ let nextFnId = 1;
 const scopedRegistry = new Map<string, Map<string, ScopedLoaderEntry>>();
 
 function configureKhrLoader(loader: GLTFLoader, dracoDecoderPath?: string | false, ktx2TranscoderPath?: string | false): void {
-    if (!configuredLoaders.has(loader)) {
-        configuredLoaders.add(loader);
-        loader.register(khrPlugin as (parser: GLTFParser) => GLTFLoaderPlugin);
-    }
+    if (!configuredLoaders.has(loader)) configuredLoaders.add(loader);
     attachStandardGltfDecoders(loader, dracoDecoderPath, ktx2TranscoderPath);
 }
 
@@ -150,25 +146,8 @@ export function useKhrGlb(url: string, options?: UseKhrGlbOptions): KhrAssetBund
     const Proto = scoped ? scoped.Proto : KhrGLTFLoader;
     const reg = scoped ? scoped.registerExtensions : configureKhrLoader;
     const gltf = useLoader(Proto, url, reg);
-    const template = gltf.userData[KHR_BUNDLE_USERDATA_KEY] as KhrAssetBundle | undefined;
-    if (!template)
-        throw new KhrValidationError(`useKhrGlb: missing "${KHR_BUNDLE_USERDATA_KEY}" on loaded GLTF for "${url}"`);
-    const cloned = useMemo(() => cloneScene(template), [template]);
-    const cloneMountsRef = useRef(new WeakMap<KhrAssetBundle, number>());
-    useLayoutEffect(() => {
-        registerBundleResources(cloned);
-        const counts = cloneMountsRef.current;
-        counts.set(cloned, (counts.get(cloned) ?? 0) + 1);
-        return () => {
-            const next = Math.max(0, (counts.get(cloned) ?? 1) - 1);
-            counts.set(cloned, next);
-            queueMicrotask(() => {
-                if ((counts.get(cloned) ?? 0) === 0)
-                    disposeKhrBundle(cloned);
-            });
-        };
-    }, [cloned]);
-    return cloned;
+    const parsed = useMemo(() => readScene(gltf, url), [gltf, url]);
+    return useMemo(() => bundleFromParsed(gltf, parsed), [gltf, parsed]);
 }
 
 export namespace useKhrGlb {

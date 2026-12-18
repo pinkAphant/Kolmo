@@ -4,10 +4,16 @@ import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { StandardGamepadSnapshot } from "@pinkaphant/ecctrl/input";
 import type { VehicleInput } from "@pinkaphant/ecctrl/vehicle";
 import { getStore, unpackEntity, type Entity, type World } from "koota";
+import { useWorld } from "koota/react";
 import type RAPIER from "@dimforge/rapier3d-compat";
 import { useActorEntity, type EntityRefHandle } from "./entities.ts";
+import { kolmoActions } from "./actions.ts";
+import { footControlsLive, vehicleInputArmed } from "./possessionGate.ts";
 import {
+    ActorSessionTrait,
+    PilotLink,
     TransformTrait,
+    VehicleTrait,
     VelocityTrait,
     type KolmoDriverKeys,
 } from "./traits.ts";
@@ -123,15 +129,42 @@ export function syncPostStepRigPose(options: PostStepRigPoseOptions, rig?: { pos
 }
 
 const carInput: VehicleInput = {};
+const footInput = {
+    forward: false, backward: false, leftward: false, rightward: false, jump: false, run: false,
+};
 
 /** Registers the possessed actor and feeds semantic input into its ecctrl handle. */
 export function usePilotDriver({ ecctrlRef, getKeys }: UsePilotDriverOptions): EntityRefHandle<EcctrlHandle> {
+    const world = useWorld();
     const actor = useActorEntity({ ecctrlRef });
     useFrame(() => {
-        const handle = ecctrlRef.current as (EcctrlHandle & { setMovement?: (state: VehicleInput) => void }) | null;
-        if (!handle?.setMovement) return;
+        const handle = ecctrlRef.current;
         const keys = getKeys() ?? EMPTY_KEYS;
-        handle.setMovement(buildFootMovementInput({ keys }, carInput));
+        const ent = actor.current;
+        if (keys.toggleView) kolmoActions(world).togglePerspective(ent);
+        const mode = ent?.isAlive() ? ent.get(ActorSessionTrait)?.mode ?? "foot" : "foot";
+        if (!handle) return;
+        if (mode === "foot") {
+            if (!footControlsLive()) {
+                handle.resetMovement();
+                return;
+            }
+            footInput.forward = keys.forward;
+            footInput.backward = keys.backward;
+            footInput.leftward = keys.leftward;
+            footInput.rightward = keys.rightward;
+            footInput.jump = keys.jump;
+            footInput.run = keys.run;
+            handle.setMovement(footInput);
+            return;
+        }
+        handle.resetMovement();
+        const vehicle = ent?.isAlive() ? ent.targetFor(PilotLink)?.get(VehicleTrait)?.handle : undefined;
+        if (!vehicleInputArmed() || !vehicle) {
+            vehicle?.resetMovement();
+            return;
+        }
+        vehicle.setMovement(mode === "flight" ? buildFlightVehicleInput({ keys }, carInput) : buildCarVehicleInput({ keys }, carInput));
     });
     return actor;
 }

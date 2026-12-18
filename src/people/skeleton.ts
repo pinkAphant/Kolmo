@@ -19,6 +19,7 @@ export const PERSON_IK_FINGER_SOCKET_IDS = [
 
 export const PERSON_CANONICAL_SOCKET_IDS = [
     ...BODY_SOCKET_IDS,
+    "Socket_Nose",
     "Socket_Grip_R",
     "Socket_Grip_L",
     "Socket_Holster_Hip",
@@ -29,6 +30,45 @@ export const PERSON_CANONICAL_SOCKET_IDS = [
 ] as const;
 
 export type PersonCanonicalSocketId = (typeof PERSON_CANONICAL_SOCKET_IDS)[number];
+
+/**
+ * Stylized nasal bridge in model space (`minY = 0`, `+Z` face forward).
+ * The tip is the front cap of `addNasalBridge`, not a guessed eye height.
+ */
+export function nasalBridgeLayout(heightM: number): {
+    readonly cx: number;
+    readonly cy: number;
+    readonly cz: number;
+    readonly w: number;
+    readonly h: number;
+    readonly d: number;
+    readonly tip: readonly [number, number, number];
+} {
+    const stature = heightM;
+    const cx = 0;
+    const cy = 0.898 * stature;
+    const cz = 0.0725 * stature;
+    const w = 0.012 * stature;
+    const h = 0.016 * stature;
+    const d = 0.012 * stature;
+    const hy = h * 0.5;
+    const hz = d * 0.5;
+    return {
+        cx,
+        cy,
+        cz,
+        w,
+        h,
+        d,
+        tip: [cx, cy - hy * 0.35, cz + hz],
+    };
+}
+
+/** `Socket_Nose` in the head bone's local space. Canonical head joint sits at `headY`. */
+export function nasalTipHeadLocal(heightM: number, headY: number): readonly [number, number, number] {
+    const [x, y, z] = nasalBridgeLayout(heightM).tip;
+    return [x, y - headY, z];
+}
 
 export interface BuiltHumanoidSkeleton {
     readonly bones: Readonly<Record<string, THREE.Bone>>;
@@ -137,6 +177,7 @@ export function stampCanonicalPersonSockets(
     attach("Socket_Hand_R", bones.rightHand, [-0.025 * h, -0.01 * h, 0.015 * h]);
     attach("Socket_Hand_L", bones.leftHand, [0.025 * h, -0.01 * h, 0.015 * h]);
     attach("Socket_Head", bones.head, [0, 0.045 * h, 0.045 * h]);
+    attach("Socket_Nose", bones.head, nasalTipHeadLocal(h, m.headY));
     attach("Socket_Back", bones.upperChest ?? bones.chest ?? bones.spine, [0, 0.012 * h, -0.08 * h]);
     attach("Socket_Grip_R", bones.rightHand, [-m.handLen * 0.45, -0.012 * h, 0.012 * h]);
     attach("Socket_Grip_L", bones.leftHand, [m.handLen * 0.45, -0.012 * h, 0.012 * h]);

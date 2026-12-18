@@ -17,6 +17,6 @@
     "forceConsistentCasingInFileNames": true,
     "lib": ["ES2022", "DOM", "DOM.Iterable"]
   },
-  "include": ["src/**/*"],
+  "include": ["src/**/*", "site/src/**/*"],
   "exclude": ["node_modules", "dist"]
 }

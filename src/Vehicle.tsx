@@ -1,7 +1,7 @@
-import React, { useContext, useMemo, type Ref } from "react";
+import React, { useCallback, useContext, useEffect, useMemo, useRef, type Ref } from "react";
 import * as THREE from "three";
 import type { Entity, World } from "koota";
-import type { RapierRigidBody } from "@react-three/rapier";
+import { useBeforePhysicsStep, useRapier, type RapierRigidBody } from "@react-three/rapier";
 import type { ImpulseJoint } from "@dimforge/rapier3d-compat";
 import {
     DamageDirty,
@@ -17,8 +17,7 @@ import {
     refitBarycentricDecals,
     type VehicleDamageWords,
 } from "./vehicleDamage.ts";
-import { PlayContext } from "./playContext.ts";
-import { usePlayBuoyancy } from "./playContext.ts";
+import { PlayContext, assignHandle, usePlayBuoyancy } from "./playContext.ts";
 import type { KhrParsedAsset, KhrParsedJoint } from "@khr3/r3f";
 import {
     BundleVehicle,
@@ -29,15 +28,14 @@ import {
     type VehicleMountProps,
     type VehicleSeat,
 } from "./vehicleMount.tsx";
+import { useVehicleEntity } from "./ecs/entities.ts";
+
+export { contactImpulseNs } from "./impact.ts";
 
 const _invSceneRoot = new THREE.Matrix4();
 const _meshRelPos = new THREE.Vector3();
 const _partPivotScratch: [number, number, number] = [0, 0, 0];
 const _deformOpts = { partPivotInVehicle: _partPivotScratch };
-
-export function contactImpulseNs(forceN: number, timestepS: number): number {
-    return timestepS > 0 ? forceN * timestepS : 0;
-}
 
 export const VEHICLE_SPAWN_DAMAGE_GRACE_S = 1.15;
 
@@ -51,6 +49,26 @@ export interface VehicleDeformTarget {
 }
 
 const vehicleTargetsByEntity = new Map<Entity, readonly VehicleDeformTarget[]>();
+
+export function registerVehicleDeformTarget(entity: Entity, targets: readonly VehicleDeformTarget[]): void {
+    for (const target of targets) {
+        target.object.traverse((obj) => {
+            const mesh = obj as THREE.Mesh;
+            if (!mesh.isMesh || !mesh.geometry || mesh.userData.__kolmoDeformClone === true) return;
+            mesh.geometry = mesh.geometry.clone();
+            mesh.userData.__kolmoDeformClone = true;
+        });
+    }
+    vehicleTargetsByEntity.set(entity, targets);
+}
+
+function driverSocketsReady(bundle: KolmoAssetBundle): boolean {
+    const seat = bundle.socketPoses?.Socket_DriverSeat ?? bundle.socketPoses?.driverSeat
+        ?? bundle.sockets?.Socket_DriverSeat ?? bundle.sockets?.driverSeat;
+    const exit = bundle.socketPoses?.Socket_DriverExit ?? bundle.socketPoses?.driverExit
+        ?? bundle.sockets?.Socket_DriverExit ?? bundle.sockets?.driverExit;
+    return Boolean(seat && exit);
+}
 const wheelNamesByTarget = new WeakMap<THREE.Object3D, ReadonlySet<string>>();
 const restPositionsByGeometry = new WeakMap<THREE.BufferGeometry, Float32Array>();
 
@@ -344,23 +362,85 @@ function jointsHandle(asset: KhrParsedAsset): VehicleJointsHandle {
     };
 }
 
+function deformTargetsFor(asset: KhrParsedAsset): VehicleDeformTarget[] {
+    return [{ object: asset.scene }, ...asset.bodies.map((body) => ({ object: body.object }))];
+}
+
+function VehicleRecord({
+    id,
+    label,
+    bundle,
+    vehicleRef,
+    entityCell,
+    assetCell,
+}: {
+    readonly id: string;
+    readonly label: string;
+    readonly bundle: KolmoAssetBundle;
+    readonly vehicleRef: React.RefObject<KolmoVehicleHandle | null>;
+    readonly entityCell: { current: Entity | null };
+    readonly assetCell: { current: KhrParsedAsset | null };
+}): null {
+    const { world: rapierWorld } = useRapier();
+    const ent = useVehicleEntity({ id, label, bundle, vehicleRef, rapierWorld });
+    const stamped = useRef<KhrParsedAsset | null>(null);
+    useEffect(() => {
+        entityCell.current = ent.current;
+        const handle = vehicleRef.current;
+        const detach = handle ? ent.attachRef(handle) : undefined;
+        return () => {
+            detach?.();
+            if (entityCell.current === ent.current) entityCell.current = null;
+        };
+    }, [ent, entityCell, vehicleRef]);
+    useBeforePhysicsStep(() => {
+        const entity = ent.current;
+        const asset = assetCell.current;
+        if (!entity || !asset || stamped.current === asset) return;
+        registerVehicleDeformTarget(entity, deformTargetsFor(asset));
+        stamped.current = asset;
+    });
+    return null;
+}
+
 export function Vehicle(props: VehicleProps): React.JSX.Element {
-    const { buoyant = false, jointsRef: _joints, damageGraceS: _grace, headlights: _lights, defaultPiloted: _pilot, id: _id, label: _label, ...mount } = props;
+    const { buoyant = false, jointsRef: _joints, damageGraceS: _grace, headlights: _lights, defaultPiloted: _pilot, id, label, ...mount } = props;
     const bodyRef = useMemo(() => ({ current: null as RapierRigidBody | null }), []);
     const getBody = useMemo(() => () => bodyRef.current, [bodyRef]);
+    const entityCell = useRef<Entity | null>(null);
+    const assetCell = useRef<KhrParsedAsset | null>(null);
+    const internalRef = useRef<KolmoVehicleHandle | null>(null);
+    const bindRef = useCallback((handle: KolmoVehicleHandle | null) => {
+        internalRef.current = handle;
+        bodyRef.current = handle?.body ?? null;
+        return assignHandle(props.vehicleRef, handle);
+    }, [bodyRef, props.vehicleRef]);
     const mounted: React.JSX.Element | null = props.asset
-        ? <MountedVehicle {...mount} asset={props.asset} />
+        ? <MountedVehicle {...mount} vehicleRef={bindRef} entityCell={entityCell} assetCell={assetCell} asset={props.asset} />
         : props.bytes
-            ? <BufferedVehicle {...mount} bytes={props.bytes} />
+            ? <BufferedVehicle {...mount} vehicleRef={bindRef} entityCell={entityCell} assetCell={assetCell} bytes={props.bytes} />
             : props.bundle
-                ? <BundleVehicle {...mount} bundle={props.bundle} />
+                ? <BundleVehicle {...mount} vehicleRef={bindRef} entityCell={entityCell} assetCell={assetCell} bundle={props.bundle} />
                 : props.src
-                    ? <UrlVehicle {...mount} src={props.src} />
+                    ? <UrlVehicle {...mount} vehicleRef={bindRef} entityCell={entityCell} assetCell={assetCell} src={props.src} />
                     : null;
     if (!mounted) throw new Error("Kolmo <Vehicle> requires src, bytes, asset, or bundle");
+    const record = props.bundle && driverSocketsReady(props.bundle)
+        ? (
+            <VehicleRecord
+                id={id ?? props.bundle.scene.name ?? "vehicle"}
+                label={label ?? id ?? props.bundle.scene.name ?? "Vehicle"}
+                bundle={props.bundle}
+                vehicleRef={internalRef}
+                entityCell={entityCell}
+                assetCell={assetCell}
+            />
+        )
+        : null;
     return (
         <>
             {mounted}
+            {record}
             <VehicleBuoyancy enabled={buoyant} getBody={getBody} />
         </>
     );
