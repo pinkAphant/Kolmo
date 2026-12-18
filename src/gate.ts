@@ -200,6 +200,8 @@ export function inspectAndNormalizeSiAsset(
             };
             walk(root);
             root.updateMatrixWorld(true);
+            // Bind poses are stored at the authored size. The root's scale and turn apply to them too.
+            const bindToBaked = oldRel.get(root)!;
 
             const syncSkins = (tWorld: THREE.Matrix4): void => {
                 const done = new Set<THREE.Skeleton>();
@@ -213,7 +215,7 @@ export function inspectAndNormalizeSiAsset(
                         done.add(skel);
                         const orig = oldBoneInv.get(skel)!;
                         for (let j = 0; j < skel.boneInverses.length; j++) {
-                            const rigid = extractRigidMatrix4(orig[j]!.clone().invert().premultiply(tWorld));
+                            const rigid = extractRigidMatrix4(orig[j]!.clone().invert().premultiply(bindToBaked).premultiply(tWorld));
                             rigid.decompose(p, q, s);
                             rigid.compose(p, q.normalize(), one);
                             skel.boneInverses[j]!.copy(rigid).invert();
@@ -226,6 +228,9 @@ export function inspectAndNormalizeSiAsset(
                             : tWorld.clone();
                     snap.mesh.bindMatrix.copy(tBind).multiply(snap.oldBind).multiply(sInv);
                     snap.mesh.bindMatrixInverse.copy(snap.mesh.bindMatrix).invert();
+                    // Skinned bounds are cached, so drop the pre-bake ones before anyone measures.
+                    snap.mesh.computeBoundingBox();
+                    snap.mesh.computeBoundingSphere();
                 }
             };
             syncSkins(new THREE.Matrix4());

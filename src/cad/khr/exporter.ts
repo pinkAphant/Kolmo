@@ -1,5 +1,6 @@
 import type { KhrImplicitShape as KhrSchemaShape } from "@khr3/r3f";
 import * as THREE from "three";
+import * as WebGLTextureUtils from "three/examples/jsm/utils/WebGLTextureUtils.js";
 import { GLTFExporter, type GLTFExporterOptions } from "three/examples/jsm/exporters/GLTFExporter.js";
 import { readUnitQuat, readFiniteVec3 } from "./inertia.ts";
 import { snapshotSceneWithMountedSubtrees } from "./clone.ts";
@@ -506,6 +507,8 @@ export async function exportSceneToRawGlb(
     exportRoot.updateMatrixWorld(true);
     const exporter = new GLTFExporter();
     registerHeadlessDataTexturePlugin(exporter);
+    // KTX2 textures are block-compressed on load. The exporter draws them back to pixels to write them.
+    if (typeof document !== "undefined") exporter.setTextureUtils(WebGLTextureUtils);
     const swaps = isolateUnloadedTextures(exportRoot);
     try {
         const res = await exporter.parseAsync(exportRoot, { ...options, binary: true });

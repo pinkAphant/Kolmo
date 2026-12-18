@@ -24,6 +24,7 @@ import { disposeObjectTree } from "../../src/cad/dispose.ts";
 import { bakeGateAssetGlb, loadRawGatePreview, type GateBakeResult } from "../../src/gate.ts";
 import { Game } from "../../src/Game.tsx";
 import trisUrl from "../../tris.glb?url";
+import { configureSharedKtx2Renderer } from "../../src/cad/khr/loader.ts";
 import { possessionPhase } from "../../src/ecs/possessionGate.ts";
 import { createKolmoRoadTexture } from "../../src/textures.ts";
 import { ISLAND, ISLAND_CENTER, roadOnIsland } from "./island.ts";
@@ -174,6 +175,11 @@ function Workspace(): React.JSX.Element {
         let cancel = false;
         void (async () => {
             try {
+                // The KTX2 transcoder must know the GPU's formats before the first load.
+                const probe = new THREE.WebGLRenderer();
+                configureSharedKtx2Renderer(probe);
+                probe.dispose();
+                probe.forceContextLoss();
                 const res = await fetch(trisUrl);
                 if (!res.ok) return;
                 const bytes = new Uint8Array(await res.arrayBuffer());
