@@ -35,11 +35,8 @@ export {
     buildFlightVehicleInput,
     buildFootMovementInput,
     resolveLeftJoystick,
-    syncPostStepRigPose,
-    syncPostStepWorldKinematics,
     usePilotDriver,
     type PilotInputSources,
     type PilotStick2D,
-    type PostStepRigPoseOptions,
     type UsePilotDriverOptions,
 } from "./usePilotDriver.ts";

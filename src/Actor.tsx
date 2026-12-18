@@ -301,7 +301,6 @@ export interface ActorProps {
 }
 
 const ACTOR_USER_DATA = Object.freeze({ ecctrl: { excludeRay: true, excludeVehicleRay: true } });
-const _zeroVec = { x: 0, y: 0, z: 0 };
 
 interface MeasuredActorModel {
     readonly heightM: number;
@@ -504,21 +503,11 @@ function MountedActor({
     const metrics = useMemo(() => (bundle ? measureActorBundle(bundle) : null), [bundle]);
     const ikRig = useMemo(() => (bundle ? buildActorIkRig(bundle.scene) : null), [bundle]);
 
-    useLayoutEffect(() => {
+    // The one place the player's body is switched on or off. Rapier creates the body in an effect, so this is one too.
+    useEffect(() => {
         const ec = ecctrlRef.current;
         if (!ec || !isLiveRapierBody(rapierWorld, ec.body)) return;
-        const body = ec.body;
-        if (session.mode !== "foot") {
-            if (body.isEnabled()) {
-                ec.resetMovement?.();
-                body.setLinvel(_zeroVec, false);
-                body.setAngvel(_zeroVec, false);
-                body.setEnabled(false);
-            }
-        } else if (!body.isEnabled()) {
-            body.setEnabled(true);
-            body.wakeUp();
-        }
+        ec.body.setEnabled(session.mode === "foot");
     }, [session.mode, rapierWorld]);
 
     useLayoutEffect(() => {
@@ -719,12 +708,6 @@ function MountedActor({
         (handle: EcctrlHandle | null) => {
             ecctrlRef.current = handle;
             play.actorRef.current = handle;
-            if (handle && sessionModeRef.current !== "foot" && isLiveRapierBody(rapierWorld, handle.body) && handle.body.isEnabled()) {
-                handle.resetMovement?.();
-                handle.body.setLinvel(_zeroVec, false);
-                handle.body.setAngvel(_zeroVec, false);
-                handle.body.setEnabled(false);
-            }
             const extCleanup = assignHandle(forwardedRef, handle);
             const entCleanup = actorEnt.attachRef(handle);
             if (!handle) return;
@@ -735,7 +718,7 @@ function MountedActor({
                 entCleanup?.();
             };
         },
-        [forwardedRef, actorEnt, rapierWorld, play.actorRef],
+        [forwardedRef, actorEnt, play.actorRef],
     );
 
     const isPiloting = session.mode !== "foot";

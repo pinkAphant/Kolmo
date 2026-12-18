@@ -3,9 +3,7 @@ import { useRef, type RefObject } from "react";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { StandardGamepadSnapshot } from "@pinkaphant/ecctrl/input";
 import type { VehicleInput } from "@pinkaphant/ecctrl/vehicle";
-import { getStore, unpackEntity, type Entity, type World } from "koota";
 import { useWorld } from "koota/react";
-import type RAPIER from "@dimforge/rapier3d-compat";
 import { useActorEntity, type EntityRefHandle } from "./entities.ts";
 import { kolmoActions } from "./actions.ts";
 import { footControlsLive, vehicleInputArmed } from "./possessionGate.ts";
@@ -13,9 +11,7 @@ import { consumeViewTap } from "../playContext.ts";
 import {
     ActorSessionTrait,
     PilotLink,
-    TransformTrait,
     VehicleTrait,
-    VelocityTrait,
     type KolmoDriverKeys,
 } from "./traits.ts";
 
@@ -45,12 +41,6 @@ export interface UsePilotDriverOptions {
     readonly camCtrlRef?: RefObject<unknown> | undefined;
     readonly getKeys: () => KolmoDriverKeys;
     readonly footEyeOffsetY?: number;
-}
-
-export interface PostStepRigPoseOptions {
-    readonly world: World;
-    readonly entity: Entity;
-    readonly body: RAPIER.RigidBody;
 }
 
 const EMPTY_KEYS: KolmoDriverKeys = {
@@ -96,37 +86,6 @@ export function buildFootMovementInput(sources: PilotInputSources, out: VehicleI
     out.steerRight = pressed(sources.keys, "rightward");
     out.throttleUp = pressed(sources.keys, "jump");
     return out;
-}
-
-/** Copies an authoritative Rapier pose into the entity's transform and velocity stores. */
-export function syncPostStepWorldKinematics({ world, entity, body }: PostStepRigPoseOptions): void {
-    if (!entity.isAlive()) return;
-    const { entityId } = unpackEntity(entity);
-    const xf = getStore(world, TransformTrait);
-    const vel = getStore(world, VelocityTrait);
-    const t = body.translation();
-    const r = body.rotation();
-    const v = body.linvel();
-    xf.x[entityId] = t.x;
-    xf.y[entityId] = t.y;
-    xf.z[entityId] = t.z;
-    xf.qx[entityId] = r.x;
-    xf.qy[entityId] = r.y;
-    xf.qz[entityId] = r.z;
-    xf.qw[entityId] = r.w;
-    vel.vx[entityId] = v.x;
-    vel.vy[entityId] = v.y;
-    vel.vz[entityId] = v.z;
-    vel.speedKmh[entityId] = Math.hypot(v.x, v.z) * 3.6;
-}
-
-export function syncPostStepRigPose(options: PostStepRigPoseOptions, rig?: { position: { set(x: number, y: number, z: number): void }; quaternion: { set(x: number, y: number, z: number, w: number): void } } | null): void {
-    syncPostStepWorldKinematics(options);
-    if (!rig) return;
-    const t = options.body.translation();
-    const r = options.body.rotation();
-    rig.position.set(t.x, t.y, t.z);
-    rig.quaternion.set(r.x, r.y, r.z, r.w);
 }
 
 const carInput: VehicleInput = {};

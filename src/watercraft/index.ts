@@ -91,14 +91,6 @@ export {
 } from "./vesselPhysics.ts";
 
 export {
-  computeSingleRudderLocalForce,
-  evaluateHydrofoilCoefficients,
-  stepHydrodynamicRudders,
-  type HydroRudderStepStats,
-  type RudderRigidBodyLike,
-} from "./hydroRudder.ts";
-
-export {
   createAssemblyManifest,
   serializeAssemblyManifest,
 } from "./manifest.ts";

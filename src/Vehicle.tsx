@@ -2,7 +2,7 @@ import React, { useCallback, useContext, useEffect, useImperativeHandle, useMemo
 import * as THREE from "three";
 import type { Entity, World } from "koota";
 import { useFrame } from "@react-three/fiber";
-import { useRapier, type RapierRigidBody } from "@react-three/rapier";
+import { useRapier } from "@react-three/rapier";
 import type { ImpulseJoint } from "@dimforge/rapier3d-compat";
 import {
     DamageDirty,
@@ -341,14 +341,15 @@ export interface VehicleProps extends VehicleMountProps {
     readonly damageGraceS?: number;
 }
 
-function VehicleBuoyancy({ enabled, getBody }: { enabled: boolean; getBody: () => RapierRigidBody | null }): React.JSX.Element | null {
+function VehicleBuoyancy({ enabled, getHandle }: { enabled: boolean; getHandle: () => KolmoVehicleHandle | null }): React.JSX.Element | null {
     const play = useContext(PlayContext);
     if (!play || !enabled) return null;
-    return <BuoyancyOn getBody={getBody} />;
+    return <BuoyancyOn getHandle={getHandle} />;
 }
 
-function BuoyancyOn({ getBody }: { getBody: () => RapierRigidBody | null }): null {
-    usePlayBuoyancy(true, getBody);
+function BuoyancyOn({ getHandle }: { getHandle: () => KolmoVehicleHandle | null }): null {
+    // Passing the handle lets buoyancy report submersion through ecctrl's `setWaterState`.
+    usePlayBuoyancy(true, () => getHandle()?.body ?? null, getHandle);
     return null;
 }
 
@@ -439,11 +440,10 @@ function VehicleRecord({
 export function Vehicle(props: VehicleProps): React.JSX.Element {
     const { buoyant = false, jointsRef, damageGraceS: _grace, headlights = true, defaultPiloted = false, id, label, ...mount } = props;
     const hasWorld = useHasKolmoWorld();
-    const bodyRef = useMemo(() => ({ current: null as RapierRigidBody | null }), []);
-    const getBody = useMemo(() => () => bodyRef.current, [bodyRef]);
     const entityCell = useRef<Entity | null>(null);
     const assetCell = useRef<KhrParsedAsset | null>(null);
     const internalRef = useRef<KolmoVehicleHandle | null>(null);
+    const getHandle = useCallback(() => internalRef.current, []);
     useImperativeHandle(jointsRef, () => ({
         get jointNames() {
             return internalRef.current?.asset.joints.map((joint) => joint.name) ?? [];
@@ -455,15 +455,13 @@ export function Vehicle(props: VehicleProps): React.JSX.Element {
     const bindRef = useCallback<VehicleRef>((handle) => {
         if (!handle) return;
         internalRef.current = handle;
-        bodyRef.current = handle.body;
         const forwarded = assignHandle(props.vehicleRef, handle);
         return () => {
             if (internalRef.current === handle) internalRef.current = null;
-            if (bodyRef.current === handle.body) bodyRef.current = null;
             if (typeof forwarded === "function") forwarded();
             else assignHandle(props.vehicleRef, null);
         };
-    }, [bodyRef, props.vehicleRef]);
+    }, [props.vehicleRef]);
     const mountWith = (vehicleRef: VehicleRef): React.JSX.Element => {
         const shared = { ...mount, vehicleRef, entityCell, assetCell };
         if (props.asset) return <MountedVehicle {...shared} asset={props.asset} />;
@@ -492,7 +490,7 @@ export function Vehicle(props: VehicleProps): React.JSX.Element {
     return (
         <>
             {mounted}
-            <VehicleBuoyancy enabled={buoyant} getBody={getBody} />
+            <VehicleBuoyancy enabled={buoyant} getHandle={getHandle} />
         </>
     );
 }

@@ -1,7 +1,8 @@
 import * as THREE from "three";
-import { getStore, unpackEntity, type Entity, type World } from "koota";
+import { type Entity, type World } from "koota";
 import type RAPIER from "@dimforge/rapier3d-compat";
 import { KhrValidationError } from "../cad/khr/index.ts";
+import type { KolmoVehicleHandle } from "../vehicleMount.tsx";
 import { isLiveRapierBody } from "./liveBody.ts";
 import { type KolmoAssetBundle } from "../cad/bundle.ts";
 import {
@@ -10,10 +11,7 @@ import {
     PersistentPartTrait,
     PilotLink,
     PilotedTag,
-    TransformTrait,
-    VehicleTelemetryTrait,
     VehicleTrait,
-    VelocityTrait,
     WorldSessionTrait,
     commitActorSession,
     findActorById,
@@ -149,59 +147,36 @@ export function readPilotTelemetry(
         return dst;
     }
 
-    const vehEnt = actorEnt.targetFor(PilotLink);
-    const xfStore = getStore(world, TransformTrait);
-    const velStore = getStore(world, VelocityTrait);
-
-    if (vehEnt && vehEnt.isAlive()) {
-        const vData = vehEnt.get(VehicleTrait);
-        const { entityId: vid } = unpackEntity(vehEnt);
-        dst.mode = vData?.isFlight ? "flight" : "car";
-        dst.vehicleLabel = vData?.label ?? "";
-        dst.speedKmh = velStore.speedKmh[vid] ?? 0;
-        dst.position[0] = xfStore.x[vid] ?? 0;
-        dst.position[1] = xfStore.y[vid] ?? 0;
-        dst.position[2] = xfStore.z[vid] ?? 0;
-        dst.quaternion[0] = xfStore.qx[vid] ?? 0;
-        dst.quaternion[1] = xfStore.qy[vid] ?? 0;
-        dst.quaternion[2] = xfStore.qz[vid] ?? 0;
-        dst.quaternion[3] = xfStore.qw[vid] ?? 1;
-        dst.linearVelocity[0] = velStore.vx[vid] ?? 0;
-        dst.linearVelocity[1] = velStore.vy[vid] ?? 0;
-        dst.linearVelocity[2] = velStore.vz[vid] ?? 0;
-        if (vehEnt.has(VehicleTelemetryTrait)) {
-            const telStore = getStore(world, VehicleTelemetryTrait);
-            dst.rpm = telStore.rpm[vid] ?? 0;
-            dst.gear = Math.max(1, Math.round((telStore.gear[vid] ?? 0) + 1));
-            dst.throttle = telStore.throttle[vid] ?? 0;
-            dst.slip = telStore.slip[vid] ?? 0;
-        } else {
-            dst.rpm = 0;
-            dst.gear = 1;
-            dst.throttle = 0;
-            dst.slip = 0;
-        }
+    const vehicle = actorEnt.targetFor(PilotLink)?.get(VehicleTrait);
+    const handle = vehicle?.handle;
+    const body = vehicle ? handle?.body : actorEnt.get(ActorTrait)?.handle?.body;
+    dst.mode = vehicle ? (vehicle.isFlight ? "flight" : "car") : "foot";
+    dst.vehicleLabel = vehicle?.label ?? "";
+    dst.rpm = handle?.engineRPM ?? 0;
+    dst.gear = (handle?.gearIndex ?? 0) + 1;
+    dst.throttle = handle ? handle.input.throttle ?? Number(handle.input.forward ?? false) - Number(handle.input.backward ?? false) : 0;
+    dst.slip = 0;
+    handle?.wheelsInfo.forEach((wheel) => {
+        dst.slip = Math.max(dst.slip, wheel.current.slipStrength);
+    });
+    if (!body) {
+        dst.speedKmh = 0;
         return dst;
     }
-
-    const { entityId: aid } = unpackEntity(actorEnt);
-    dst.mode = "foot";
-    dst.vehicleLabel = "";
-    dst.speedKmh = velStore.speedKmh[aid] ?? 0;
-    dst.rpm = 0;
-    dst.gear = 1;
-    dst.throttle = 0;
-    dst.slip = 0;
-    dst.position[0] = xfStore.x[aid] ?? 0;
-    dst.position[1] = xfStore.y[aid] ?? 0;
-    dst.position[2] = xfStore.z[aid] ?? 0;
-    dst.quaternion[0] = xfStore.qx[aid] ?? 0;
-    dst.quaternion[1] = xfStore.qy[aid] ?? 0;
-    dst.quaternion[2] = xfStore.qz[aid] ?? 0;
-    dst.quaternion[3] = xfStore.qw[aid] ?? 1;
-    dst.linearVelocity[0] = velStore.vx[aid] ?? 0;
-    dst.linearVelocity[1] = velStore.vy[aid] ?? 0;
-    dst.linearVelocity[2] = velStore.vz[aid] ?? 0;
+    const t = body.translation();
+    const r = body.rotation();
+    const v = body.linvel();
+    dst.speedKmh = Math.hypot(v.x, v.z) * 3.6;
+    dst.position[0] = t.x;
+    dst.position[1] = t.y;
+    dst.position[2] = t.z;
+    dst.quaternion[0] = r.x;
+    dst.quaternion[1] = r.y;
+    dst.quaternion[2] = r.z;
+    dst.quaternion[3] = r.w;
+    dst.linearVelocity[0] = v.x;
+    dst.linearVelocity[1] = v.y;
+    dst.linearVelocity[2] = v.z;
     return dst;
 }
 
@@ -306,9 +281,9 @@ export function kolmoActions(world: World): KolmoActionsHandle {
         if (actorHandle?.body && rapierWorld && isLiveRapierBody(rapierWorld, actorHandle.body)) {
             actorHandle.body.setLinvel(_zeroVec, false);
             actorHandle.body.setAngvel(_zeroVec, false);
-            actorHandle.collider?.setEnabled(false);
         }
 
+        (vData.handle as Partial<KolmoVehicleHandle> | null)?.swingDoor?.(vData.seatOffset);
         actor.add(PilotLink(vehicleEnt));
         if (!vehicleEnt.has(PilotedTag)) vehicleEnt.add(PilotedTag);
 
@@ -340,13 +315,9 @@ export function kolmoActions(world: World): KolmoActionsHandle {
             const actorHandle = actor.get(ActorTrait)?.handle;
             const body = actorHandle?.body;
             const liveBody = Boolean(body && rapierWorld && isLiveRapierBody(rapierWorld, body));
-            const bodyDisabled = liveBody && !body!.isEnabled();
-            const isOrphaned =
-                bodyDisabled ||
-                (session != null && (session.mode !== "foot" || session.pilotedVehicleId !== null));
+            const isOrphaned = session != null && (session.mode !== "foot" || session.pilotedVehicleId !== null);
             if (!isOrphaned) return false;
             if (liveBody && body) {
-                body.setEnabled(true);
                 body.setLinvel(_zeroVec, false);
                 body.setAngvel(_zeroVec, false);
                 body.wakeUp();
@@ -364,31 +335,21 @@ export function kolmoActions(world: World): KolmoActionsHandle {
         vData?.handle?.resetMovement?.();
         vData?.handle?.setMovement({ brake: true });
 
+        (vData?.handle as Partial<KolmoVehicleHandle> | null | undefined)?.swingDoor?.(vData!.seatOffset);
         actor.remove(PilotLink(vehEnt));
         if (vehEnt.has(PilotedTag)) vehEnt.remove(PilotedTag);
 
         const actorHandle = actor.get(ActorTrait)?.handle;
-        if (vData && actorHandle?.body && rapierWorld && isLiveRapierBody(rapierWorld, actorHandle.body)) {
-            const vBody = vData.handle?.body;
-            if (vBody && isLiveRapierBody(rapierWorld, vBody)) {
-                const vt = vBody.translation();
-                const vr = vBody.rotation();
-                _vehQuat.set(vr.x, vr.y, vr.z, vr.w);
-                _exitLocal.set(vData.exitOffset[0], vData.exitOffset[1], vData.exitOffset[2]);
-                _vehPos.set(vt.x, vt.y, vt.z);
-                _exitWorld.copy(_exitLocal).applyQuaternion(_vehQuat).add(_vehPos);
-            } else {
-                const { entityId: vid } = unpackEntity(vehEnt);
-                const xf = getStore(world, TransformTrait);
-                _vehQuat.set(xf.qx[vid] ?? 0, xf.qy[vid] ?? 0, xf.qz[vid] ?? 0, xf.qw[vid] ?? 1);
-                _exitLocal.set(vData.exitOffset[0], vData.exitOffset[1], vData.exitOffset[2]);
-                _vehPos.set(xf.x[vid] ?? 0, xf.y[vid] ?? 0, xf.z[vid] ?? 0);
-                _exitWorld.copy(_exitLocal).applyQuaternion(_vehQuat).add(_vehPos);
-            }
-            actorHandle.body.setEnabled(true);
-            actorHandle.collider?.setEnabled(true);
+        const vBody = vData?.handle?.body;
+        if (vData && vBody && actorHandle?.body && rapierWorld && isLiveRapierBody(rapierWorld, actorHandle.body) && isLiveRapierBody(rapierWorld, vBody)) {
+            const vt = vBody.translation();
+            const vr = vBody.rotation();
+            _vehQuat.set(vr.x, vr.y, vr.z, vr.w);
+            _exitLocal.set(vData.exitOffset[0], vData.exitOffset[1], vData.exitOffset[2]);
+            _vehPos.set(vt.x, vt.y, vt.z);
+            _exitWorld.copy(_exitLocal).applyQuaternion(_vehQuat).add(_vehPos);
             actorHandle.body.setTranslation({ x: _exitWorld.x, y: _exitWorld.y, z: _exitWorld.z }, true);
-            actorHandle.body.setLinvel(_zeroVec, false);
+            actorHandle.body.setLinvel(vBody.velocityAtPoint(_exitWorld), true);
             actorHandle.body.setAngvel(_zeroVec, false);
             actorHandle.body.wakeUp();
             actorHandle.resetMovement?.();

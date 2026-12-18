@@ -1,4 +1,4 @@
-import { getStore, unpackEntity, type Entity, type World } from "koota";
+import { type Entity, type World } from "koota";
 import {
     ActorTrait,
     AssemblyTrait,
@@ -134,6 +134,18 @@ export function radarFootprintsFromBatches(
     return out;
 }
 
+/** Pose from the live Rapier body. Entities without one keep their authored `TransformTrait`. */
+function readPose(ent: Entity): { x: number; z: number; yaw: number } {
+    const body = ent.get(VehicleTrait)?.handle?.body ?? ent.get(ActorTrait)?.handle?.body ?? ent.get(AssemblyTrait)?.handle;
+    if (body) {
+        const t = body.translation();
+        const q = body.rotation();
+        return { x: t.x, z: t.z, yaw: quatHeadingRad(q.x, q.y, q.z, q.w) };
+    }
+    const xf = ent.get(TransformTrait);
+    return xf ? { x: xf.x, z: xf.z, yaw: quatHeadingRad(xf.qx, xf.qy, xf.qz, xf.qw) } : { x: 0, z: 0, yaw: 0 };
+}
+
 function quatHeadingRad(qx: number, qy: number, qz: number, qw: number): number {
     // Rotate +Z = (0, 0, 1) by unit quaternion (qx, qy, qz, qw) and project onto horizontal XZ plane.
     const fx = 2 * (qx * qz + qw * qy);
@@ -151,7 +163,7 @@ function wrapAngle(rad: number): number {
 }
 
 /**
- * Headless, zero-allocation radar sampler over Koota's `TransformTrait` SoA store, road splines, and C12 footprints.
+ * Radar sampler over live Rapier bodies, road splines, and C12 footprints.
  *
  * Frame convention (matching `@khr3/core`, and `@khr3/c12`):
  * - Right-handed SI metres (`+Y` up, `+Z` forward at `yaw = 0`, `+X` left, `-X` right).
@@ -255,7 +267,7 @@ export class KolmoRadar {
     }
 
     /**
-     * Samples `world` in place with zero heap allocations.
+     * Samples `world` in place from live Rapier bodies.
      */
     sample(world: World): this {
         this.blipCount = 0;
@@ -265,8 +277,6 @@ export class KolmoRadar {
         const actorEntities = world.query(actorSimQuery);
         const vehicles = world.query(vehicleSimQuery);
         const assemblies = this.showProps ? world.query(assemblySimQuery) : [];
-        const hasAnyTransformEntity = actorEntities.length > 0 || vehicles.length > 0 || assemblies.length > 0;
-        const xf = hasAnyTransformEntity ? getStore(world, TransformTrait) : null;
 
         const actorEnt: Entity | undefined = actorEntities[0];
         const pilotedEnt = actorEnt && world.has(actorEnt) ? actorEnt.targetFor(PilotLink) : undefined;
@@ -274,16 +284,11 @@ export class KolmoRadar {
             ? pilotedEnt
             : (actorEnt && world.has(actorEnt) && actorEnt.has(TransformTrait) ? actorEnt : undefined);
 
-        if (centerEnt !== undefined && xf) {
-            const cid = unpackEntity(centerEnt).entityId;
-            this.originX = xf.x[cid] ?? 0;
-            this.originZ = xf.z[cid] ?? 0;
-            this.headingRad = quatHeadingRad(
-                xf.qx[cid] ?? 0,
-                xf.qy[cid] ?? 0,
-                xf.qz[cid] ?? 0,
-                xf.qw[cid] ?? 1,
-            );
+        if (centerEnt !== undefined) {
+            const pose = readPose(centerEnt);
+            this.originX = pose.x;
+            this.originZ = pose.z;
+            this.headingRad = pose.yaw;
         }
 
         const basisYaw = this.headingUp ? this.headingRad : 0;
@@ -300,37 +305,33 @@ export class KolmoRadar {
             this.pushBlip(RADAR_BLIP_SELF, 0, 0, wrapAngle(this.headingRad - basisYaw));
         }
 
-        if (xf) {
-            for (let i = 0; i < vehicles.length; i++) {
-                const ent = vehicles[i]!;
-                if (ent === centerEnt || ent.has(PilotedTag))
-                    continue;
-                const eid = unpackEntity(ent).entityId;
-                const dx = (xf.x[eid] ?? 0) - this.originX;
-                const dz = (xf.z[eid] ?? 0) - this.originZ;
+        for (let i = 0; i < vehicles.length; i++) {
+            const ent = vehicles[i]!;
+            if (ent === centerEnt || ent.has(PilotedTag))
+                continue;
+            const pose = readPose(ent);
+            const dx = pose.x - this.originX;
+            const dz = pose.z - this.originZ;
+            const u = (dx * rx + dz * rz) * invRange;
+            const v = (dx * fx + dz * fz) * invRange;
+            if (u * u + v * v > 1)
+                continue;
+            this.pushBlip(RADAR_BLIP_VEHICLE, u, v, wrapAngle(pose.yaw - basisYaw));
+        }
+
+        if (this.showProps) {
+            for (let i = 0; i < assemblies.length; i++) {
+                const ent = assemblies[i]!;
+                const pose = readPose(ent);
+                const dx = pose.x - this.originX;
+                const dz = pose.z - this.originZ;
                 const u = (dx * rx + dz * rz) * invRange;
                 const v = (dx * fx + dz * fz) * invRange;
                 if (u * u + v * v > 1)
                     continue;
-                const yaw = quatHeadingRad(xf.qx[eid] ?? 0, xf.qy[eid] ?? 0, xf.qz[eid] ?? 0, xf.qw[eid] ?? 1);
-                this.pushBlip(RADAR_BLIP_VEHICLE, u, v, wrapAngle(yaw - basisYaw));
-            }
-
-            if (this.showProps) {
-                for (let i = 0; i < assemblies.length; i++) {
-                    const ent = assemblies[i]!;
-                    const eid = unpackEntity(ent).entityId;
-                    const dx = (xf.x[eid] ?? 0) - this.originX;
-                    const dz = (xf.z[eid] ?? 0) - this.originZ;
-                    const u = (dx * rx + dz * rz) * invRange;
-                    const v = (dx * fx + dz * fz) * invRange;
-                    if (u * u + v * v > 1)
-                        continue;
-                    const a = ent.get(AssemblyTrait);
-                    const kind = a?.fixed ? RADAR_BLIP_PROP_FIXED : RADAR_BLIP_PROP_DYNAMIC;
-                    const yaw = quatHeadingRad(xf.qx[eid] ?? 0, xf.qy[eid] ?? 0, xf.qz[eid] ?? 0, xf.qw[eid] ?? 1);
-                    this.pushBlip(kind, u, v, wrapAngle(yaw - basisYaw));
-                }
+                const a = ent.get(AssemblyTrait);
+                const kind = a?.fixed ? RADAR_BLIP_PROP_FIXED : RADAR_BLIP_PROP_DYNAMIC;
+                this.pushBlip(kind, u, v, wrapAngle(pose.yaw - basisYaw));
             }
         }
 
