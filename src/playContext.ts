@@ -261,6 +261,8 @@ export function bindKeys(): () => void {
     const blur = (): void => {
         pressed.clear();
         pendingToggles.clear();
+        setTouchAxes({ x: 0, y: 0, jump: false, interact: false, brake: false, run: false });
+        consumeLook();
     };
     window.addEventListener("keydown", down);
     window.addEventListener("keyup", up);
@@ -280,7 +282,9 @@ export function typingTarget(): boolean {
     const node = document.activeElement;
     if (!node) return false;
     const tag = node.tagName;
-    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT" || tag === "BUTTON";
+    // A tapped HUD button keeps focus on some touch browsers. It is a game control, not a text field.
+    if (tag === "BUTTON") return !node.closest("[data-kolmo-hud]");
+    return tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT";
 }
 
 const keysScratch: KolmoDriverKeys = {
@@ -326,6 +330,11 @@ export function consumeLook(): readonly [number, number] {
     return out;
 }
 
+/** A V press shorter than one frame. Only the perspective toggle consumes it. */
+export function consumeViewTap(): boolean {
+    return pendingToggles.delete("KeyV");
+}
+
 export function readKeys(): KolmoDriverKeys {
     if (typingTarget() || (typeof document !== "undefined" && document.documentElement.dataset.kolmoMenuOpen === "true")) {
         pendingToggles.clear();
@@ -354,7 +363,7 @@ export function readKeys(): KolmoDriverKeys {
     keysScratch.brake = pressed.has("KeyC") || touchAxes.brake;
     keysScratch.interact = pressed.has("KeyE") || pressed.has("KeyF") || touchAxes.interact;
     keysScratch.flip = pressed.has("KeyR");
-    keysScratch.toggleView = pendingToggles.delete("KeyV") || pressed.has("KeyV");
+    keysScratch.toggleView = pressed.has("KeyV");
     keysScratch.toggleLights = pendingToggles.delete("KeyL") || pressed.has("KeyL");
     keysScratch.yawLeft = pressed.has("KeyQ");
     keysScratch.yawRight = pressed.has("KeyZ");

@@ -1,5 +1,5 @@
 import { useFrame } from "@react-three/fiber";
-import type { RefObject } from "react";
+import { useRef, type RefObject } from "react";
 import type { EcctrlHandle } from "@pinkaphant/ecctrl";
 import type { StandardGamepadSnapshot } from "@pinkaphant/ecctrl/input";
 import type { VehicleInput } from "@pinkaphant/ecctrl/vehicle";
@@ -9,6 +9,7 @@ import type RAPIER from "@dimforge/rapier3d-compat";
 import { useActorEntity, type EntityRefHandle } from "./entities.ts";
 import { kolmoActions } from "./actions.ts";
 import { footControlsLive, vehicleInputArmed } from "./possessionGate.ts";
+import { consumeViewTap } from "../playContext.ts";
 import {
     ActorSessionTrait,
     PilotLink,
@@ -137,11 +138,14 @@ const footInput = {
 export function usePilotDriver({ ecctrlRef, getKeys }: UsePilotDriverOptions): EntityRefHandle<EcctrlHandle> {
     const world = useWorld();
     const actor = useActorEntity({ ecctrlRef });
+    const viewHeld = useRef(false);
     useFrame(() => {
         const handle = ecctrlRef.current;
         const keys = getKeys() ?? EMPTY_KEYS;
         const ent = actor.current;
-        if (keys.toggleView) kolmoActions(world).togglePerspective(ent);
+        const tapped = consumeViewTap();
+        if (tapped || (keys.toggleView && !viewHeld.current)) kolmoActions(world).togglePerspective(ent);
+        viewHeld.current = keys.toggleView;
         const mode = ent?.isAlive() ? ent.get(ActorSessionTrait)?.mode ?? "foot" : "foot";
         if (!handle) return;
         if (mode === "foot") {

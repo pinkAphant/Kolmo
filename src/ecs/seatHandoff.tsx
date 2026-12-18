@@ -1,11 +1,11 @@
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 import * as THREE from "three";
 import { useBeforePhysicsStep, useRapier } from "@react-three/rapier";
 import { useWorld } from "koota/react";
 import type { Entity } from "koota";
 import { usePlay } from "../playContext.ts";
 import { kolmoActions, pilotOf } from "./actions.ts";
-import { setEnterPrompt, setPossession, type PossessionPhase } from "./possessionGate.ts";
+import { claimPossession, setEnterPrompt, setPossession, type PossessionPhase } from "./possessionGate.ts";
 import { VehicleTrait } from "./traits.ts";
 import type { KolmoVehicleHandle } from "../vehicleMount.tsx";
 
@@ -38,18 +38,6 @@ function nearestVehicle(world: ReturnType<typeof useWorld>, x: number, z: number
     return best;
 }
 
-function syncToSeat(body: { setNextKinematicTranslation(v: THREE.Vector3): void; setNextKinematicRotation(q: THREE.Quaternion): void }, handle: KolmoVehicleHandle): void {
-    const chassis = handle.body;
-    if (!chassis) return;
-    const t = chassis.translation();
-    const r = chassis.rotation();
-    _q.set(r.x, r.y, r.z, r.w);
-    _local.copy(handle.seatLocal).applyQuaternion(_q);
-    _p.set(t.x + _local.x, t.y + _local.y, t.z + _local.z);
-    body.setNextKinematicTranslation(_p);
-    body.setNextKinematicRotation(_q);
-}
-
 /** Enter and exit through the vehicle's own door joint, seat, and exit socket. */
 export function SeatHandoff(): null {
     const world = useWorld();
@@ -59,6 +47,8 @@ export function SeatHandoff(): null {
     const vehicleEnt = useRef<Entity | null>(null);
     const waited = useRef(0);
     const prevE = useRef(false);
+
+    useEffect(() => claimPossession(), []);
 
     useBeforePhysicsStep((worldStep) => {
         const dt = worldStep.timestep > 0 ? worldStep.timestep : 1 / 60;

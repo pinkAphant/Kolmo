@@ -29,6 +29,7 @@ import {
     type VehicleSeat,
 } from "./vehicleMount.tsx";
 import { useVehicleEntity } from "./ecs/entities.ts";
+import { useWorld } from "koota/react";
 
 export { contactImpulseNs } from "./impact.ts";
 
@@ -366,6 +367,16 @@ function deformTargetsFor(asset: KhrParsedAsset): VehicleDeformTarget[] {
     return [{ object: asset.scene }, ...asset.bodies.map((body) => ({ object: body.object }))];
 }
 
+/** `<Vehicle>` also mounts outside `<Game>`, where there is no world to record it in. */
+function useHasKolmoWorld(): boolean {
+    try {
+        useWorld(); // Calls `useContext` before it can throw, so hook order holds.
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 function VehicleRecord({
     id,
     label,
@@ -405,6 +416,7 @@ function VehicleRecord({
 
 export function Vehicle(props: VehicleProps): React.JSX.Element {
     const { buoyant = false, jointsRef: _joints, damageGraceS: _grace, headlights: _lights, defaultPiloted: _pilot, id, label, ...mount } = props;
+    const hasWorld = useHasKolmoWorld();
     const bodyRef = useMemo(() => ({ current: null as RapierRigidBody | null }), []);
     const getBody = useMemo(() => () => bodyRef.current, [bodyRef]);
     const entityCell = useRef<Entity | null>(null);
@@ -425,7 +437,7 @@ export function Vehicle(props: VehicleProps): React.JSX.Element {
                     ? <UrlVehicle {...mount} vehicleRef={bindRef} entityCell={entityCell} assetCell={assetCell} src={props.src} />
                     : null;
     if (!mounted) throw new Error("Kolmo <Vehicle> requires src, bytes, asset, or bundle");
-    const record = props.bundle && driverSocketsReady(props.bundle)
+    const record = hasWorld && props.bundle && driverSocketsReady(props.bundle)
         ? (
             <VehicleRecord
                 id={id ?? props.bundle.scene.name ?? "vehicle"}

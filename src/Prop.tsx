@@ -2,8 +2,6 @@ import React, { useCallback, useMemo, useRef } from "react";
 import type { RapierRigidBody } from "@react-three/rapier";
 import type { KolmoAssetBundle } from "./cad/bundle.ts";
 import { useKhrGlb } from "./runtime/useKhrGlb.ts";
-import { parsedAssetOf } from "./runtime/parsedBundle.ts";
-import { ParsedMount } from "./runtime/ParsedMount.tsx";
 import { KhrAssembly, type KhrAssemblyHandle } from "./runtime/KhrAssembly.tsx";
 import { readKolmoBundle, registerVehicleExtensions } from "./cad/vehicleGlb.ts";
 import { useAssemblyEntity } from "./ecs/index.ts";
@@ -115,19 +113,7 @@ function ClonedBundleProp(props: Omit<PropProps, "src" | "bundle"> & { readonly 
 
 function LoadedProp({ src, id, ...rest }: Omit<PropProps, "bundle"> & { readonly src: string }): React.JSX.Element {
     const asset = useKhrGlb(src, { extendLoader: registerVehicleExtensions });
-    const parsed = parsedAssetOf(asset);
-    if (parsed && (parsed.bodies.length > 0 || parsed.joints.length > 0)) {
-        return (
-            <ParsedMount
-                asset={parsed}
-                position={rest.position}
-                rotation={rest.rotation}
-                quaternion={rest.quaternion}
-                fixed={rest.fixed}
-            />
-        );
-    }
-    const bundle = readKolmoBundle(asset);
+    const bundle = useMemo(() => readKolmoBundle(asset), [asset]);
     return <MountedProp {...rest} id={id ?? src} bundle={bundle} />;
 }
 

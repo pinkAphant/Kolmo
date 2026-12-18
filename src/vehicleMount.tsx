@@ -133,9 +133,8 @@ interface Anchor {
     readonly steerInvert?: boolean;
     readonly driveInvert?: boolean;
     readonly maxThrust?: number;
-    /** Authored node pose, inverted, so the tire mesh sits on the suspension anchor instead of being added twice. */
-    readonly centerOffset?: readonly [number, number, number];
-    readonly centerQuat?: readonly [number, number, number, number];
+    /** Copy of the authored tire at the origin, so the suspension node poses it once. */
+    readonly visual?: THREE.Object3D;
 }
 
 function readAnchors(asset: KhrParsedAsset, chassis: KhrParsedBody): { wheels: Anchor[]; propellers: Anchor[]; seats: VehicleSeat[] } {
@@ -151,9 +150,6 @@ function readAnchors(asset: KhrParsedAsset, chassis: KhrParsedBody): { wheels: A
         _worldQuat.copy(object.getWorldQuaternion(_worldQuat)).premultiply(_chassisQuat);
         const position: [number, number, number] = [_local.x, _local.y, _local.z];
         const quaternion: [number, number, number, number] = [_worldQuat.x, _worldQuat.y, _worldQuat.z, _worldQuat.w];
-        _worldQuat.invert();
-        const centerOffset: [number, number, number] = [-object.position.x, -object.position.y, -object.position.z];
-        const centerQuat: [number, number, number, number] = [_worldQuat.x, _worldQuat.y, _worldQuat.z, _worldQuat.w];
         if (typeof data.radius === "number") {
             const travel = typeof data.travel === "number" ? data.travel : 0.12;
             const lift = wheelJounceLift(travel);
@@ -161,15 +157,21 @@ function readAnchors(asset: KhrParsedAsset, chassis: KhrParsedBody): { wheels: A
             position[0] += _local.x;
             position[1] += _local.y;
             position[2] += _local.z;
-            object.traverse((child) => {
+            const visual = object.clone(true);
+            visual.position.set(0, 0, 0);
+            visual.quaternion.identity();
+            visual.visible = true;
+            visual.traverse((child) => {
                 const mesh = child as THREE.Mesh;
                 if (!mesh.isMesh) return;
                 mesh.visible = true;
                 mesh.frustumCulled = false;
             });
+            // The authored node stays in the scene for names and anchors, but must not draw a second tire.
+            object.visible = false;
             wheels.push({
                 name: object.name || "wheel",
-                object, position, quaternion, centerOffset, centerQuat,
+                object, position, quaternion, visual,
                 radius: data.radius,
                 travel,
                 steer: data.steer === true,
@@ -282,13 +284,18 @@ function chassisLocalOffset(node: THREE.Object3D | null, chassis: KhrParsedBody,
     return out;
 }
 
-function doorLink(asset: KhrParsedAsset, name: string | null | undefined): KhrParsedJoint | undefined {
+/** The body a chassis joint swings. Authoring tools put the chassis on either end. */
+function hingedPart(link: KhrParsedJoint, chassis: KhrParsedBody): KhrParsedBody {
+    return link.first === chassis ? link.second : link.first;
+}
+
+function doorLink(asset: KhrParsedAsset, chassis: KhrParsedBody, name: string | null | undefined): KhrParsedJoint | undefined {
     const revolute = asset.joints.filter((link) => link.axis !== undefined && !link.spherical && (link.axis ?? 0) >= 3);
     if (name) {
-        const match = revolute.find((link) => link.name === name || link.first.object.name === name || link.second.object.name === name);
+        const match = revolute.find((link) => link.name === name || hingedPart(link, chassis).object.name === name);
         if (match) return match;
     }
-    return revolute.find((link) => /door/i.test(link.name) || /door/i.test(link.first.object.name)) ?? revolute[0];
+    return revolute.find((link) => /door/i.test(link.name) || /door/i.test(hingedPart(link, chassis).object.name)) ?? revolute[0];
 }
 
 function BindChassisRef({ chassis, handleRef }: { chassis: KhrParsedBody; handleRef: { readonly current: EcctrlVehicleHandle | null } }): null {
@@ -349,7 +356,7 @@ export function MountedVehicle({ asset, ...props }: VehicleMountProps & { readon
             massReady.current = true;
         }
         chassis.ref.current = body;
-        const link = doorLink(asset, doorName);
+        const link = doorLink(asset, chassis, doorName);
         const next = handle as KolmoVehicleHandle;
         next.asset = asset;
         next.seats = rig.seats;
@@ -363,11 +370,11 @@ export function MountedVehicle({ asset, ...props }: VehicleMountProps & { readon
             chassis,
             new THREE.Vector3(1.4, 0.2, 0),
         );
-        next.doorName = link?.first.object.name ?? doorName;
+        next.doorName = link ? hingedPart(link, chassis).object.name : doorName;
         next.openAngle = typeof bindings?.doorOpenAngle === "number" ? bindings.doorOpenAngle : openBound(link?.bounds);
         next.setDoorOpen = setDoorOpen;
         next.toggleDoor = toggleDoor;
-        next.hingeAngle = (name?: string) => hingeAngleOf(doorLink(asset, name ?? next.doorName));
+        next.hingeAngle = (name?: string) => hingeAngleOf(doorLink(asset, chassis, name ?? next.doorName));
         if (props.assetCell) props.assetCell.current = asset;
         assignHandle(props.vehicleRef, next);
         return true;
@@ -438,10 +445,13 @@ export function MountedVehicle({ asset, ...props }: VehicleMountProps & { readon
                         brakeWheel={wheel.brake}
                         steerInvert={wheel.steerInvert}
                         driveInvert={wheel.driveInvert}
-                        showWheelModel={false}
-                        wheelModelUpdate={false}
+                        wheelModelRadius={wheel.radius}
+                        showWheelModel
+                        wheelModelUpdate
                         {...props.wheelConfig}
-                    />
+                    >
+                        {wheel.visual ? <primitive object={wheel.visual} dispose={null} /> : null}
+                    </ShapeCastWheel>
                 ))}
                 {rig.propellers.map((propeller) => (
                     <ThrustPropeller
@@ -495,11 +505,11 @@ export function MountedVehicle({ asset, ...props }: VehicleMountProps & { readon
             ))}
             <BindChassisRef chassis={chassis} handleRef={vehicleHandle} />
             {links.map((link) => {
-                const name = link.name || link.second.object.name;
+                const part = hingedPart(link, chassis).object.name;
                 return (
                     <group key={link.index}>
                         <KhrJoint link={link} />
-                        <DoorLatch link={link} open={openDoors.has(name) || openDoors.has(link.second.object.name)} />
+                        <DoorLatch link={link} open={openDoors.has(part) || (link.name !== "" && openDoors.has(link.name))} />
                     </group>
                 );
             })}

@@ -1,12 +1,10 @@
 import { Canvas, useFrame, useThree } from "@react-three/fiber";
-import { CameraControlsImpl } from "@react-three/drei";
 import { Physics, useRapier } from "@react-three/rapier";
 import { TimeControl } from "@pinkaphant/ecctrl/time";
-import { EcctrlCameraControls } from "@pinkaphant/ecctrl/camera";
 import type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 import { WorldProvider } from "koota/react";
 import type { World } from "koota";
-import { useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
+import { lazy, Suspense, useContext, useEffect, useMemo, useRef, type ReactNode } from "react";
 import * as THREE from "three";
 import { kolmoWorld } from "./ecs/headless.ts";
 import {
@@ -24,7 +22,7 @@ import type { EcctrlCameraControlsHandle } from "@pinkaphant/ecctrl/camera";
 import type { BodySocketId } from "./people/bodySi.ts";
 import { flushDirtyVehicleDamage } from "./Vehicle.tsx";
 import { useWorld } from "koota/react";
-import { possessionPhase } from "./ecs/possessionGate.ts";
+import { possessionManaged, possessionPhase } from "./ecs/possessionGate.ts";
 import { ActorSessionTrait, ActorTrait, PilotedTag, VehicleTrait } from "./ecs/traits.ts";
 import { BODY_SI } from "./people/bodySi.ts";
 
@@ -40,6 +38,13 @@ function usePlayFromContext(): PlayContextValue {
     if (!play) throw new Error("usePlay requires a <PlayContext.Provider value={play}> above the scene. Import PlayContext from @pinkaphant/kolmo.");
     return play;
 }
+
+// Loaded on demand: the camera chunk imports drei names that Node cannot resolve.
+const EcctrlCameraControls = lazy(async () => ({
+    default: (await import("@pinkaphant/ecctrl/camera")).EcctrlCameraControls,
+}));
+/** `camera-controls` ACTION.NONE: no pointer is dragging the camera. */
+const CAMERA_IDLE = 0;
 
 const _cameraTarget = new THREE.Vector3();
 const _cameraUp = new THREE.Vector3(0, 1, 0);
@@ -90,7 +95,7 @@ function viewIsFps(world: World): boolean {
 
 function pilotedVehicle(world: World): EcctrlVehicleHandle | null {
     const phase = possessionPhase();
-    if (phase !== "seated" && phase !== "driving" && phase !== "exiting") return null;
+    if (possessionManaged() && phase !== "seated" && phase !== "driving" && phase !== "exiting") return null;
     for (const ent of world.query(VehicleTrait)) {
         if (!ent.has(PilotedTag)) continue;
         const handle = ent.get(VehicleTrait)?.handle;
@@ -131,6 +136,8 @@ function LiveCamera({ handRef, recoil }: { handRef: React.RefObject<THREE.Group 
     }, []);
     useFrame((_, dt) => {
         play.rapierWorldRef.current = world;
+        // The default camera is not in the scene, so its children would never draw.
+        if (!camera.parent) scene.add(camera);
         if (hand.parent !== camera) {
             handRef.current = hand;
             camera.add(hand);
@@ -166,7 +173,8 @@ function LiveCamera({ handRef, recoil }: { handRef: React.RefObject<THREE.Group 
             else if (controls.distance < 1.5) controls.dollyTo(1.5, false);
             const body = personBody(play.fpsPivotRef.current) ?? scene.getObjectByName("KolmoPersonBody");
             const person = body?.parent ?? scene.getObjectByName("KolmogorovPerson");
-            const showBody = !fps && controls.distance >= 1;
+            // A seated driver is not posed in the car, so hide the body until they step out.
+            const showBody = !fps && !vehicle && controls.distance >= 1;
             if (body) body.visible = showBody;
             if (person) person.visible = showBody;
             controls.moveTo(_cameraTarget.x, _cameraTarget.y, _cameraTarget.z, !fps);
@@ -176,7 +184,7 @@ function LiveCamera({ handRef, recoil }: { handRef: React.RefObject<THREE.Group 
                 camera.up.lerp(_cameraUp, 1 - Math.exp(-step / 0.15)).normalize();
             }
             controls.setUp(camera.up);
-            if (!fps && vehicle && controls.currentAction === CameraControlsImpl.ACTION.NONE) {
+            if (!fps && vehicle && controls.currentAction === CAMERA_IDLE) {
                 camera.getWorldDirection(_camDir).projectOnPlane(_cameraUp).normalize();
                 _camWant.copy(vehicle.bodyZAxis).projectOnPlane(_cameraUp).normalize();
                 _camCross.crossVectors(_camDir, _camWant);
@@ -189,9 +197,11 @@ function LiveCamera({ handRef, recoil }: { handRef: React.RefObject<THREE.Group 
         if (controls && (lookX !== 0 || lookY !== 0)) controls.rotate(-lookX * 0.0022, -lookY * 0.0016, !fps);
         const kick = recoil.current ?? 0;
         if (kick > 0) recoil.current = Math.max(0, kick - dt * 0.55);
+        hand.visible = fps && !vehicle;
         hand.position.z = -0.45 - (recoil.current ?? 0);
     }, -1);
     return (
+        <Suspense fallback={null}>
         <EcctrlCameraControls
             ref={play.camRef}
             makeDefault
@@ -202,6 +212,7 @@ function LiveCamera({ handRef, recoil }: { handRef: React.RefObject<THREE.Group 
             maxDistance={12}
             colliderMeshes={play.cameraColliderMeshes}
         />
+        </Suspense>
     );
 }
 

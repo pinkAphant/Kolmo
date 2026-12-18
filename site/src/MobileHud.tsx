@@ -26,7 +26,7 @@ export function MobileHud({ context, onOpenMenu }: MobileHudProps): React.JSX.El
     };
 
     return (
-        <div className="kolmo-hud" onContextMenu={(event) => event.preventDefault()}>
+        <div className="kolmo-hud" data-kolmo-hud onContextMenu={(event) => event.preventDefault()}>
             <div
                 className="kolmo-touch-left"
                 onPointerDown={(event) => {
