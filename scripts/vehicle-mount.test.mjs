@@ -42,8 +42,6 @@ test("a mounted car keeps its wheels on the chassis and hinges a door, not the c
   }
   const handle = vehicleRef.current;
   assert.ok(handle, "Vehicle did not mount");
-  assert.match(handle.doorName, /door/i);
-
   const wheelNames = ["wheel_fl", "wheel_fr", "wheel_rl", "wheel_rr"];
   const state = store.getState();
   let clock = 0;
@@ -63,4 +61,10 @@ test("a mounted car keeps its wheels on the chassis and hinges a door, not the c
       assert.ok(Math.hypot(centre.x - chassis.x, centre.z - chassis.z) < 4, `${name} stayed behind at x=${centre.x.toFixed(1)}`);
     }
   }
+
+  assert.match(handle.doorName, /door/i);
+  handle.setDoorOpen(handle.doorName, true);
+  for (let i = 0; i < 90; i++) await step();
+  const swung = Math.abs(handle.hingeAngle());
+  assert.ok(swung > 0.3, `door swung only ${swung.toFixed(2)} rad`);
 });
