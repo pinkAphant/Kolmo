@@ -17,7 +17,7 @@ export interface StampScreenApertureOptions {
     readonly socketName?: string;
     /**
      * Asset kind hint for direction-aware BVH aperture search:
-     * - `"handheld"` searches aft-upward (`[0, 0.55, -0.84]`) for raked weapon/toolgun decks,
+     * - `"handheld"` searches aft-upward (`[0, 0.55, -0.84]`) for raked weapon decks,
      * - `"vehicle"` searches aft (`[0, 0.15, -1]`) for driver-facing interior headunits,
      * - `"prop" | "building"` (default) searches front-upward (`[0, 0.22, 1]`).
      */

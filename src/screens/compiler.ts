@@ -2,8 +2,8 @@
  * `@pinkaphant/kolmo/screens` — Headless `[1, 1, 1]` SI procedural screen CAD compiler (v2).
  *
  * Pure `three` + `@khr3/core` + `src/cad/` module with zero React, DOM, Rapier, or frame-loop imports.
- * Compiles 12 faceted `[1, 1, 1]` SI display archetypes:
- *   `crt-tv | flat-monitor | arcade-cabinet | jumbotron | smart-phone | y2k-phone | toolgun-deck | car-headunit | appliance-vfd | led-marquee | fuel-totem | cash-register`
+ * Compiles 11 faceted `[1, 1, 1]` SI display archetypes:
+ *   `crt-tv | flat-monitor | arcade-cabinet | jumbotron | smart-phone | y2k-phone | car-headunit | appliance-vfd | led-marquee | fuel-totem | cash-register`
  *
  * Coordinate & Orientation Law:
  * - Asset root is always `+Y` up, `+Z` forward, `[1, 1, 1]` SI scale.
@@ -72,7 +72,6 @@ export const SCREEN_ARCHETYPE_IDS = [
     "jumbotron",
     "smart-phone",
     "y2k-phone",
-    "toolgun-deck",
     "car-headunit",
     "appliance-vfd",
     "led-marquee",
@@ -998,95 +997,6 @@ export function compileScreenBundle(
         stampAuxiliarySocket("Socket_Hand_R", [0, 0.042, -d * 0.5 - 0.006], [0, 1, 0, 0]);
 
         colliderSpecs.push({ shape: { type: "box", size: [w, h + 0.024, d] }, pos: [0, (h + 0.024) * 0.5, 0] });
-    } else if (archetype === "toolgun-deck") {
-        defaultMassKg = 1.45;
-        // Handheld weapon orientation: muzzle +Z, grip -Z, top-deck screen raked 33° toward -Z/+Y
-        const receiverL = 0.24;
-        const receiverH = 0.072;
-        const receiverW = 0.064;
-        const gripH = 0.115;
-
-        // Ergonomic canted pistol grip via side-profile extrusion
-        const gripProfile: Vec2[] = [
-            [-0.082, 0.0],
-            [-0.036, 0.0],
-            [-0.022, gripH],
-            [-0.068, gripH],
-        ];
-        bodyGroup.add(
-            extrudeProfile(
-                "ToolgunGrip",
-                gripProfile,
-                [],
-                makePlaneBasis3D([0, 0, 0], [0, 0, 1], [0, 1, 0]),
-                0.036,
-                bezelMat,
-                { offsetMode: "centered", cornerRadiusM: 0.004 },
-            ),
-        );
-
-        // Milled aluminum receiver with chamfered edges + MIL-STD-1913 top rail ribs
-        bodyGroup.add(chamferPart("ToolgunReceiver", [receiverW, receiverH, receiverL], [0, gripH + receiverH * 0.45, 0.01], chassisMat, 0.006));
-        for (let r = 0; r < 6; r++) {
-            bodyGroup.add(chamferPart(`RailRib_${r}`, [0.022, 0.006, 0.010], [0, gripH + receiverH * 0.95 + 0.003, 0.015 + r * 0.018], metalMat, 0.001));
-        }
-
-        // Flared protective side ears flanking the telemetry deck + right-side lathe rotary mode encoder wheel
-        for (const side of [-1, 1]) {
-            const earPoly: Vec2[] = [[-0.088, 0.0], [-0.012, 0.0], [-0.018, 0.034], [-0.082, 0.022]];
-            bodyGroup.add(
-                extrudeProfile(
-                    `DeckSideEar_${side > 0 ? "R" : "L"}`,
-                    earPoly,
-                    [],
-                    makePlaneBasis3D([side * 0.029, gripH + receiverH * 0.88, 0], [0, 0, 1], [0, 1, 0]),
-                    0.004,
-                    metalMat,
-                    { offsetMode: "centered", cornerRadiusM: 0.002 },
-                ),
-            );
-        }
-        const encoderProfile: Vec2[] = [[0, 0], [0.011, 0], [0.011, 0.009], [0.009, 0.011], [0, 0.011]];
-        bodyGroup.add(
-            lathePart("ModeEncoderWheel", encoderProfile, 14, [0.032, gripH + receiverH * 0.96, -0.050], metalMat, [0, 0, -Math.PI * 0.5]),
-        );
-        // 2 diagnostic status pips
-        const greenLed = createCadMaterial("DiagGreen", 0x22c55e, { roughness: 0.2, emissive: 0x22c55e, emissiveIntensity: 0.8 });
-        bodyGroup.add(lathePart("DiagPip_0", [[0, 0], [0.0025, 0], [0.0025, 0.003], [0, 0.003]], 8, [-0.020, gripH + receiverH * 0.98, -0.012], greenLed));
-        bodyGroup.add(lathePart("DiagPip_1", [[0, 0], [0.0025, 0], [0.0025, 0.003], [0, 0.003]], 8, [-0.012, gripH + receiverH * 0.98, -0.012], accentMat));
-
-        // Lathe-turned emitter barrel + twin copper/cyan accelerator coil rings
-        const barrelProfile: Vec2[] = [
-            [0, 0], [0.017, 0], [0.017, 0.035], [0.013, 0.042], [0.013, 0.095], [0.016, 0.105], [0.016, 0.115], [0, 0.115],
-        ];
-        bodyGroup.add(
-            lathePart("ToolgunBarrel", barrelProfile, 12, [0, gripH + receiverH * 0.45, 0.13], metalMat, [Math.PI * 0.5, 0, 0]),
-        );
-        bodyGroup.add(ringPart("EmitterCoil_0", 0.024, 0.015, 0.012, 14, [0, gripH + receiverH * 0.45, 0.195], accentMat));
-        bodyGroup.add(ringPart("EmitterCoil_1", 0.022, 0.015, 0.010, 14, [0, gripH + receiverH * 0.45, 0.218], accentMat));
-
-        // Angled top-deck telemetry screen facing aft-upward (-Z/+Y) at 33° rake
-        const rakeRad = THREE.MathUtils.degToRad(33);
-        const normal = new THREE.Vector3(0, Math.sin(rakeRad), -Math.cos(rakeRad)).normalize();
-        const uAxis = new THREE.Vector3(-1, 0, 0);
-        const vAxis = new THREE.Vector3().crossVectors(normal, uAxis).normalize();
-        const deckOrigin: Vec3 = [0, gripH + receiverH * 0.95 + 0.012, -0.052];
-        const screenPlane = makePlaneBasis3D(
-            deckOrigin,
-            [uAxis.x, uAxis.y, uAxis.z],
-            [vAxis.x, vAxis.y, vAxis.z],
-        );
-        const builtScreen = buildSlopedAperture(0.052, 0.036, 0.044, 0.028, 0.0025, screenPlane, bezelMat, glassMat);
-        bodyGroup.add(builtScreen.bezelMesh, builtScreen.glassMesh);
-        stampNamedScreen(builtScreen, "Socket_Screen", "vfd");
-
-        stampAuxiliarySocket("Socket_Hand_R", [0, gripH * 0.52, -0.055], [0, 0, 0, 1]);
-        stampAuxiliarySocket("Socket_Muzzle", [0, gripH + receiverH * 0.45, 0.245], [0, 0, 0, 1]);
-
-        colliderSpecs.push(
-            { shape: { type: "box", size: [receiverW, receiverH, receiverL + 0.11] }, pos: [0, gripH + receiverH * 0.45, 0.06] },
-            { shape: { type: "box", size: [0.038, gripH, 0.052] }, pos: [0, gripH * 0.5, -0.055] },
-        );
     } else if (archetype === "car-headunit") {
         defaultMassKg = 1.4;
         // ISO 7736 1-DIN 1999 detachable-face car stereo: vehicle forward is +Z, driver fascia faces aft (-Z)
