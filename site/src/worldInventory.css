@@ -1,0 +1,478 @@
+/* Warm cream tactile HUD & [Tab] Inventory overlay */
+
+.kolmo-hud-hints {
+  position: fixed;
+  left: max(16px, env(safe-area-inset-left));
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  pointer-events: none;
+  width: 176px;
+}
+
+.kolmo-hud-hint-pill {
+  height: 38px;
+  padding: 0 14px 0 10px;
+  border-radius: 999px;
+  background: rgba(251, 246, 234, 0.92);
+  border: 1px solid rgba(114, 92, 62, 0.16);
+  box-shadow: 0 4px 12px rgba(36, 28, 16, 0.12);
+  color: #3a2f23;
+  font-size: 13px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  white-space: nowrap;
+}
+
+.kolmo-hud-hint-pill.is-dim {
+  opacity: 0.56;
+}
+
+.kolmo-hud-kbd {
+  min-width: 28px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: #ede2c9;
+  border: 1px solid rgba(114, 92, 62, 0.22);
+  color: #4a3b2a;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-grid;
+  place-items: center;
+}
+
+.kolmo-pickup-pill-wrap {
+  position: fixed;
+  left: 50%;
+  top: 58%;
+  transform: translate(-50%, -50%);
+  height: 34px;
+  z-index: 6;
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kolmo-pickup-pill {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: 999px;
+  background: #3d9a44;
+  border: 1.5px solid rgba(255, 255, 255, 0.36);
+  box-shadow: 0 4px 14px rgba(18, 44, 20, 0.28);
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  white-space: nowrap;
+}
+
+.kolmo-hotbar-dock {
+  position: fixed;
+  left: 50%;
+  bottom: max(16px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 7;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  pointer-events: auto;
+}
+
+.kolmo-hotbar-tray {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 999px;
+  background: rgba(251, 246, 234, 0.96);
+  border: 1.5px solid rgba(120, 96, 64, 0.2);
+  box-shadow: 0 10px 26px rgba(28, 22, 12, 0.2);
+}
+
+.kolmo-hotbar-slot {
+  position: relative;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  border: 2.5px solid transparent;
+  background: #f2ead8;
+  color: #3a2f23;
+  padding: 0;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+  transition: transform 0.1s ease, border-color 0.1s ease, background 0.1s ease;
+}
+
+.kolmo-hotbar-slot:hover {
+  background: #ebe0c7;
+}
+
+.kolmo-hotbar-slot.is-active {
+  border-color: #eb8a24;
+  background: #fff7e6;
+  transform: translateY(-2px);
+}
+
+.kolmo-hotbar-slot.is-hand {
+  color: #e4943a;
+}
+
+.kolmo-hotbar-slot img {
+  width: 42px;
+  height: 42px;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.kolmo-hotbar-num {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: #5b4d3c;
+  color: #fffaf0;
+  font-size: 10px;
+  font-weight: 700;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid #fbf6ea;
+}
+
+.kolmo-hotbar-bag {
+  position: relative;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  border: 2.5px solid rgba(120, 96, 64, 0.22);
+  background: rgba(251, 246, 234, 0.96);
+  color: #8b5528;
+  box-shadow: 0 10px 26px rgba(28, 22, 12, 0.2);
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.kolmo-hotbar-bag.is-open {
+  border-color: #eb8a24;
+  background: #fff6e2;
+}
+
+.kolmo-hotbar-bag-tag {
+  position: absolute;
+  right: -4px;
+  bottom: -2px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: #eb8a24;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  border: 1.5px solid #fbf6ea;
+}
+
+/* [Tab] World Inventory Overlay */
+.kolmo-inv-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 18;
+  background: rgba(20, 26, 22, 0.26);
+  display: grid;
+  place-items: center;
+  padding: 20px 20px 96px;
+  pointer-events: auto;
+}
+
+.kolmo-inv-card {
+  width: min(980px, 94vw);
+  height: min(610px, calc(100dvh - 130px));
+  border-radius: 26px;
+  background: #f8f2e4;
+  border: 1.5px solid rgba(120, 96, 64, 0.2);
+  box-shadow: 0 24px 60px rgba(24, 18, 10, 0.28);
+  color: #362c21;
+  display: flex;
+  flex-direction: column;
+  padding: 20px 24px 16px;
+  gap: 12px;
+}
+
+.kolmo-inv-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.kolmo-inv-header h2 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 800;
+  color: #2f251b;
+}
+
+.kolmo-inv-close {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: none;
+  background: #ebe1cc;
+  color: #4b3d2e;
+  cursor: pointer;
+  display: grid;
+  place-items: center;
+}
+
+.kolmo-inv-close:hover {
+  background: #e1d4b8;
+}
+
+.kolmo-inv-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  background: #ece3ce;
+}
+
+.kolmo-inv-tab {
+  height: 32px;
+  padding: 0 13px;
+  border-radius: 999px;
+  border: none;
+  background: transparent;
+  color: #544636;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.kolmo-inv-tab:hover {
+  background: rgba(255, 255, 255, 0.48);
+}
+
+.kolmo-inv-tab.is-active {
+  background: #eb9834;
+  color: #ffffff;
+}
+
+.kolmo-inv-body {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1fr 252px;
+  gap: 14px;
+}
+
+.kolmo-inv-grid-wrap {
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  border-radius: 18px;
+  background: #ede4cf;
+}
+
+.kolmo-inv-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+@media (max-width: 860px) {
+  .kolmo-inv-body {
+    grid-template-columns: 1fr;
+  }
+  .kolmo-inv-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .kolmo-hud-hints {
+    display: none;
+  }
+}
+
+.kolmo-inv-tile {
+  position: relative;
+  border-radius: 14px;
+  border: 2px solid transparent;
+  background: #fbf7ed;
+  color: #362c21;
+  padding: 10px 8px;
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  text-align: center;
+}
+
+.kolmo-inv-tile:hover,
+.kolmo-inv-tile.is-selected {
+  border-color: #eb9834;
+  background: #fffdf7;
+}
+
+.kolmo-inv-tile-badge {
+  position: absolute;
+  top: 7px;
+  left: 7px;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: #eb9834;
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  display: grid;
+  place-items: center;
+}
+
+.kolmo-inv-thumb {
+  width: 74px;
+  height: 74px;
+  display: grid;
+  place-items: center;
+}
+
+.kolmo-inv-thumb img {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+}
+
+.kolmo-inv-tile-name {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #32271c;
+}
+
+.kolmo-inv-tile-sub {
+  font-size: 11px;
+  color: #7c6b56;
+}
+
+.kolmo-inv-inspector {
+  border-radius: 18px;
+  background: #ede4cf;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.kolmo-inv-preview-lg {
+  width: 152px;
+  height: 152px;
+  display: grid;
+  place-items: center;
+}
+
+.kolmo-inv-preview-lg img {
+  width: 148px;
+  height: 148px;
+  object-fit: contain;
+}
+
+.kolmo-inv-inspector h3 {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  margin: 4px 0 0;
+  font-size: 18px;
+  font-weight: 800;
+  color: #2d2319;
+}
+
+.kolmo-inv-meta {
+  font-size: 12px;
+  color: #756450;
+}
+
+.kolmo-inv-bar-status {
+  font-size: 12px;
+  font-weight: 700;
+  color: #d07818;
+  min-height: 18px;
+}
+
+.kolmo-inv-cta-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.kolmo-inv-cta {
+  height: 36px;
+  padding: 0 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(110, 88, 58, 0.22);
+  background: #fbf7ed;
+  color: #32271c;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.kolmo-inv-cta.is-primary {
+  background: #fffdf8;
+  box-shadow: 0 3px 10px rgba(40, 30, 18, 0.1);
+}
+
+.kolmo-inv-cta:hover {
+  border-color: #eb9834;
+}
+
+.kolmo-inv-footer {
+  font-size: 12px;
+  color: #746450;
+  text-align: center;
+}
+
+.kolmo-hotbar-tray, .kolmo-hotbar-bag, .kolmo-hud-hint-pill {
+  border-radius: 7px;
+  background: #122026e0;
+  border: 1px solid #fbeccd40;
+  color: #fff6e3;
+}
+.kolmo-hotbar-slot {
+  background: #f0ead524;
+  border: 1px solid #fbeccd25;
+  color: #fff6e3;
+  border-radius: 4px;
+}
+.kolmo-hotbar-slot:not(.is-active):hover { background: #f0ead54d; }
+.kolmo-hotbar-slot.is-active, .kolmo-hotbar-bag.is-open {
+  background: #ffc65a;
+  color: #24231c;
+  border-color: #ffe5ad;
+}
+.kolmo-hotbar-num { background: #172025; border: 0; border-radius: 3px; }
+@media (max-width: 720px), (max-height: 520px) {
+  .kolmo-hotbar-dock { gap: 4px; bottom: max(6px, env(safe-area-inset-bottom)); }
+  .kolmo-hotbar-tray { gap: 2px; padding: 3px; }
+  .kolmo-hotbar-slot, .kolmo-hotbar-bag { height: min(7.6vw, 38px); width: min(7.6vw, 38px); }
+  .kolmo-hotbar-slot img, .kolmo-hotbar-bag svg { width: 95%; height: 95%; }
+  .kolmo-hotbar-num, .kolmo-hotbar-bag-tag, .kolmo-hud-hints { display: none; }
+}
