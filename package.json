@@ -148,12 +148,12 @@
     "access": "public"
   },
   "dependencies": {
-    "@khr3/c12": "^0.29.1",
-    "@khr3/cad": "^0.29.1",
-    "@khr3/core": "^0.29.1",
-    "@khr3/r3f": "^0.29.1",
-    "@khr3/roads": "^0.29.1",
-    "@khr3/world": "^0.29.1",
+    "@khr3/c12": "^0.31.0",
+    "@khr3/cad": "^0.31.0",
+    "@khr3/core": "^0.31.0",
+    "@khr3/r3f": "^0.31.0",
+    "@khr3/roads": "^0.31.0",
+    "@khr3/world": "^0.31.0",
     "@modelcontextprotocol/sdk": "^1.32.3",
     "@preact/signals-core": "^1.14.5",
     "@react-three/uikit": "^1.0.78",

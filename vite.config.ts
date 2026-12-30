@@ -9,6 +9,13 @@ import { KOLMO_SINGLETON_DEDUPE } from "./src/vite.ts";
 const rootDir = import.meta.dirname;
 const sitePublic = resolve(rootDir, "site/public");
 const hasCloudflareConfig = !process.env.KOLMO_CAD_ONLY && existsSync(resolve(rootDir, "cloudflare.config.ts"));
+const localKhr3Aliases: Record<string, string> = process.env.KOLMO_NO_LOCAL_KHR3
+  ? {}
+  : Object.fromEntries(
+      (["cad", "core", "r3f"] as const)
+        .map((pkg) => [`@khr3/${pkg}`, resolve(rootDir, `../khr3/packages/${pkg}/dist/index.js`)] as const)
+        .filter(([, entry]) => existsSync(entry)),
+    );
 
 // Rapier compat embeds the same binary it ships on disk. Let wasm-bindgen
 // fetch the hashed asset on init instead of parsing base64 in the JS bundle.
@@ -30,9 +37,7 @@ export default defineConfig({
   plugins: [rapierWasm, react(), tailwindcss(), ...(hasCloudflareConfig ? [cloudflare()] : [])],
   resolve: {
     alias: {
-      "@khr3/cad": resolve(rootDir, "../khr3/packages/cad/dist/index.js"),
-      "@khr3/core": resolve(rootDir, "../khr3/packages/core/dist/index.js"),
-      "@khr3/r3f": resolve(rootDir, "../khr3/packages/r3f/dist/index.js"),
+      ...localKhr3Aliases,
       "@pinkaphant/kolmo/arcade": resolve(rootDir, "src/arcade/index.ts"),
       "@pinkaphant/kolmo/aircraft": resolve(rootDir, "src/aircraft/index.ts"),
       "@pinkaphant/kolmo/authoring": resolve(rootDir, "src/authoring/index.ts"),
