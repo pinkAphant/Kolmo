@@ -1,3 +1,15 @@
+export class WorkshopProject {
+  async fetch(): Promise<Response> {
+    return new Response("WorkshopProject standby", { status: 503 });
+  }
+}
+
+export class KolmoRoom {
+  async fetch(): Promise<Response> {
+    return new Response("KolmoRoom standby", { status: 503 });
+  }
+}
+
 interface Env {
   ASSETS: Fetcher;
 }
