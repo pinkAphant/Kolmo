@@ -3,7 +3,7 @@
 - **Kolmo Workstation:** `equipment` (`Equipment`)
 - **Sources:** [`src/firearms/weaponSpecs.ts`](file:///Users/nate/Documents/Github/Kolmo/src/firearms/weaponSpecs.ts), [`src/firearms/compiler.ts`](file:///Users/nate/Documents/Github/Kolmo/src/firearms/compiler.ts), [`src/cad/polyglotPresets.json`](file:///Users/nate/Documents/Github/Kolmo/src/cad/polyglotPresets.json)
 - **Procedural Archetypes:** **7** — **0 / 7 (0%)** use mesh approximations (100% `box`, `cylinder`, `capsule`)
-- **@khr3/cad JSON Presets:** **1** (`02_pewpew_recoil_launcher`) — **20 / 33 colliders (60.6%)** are `convexHull`
+- **@khr3/cad JSON Presets:** **1** (`02_pewpew_recoil_launcher`) — **0 / 17 colliders (0%)** are `convexHull` *(100% real `KHR_implicit_shapes`: 12 `box`, 4 `cylinder`, 1 `capsule`)*
 
 ## Procedural Archetypes (`KOLMO_ARCHETYPES`)
 
@@ -21,7 +21,7 @@
 
 | Slug | Document Name | Total Colliders | Real KHR Implicit | Mesh Approx (`convexHull`) | Offending Collider Nodes |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| `02_pewpew_recoil_launcher` | `PewPewPlasmaLauncher` | **33** | **13** (9 `box`, 3 `cylinder`, 1 `capsule`) | **20 (60.6%)** | `TriggerGuard_Cell_0..7` (8), `MuzzleBrakeBore_Cell_0..11` (12) — both are bored `profile` rings |
+| `02_pewpew_recoil_launcher` | `PewPewPlasmaLauncher` | **17** | **17** (12 `box`, 4 `cylinder`, 1 `capsule`) | **0 (0%)** | *(Fixed: `TriggerGuard` → 3 `box`es, `MuzzleBrakeBore` → 1 `cylinder`)* |
 
 ## Path to Pure KHR Implicit Shapes
 

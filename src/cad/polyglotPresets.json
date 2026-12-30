@@ -466,18 +466,14 @@
               "axis": "x",
               "keepOriginal": true,
               "solid": {
-                "kind": "profile",
+                "kind": "cylinder",
                 "name": "RimF",
                 "color": "#dce3ec",
                 "roughness": 0.18,
                 "metalness": 0.94,
-                "depth": 0.242,
-                "profile": {
-                  "kind": "annulus",
-                  "diameterM": 0.43,
-                  "boreM": 0.15,
-                  "segments": 12
-                },
+                "height": 0.242,
+                "radiusBottom": 0.215,
+                "radiusTop": 0.215,
                 "at": [
                   {
                     "param": "trackHalf",
@@ -502,18 +498,14 @@
               "axis": "x",
               "keepOriginal": true,
               "solid": {
-                "kind": "profile",
+                "kind": "cylinder",
                 "name": "RimR",
                 "color": "#dce3ec",
                 "roughness": 0.18,
                 "metalness": 0.94,
-                "depth": 0.252,
-                "profile": {
-                  "kind": "annulus",
-                  "diameterM": 0.43,
-                  "boreM": 0.15,
-                  "segments": 12
-                },
+                "height": 0.252,
+                "radiusBottom": 0.215,
+                "radiusTop": 0.215,
                 "at": [
                   {
                     "param": "trackHalf",
@@ -860,28 +852,54 @@
               ]
             },
             {
-              "kind": "profile",
-              "name": "TriggerGuard",
+              "kind": "box",
+              "name": "TriggerGuardBottom",
               "color": "#2b313a",
               "roughness": 0.44,
               "metalness": 0.82,
-              "depth": 0.018,
-              "profile": {
-                "kind": "annulus",
-                "diameterM": 0.064,
-                "boreM": 0.038,
-                "segments": 8
-              },
+              "size": [
+                0.018,
+                0.01,
+                0.064
+              ],
+              "at": [
+                0,
+                0.095,
+                -0.032
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "TriggerGuardFront",
+              "color": "#2b313a",
+              "roughness": 0.44,
+              "metalness": 0.82,
+              "size": [
+                0.018,
+                0.054,
+                0.01
+              ],
               "at": [
                 0,
                 0.122,
-                -0.032
+                -0.005
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "TriggerGuardRear",
+              "color": "#2b313a",
+              "roughness": 0.44,
+              "metalness": 0.82,
+              "size": [
+                0.018,
+                0.054,
+                0.01
               ],
-              "quat": [
+              "at": [
                 0,
-                0,
-                0.7071068,
-                0.7071068
+                0.122,
+                -0.059
               ]
             },
             {
@@ -949,18 +967,14 @@
               ]
             },
             {
-              "kind": "profile",
+              "kind": "cylinder",
               "name": "MuzzleBrakeBore",
               "color": "#d8a93e",
               "roughness": 0.28,
               "metalness": 0.88,
-              "depth": 0.052,
-              "profile": {
-                "kind": "annulus",
-                "diameterM": 0.092,
-                "boreM": 0.052,
-                "segments": 12
-              },
+              "height": 0.052,
+              "radiusBottom": 0.046,
+              "radiusTop": 0.046,
               "at": [
                 0,
                 0.225,
@@ -2314,47 +2328,17 @@
               ]
             },
             {
-              "kind": "revolve",
+              "kind": "sphere",
               "name": "ScrapMound",
               "color": "#8c5535",
               "roughness": 0.82,
               "metalness": 0.42,
-              "profile": [
-                [
-                  0,
-                  0
-                ],
-                [
-                  0.44,
-                  0
-                ],
-                [
-                  0.41,
-                  0.24
-                ],
-                [
-                  0.21,
-                  0.42
-                ],
-                [
-                  0,
-                  0.47
-                ]
-              ],
-              "segments": 9,
+              "radius": 0.36,
               "at": [
                 -0.22,
-                0.14,
+                0.38,
                 0.06
-              ],
-              "deform": {
-                "displace": {
-                  "amount": 0.042,
-                  "frequency": 3.8,
-                  "octaves": 2,
-                  "seed": 17
-                }
-              }
+              ]
             },
             {
               "kind": "cylinder",
@@ -2508,34 +2492,19 @@
           },
           "solids": [
             {
-              "kind": "revolve",
+              "kind": "cylinder",
               "name": "RootButtress",
               "color": "#6b4226",
               "roughness": 0.88,
               "metalness": 0.02,
-              "profile": [
-                [
-                  0,
-                  0
-                ],
-                [
-                  0.34,
-                  0
-                ],
-                [
-                  0.215,
-                  0.28
-                ],
-                [
-                  0.185,
-                  0.48
-                ],
-                [
-                  0,
-                  0.48
-                ]
-              ],
-              "segments": 10
+              "height": 0.48,
+              "radiusBottom": 0.34,
+              "radiusTop": 0.185,
+              "at": [
+                0,
+                0.24,
+                0
+              ]
             },
             {
               "kind": "capsule",
@@ -2621,34 +2590,19 @@
               ],
               "angleDeg": 137.508,
               "solid": {
-                "kind": "revolve",
+                "kind": "cylinder",
                 "name": "LowerWhorlTuft",
                 "color": "#2d6e3e",
                 "roughness": 0.8,
                 "metalness": 0.02,
-                "profile": [
-                  [
-                    0,
-                    0
-                  ],
-                  [
-                    0.36,
-                    0.04
-                  ],
-                  [
-                    0.28,
-                    0.26
-                  ],
-                  [
-                    0.12,
-                    0.48
-                  ],
-                  [
-                    0,
-                    0.58
-                  ]
-                ],
-                "segments": 7
+                "height": 0.58,
+                "radiusBottom": 0.36,
+                "radiusTop": 0,
+                "at": [
+                  0,
+                  0.29,
+                  0
+                ]
               }
             },
             {
@@ -2663,34 +2617,19 @@
               ],
               "angleDeg": 137.508,
               "solid": {
-                "kind": "revolve",
+                "kind": "cylinder",
                 "name": "MidWhorlTuft",
                 "color": "#3d884f",
                 "roughness": 0.78,
                 "metalness": 0.02,
-                "profile": [
-                  [
-                    0,
-                    0
-                  ],
-                  [
-                    0.31,
-                    0.035
-                  ],
-                  [
-                    0.23,
-                    0.24
-                  ],
-                  [
-                    0.095,
-                    0.45
-                  ],
-                  [
-                    0,
-                    0.54
-                  ]
-                ],
-                "segments": 7
+                "height": 0.54,
+                "radiusBottom": 0.31,
+                "radiusTop": 0,
+                "at": [
+                  0,
+                  0.27,
+                  0
+                ]
               }
             },
             {
@@ -2705,64 +2644,33 @@
               ],
               "angleDeg": 137.508,
               "solid": {
-                "kind": "revolve",
+                "kind": "cylinder",
                 "name": "UpperWhorlTuft",
                 "color": "#2d6e3e",
                 "roughness": 0.8,
                 "metalness": 0.02,
-                "profile": [
-                  [
-                    0,
-                    0
-                  ],
-                  [
-                    0.23,
-                    0.03
-                  ],
-                  [
-                    0.16,
-                    0.22
-                  ],
-                  [
-                    0.06,
-                    0.42
-                  ],
-                  [
-                    0,
-                    0.5
-                  ]
-                ],
-                "segments": 7
+                "height": 0.5,
+                "radiusBottom": 0.23,
+                "radiusTop": 0,
+                "at": [
+                  0,
+                  0.25,
+                  0
+                ]
               }
             },
             {
-              "kind": "revolve",
+              "kind": "cylinder",
               "name": "LeaderSpire",
               "color": "#3d884f",
               "roughness": 0.78,
               "metalness": 0.02,
-              "profile": [
-                [
-                  0,
-                  0
-                ],
-                [
-                  0.24,
-                  0.03
-                ],
-                [
-                  0.14,
-                  0.28
-                ],
-                [
-                  0,
-                  0.62
-                ]
-              ],
-              "segments": 8,
+              "height": 0.62,
+              "radiusBottom": 0.24,
+              "radiusTop": 0,
               "at": [
                 0,
-                2.86,
+                3.17,
                 0
               ]
             }

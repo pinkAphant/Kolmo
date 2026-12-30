@@ -3,7 +3,7 @@
 - **Kolmo Workstation:** `garage` (`Automotive`)
 - **Sources:** [`src/cars/garage/vehicleSpecs.ts`](file:///Users/nate/Documents/Github/Kolmo/src/cars/garage/vehicleSpecs.ts), [`src/cars/garage/rigBundle.ts`](file:///Users/nate/Documents/Github/Kolmo/src/cars/garage/rigBundle.ts), [`src/cars/garage/parts/buildContext.ts`](file:///Users/nate/Documents/Github/Kolmo/src/cars/garage/parts/buildContext.ts), [`src/cars/garage/parts/frontClip.ts`](file:///Users/nate/Documents/Github/Kolmo/src/cars/garage/parts/frontClip.ts), [`src/cad/polyglotPresets.json`](file:///Users/nate/Documents/Github/Kolmo/src/cad/polyglotPresets.json)
 - **Procedural Archetypes:** **6** — **6 / 6 (100%)** use `convexHull` mesh approximations
-- **@khr3/cad JSON Presets:** **1** (`01_fastback_coupe_car`) — **50 / 75 colliders (66.7%)** are `convexHull`
+- **@khr3/cad JSON Presets:** **1** (`01_fastback_coupe_car`) — **2 / 31 colliders (6.5%)** are `convexHull` *(down from 50 / 75 after replacing 48 rim annulus cells with 4 `cylinder` rims)*
 
 ## Procedural Archetypes (`KOLMO_ARCHETYPES`)
 
@@ -20,7 +20,7 @@
 
 | Slug | Document Name | Total Colliders | Real KHR Implicit | Mesh Approx (`convexHull`) | Offending Collider Nodes |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| `01_fastback_coupe_car` | `FastbackSportCoupe` | **75** | **25** (17 `box`, 8 `cylinder`) | **50 (66.7%)** | `FastbackCabin_Cell_0`, `CabinGlass_Cell_0`, and 48 `Rim*_Cell_*` / wheel-rim annulus `convexHull` cells |
+| `01_fastback_coupe_car` | `FastbackSportCoupe` | **31** | **29** (17 `box`, 12 `cylinder`) | **2 (6.5%)** | `FastbackCabin_Cell_0`, `CabinGlass_Cell_0` *(48 rim annulus hulls replaced with `cylinder`s)* |
 
 ## Path to Pure KHR Implicit Shapes
 

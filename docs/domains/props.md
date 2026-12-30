@@ -2,8 +2,8 @@
 
 - **Kolmo Workstation:** `props` (`Props`)
 - **Sources:** [`src/cad/roundProp.ts`](file:///Users/nate/Documents/Github/Kolmo/src/cad/roundProp.ts), [`src/cad/islandProps.ts`](file:///Users/nate/Documents/Github/Kolmo/src/cad/islandProps.ts), [`@khr3/cad/src/profileSolid.ts`](file:///Users/nate/Documents/Github/khr3/packages/cad/src/profileSolid.ts), [`src/cad/polyglotPresets.json`](file:///Users/nate/Documents/Github/Kolmo/src/cad/polyglotPresets.json)
-- **Procedural Archetypes:** **24** (5 profile props + 19 island props) — **8 / 24 (33%)** use `convexHull`, **16 / 24 (67%)** are 100% real `KHR_implicit_shapes`
-- **@khr3/cad JSON Presets (`polyglotPresets.json`):** **2** (`05_roadside_junk_dumpster_prop`, `06_phyllotaxis_tapered_pine_tree`) — **26 / 57 colliders (45.6%)** are `convexHull`
+- **Procedural Archetypes:** **24** (5 profile props + 19 island props) — **4 / 24 (17%)** use `convexHull`, **20 / 24 (83%)** are 100% real `KHR_implicit_shapes` *(all 19 island props + `door-opening` are now 0% mesh)*
+- **@khr3/cad JSON Presets (`polyglotPresets.json`):** **2** (`05_roadside_junk_dumpster_prop`, `06_phyllotaxis_tapered_pine_tree`) — **0 / 57 colliders (0%)** are `convexHull` *(100% pure `KHR_implicit_shapes`)*
 
 ## Profile Props (`src/cad/roundProp.ts` — 5 / 5 use `convexHull`, 66 / 66 colliders)
 
@@ -20,18 +20,18 @@
 | Archetype Key | ID | Label | Category | Uses Mesh Approx? | Mesh Approx (`convexHull`) | Real KHR Implicit Pieces |
 | :--- | :--- | :--- | :--- | :--- | :---: | :--- |
 | `props/round-tree` | `round-tree` | Round tree | trees | **No** | 0 | 1 `cylinder` + 1 `sphere` (2 total) |
-| `props/pine-tree` | `pine-tree` | Fir tree | trees | **Yes** | **3** (`Tier_1..3`) | 1 `cylinder` (`Trunk`) |
+| `props/pine-tree` | `pine-tree` | Fir tree | trees | **No** *(fixed)* | 0 | 1 `cylinder` (`Trunk`) + 3 tapered `cylinder`s (`Tier_1..3`) |
 | `props/stout-palm` | `stout-palm` | Stout palm | trees | **No** | 0 | 1 `cylinder` + 1 `sphere` + 6 frond `box`es (8 total) |
 | `props/bamboo-grove` | `bamboo-grove` | Bamboo grove | trees | **No** | 0 | 1 `box` mound + culm `cylinder`s + leaf tuft `box`es |
 | `props/shrub-cluster` | `shrub-cluster` | Grass tuft | plants | **No** | 0 | 1 `sphere` + 2 `box`es (3 total) |
 | `props/flower-bed` | `flower-bed` | Flower bed | plants | **No** | 0 | 2 `box`es (blooms `colliderMode: "none"`) |
 | `props/mushroom-cluster` | `mushroom-cluster` | Mushroom cluster | plants | **No** | 0 | 1 `box` pad + stem `cylinder`s + cap `sphere`s |
 | `props/wood-lantern` | `wood-lantern` | Wood lantern | lights | **No** | 0 | 7 `box`es (plinth + glow + 4 posts + roof) |
-| `props/stone-lantern` | `stone-lantern` | Stone lantern | lights | **Yes** | **1** (`PagodaRoof`) | 2 `cylinder`s (`Pedestal`, `Column`) + 2 `box`es (`FireboxPlatform`, `FireboxGlow`) |
+| `props/stone-lantern` | `stone-lantern` | Stone lantern | lights | **No** *(fixed)* | 0 | 2 `cylinder`s + 1 tapered `cylinder` (`PagodaRoof`) + 2 `box`es |
 | `props/planter-box` | `planter-box` | Planter box | garden | **No** | 0 | 3 `box`es + 1 `sphere` (4 total) |
 | `props/water-bucket` | `water-bucket` | Water bucket | garden | **No** | 0 | 1 `cylinder` |
 | `props/stepping-stones` | `stepping-stones` | Stepping stones | garden | **No** | 0 | 2 `box`es |
-| `props/garden-rock` | `garden-rock` | Garden rock | garden | **Yes** | **1** (`BoulderMain`) | 1 `box` (`BoulderShoulder`) |
+| `props/garden-rock` | `garden-rock` | Garden rock | garden | **No** *(fixed)* | 0 | 1 `sphere` (`BoulderMain`) + 1 `box` (`BoulderShoulder`) |
 | `props/park-bench` | `park-bench` | Park bench | furniture | **No** | 0 | 12 `box`es (4 legs/posts × 2 sides + 4 slats) |
 | `props/picnic-table` | `picnic-table` | Picnic table | furniture | **No** | 0 | 7 `box`es (top + 2 trestles + 2 beams + 2 benches) |
 | `props/timber-fence` | `timber-fence` | Timber fence | fences | **No** | 0 | 5 `box`es (3 posts + 2 rails) |
@@ -43,8 +43,8 @@
 
 | Slug | Document Name | Total Colliders | Real KHR Implicit | Mesh Approx (`convexHull`) | Offending Collider Nodes |
 | :--- | :--- | :---: | :---: | :---: | :--- |
-| `05_roadside_junk_dumpster_prop` | `RoadsideSalvageDumpster` | **28** | **27** (26 `box`, 1 `cylinder`) | **1 (3.6%)** | `ScrapMound_Hull` |
-| `06_phyllotaxis_tapered_pine_tree` | `PhyllotaxisTaperedPineTree` | **29** | **4** (3 `cylinder`, 1 `capsule`) | **25 (86.2%)** | `RootButtress_Hull` + 24 `WhorlTuft_*_Hull` cones |
+| `05_roadside_junk_dumpster_prop` | `RoadsideSalvageDumpster` | **28** | **28** (26 `box`, 1 `sphere`, 1 `cylinder`) | **0 (0%)** | *(Fixed: `ScrapMound` → `sphere`)* |
+| `06_phyllotaxis_tapered_pine_tree` | `PhyllotaxisTaperedPineTree` | **29** | **29** (28 `cylinder`, 1 `capsule`) | **0 (0%)** | *(Fixed: `RootButtress`, 23 whorl tufts, `LeaderSpire` → tapered `cylinder`s)* |
 
 ## Easy Wins to Pure KHR Implicit Shapes
 

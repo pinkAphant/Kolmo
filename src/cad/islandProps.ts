@@ -259,7 +259,7 @@ class PropRigBuilder {
         segments: number,
         baseMm: [number, number, number],
         material: Material,
-        colliderMode: "cylinder" | "sphere" | "hull" | "none" = "cylinder",
+        colliderMode: "cylinder" | "cone" | "sphere" | "hull" | "none" = "cylinder",
     ): Mesh {
         const profileM: Vec2[] = profileMm.map(([r, y]) => [mm(r), mm(y)]);
         const mesh = revolvePart(partName, profileM, segments, material, true);
@@ -280,6 +280,21 @@ class PropRigBuilder {
                 const rad = Math.max(0.02, Math.min(maxR, h * 0.5));
                 this.colliders.push({
                     shape: { type: "sphere", radius: rad },
+                    localPosition: [mesh.position.x, cy, mesh.position.z],
+                    localQuaternion: [0, 0, 0, 1],
+                    density: this.densityKgM3,
+                });
+            } else if (colliderMode === "cone") {
+                const yTol = Math.max(1e-4, h * 0.12);
+                let rBot = 0;
+                let rTop = 0;
+                for (const [r, y] of profileM) {
+                    if (y <= minY + yTol && r > rBot) rBot = r;
+                    if (y >= maxY - yTol && r > rTop) rTop = r;
+                }
+                if (rBot <= 1e-4 && rTop <= 1e-4) rBot = maxR;
+                this.colliders.push({
+                    shape: { type: "cylinder", radiusBottom: rBot, radiusTop: rTop, height: h },
                     localPosition: [mesh.position.x, cy, mesh.position.z],
                     localQuaternion: [0, 0, 0, 1],
                     density: this.densityKgM3,
@@ -500,7 +515,7 @@ export function compileIslandProp(id: IslandPropId, values: Record<string, numbe
                     12,
                     [0, baseY, 0],
                     idx === 2 ? leafRich : pineDeep,
-                    "hull",
+                    "cone",
                 );
             });
             return rig.finish({
@@ -795,7 +810,7 @@ export function compileIslandProp(id: IslandPropId, values: Record<string, numbe
                 12,
                 [0, lampY + lampH, 0],
                 stoneDark,
-                "hull",
+                "cone",
             );
             return rig.finish({
                 heightMm: { position: [0, H * 0.001, 0], tangent: [0, 0.001, 0] },
@@ -918,7 +933,7 @@ export function compileIslandProp(id: IslandPropId, values: Record<string, numbe
                 7,
                 [0, 0, 0],
                 stoneWarm,
-                "hull",
+                "sphere",
             );
             rig.box(
                 "BoulderShoulder",
