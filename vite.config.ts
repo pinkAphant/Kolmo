@@ -8,7 +8,7 @@ import { KOLMO_SINGLETON_DEDUPE } from "./src/vite.ts";
 
 const rootDir = import.meta.dirname;
 const sitePublic = resolve(rootDir, "site/public");
-const hasCloudflareConfig = existsSync(resolve(rootDir, "cloudflare.config.ts"));
+const hasCloudflareConfig = !process.env.KOLMO_CAD_ONLY && existsSync(resolve(rootDir, "cloudflare.config.ts"));
 
 // Rapier compat embeds the same binary it ships on disk. Let wasm-bindgen
 // fetch the hashed asset on init instead of parsing base64 in the JS bundle.
