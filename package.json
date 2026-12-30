@@ -178,7 +178,7 @@
     "verify": "npm run typecheck && npm run build && npm test"
   },
   "peerDependencies": {
-    "@dimforge/rapier3d-compat": "^0.19.2",
+    "@pinkaphant/rapier3d-simd-compat": "^0.21.3",
     "@pinkaphant/ecctrl": "2.0.4-beta.25",
     "@pinkaphant/react-three-rapier": "^2.2.4",
     "@pinkaphant/drei": "^10.7.10",
@@ -203,7 +203,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.3",
-    "@dimforge/rapier3d-compat": "0.19.2",
+    "@pinkaphant/rapier3d-simd-compat": "^0.21.3",
     "@pinkaphant/ecctrl": "2.0.4-beta.25",
     "@pinkaphant/react-three-rapier": "^2.2.4",
     "@pixiv/three-vrm": "^3.6.1",
