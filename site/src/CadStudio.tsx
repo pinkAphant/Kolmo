@@ -1,8 +1,8 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
 import { Canvas, useThree } from "@react-three/fiber";
-import { OrbitControls } from "@react-three/drei/core/OrbitControls.js";
-import { Html } from "@react-three/drei/web/Html.js";
+import { OrbitControls } from "@pinkaphant/drei/core/OrbitControls.js";
+import { Html } from "@pinkaphant/drei/web/Html.js";
 import { Physics, CuboidCollider, RigidBody } from "@pinkaphant/react-three-rapier";
 import { KhrCad } from "@khr3/r3f";
 import type { CompiledCadDocument, KhrCadDocument, ResolvedCadBreakaway } from "@khr3/cad";
