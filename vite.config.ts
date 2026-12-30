@@ -30,7 +30,6 @@ export default defineConfig({
   plugins: [rapierWasm, react(), tailwindcss(), ...(hasCloudflareConfig ? [cloudflare()] : [])],
   resolve: {
     alias: {
-      "@khr3/cad/react": resolve(rootDir, "../khr3/packages/cad/dist/react/index.js"),
       "@khr3/cad": resolve(rootDir, "../khr3/packages/cad/dist/index.js"),
       "@khr3/core": resolve(rootDir, "../khr3/packages/core/dist/index.js"),
       "@khr3/r3f": resolve(rootDir, "../khr3/packages/r3f/dist/index.js"),
