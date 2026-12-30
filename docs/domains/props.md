@@ -12,7 +12,7 @@
 | `props/disk` | `disk` | Disk (`boreM=0.2`, 32 segs) | **Yes** | **32 × `convexHull`**, 0 implicit | `profileSolid` only promotes `annulus` to `cylinder` when `boreM === 0` |
 | `props/pipe-collar` | `pipe-collar` | Pipe Collar (`boreM=0.2`, 12 segs) | **Yes** | **12 × `convexHull`**, 0 implicit | Same as `disk` |
 | `props/arch` | `arch` | Arch (6 segs) | **Yes** | **6 × `convexHull`**, 0 implicit | `profileSolid` emits 6 wedge `convexHull`s |
-| `props/door-opening` | `door-opening` | Door Opening | **Yes** | **3 × `convexHull`**, 0 implicit | 3 rectangular slabs fail `implicitCollider()`'s strict 8-corner `box` check |
+| `props/door-opening` | `door-opening` | Door Opening | **No** *(fixed)* | **3 × `box`**, 0 mesh | *(Fixed: `@khr3/cad` `profileSolid` now partitions `door` into 3 exact orthogonal `box`es)* |
 | `props/perforated-plate` | `perforated-plate` | Perforated Plate | **Yes** | **13 × `convexHull`**, 0 implicit | 2-hole plate decomposed into 13 `convexHull` cells |
 
 ## Island Props (`src/cad/islandProps.ts` — 3 / 19 use `convexHull`, 16 / 19 pure implicit)

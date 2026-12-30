@@ -3,7 +3,7 @@
 - **Kolmo Workstation:** `architecture` (`Architecture`)
 - **Sources:** [`src/buildings/houseRecipes.ts`](file:///Users/nate/Documents/Github/Kolmo/src/buildings/houseRecipes.ts), [`src/buildings/houseExporter.ts`](file:///Users/nate/Documents/Github/Kolmo/src/buildings/houseExporter.ts), [`src/cad/c12Presets.json`](file:///Users/nate/Documents/Github/Kolmo/src/cad/c12Presets.json)
 - **Procedural Building Presets:** **6** — **5 / 6 (83%)** use `convexHull` (only C12 triangle pieces)
-- **@khr3/cad C12 JSON Presets (`c12Presets.json`):** **14** — **8 / 14 (57%)** use `convexHull` (**34 / 161 colliders = 21.1% mesh**)
+- **@khr3/cad C12 JSON Presets (`c12Presets.json`):** **14** — **6 / 14 (43%)** use `convexHull` (**22 / 161 colliders = 13.7% mesh**, down from 34 / 161 after `@khr3/cad` orthogonal rect-frame promotion)
 
 ## Procedural Building Presets (`HOUSE_PRESET_RECIPES`)
 
@@ -30,11 +30,11 @@
 | `wall_frame` | `RustC12WallFrame` | 5 | 3 | **2** | `PortalColumn_Cell_0`, `PortalColumn_Mx_Cell_0` *(rectangular columns built as `profile`!)* |
 | `insert_garage_door_rollup` | `RustInsertGarageDoorRollup` | 28 | **28** | **0** | — |
 | `insert_double_door` | `RustInsertDoubleDoor` | 15 | **15** | **0** | — |
-| `floor_frame_sq` | `RustC12FloorFrameSquare` | 8 | 0 | **8** | `LowerStructuralRim_Cell_0..3`, `UpperDeckRabbetPlate_Cell_0..3` *(square ring built as `perforated` `profile` instead of 4 `box`es!)* |
-| `insert_ladder_hatch_sq` | `RustInsertLadderHatchSquare` | 17 | 13 | **4** | `SteelHatchCoaming_Cell_0..3` *(square collar built as `perforated` `profile` instead of 4 `box`es!)* |
+| `floor_frame_sq` | `RustC12FloorFrameSquare` | 8 | **8** | **0** | *(Fixed: `@khr3/cad` now promotes rect-in-rect `perforated` profiles to 4 disjoint `box`es)* |
+| `insert_ladder_hatch_sq` | `RustInsertLadderHatchSquare` | 17 | **17** | **0** | *(Fixed: `SteelHatchCoaming` now promotes to 4 disjoint `box`es)* |
 | `floor_frame_tri` | `RustC12FloorFrameTriangle` | 6 | 0 | **6** | `TriLowerStructuralRim_Cell_0..2`, `TriUpperDeckRabbetPlate_Cell_0..2` |
 | `insert_ladder_hatch_tri` | `RustInsertLadderHatchTriangle` | 14 | 9 | **5** | `TriSteelHatchCoaming_Cell_0..3`, `TriDiamondPlateLid_Cell_0` |
-| **Total (14 C12 presets)** | | **161** | **127 (78.9%)** | **34 (21.1%)** | |
+| **Total (14 C12 presets)** | | **161** | **139 (86.3%)** | **22 (13.7%)** | |
 
 ## Easy Wins
 
