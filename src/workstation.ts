@@ -251,7 +251,9 @@ export function newWorkshop(
 }
 
 
-const recipeInput = z.object({
+const recipeInput = docSchema.pick({
+    extras:true, joints:true, wheels:true, sockets:true, nodeExtras:true, materials:true, reference:true,
+}).partial().extend({
     archetype: z.string(),
     parameters: z.record(z.string(), z.union([
         finite, z.string().min(1), z.object({ value: finite, unit: z.string() }).strict(),
@@ -263,7 +265,7 @@ const recipeInput = z.object({
  * Bare values use the field unit. Expressions may refer to stock or overridden fields.
  */
 export function workshopRecipe(input: unknown): WorkshopDocument {
-    const { archetype, parameters: supplied = {}, choices } = recipeInput.parse(input);
+    const { archetype, parameters: supplied = {}, choices, ...edits } = recipeInput.parse(input);
     const parameters = migrateDrawingInputs(archetype, supplied as Record<string, KhrCadExpr>) as typeof supplied;
     const station = Object.values(WORKSTATIONS).find(s => s.archetypes.includes(archetype));
     if (!station) throw new RangeError("Unknown workshop archetype " + archetype);
@@ -275,10 +277,19 @@ export function workshopRecipe(input: unknown): WorkshopDocument {
     }
     const values = resolveInputs(archetype, parameters);
     return {
-        ...newWorkshop(station, archetype, values, choices),
+        ...newWorkshop(station, archetype, values, choices), ...edits,
         ...(Object.keys(expressions).length && { expressions }),
         ...(Object.keys(displayUnits).length && { displayUnits }),
     };
+}
+
+/** Keep only authored inputs and nonempty edits in the portable recipe. */
+export function toWorkshopRecipe(doc: WorkshopDocument) {
+    const {parameters, choices} = workshopInputs(doc);
+    const {extras, joints, wheels, sockets, nodeExtras, materials, reference} = doc;
+    const fields = {parameters, choices, extras, joints, wheels, sockets, nodeExtras, materials, reference};
+    return {archetype:doc.key, ...Object.fromEntries(Object.entries(fields)
+        .filter(([, value]) => value && Object.keys(value).length))};
 }
 
 /** Author-facing inputs, including expressions and the author's chosen display units. */
@@ -296,7 +307,7 @@ export function workshopInputs(doc: WorkshopDocument) {
 
 /** Replace construction inputs while retaining independent component and gameplay edits. */
 export function replaceWorkshopInputs(doc: WorkshopDocument, input: unknown): WorkshopDocument {
-    const data = recipeInput.omit({ archetype: true }).parse(input);
+    const data = recipeInput.pick({ parameters:true, choices:true }).parse(input);
     const next = workshopRecipe({ ...data, archetype: doc.key });
     const { parameters, choices, expressions, displayUnits, ...assembly } = doc;
     return parseWorkshop({

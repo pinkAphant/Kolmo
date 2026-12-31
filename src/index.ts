@@ -284,7 +284,7 @@ export { createTerrainResidency, terrainWindow, type ResidentCell, type TerrainC
 export { createTerrainWorld, type TerrainWorld, type TerrainWorldOptions, type TerrainWorldTile } from "./terrainWorld.ts";
 export { StreamedTerrain, type StreamedTerrainProps } from "./StreamedTerrain.tsx";
 export { type WorldChanges, type TerrainStroke } from "./worldEdits.ts";
-export { Archetype, type ArchetypeProps } from "./Archetype.tsx";
+export { Archetype, RecipeAsset, type RecipeAssetProps, type ArchetypeProps } from "./Archetype.tsx";
 export { ARCHETYPE_CATALOG, getArchetype, KOLMO_ARCHETYPES } from "./archetypes.ts";
 export * from "./workstation.ts";
 export { exportWorkshopGlb } from "./workshopExport.ts";

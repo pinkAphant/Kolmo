@@ -10,8 +10,8 @@ function printHelp() {
             `@pinkaphant/kolmo v${pkg.version}`,
             "",
             "Usage:",
-            "  kolmo archetypes                                     List vehicle archetypes",
-            "  kolmo archetypes --all                               List workshop keys and CAD presets",
+            "  kolmo archetypes                                     List all asset recipes",
+            "  kolmo archetypes --vehicles                          List vehicle archetypes",
             "  kolmo inventory [key]                                Inspect stock inputs, components and physics as JSON",
             "  kolmo cad <recipe.yaml|json|glb> <output.glb> [--schema file]           Compile a CAD recipe or document",
             "  kolmo glb <recipe.json> <output.glb>                 Compile a car recipe into a KHR physics GLB",
@@ -70,7 +70,7 @@ if (cmd === "inventory") {
         }
     }
     process.stdout.write("]\n");
-} else if (cmd === "archetypes" && args[1] === "--all") {
+} else if (cmd === "archetypes" && args[1] !== "--vehicles") {
     const { ARCHETYPE_CATALOG } = await import("../dist/index.js");
     const keys = ARCHETYPE_CATALOG.map(entry => entry.key);
     process.stdout.write(keys.join("\n") + "\n");
