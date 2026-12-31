@@ -1,0 +1,23 @@
+.asset-gate {display:grid;gap:12px;padding:12px;align-content:start;min-width:0}
+.gate-view {height:clamp(235px,48vh,650px);position:relative;overflow:hidden;background:radial-gradient(ellipse at 50% 45%,#35453e,#132019);border-radius:12px}
+.gate-view button {position:absolute;bottom:10px;left:10px}
+.gate-controls {display:grid;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));gap:8px}
+.gate-controls label {display:grid;gap:4px;font-size:12px}
+.asset-gate output {font:13px ui-monospace,monospace}
+.cad.lineup{grid-template-columns:clamp(185px,22vw,365px) minmax(0,1fr) clamp(220px,22vw,330px)}
+.lineup .stock,.lineup aside,.lineup .asset-gate{padding:14px;overflow:auto;display:flex;flex-direction:column;gap:12px}
+.lineup .stock select,.lineup aside>*{flex-shrink:0}
+.stock-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:7px}
+.cad .stock-grid button{display:grid;grid-template-rows:auto 1fr;justify-content:stretch;font-size:12px;overflow-wrap:anywhere}
+.stock-grid .asset-thumb,.stock-grid img{display:block;width:100%;aspect-ratio:1;object-fit:contain}
+.lineup .entries{max-height:26vh;display:grid;gap:4px;overflow:auto}
+.lineup .entries button{justify-content:start;overflow-wrap:anywhere;text-align:left}
+.lineup [aria-pressed=true]{color:var(--accent);border-color:currentColor}
+.lineup aside label{display:grid;gap:5px;min-width:0}
+.lineup aside input[type=number]{width:85px}
+.lineup main>p{position:absolute;inset:42% 8% auto;text-align:center}
+.lineup main .asset-gate{position:relative;height:100%}
+.lineup .gate-view{flex:1;min-height:170px}
+.cad.lineup textarea{height:82px;min-height:72px;width:100%}
+.lineup [role=alert]{color:#ffbd96;overflow-wrap:anywhere;white-space:pre-wrap}
+@media(max-width:760px){.cad.lineup{grid-template-columns:130px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) 32vh}.lineup .stock{grid-row:2/4}.lineup aside{grid-column:2}}
