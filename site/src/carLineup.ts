@@ -1,7 +1,8 @@
+import {editStep, snapEdits} from "./cadEdits.ts";
 import { parseGlbJson } from "@khr3/core/glb";
 import { bytesToBase64 } from "@khr3/core/headless";
 import { ARCHETYPE_CATALOG, getWorkshopArchetype } from "../../src/archetypes.ts";
-import { readAssetInput, resolveAssetRecipe } from "../../src/assetRecipe.ts";
+import { cadSourceInfo, readAssetInput, resolveAssetRecipe } from "../../src/assetRecipe.ts";
 import { parseCadData } from "../../src/cad/schemaAgnostic.ts";
 import { inputSchema } from "../../src/workshopParameters.ts";
 import { parseWorkshop, toWorkshopRecipe, workshopInputs, type WorkshopDocument } from "../../src/workstation.ts";
@@ -76,7 +77,8 @@ function begin(revision?: Revision): Pick<Entry,"log"|"head"> {
     const id = crypto.randomUUID();
     return {log:[{id,label:"Original",at:Date.now(),compiler:COMPILER,revision}],head:id};
 }
-const same = (a?:Revision, b?:Revision) => JSON.stringify(a?.document) === JSON.stringify(b?.document);
+const same = (a?:Revision, b?:Revision) => JSON.stringify(a?.document) === JSON.stringify(b?.document)
+    && JSON.stringify(cadSourceInfo(a)) === JSON.stringify(cadSourceInfo(b));
 
 /** Append a revision. Earlier snapshots are never rewritten, including after an undo. */
 export function record(entry:Entry, revision:Revision, label:string): Entry {
@@ -100,8 +102,12 @@ export async function branch(entry:Entry, snapshot = entry.head): Promise<Entry>
     const child = await original(new Blob([JSON.stringify(portableRecipe(source.revision))],{type:"application/json"}),entry.name.replace(/\.(json|ya?ml|glb)$/i,"")+" branch");
     return {...child,locks:entry.locks,seed:entry.seed,origin:{id:entry.id,name:entry.name,digest:entry.digest,snapshot}};
 }
+function portableDocument(revision:Revision) {
+    const kolmoSource = cadSourceInfo(revision);
+    return kolmoSource ? {...revision.document, kolmoSource} : revision.document;
+}
 function portableRecipe(revision:Revision) {
-    return revision.kind === "workshop" ? toWorkshopRecipe(revision.document) : revision.document;
+    return revision.kind === "workshop" ? toWorkshopRecipe(revision.document) : portableDocument(revision);
 }
 
 export type Measure = {id:string; label:string; unit:string; value:number; min:number; max:number; step:number; authored:boolean; expression?:string};
@@ -125,7 +131,7 @@ export function measures(revision:Revision): Measure[] {
     }
     const values = resolveCadParams(revision.document);
     return (revision.document.params ?? []).map(p=>({id:p.id,label:p.label ?? words(p.id),unit:p.unit,value:values[p.id],
-        min:p.min ?? values[p.id]/2,max:p.max ?? values[p.id]*2,step:p.step ?? (p.unit==="count"?1:.01),
+        min:p.min ?? values[p.id]/2,max:p.max ?? values[p.id]*2,step:editStep(p),
         authored:p.expression !== undefined,expression:p.expression === undefined ? undefined : String(p.expression)}));
 }
 const words = (id:string) => id.replace(/(Mm|Deg|M)$/,"").replace(/([A-Z])/g," $1").replace(/[_-]/g," ").replace(/^./,c=>c.toUpperCase()).trim();
@@ -137,7 +143,7 @@ export function withMeasures(revision:Revision, values:Record<string,unknown>): 
         return resolveAssetRecipe({...recipe,parameters:{...recipe.parameters,...values}});
     }
     const {document} = revision;
-    const params = document.params && applyCadRecipeParams(document.params,values,document.units);
+    const params = document.params && applyCadRecipeParams(document.params,snapEdits(document,values),document.units);
     resolveCadParams({...document,params});
     return {...revision,document:{...document,params}};
 }
@@ -260,8 +266,8 @@ export async function portable(items:Entry[]) {
         originals[item.digest] ??= bytesToBase64(new Uint8Array(await item.original.arrayBuffer()));
         const cited = item.intent?.digest;
         if (cited && item.reference) references[cited] ??= bytesToBase64(new Uint8Array(await item.reference.arrayBuffer()));
-        assets.push({...review.parse(item),digest:item.digest,history:item.history,revision:item.revision?.document,
-            head:item.head,log:item.log.map(({revision,...s})=>({...s,document:revision.document}))});
+        assets.push({...review.parse(item),digest:item.digest,history:item.history,revision:item.revision && portableDocument(item.revision),
+            head:item.head,log:item.log.map(({revision,...s})=>({...s,document:portableDocument(revision)}))});
     }
     return new Blob([JSON.stringify({kolmoLineup:2,originals,references,assets})],{type:"application/json"});
 }

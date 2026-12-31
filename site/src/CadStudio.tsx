@@ -1,4 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type RefObject } from "react";
+import {editStep, snapEdits} from "./cadEdits.ts";
+import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentRef, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
 import { Canvas, useThree } from "@react-three/fiber";
 import { OrbitControls } from "@pinkaphant/drei/core/OrbitControls.js";
@@ -27,7 +28,7 @@ import { useLineup } from "./useLineup.ts";
 import { AssetLineup } from "./AssetLineup.tsx";
 import { readAssets, type Entry } from "./carLineup.ts";
 import { readSession, type Session } from "./lineupStorage.ts";
-import { exportAssetRevision } from "../../src/assetRecipe.ts";
+import { cadSourceInfo, exportAssetRevision } from "../../src/assetRecipe.ts";
 import {
   CAR_YAML_RECIPE, lowerKolmoRecipe, parseKolmoRecipe,
   DEFAULT_CAD_ARCHETYPES,
@@ -239,7 +240,10 @@ export function CadStudio({initial}:{initial?:Session}) {
   }, [doc, values]);
   const editParams = (patch: Record<string, number>) => {
     try {
-      const next = { ...values, ...patch };
+      if (doc.params?.some(p => p.expression !== undefined && Object.hasOwn(patch, p.id))) {
+        throw Error("Change the expression or its inputs to edit this derived dimension.");
+      }
+      const next = { ...values, ...snapEdits(doc, patch) };
       resolveCadParams(doc, next);
       setValues(next);
       setError("");
@@ -263,7 +267,7 @@ export function CadStudio({initial}:{initial?:Session}) {
   const [schemaDraft, setSchemaDraft] = useState<string>(DEFAULT_KIT.schema);
   const [recipeDraft, setRecipeDraft] = useState<string>(DEFAULT_KIT.recipe);
   const [liveSchemaCompile, setLiveSchemaCompile] = useState<boolean>(true);
-  const [activeSchemaInfo, setActiveSchemaInfo] = useState<{ schema: string; archetype?: string }>({
+  const [activeSchemaInfo, setActiveSchemaInfo] = useState<{ schema: string; archetype?: string; schemaText?: string; recipeText?: string }>({
     schema: "kolmo/v1",
     archetype: PRESETS[0]!.slug,
   });
@@ -297,37 +301,54 @@ export function CadStudio({initial}:{initial?:Session}) {
     };
   }, [ghostScene]);
 
-  const applySchemaAndRecipe = useCallback(
-    (nextSchema: string, nextRecipe: string, fallbackArchetype?: string) => {
-      try {
-        if (!nextSchema.trim() && nextRecipe.trim()) {
-          const input = parseCadData(nextRecipe);
-          if (assemblies.some(entry => entry.key === input.archetype)) {
-            setAssembly(workshopRecipe(input));
-            setSchemaError("");
-            return;
-          }
+  function applySchemaAndRecipe(nextSchema: string, nextRecipe: string, fallbackArchetype?: string) {
+    try {
+      if (!nextSchema.trim() && nextRecipe.trim()) {
+        const input = parseCadData(nextRecipe);
+        if (assemblies.some(entry => entry.key === input.archetype)) {
+          setAssembly(workshopRecipe(input));
+          setSchemaError("");
+          return;
         }
-        const lowered = lowerWithSchema({
-          schema: nextSchema.trim() ? nextSchema : undefined,
-          recipe: nextRecipe.trim() ? nextRecipe : undefined,
-          archetype: fallbackArchetype,
-        });
-        setPresetSlug("schema");
-        setDoc(lowered.document);
-        setValues({});
-        setJsonDraft(JSON.stringify(lowered.document, null, 2));
-        setActiveSchemaInfo({ schema: lowered.schema, archetype: lowered.archetype });
-        setSchemaError("");
-        setError("");
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : String(e);
-        setSchemaError(msg);
       }
-    },
-    [],
-  );
+      const lowered = lowerWithSchema({
+        schema: nextSchema.trim() ? nextSchema : undefined,
+        recipe: nextRecipe.trim() ? nextRecipe : undefined,
+        archetype: fallbackArchetype,
+      });
+      let next = lowered.document;
+      // A source edit should only replace dimensions whose authored inputs changed.
+      if (activeSchemaInfo.schemaText && nextSchema.trim() && next.params &&
+          activeSchemaInfo.schema === lowered.schema && activeSchemaInfo.archetype === lowered.archetype) {
+        const before = lowerWithSchema({schema: activeSchemaInfo.schemaText,
+          recipe: activeSchemaInfo.recipeText || undefined, archetype: activeSchemaInfo.archetype}).document;
+        const current = drawing().document;
+        const retained = next.params.flatMap(p => {
+          const original = before.params?.find(o => o.id === p.id);
+          const edited = current.params?.find(o => o.id === p.id);
+          if (!original || !edited || original.unit !== p.unit || edited.unit !== p.unit) return [];
+          const input = original.expression ?? original.default;
+          if (JSON.stringify(input) !== JSON.stringify(p.expression ?? p.default) ||
+              JSON.stringify(input) === JSON.stringify(edited.expression ?? edited.default)) return [];
+          return [[p.id, edited.expression ?? edited.default]];
+        });
+        next = {...next, params: applyCadRecipeParams(next.params, Object.fromEntries(retained), next.units)};
+      }
+      setPresetSlug("schema");
+      setDoc(next);
+      setValues({});
+      setJsonDraft(JSON.stringify(next, null, 2));
+      setActiveSchemaInfo({ schema: lowered.schema, archetype: lowered.archetype,
+        ...(nextSchema.trim() && {schemaText: nextSchema, recipeText: nextRecipe}) });
+      setSchemaError("");
+      setError("");
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      setSchemaError(msg);
+    }
+  }
 
+  const applyLiveDraft = useEffectEvent(() => applySchemaAndRecipe(schemaDraft, recipeDraft, seedArchetypeSlug));
   useEffect(() => {
     if (sideTab !== "schema" || !sidebarOpen || !liveSchemaCompile) {
       schemaLiveMountedRef.current = false;
@@ -337,11 +358,9 @@ export function CadStudio({initial}:{initial?:Session}) {
       schemaLiveMountedRef.current = true;
       return;
     }
-    const timer = window.setTimeout(() => {
-      applySchemaAndRecipe(schemaDraft, recipeDraft, seedArchetypeSlug);
-    }, 220);
+    const timer = window.setTimeout(() => applyLiveDraft(), 220);
     return () => window.clearTimeout(timer);
-  }, [schemaDraft, recipeDraft, liveSchemaCompile, sideTab, sidebarOpen, seedArchetypeSlug, applySchemaAndRecipe]);
+  }, [schemaDraft, recipeDraft, liveSchemaCompile, sideTab, sidebarOpen, seedArchetypeSlug]);
 
   const customSchemaArchetypes = useMemo(() => {
     if (!schemaDraft.trim()) return [];
@@ -394,9 +413,6 @@ export function CadStudio({initial}:{initial?:Session}) {
     }
     setSidebarOpen(true);
     setSideTab("schema");
-    if (presetSlug !== "schema") {
-      applySchemaAndRecipe(schemaDraft, recipeDraft, seedArchetypeSlug);
-    }
   };
 
   const handleCompiled = useCallback((compiled: CompiledCadDocument) => {
@@ -454,9 +470,10 @@ export function CadStudio({initial}:{initial?:Session}) {
     setValues({});
     setFrameKey(row.id);
     setJsonDraft(JSON.stringify(source.document,null,2));
-    setActiveSchemaInfo({schema:source.schema,archetype:source.archetype});
+    setActiveSchemaInfo(cadSourceInfo(source) ?? {schema:source.schema, archetype:source.archetype});
     setSidebarOpen(true);
-    if ("schemaText" in source && source.schemaText) {
+    if (source.schemaText) {
+      setPresetSlug("schema");
       setSchemaDraft(source.schemaText);
       setRecipeDraft("recipeText" in source ? source.recipeText ?? "" : "");
       setSeedArchetypeSlug(source.archetype ?? "");
@@ -466,11 +483,11 @@ export function CadStudio({initial}:{initial?:Session}) {
     }
   }
   function drawing() {
-    return {kind:"cad" as const,schema:activeSchemaInfo.schema,archetype:activeSchemaInfo.archetype,
+    return {kind:"cad" as const,...activeSchemaInfo,
       document:{...doc,params:doc.params && applyCadRecipeParams(doc.params,values,doc.units)}};
   }
   function retainDrawing() {
-    if (editing && active?.revision?.kind==="cad") line.edit(editing,{...active.revision,...drawing()},"Detailed edit");
+    if (editing && active?.revision?.kind==="cad") line.edit(editing,drawing(),"Detailed edit");
     setEditing("");
   }
   function importFiles(files:File[]) {
@@ -1085,7 +1102,7 @@ export function CadStudio({initial}:{initial?:Session}) {
                 (doc.params ?? []).map((p) => {
                   const val = resolved[p.id] ?? p.default;
                   const display = p.displayUnit ?? p.unit;
-                  const step = p.step ?? (p.unit === "count" ? 1 : 0.01);
+                  const step = editStep(p);
                   return (
                     <label key={p.id} className="cad-range">
                       <span>{p.label}</span>
@@ -1094,6 +1111,8 @@ export function CadStudio({initial}:{initial?:Session}) {
                       </output>
                       <input
                         type="range"
+                        disabled={p.expression !== undefined}
+                        title={p.expression !== undefined ? String(p.expression) : undefined}
                         min={p.min}
                         max={p.max}
                         step={step}

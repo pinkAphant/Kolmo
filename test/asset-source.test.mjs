@@ -84,3 +84,92 @@ test("content selects the adapter and legacy GLB snapshots retain free overrides
     const reopened = readAssetInput((await exportAssetRevision(source)).buffer);
     assert.deepEqual(JSON.parse(JSON.stringify(reopened.document)),JSON.parse(JSON.stringify(source.document)));
 });
+
+test("custom CAD source survives GLB while the edited drawing remains authoritative", async () => {
+    const {exportAssetRevision} = await import("@pinkaphant/kolmo");
+    const {applyCadRecipeParams} = await import("@khr3/cad/declarative");
+    const recipe = "# retain this comment\narchetype: scout\nwheel: 300\ntrack: wheelR * 4";
+    const revision = resolveAssetRecipe(recipe, ROVER_KIT_SCHEMA_YAML);
+    const doc = revision.document;
+    const edited = {...doc, params:applyCadRecipeParams(doc.params,{wheelR:350},doc.units)};
+    const bytes = await exportAssetRevision({...revision,document:edited});
+    const reopened = readAssetSource(bytes.buffer);
+    assert.equal(reopened.recipeText,recipe);
+    assert.equal(reopened.schemaText,ROVER_KIT_SCHEMA_YAML);
+    assert.equal(reopened.schema,revision.schema);
+    assert.equal(reopened.archetype,"scout");
+    assert.equal(reopened.document.params.find(p=>p.id==="wheelR").default,350);
+    assert.equal(reopened.document.params.find(p=>p.id==="track").expression,"wheelR * 4");
+});
+
+test("custom metadata and KHR physics follow live dimensions through two GLBs", async t => {
+    const {compileAssetRevision, exportAssetRevision, readAssetInput} = await import("@pinkaphant/kolmo");
+    const {applyCadRecipeParams} = await import("@khr3/cad/declarative");
+    const {parseGlbJson} = await import("@khr3/core/glb");
+    const schema = `name: probe/v1
+units: mm
+params:
+  width: [250, 100, 1000, 10]
+  span: [500, 200, 2000, 10]
+  datum: [250, 100, 500, 10]
+  weight: [2, 1, 20, 1, kg]
+extras:
+  inspection: {labels: [null, false, "A", {length: {$cad: span, unit: m}}]}
+archetypes:
+  probe:
+    bodies:
+      - id: Shell
+        mass: "weight * span / datum"
+        solids: [{box: [span, width, 100]}]
+        extras: {record: {load: {$cad: "weight * span / datum", unit: kg}}}
+        sockets:
+          Port: {at: [width, 0, 0], extras: {offset: {$cad: width, unit: cm}}}
+        triggers:
+          - id: Field
+            shape: {kind: sphere, radius: width}
+            extras: {limits: [0, {$cad: width, unit: m}]}`;
+    const recipe = "# original input\narchetype: probe\nwidth: 250\nspan: width * 2";
+    let revision = resolveAssetRecipe(recipe, schema);
+    const initial = compileAssetRevision(revision);
+    t.after(()=>disposeKhrBundle(initial.bundle));
+    assert.equal(initial.bundle.scene.getObjectByName("Shell").userData.record.load,4);
+    for (const width of [500, 750]) {
+        const doc = revision.document;
+        revision = {...revision,document:{...doc,params:applyCadRecipeParams(doc.params,{width},doc.units)}};
+        const built = compileAssetRevision(revision);
+        t.after(()=>disposeKhrBundle(built.bundle));
+        const scene = built.bundle.scene;
+        const bytes = await exportAssetRevision(revision);
+        const json = parseGlbJson(bytes.buffer);
+        const extras = json.scenes[json.scene].extras;
+        const node = name => json.nodes.find(n=>n.name===name);
+        const mass = width * 4 / 250;
+        const inspection = {labels:[null,false,"A",{length:width/500}]};
+        assert.deepEqual(scene.userData.inspection, inspection);
+        assert.deepEqual(extras.inspection, inspection);
+        assert.deepEqual(Object.keys(extras).sort(), ["inspection","khrCad"]);
+        assert.equal(extras.khrCad.kolmoSource.recipeText,recipe);
+        assert.equal(extras.khrCad.kolmoSource.schemaText,schema);
+        for (const [name, data] of Object.entries({
+            Shell:{record:{load:mass}}, Port:{offset:width/1000}, Field:{limits:[0,width/1000]},
+        })) {
+            const userData = scene.getObjectByName(name).userData;
+            for (const [key,value] of Object.entries(data)) assert.deepEqual(userData[key],value);
+            assert.deepEqual(node(name).extras,data);
+        }
+        const physics = "KHR_physics_rigid_bodies";
+        assert.ok(json.extensionsUsed.includes(physics));
+        const shapes = json.extensions.KHR_implicit_shapes.shapes;
+        const body = node("Shell").extensions[physics];
+        const sensor = node("Field").extensions[physics].trigger;
+        assert.equal(body.motion.mass,mass);
+        assert.deepEqual(shapes[body.collider.geometry.shape].box.size,[width/500,width/1000,0.1]);
+        assert.equal(shapes[sensor.geometry.shape].sphere.radius,width/1000);
+        revision = readAssetInput(bytes.buffer);
+        assert.equal(revision.schemaText,schema);
+        assert.equal(revision.recipeText,recipe);
+        assert.equal(revision.document.params.find(p=>p.id==="width").default,width);
+        assert.equal(revision.document.params.find(p=>p.id==="span").expression,"width * 2");
+        assert.deepEqual(revision.document.extras,structuredClone(doc.extras));
+    }
+});

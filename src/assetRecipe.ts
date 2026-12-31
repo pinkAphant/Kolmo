@@ -12,6 +12,16 @@ export type AssetInput = string | Record<string, unknown> | KhrCadDocument;
 type Source = AssetInput;
 export type AssetRevision = ReturnType<typeof resolveAssetRecipe>;
 
+// Keep the original inputs alongside the edited graph. Replaying them would undo edits.
+export function cadSourceInfo(info: unknown) {
+    if (!isPlainObject(info) || typeof info.schema !== "string" || typeof info.schemaText !== "string") return;
+    return {
+        schema: info.schema, schemaText: info.schemaText,
+        ...(typeof info.recipeText === "string" && {recipeText: info.recipeText}),
+        ...(typeof info.archetype === "string" && {archetype: info.archetype}),
+    };
+}
+
 export function isAssetSchema(recipe: Record<string, unknown>) {
     return isPlainObject(recipe.archetypes) || isPlainObject(recipe.templates);
 }
@@ -27,9 +37,12 @@ export function resolveAssetRecipe(input: Source, schema?: string, archetype?: s
     }
     // A complete drawing owns its units, graph and metadata regardless of the active adapter.
     if ("bodies" in recipe || "kolmo" in recipe) {
-        const lowered = lowerWithSchema({ recipe });
+        const info = cadSourceInfo(recipe.kolmoSource);
+        const drawing = info ? {...recipe} : recipe;
+        if (info) delete drawing.kolmoSource;
+        const lowered = lowerWithSchema({ recipe: drawing });
         if (!lowered.document.bodies.length) throw Error("CAD document has no bodies");
-        return { kind: "cad" as const, ...lowered };
+        return { kind: "cad" as const, ...lowered, ...info };
     }
     // Qualified catalog keys already specify their adapter.
     const entry = ARCHETYPE_CATALOG.find(e => e.key === recipe.archetype);
@@ -71,10 +84,16 @@ export async function exportAssetRevision(source: AssetRevision) {
         const bytes = await compiled.toGlb();
         // KHR3 intentionally strips display preferences from physical interchange.
         const units = Object.fromEntries((source.document.params ?? []).filter(p => p.displayUnit).map(p => [p.id, p.displayUnit]));
-        if (!Object.keys(units).length) return new Uint8Array(bytes);
+        const info = cadSourceInfo(source);
+        if (!info && !Object.keys(units).length) return new Uint8Array(bytes);
         return new Uint8Array(patchGlbJsonChunk(bytes, json => {
             const scene = json.scenes![json.scene ?? 0];
-            scene.extras = { ...scene.extras, kolmoDisplayUnits: units };
+            const extras = scene.extras!;
+            if (Object.keys(units).length) extras.kolmoDisplayUnits = units;
+            if (info) {
+                if (!isPlainObject(extras.khrCad)) throw Error("Missing editable CAD snapshot");
+                extras.khrCad.kolmoSource = info;
+            }
         }));
     } finally {
         disposeSceneResources(compiled.scene);
@@ -85,13 +104,14 @@ export async function exportAssetRevision(source: AssetRevision) {
 export function readAssetSource(bytes: ArrayBuffer) {
     const json = parseGlbJson(bytes);
     const extras = json.scenes?.[json.scene ?? 0]?.extras;
-    if (extras?.kolmoWorkshop) {
+    if (!extras?.khrCad && extras?.kolmoWorkshop) {
         return { kind: "workshop" as const, document: parseWorkshop(extras.kolmoWorkshop) };
     }
     const cad = extras?.khrCad as {
         document?: KhrCadDocument;
         values?: Record<string, number>;
         overrides?: CadOverrides;
+        kolmoSource?: unknown;
     } | undefined;
     if (!cad?.document) return { kind: "reference" as const };
     const source = cad.document;
@@ -109,7 +129,8 @@ export function readAssetSource(bytes: ArrayBuffer) {
         convertCadValue(1, p.unit, displayUnit);
         return { ...p, displayUnit };
     });
-    return { kind: "cad" as const, schema: "khr3/cad", document: { ...source, ...(params && {params}) } };
+    return { kind: "cad" as const, schema: "khr3/cad", ...cadSourceInfo(cad.kolmoSource),
+        document: { ...source, ...(params && {params}) } };
 }
 
 /** Content determines the source. A filename or the last open editor cannot select an adapter. */

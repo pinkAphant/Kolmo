@@ -55,7 +55,7 @@ function Dimension({field,locked,lock,preview,commit}:{field:Measure;locked:bool
             onBlur={e=>{ if (e.target.value.trim() && e.target.value !== shown) commit(parse(e.target.value)); }}/></label>
         <button type="button" aria-label={(locked?"Unlock ":"Lock ")+field.label} aria-pressed={locked} disabled={!!field.expression} onClick={lock}>
             {locked || field.expression ? <Lock/> : <Unlock/>}</button>
-        <input ref={slider} type="range" aria-label={field.label+" slider"} key={"s"+field.value} defaultValue={field.value} min={field.min} max={field.max} step={field.step}
+        <input ref={slider} disabled={field.expression !== undefined} type="range" aria-label={field.label+" slider"} key={"s"+field.value} defaultValue={field.value} min={field.min} max={field.max} step={field.step}
             onInput={e=>preview(e.currentTarget.valueAsNumber)}
             onPointerUp={e=>commit(e.currentTarget.valueAsNumber)} onKeyUp={e=>commit(e.currentTarget.valueAsNumber)}/>
     </div>;
