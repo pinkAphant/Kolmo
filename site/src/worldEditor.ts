@@ -1,0 +1,215 @@
+// World editor model: c12 Street pads joined by @khr3/roads splines through their edge sockets.
+// Pure and React-free so the editor UI and the tests share one source of truth.
+import {
+  c12ToMeters, createPlacementIndex, edgeSpan, latticePose, MODULE_STEPS, placePiece,
+  poseFromJSON, poseToJSON, SIDE_METERS, worldSockets, YAW_STEPS,
+  type PiecePose, type PiecePoseJSON, type Socket,
+} from "@khr3/c12";
+import { buildRoadNetwork, connectRoad, type RoutedRoad, type XZ } from "@khr3/roads";
+
+/** One edge socket of one Street pad. Street pads have four, at local yaws 0, 3, 6 and 9. */
+export interface SocketRef { readonly pad: string; readonly socket: number }
+export interface WorldPad { readonly id: string; readonly pose: PiecePoseJSON }
+/** A road leaves `from` and enters `to`. Both ends are pad sockets, so every road joins c12. */
+export interface WorldRoad { readonly id: string; readonly from: SocketRef; readonly to: SocketRef }
+export interface WorldDoc { readonly pads: readonly WorldPad[]; readonly roads: readonly WorldRoad[]; readonly next: number }
+/** Where a road end lands: an existing socket, or open ground where a new pad is planted. */
+export type RoadEnd = { readonly socket: SocketRef } | { readonly ground: XZ };
+export type Edit = { readonly ok: true; readonly doc: WorldDoc } | { readonly ok: false; readonly reason: string };
+
+export const EMPTY_WORLD: WorldDoc = Object.freeze({ pads: [], roads: [], next: 1 });
+const TURN = (2 * Math.PI) / YAW_STEPS;
+const PAD_INSET = 0.05; // pads may touch pavement at their sockets, never overlap it
+const END_TRIM = 0.75;   // ignore the last meters of a road where it legitimately meets its pads
+
+const sameSocket = (a: SocketRef, b: SocketRef) => a.pad === b.pad && a.socket === b.socket;
+const padPose = (pad: WorldPad): PiecePose => poseFromJSON(pad.pose);
+
+function padOf(doc: WorldDoc, id: string): WorldPad {
+  const pad = doc.pads.find(p => p.id === id);
+  if (!pad) throw new RangeError(`No pad ${id}`);
+  return pad;
+}
+
+export function socketOf(doc: WorldDoc, ref: SocketRef): Socket {
+  const socket = worldSockets("Street", padPose(padOf(doc, ref.pad)))[ref.socket];
+  if (!socket) throw new RangeError(`Pad ${ref.pad} has no socket ${ref.socket}`);
+  return socket;
+}
+
+/** Socket center in meters, on the pad's edge. */
+export function socketPoint(doc: WorldDoc, ref: SocketRef): [number, number, number] {
+  return c12ToMeters(socketOf(doc, ref).mid);
+}
+
+/** Pad outline in XZ from its own four edge spans, pulled in by `inset` meters. */
+export function padPolygon(pose: PiecePose, inset = 0): XZ[] {
+  const corners = worldSockets("Street", pose).map(s => edgeSpan(s)[0]);
+  const cx = corners.reduce((t, c) => t + c[0], 0) / 4, cz = corners.reduce((t, c) => t + c[2], 0) / 4;
+  const k = 1 - (2 * inset) / SIDE_METERS; // moves every edge in by `inset`
+  return corners.map(c => [cx + (c[0] - cx) * k, cz + (c[2] - cz) * k] as const);
+}
+
+export const usedSockets = (doc: WorldDoc): SocketRef[] => doc.roads.flatMap(r => [r.from, r.to]);
+const isUsed = (doc: WorldDoc, ref: SocketRef) => usedSockets(doc).some(u => sameSocket(u, ref));
+
+/** The free socket closest to (x, z) within `reach` meters. */
+export function nearestFreeSocket(doc: WorldDoc, x: number, z: number, reach = 2): SocketRef | null {
+  let best: SocketRef | null = null, bestD = reach;
+  for (const pad of doc.pads) {
+    for (let socket = 0; socket < 4; socket++) {
+      const ref = { pad: pad.id, socket };
+      if (isUsed(doc, ref)) continue;
+      const [sx, , sz] = socketPoint(doc, ref);
+      const d = Math.hypot(sx - x, sz - z);
+      if (d < bestD) { best = ref; bestD = d; }
+    }
+  }
+  return best;
+}
+
+/** Pad hit test in XZ. */
+export function padAt(doc: WorldDoc, x: number, z: number): string | null {
+  for (const pad of doc.pads) if (insidePolygon(padPolygon(padPose(pad)), x, z)) return pad.id;
+  return null;
+}
+
+/** Snap open ground to the 3 m module grid, with the pad's socket 0 turned toward `facing` in 30° steps. */
+export function groundPose(x: number, z: number, facing?: XZ): PiecePose {
+  const cell = (v: number) => Math.round(v / SIDE_METERS) * MODULE_STEPS;
+  const xs = cell(x), zs = cell(z);
+  let yaw = 0;
+  if (facing) {
+    const cx = (xs / MODULE_STEPS) * SIDE_METERS, cz = (zs / MODULE_STEPS) * SIDE_METERS;
+    // Yaw 0 faces +Z and yaw 3 faces +X.
+    yaw = Math.round(Math.atan2(facing[0] - cx, facing[1] - cz) / TURN);
+  }
+  return latticePose(xs, zs, ((yaw % YAW_STEPS) + YAW_STEPS) % YAW_STEPS);
+}
+
+// Routed roads depend only on their two immutable pads, so they are cached per road record.
+const routeCache = new WeakMap<WorldRoad, RoutedRoad>();
+
+/** Route a spline from one socket out into another, as c12's README joins two Street pads. */
+export function routeBetween(doc: WorldDoc, from: SocketRef, to: SocketRef): RoutedRoad {
+  return connectRoad(edgeSpan(socketOf(doc, from)), edgeSpan(socketOf(doc, to), true));
+}
+
+export function roadOf(doc: WorldDoc, road: WorldRoad): RoutedRoad {
+  let routed = routeCache.get(road);
+  if (!routed) { routed = routeBetween(doc, road.from, road.to); routeCache.set(road, routed); }
+  return routed;
+}
+
+export function worldNetwork(doc: WorldDoc) {
+  return buildRoadNetwork(doc.roads.map(r => roadOf(doc, r)));
+}
+
+/** Pavement outline between the trimmed ends, for overlap checks against other roads. */
+function roadPolygon(road: RoutedRoad): XZ[] | null {
+  const a = END_TRIM, b = road.length - END_TRIM;
+  if (b <= a) return null;
+  const inner = road.samples.filter(s => s.s > a && s.s < b);
+  const sections = [road.at(a), ...inner, road.at(b)];
+  const right = sections.map(s => [s.edges[0][0], s.edges[0][2]] as const);
+  const left = sections.map(s => [s.edges[1][0], s.edges[1][2]] as const).reverse();
+  return [...right, ...left];
+}
+
+function plantPad(doc: WorldDoc, pose: PiecePose): Edit & { id?: string } {
+  const id = `pad${doc.next}`;
+  const index = createPlacementIndex();
+  for (const pad of doc.pads) placePiece(index, { id: pad.id, kind: "Street", pose: padPose(pad) });
+  const placed = placePiece(index, { id, kind: "Street", pose });
+  if (!placed.ok) return { ok: false, reason: placed.reason };
+  if (doc.roads.length && worldNetwork(doc).intersects(padPolygon(pose, PAD_INSET)))
+    return { ok: false, reason: "a road already runs there" };
+  return { ok: true, id, doc: { ...doc, pads: [...doc.pads, { id, pose: poseToJSON(pose) }], next: doc.next + 1 } };
+}
+
+export function addPad(doc: WorldDoc, pose: PiecePose): Edit {
+  const planted = plantPad(doc, pose);
+  return planted.ok ? { ok: true, doc: planted.doc } : planted;
+}
+
+export function addRoad(doc: WorldDoc, from: SocketRef, to: SocketRef): Edit {
+  if (sameSocket(from, to)) return { ok: false, reason: "pick a different socket to end the road" };
+  if (isUsed(doc, from) || isUsed(doc, to)) return { ok: false, reason: "that socket already has a road" };
+  let road: RoutedRoad;
+  try { road = routeBetween(doc, from, to); }
+  catch (error) { return { ok: false, reason: error instanceof Error ? error.message : String(error) }; }
+  const outline = roadPolygon(road);
+  if (outline && doc.roads.length && worldNetwork(doc).intersects(outline))
+    return { ok: false, reason: "it crosses another road" };
+  const own = buildRoadNetwork([road]);
+  for (const pad of doc.pads)
+    if (pad.id !== from.pad && pad.id !== to.pad && own.intersects(padPolygon(padPose(pad), PAD_INSET)))
+      return { ok: false, reason: "it runs over a Street pad" };
+  const record: WorldRoad = { id: `road${doc.next}`, from, to };
+  routeCache.set(record, road);
+  return { ok: true, doc: { ...doc, roads: [...doc.roads, record], next: doc.next + 1 } };
+}
+
+function endPoint(doc: WorldDoc, end: RoadEnd): XZ {
+  if ("socket" in end) { const [x, , z] = socketPoint(doc, end.socket); return [x, z]; }
+  return end.ground;
+}
+
+/**
+ * Draw a road SimCity-style: each end either snaps to a free socket or plants a new Street pad on open ground,
+ * turned so its socket 0 faces the other end. Nothing changes unless the whole road fits.
+ */
+export function drawRoad(doc: WorldDoc, start: RoadEnd, end: RoadEnd): Edit {
+  let next = doc;
+  const resolve = (here: RoadEnd, there: RoadEnd): SocketRef | string => {
+    if ("socket" in here) return here.socket;
+    const planted = plantPad(next, groundPose(here.ground[0], here.ground[1], endPoint(next, there)));
+    if (!planted.ok) return planted.reason;
+    next = planted.doc;
+    return { pad: planted.id!, socket: 0 };
+  };
+  const from = resolve(start, end);
+  if (typeof from === "string") return { ok: false, reason: from };
+  const to = resolve(end, { socket: from });
+  if (typeof to === "string") return { ok: false, reason: to };
+  return addRoad(next, from, to);
+}
+
+/** Bulldoze a road, or a pad together with every road that ends on it. */
+export function bulldoze(doc: WorldDoc, target: { readonly road: string } | { readonly pad: string }): WorldDoc {
+  if ("road" in target) return { ...doc, roads: doc.roads.filter(r => r.id !== target.road) };
+  return {
+    ...doc,
+    pads: doc.pads.filter(p => p.id !== target.pad),
+    roads: doc.roads.filter(r => r.from.pad !== target.pad && r.to.pad !== target.pad),
+  };
+}
+
+/** The road whose pavement covers (x, z). */
+export function roadAt(doc: WorldDoc, x: number, z: number): string | null {
+  return doc.roads.find(r => roadOf(doc, r).contains(x, z))?.id ?? null;
+}
+
+export function parseWorld(json: string): WorldDoc {
+  const raw = JSON.parse(json) as WorldDoc;
+  if (!Array.isArray(raw?.pads) || !Array.isArray(raw?.roads) || !Number.isSafeInteger(raw?.next))
+    throw new TypeError("Not a Kolmo world document");
+  return raw;
+}
+
+export interface History { readonly past: readonly WorldDoc[]; readonly doc: WorldDoc; readonly future: readonly WorldDoc[] }
+export const startHistory = (doc: WorldDoc = EMPTY_WORLD): History => ({ past: [], doc, future: [] });
+export const commit = (h: History, doc: WorldDoc): History => ({ past: [...h.past, h.doc], doc, future: [] });
+export const undo = (h: History): History =>
+  h.past.length ? { past: h.past.slice(0, -1), doc: h.past[h.past.length - 1]!, future: [h.doc, ...h.future] } : h;
+export const redo = (h: History): History =>
+  h.future.length ? { past: [...h.past, h.doc], doc: h.future[0]!, future: h.future.slice(1) } : h;
+
+function insidePolygon(poly: readonly XZ[], x: number, z: number): boolean {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const [xi, zi] = poly[i]!, [xj, zj] = poly[j]!;
+    if ((zi > z) !== (zj > z) && x < ((xj - xi) * (z - zi)) / (zj - zi) + xi) inside = !inside;
+  }
+  return inside;
+}
