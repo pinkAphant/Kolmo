@@ -144,7 +144,7 @@
   "dependencies": {
     "@khr3/c12": "^0.43.0",
     "@khr3/cad": "^0.43.0",
-    "@khr3/core": "file:../khr3/packages/core",
+    "@khr3/core": "^0.43.0",
     "@khr3/r3f": "^0.43.0",
     "@khr3/roads": "^0.43.0",
     "@khr3/world": "^0.43.0",

@@ -37,10 +37,9 @@ import {
     type ThrustPropellerProps,
     type WaterConfigType,
 } from "@pinkaphant/ecctrl/vehicle";
-import { compileKhrBundleScene } from "@khr3/core/bundle";
-import { vehicleAssemblyOptions } from "./cad/vehicleExport.ts";
+import { compileVehicleScene } from "./cad/vehicleScene.ts";
 import { DEFAULT_SI_WHEEL_DENSITY, wheelJounceLift, roadSuspension } from "@khr3/cad/mechanics";
-import { toEcctrlFlightConfig, type KolmoAssetBundle, type KolmoBodySpec } from "./cad/bundle.ts";
+import { toEcctrlFlightConfig, type KolmoAssetBundle } from "./cad/bundle.ts";
 import { assignHandle } from "./playContext.ts";
 import { hideColliderOnly } from "./cad/colliderOnly.ts";
 import { contactImpulseNs } from "./impact.ts";
@@ -1430,9 +1429,6 @@ function VehicleAssembly({ asset, ...props }: MountedProps): React.JSX.Element {
 }
 
 export function BundleVehicle(props: VehicleMountProps & { readonly bundle: KolmoAssetBundle }): React.JSX.Element {
-    const asset = useMemo(() =>
-        compileKhrBundleScene<RapierRigidBody, RAPIER.ImpulseJoint, KolmoBodySpec>(
-            props.bundle, vehicleAssemblyOptions(props.bundle),
-        ), [props.bundle]);
+    const asset = useMemo(() => compileVehicleScene(props.bundle), [props.bundle]);
     return <MountedVehicle {...props} asset={asset} />;
 }
