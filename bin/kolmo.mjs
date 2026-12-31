@@ -13,7 +13,7 @@ function printHelp() {
             "  kolmo archetypes                                     List vehicle archetypes",
             "  kolmo archetypes --all                               List workshop keys and CAD presets",
             "  kolmo inventory [key]                                Inspect stock inputs, components and physics as JSON",
-            "  kolmo cad <recipe.yaml|json> <output.glb>           Compile a CAD recipe or document",
+            "  kolmo cad <recipe.yaml|json|glb> <output.glb> [--schema file]           Compile a CAD recipe or document",
             "  kolmo glb <recipe.json> <output.glb>                 Compile a car recipe into a KHR physics GLB",
             "  kolmo gate <input.glb> [--kind <kind>] [--out <glb>] Validate and bake a [1, 1, 1] SI asset",
             "  kolmo --version                                      Print package version",
@@ -80,8 +80,12 @@ if (cmd === "inventory") {
 } else if (cmd === "cad") {
     const [, recipePath, outPath] = args;
     if (!recipePath || !outPath) throw new Error("kolmo cad requires a recipe and an output path");
-    const { exportAssetGlb } = await import("../dist/index.js");
-    writeFileSync(resolve(outPath), await exportAssetGlb(readFileSync(resolve(recipePath), "utf8")));
+    const { readAssetInput, exportAssetRevision } = await import("../dist/index.js");
+    const schema = args.indexOf("--schema");
+    const bytes = Uint8Array.from(readFileSync(resolve(recipePath)));
+    const source = readAssetInput(bytes.buffer, schema < 0 ? undefined : readFileSync(resolve(args[schema + 1]), "utf8"));
+    if (source.kind === "reference") throw Error("GLB has no editable source");
+    writeFileSync(resolve(outPath), await exportAssetRevision(source));
 } else if (cmd === "glb") {
     const [recipePath, outPath] = args.slice(1);
     if (!recipePath || !outPath) {

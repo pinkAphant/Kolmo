@@ -289,4 +289,4 @@ export { ARCHETYPE_CATALOG, getArchetype, KOLMO_ARCHETYPES } from "./archetypes.
 export * from "./workstation.ts";
 export { exportWorkshopGlb } from "./workshopExport.ts";
 export { exportWorkshopComponent } from "./workshopComponent.ts";
-export { compileAssetRecipe, exportAssetGlb, readAssetSource, resolveAssetRecipe, isAssetSchema, type AssetRevision } from "./assetRecipe.ts";
+export { compileAssetRecipe, compileAssetRevision, exportAssetGlb, exportAssetRevision, readAssetInput, readAssetSource, resolveAssetRecipe, isAssetSchema, type AssetRevision, type AssetInput } from "./assetRecipe.ts";

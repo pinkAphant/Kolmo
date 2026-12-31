@@ -67,3 +67,20 @@ test("Gate preserves ecctrl config, SI wheel dimensions, slip curves and all ori
         assert.deepEqual(wheel.lngSlipRatioCurveData,curve);
     }
 });
+
+test("content selects the adapter and legacy GLB snapshots retain free overrides and live dependencies", async t => {
+    const {readAssetInput, compileAssetRevision, exportAssetRevision} = await import("@pinkaphant/kolmo");
+    const encode = text => new TextEncoder().encode(text).buffer;
+    const workshop = readAssetInput(encode("archetype: screens/flat-monitor\nparameters: {widthM: 0.74}"), ROVER_KIT_SCHEMA_YAML);
+    assert.equal(workshop.kind, "workshop");
+    const kit = readAssetInput(encode("archetype: scout\ntrack: wheelR * 4"), ROVER_KIT_SCHEMA_YAML);
+    const legacy = packJsonToGlb({asset:{version:"2.0"}, scenes:[{extras:{khrCad:{
+        document: kit.document, values:{wheelR:300,track:999},
+    }}}]});
+    const source = readAssetInput(legacy);
+    const built = compileAssetRevision(source);
+    t.after(() => disposeKhrBundle(built.bundle));
+    assert.equal(built.compiled.siValues.track,1.2);
+    const reopened = readAssetInput((await exportAssetRevision(source)).buffer);
+    assert.deepEqual(JSON.parse(JSON.stringify(reopened.document)),JSON.parse(JSON.stringify(source.document)));
+});
