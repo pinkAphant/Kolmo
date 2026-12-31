@@ -4,6 +4,8 @@ import { FolderUp, FileUp, X, FileText } from "lucide-react";
 import type { AssetPage, ProjectAsset } from "../../src/projectAssets.ts";
 import { libraryActions, ProjectFile } from "./libraryState.ts";
 import { type OpenProject, type useWorkshopCloud } from "./workshopCloud.ts";
+import { hasAuthoredPhysics, type GateBakeConfig } from "../../src/gate.ts";
+import { AssetGateForm } from "./AssetGateForm.tsx";
 import { AssetThumb } from "./AssetThumb.tsx";
 import { rawPreview } from "./assetPreviews.ts";
 import { glbDigest } from "./AssetGpuCache.ts";
@@ -79,6 +81,7 @@ export function ProjectAssets({ initialFile, project, cloud, close, fitReference
     const { syncProjectFiles, closeProjectFiles } = useActions(libraryActions);
     const entries = useQuery(ProjectFile);
     const [tab, setTab] = useState<"drafts"|"ready">("drafts");
+    const [reviewing, setReviewing] = useState<{id:string; original:File; authored:boolean}>();
     const [busy, setBusy] = useState("");
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
@@ -161,6 +164,12 @@ export function ProjectAssets({ initialFile, project, cloud, close, fitReference
         setTab(next);
         setLimit(50);
     }
+    async function admit(file: ProjectAsset, target?: GateBakeConfig) {
+        await cloud.post({ op: "admit", id: file.id, target });
+        setReviewing(undefined);
+        select("ready");
+        setMessage("Admitted " + file.path + " · v" + file.version);
+    }
     const ready = tab === "ready";
     const rows = entries.map(entity => entity.get(ProjectFile)!.file)
         .filter(file => !!file.admission === ready && file.path.toLowerCase().includes(search.toLowerCase()))
@@ -219,12 +228,11 @@ export function ProjectAssets({ initialFile, project, cloud, close, fitReference
                                     await cloud.flush();
                                     await play(file, () => playableBytes(token,file));
                                 })}>{admission.kind==="character" ? "Play character" : "Spawn in world"}</button>}
-                                {!admission && model && <button className="primary" onClick={()=>void run("Checking model",async()=>{
-                                    await cloud.post({ op: "admit", id });
-                                    select("ready");
-                                    setMessage("Admitted "+path+" · v"+file.version);
-                                })}>Admit through Gate</button>}
-                                {/\.(json|glb)$/i.test(path) && <button onClick={()=>void run("Opening recipe",async()=>{
+                                {!admission && model && <button className="primary" onClick={()=>void run("Reading original",async()=>{
+                                    const model=await original();
+                                    setReviewing({id, original:model, authored:hasAuthoredPhysics(await model.arrayBuffer())});
+                                })}>Review in Gate</button>}
+                                {/\.(json|ya?ml|glb)$/i.test(path) && <button onClick={()=>void run("Opening recipe",async()=>{
                                     const {revision} = await cloud.flush();
                                     await cloud.post({ op: "openAsset", revision, id });
                                     close();
@@ -242,6 +250,8 @@ export function ProjectAssets({ initialFile, project, cloud, close, fitReference
                                     setTimeout(()=>URL.revokeObjectURL(a.href),30000);
                                 })}>Original</button>
                             </div>
+                            {!admission && reviewing?.id === id && <AssetGateForm {...reviewing}
+                                admit={target => void run("Creating playable copy", () => admit(file, target))} />}
                         </article>;
                     })}
                     {rows.length>limit && <button onClick={()=>setLimit(n=>n+50)}>Show more</button>}

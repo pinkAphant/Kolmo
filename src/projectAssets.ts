@@ -10,6 +10,7 @@ export interface ProjectAsset {
     projectRevision: number | null;
     issue: string | null;
     admission: null | {
+        original?: boolean;
         digest: string;
         kind: GateAssetKind;
         sizeM: readonly number[];

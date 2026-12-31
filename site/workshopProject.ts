@@ -1,3 +1,5 @@
+import { requireAdminAuth } from "./storageAccess.ts";
+import { gateTarget } from "./assetAdmission.ts";
 import { ProjectFiles } from "./projectFiles.ts";
 import { DurableObject } from "cloudflare:workers";
 import {
@@ -58,7 +60,7 @@ function replace(s: State, doc: WorkshopDocument) {
     s.doc = doc;
 }
 
-type Env = { WORKSHOP_FILES: R2Bucket; KOLMO_ASSETS?: R2Bucket };
+type Env = { KOLMO_ADMIN_TOKEN?: string; WORKSHOP_FILES: R2Bucket; KOLMO_ASSETS?: R2Bucket };
 const replacement = z.strictObject({ revision: z.number().int().nonnegative(), doc: z.unknown() });
 const actionSchema = z.discriminatedUnion("op", [
     z.strictObject({ op: z.literal("history"), revision: z.number().int().nonnegative(), action: z.enum(["undo", "redo"]) }),
@@ -68,13 +70,7 @@ const actionSchema = z.discriminatedUnion("op", [
     z.strictObject({
         op: z.literal("admit"),
         id: z.string().uuid(),
-        target: z.strictObject({
-            kind: z.enum(["character", "vehicle", "building", "prop", "junk", "handheld"]),
-            targetMeters: z.number().positive().max(2000).optional(),
-            massKg: z.number().positive().optional(),
-            sizeAxis: z.enum(["x", "y", "z", "span"]).optional(),
-            rotDeg: z.tuple([z.number().finite(), z.number().finite(), z.number().finite()]).optional(),
-        }).optional(),
+        target: gateTarget.optional(),
     }),
 ]);
 
@@ -96,8 +92,12 @@ export class WorkshopProject extends DurableObject<Env> {
                     return reply(files.list(cursor));
                 }
                 if (path === "/api/workshop/assets" && request.method === "PUT") {
+                    const denied = await requireAdminAuth(request, this.env, "x-kolmo-storage");
+                    if (denied) return denied;
                     const name = url.searchParams.get("path") ?? "";
-                    return reply(await files.upload(name, request.body), 201);
+                    const raw = request.headers.get("x-kolmo-target");
+                    const target = raw ? gateTarget.parse(JSON.parse(raw)) : undefined;
+                    return reply(await files.upload(name, await request.arrayBuffer(), null, target), 201);
                 }
                 const match = path.match(/^\/api\/workshop\/assets\/([a-f0-9-]{36})(\/play)?$/);
                 if (!match || request.method !== "GET") return reply({ error: "Unknown asset route" }, 404);
@@ -141,6 +141,10 @@ export class WorkshopProject extends DurableObject<Env> {
                     case "openAsset":
                     case "snapshot": {
                         if (!this.env.WORKSHOP_FILES) return reply({ error: "Private storage unavailable" }, 503);
+                        if (action.op !== "openAsset") {
+                            const denied = await requireAdminAuth(request, this.env, "x-kolmo-storage");
+                            if (denied) return denied;
+                        }
                         const files = new ProjectFiles(storage.sql, this.env.WORKSHOP_FILES, s.session);
                         if (action.op === "admit")
                             return reply(await files.admit(action.id, action.target));

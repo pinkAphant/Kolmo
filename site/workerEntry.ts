@@ -1,4 +1,5 @@
 export { WorkshopProject } from "./workshopProject.ts";
+import { requireAdminAuth } from "./storageAccess.ts";
 import { workshopRoute } from "./workshopRoute.ts";
 import { normalizeR2Prefix, isHiddenMarker, toVaultEntry, readVaultTree } from "./vaultTree.ts";
 import { gateUpload } from "./assetAdmission.ts";
@@ -46,27 +47,6 @@ function normalizeR2Key(raw: string): string | null {
   return clean;
 }
 
-async function requireAdminAuth(request: Request, env: Env): Promise<Response | null> {
-  const expected = env.KOLMO_ADMIN_TOKEN?.trim();
-  if (!expected) {
-    return json({ ok: false, error: "admin_token_not_configured" }, 503);
-  }
-  const auth = request.headers.get("authorization") ?? "";
-  const token = auth.startsWith("Bearer ") ? auth.slice("Bearer ".length).trim() : "";
-  const encoder = new TextEncoder();
-  const [actualHash, expectedHash] = await Promise.all([
-    crypto.subtle.digest("SHA-256", encoder.encode(token)),
-    crypto.subtle.digest("SHA-256", encoder.encode(expected)),
-  ]);
-  const subtle = crypto.subtle as SubtleCrypto & {
-    timingSafeEqual(a: ArrayBuffer, b: ArrayBuffer): boolean;
-  };
-  if (!subtle.timingSafeEqual(actualHash, expectedHash)) {
-    return json({ ok: false, error: "unauthorized" }, 401);
-  }
-  return null;
-}
-
 async function listAllObjects(bucket: R2Bucket, prefix = ""): Promise<R2Object[]> {
   const out: R2Object[] = [];
   let cursor: string | undefined;
@@ -97,8 +77,9 @@ export async function handleWorkerRequest(request: Request, env: Env): Promise<R
   const url = new URL(request.url);
   const path = url.pathname;
 
-  if (path === "/api/workshop" || path.startsWith("/api/workshop/"))
+  if (path === "/api/workshop" || path.startsWith("/api/workshop/")) {
     return workshopRoute(request,env.WorkshopProject);
+  }
 
   if (path === "/api" || path.startsWith("/api/")) {
     if (path === "/api/health" && (request.method === "GET" || request.method === "HEAD")) {

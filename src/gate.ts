@@ -332,6 +332,47 @@ export interface GateBakeConfig {
     };
 }
 
+export type GateDirection = "+X" | "-X" | "+Y" | "-Y" | "+Z" | "-Z";
+
+/** Rotate two authored directions onto the Kolmo +Y up, +Z forward frame. */
+export function gateRotation(up: GateDirection, front: GateDirection): [number, number, number] {
+    const direction = (axis:GateDirection) => new THREE.Vector3().setComponent(
+        "XYZ".indexOf(axis[1]), axis[0] === "+" ? 1 : -1);
+    const y = direction(up), z = direction(front);
+    if (y.dot(z)) throw Error("Front and up must be perpendicular");
+    const basis = new THREE.Matrix4().makeBasis(y.clone().cross(z), y, z).transpose();
+    const e = new THREE.Euler().setFromRotationMatrix(basis);
+    return [Math.round(THREE.MathUtils.radToDeg(e.x)), Math.round(THREE.MathUtils.radToDeg(e.y)), Math.round(THREE.MathUtils.radToDeg(e.z))];
+}
+
+/** The preview and bake share the same reference axis and uniform scale. */
+export function gateDimensions(size: THREE.Vector3, axis: GateSizeAxis, meters?: number) {
+    const span = measureAxisSpan(size, axis);
+    if (!(span > 0) || !Number.isFinite(span)) throw Error("No measurable geometry along this axis");
+    if (meters !== undefined && (!Number.isFinite(meters) || meters < .02 || meters > 2000))
+        throw Error("Enter a size between 0.02 and 2000 m");
+    const scale = (meters ?? span) / span;
+    const dimensions = size.clone().multiplyScalar(scale);
+    if (meters !== undefined && Math.max(...dimensions.toArray()) > 2000.000001) throw Error("Largest dimension exceeds 2000 m");
+    return {span, scale, dimensions};
+}
+
+function checkVehicleTarget(config: GateBakeConfig) {
+    if (config.kind !== "vehicle") return;
+    if (!config.rotDeg || config.rotDeg.length !== 3 || !config.rotDeg.every(Number.isFinite))
+        throw Error("Set the vehicle rotation so its front points toward +Z");
+    if (config.sizeAxis !== undefined && config.sizeAxis !== "z")
+        throw Error("Set vehicle length along Z");
+    if (config.targetMeters === undefined || !Number.isFinite(config.targetMeters) ||
+        config.targetMeters < 0.02 || config.targetMeters > 2000)
+        throw Error("Enter a vehicle length between 0.02 and 2000 meters");
+}
+
+export function hasAuthoredPhysics(bytes: ArrayBuffer) {
+    const json = parseGlbJson(bytes);
+    return Boolean(json.extensions?.KHR_physics_rigid_bodies || json.nodes?.some(node => node.extensions?.KHR_physics_rigid_bodies));
+}
+
 export const DEFAULT_GATE_TARGETS: Readonly<
     Record<GateAssetKind, { readonly sizeAxis: GateSizeAxis; readonly targetMeters: number }>
 > = Object.freeze({
@@ -466,10 +507,11 @@ export async function bakeGateAssetGlb(
     input: ArrayBuffer | Uint8Array,
     config: GateBakeConfig,
 ): Promise<GateBakeResult> {
+    checkVehicleTarget(config);
     const ab = toArrayBuffer(input);
     const defaults = DEFAULT_GATE_TARGETS[config.kind];
     const sizeAxis = config.sizeAxis ?? defaults.sizeAxis;
-    const targetMeters = Math.max(0.02, config.targetMeters ?? defaults.targetMeters);
+    const targetMeters = config.targetMeters ?? defaults.targetMeters;
     const rotDeg = config.rotDeg ?? [0, 0, 0];
 
     const json = config.kind === "vehicle" ? parseGlbJson(ab) : undefined;
@@ -492,13 +534,12 @@ export async function bakeGateAssetGlb(
         }
         gltf.scene.updateMatrixWorld(true);
 
-        const preBox = new THREE.Box3().setFromObject(gltf.scene);
+        const preBox = new THREE.Box3().setFromObject(gltf.scene, true);
         if (preBox.isEmpty()) {
             throw new Error("bakeGateAssetGlb: input .glb has no measurable geometry");
         }
         const preSize = preBox.getSize(new THREE.Vector3());
-        const currentSpan = Math.max(1e-5, measureAxisSpan(preSize, sizeAxis));
-        const scaleFactor = targetMeters / currentSpan;
+        const {scale:scaleFactor} = gateDimensions(preSize, sizeAxis, targetMeters);
 
         gltf.scene.scale.multiplyScalar(scaleFactor);
         const gate = inspectAndNormalizeSiAsset(
@@ -510,6 +551,7 @@ export async function bakeGateAssetGlb(
                 flattenHierarchy: config.kind === "building" || config.kind === "prop" || config.kind === "junk",
             },
         );
+        if (!gate.valid) throw Error(gate.issues.join(", "));
         const scaledClips = scaleAnimationTranslationTracks(gltf.scene.animations ?? [], scaleFactor);
 
         if (config.kind === "character") {
@@ -538,7 +580,7 @@ export async function bakeGateAssetGlb(
                     glb,
                     bundle: riggedBundle,
                     sizeM: gate.sizeM,
-                    scaleApplied: gate.scaleApplied,
+                    scaleApplied: scaleFactor,
                 };
             }
             const glb = await exportSceneToRawGlb(gltf.scene, { animations: scaledClips });
@@ -551,7 +593,7 @@ export async function bakeGateAssetGlb(
                 glb,
                 bundle,
                 sizeM: gate.sizeM,
-                scaleApplied: gate.scaleApplied,
+                scaleApplied: scaleFactor,
             };
         }
 
@@ -570,7 +612,7 @@ export async function bakeGateAssetGlb(
                 glb: first.glb,
                 bundle: first.bundle,
                 sizeM: first.sizeM,
-                scaleApplied: gate.scaleApplied,
+                scaleApplied: scaleFactor,
                 splitItems,
             };
         }
@@ -700,7 +742,7 @@ export async function bakeGateAssetGlb(
                     glb,
                     bundle,
                     sizeM: [vSize.x, vSize.y, vSize.z],
-                    scaleApplied: gate.scaleApplied,
+                    scaleApplied: scaleFactor,
                 };
             }
 
@@ -768,7 +810,7 @@ export async function bakeGateAssetGlb(
                 glb,
                 bundle,
                 sizeM: [vSize.x, vSize.y, vSize.z],
-                scaleApplied: gate.scaleApplied,
+                scaleApplied: scaleFactor,
             };
         }
 
@@ -841,7 +883,7 @@ export async function bakeGateAssetGlb(
             applyOptionalScreenSocket(bodyNode, specs);
             const glb = await exportKhrGlb(root, specs);
             const bundle = await loadGameGlb(glb);
-            return { kind: "handheld", glb, bundle, sizeM: gate.sizeM, scaleApplied: gate.scaleApplied };
+            return { kind: "handheld", glb, bundle, sizeM: gate.sizeM, scaleApplied: scaleFactor };
         }
 
         if (config.kind === "building") {
@@ -858,7 +900,7 @@ export async function bakeGateAssetGlb(
             applyOptionalScreenSocket(bodyNode, specs);
             const glb = await exportKhrGlb(root, specs);
             const bundle = await loadGameGlb(glb);
-            return { kind: "building", glb, bundle, sizeM: gate.sizeM, scaleApplied: gate.scaleApplied };
+            return { kind: "building", glb, bundle, sizeM: gate.sizeM, scaleApplied: scaleFactor };
         }
 
         // `prop`: dynamic convex-hull KHR rigid body
@@ -897,7 +939,7 @@ export async function bakeGateAssetGlb(
         applyOptionalScreenSocket(bodyNode, specs);
         const glb = await exportKhrGlb(root, specs);
         const bundle = await loadGameGlb(glb);
-        return { kind: "prop", glb, bundle, sizeM: gate.sizeM, scaleApplied: gate.scaleApplied };
+        return { kind: "prop", glb, bundle, sizeM: gate.sizeM, scaleApplied: scaleFactor };
     } finally {
         if (disposeTempRoot) {
             disposeObjectTree(disposeTempRoot, { disposeTextures: !preserveSharedTextures });
@@ -955,8 +997,7 @@ export function inspectGameAssembly(bundle: KolmoAssetBundle): Pick<GateBakeResu
 /** Keep authored physics and transforms intact. Only unrigged input needs a fresh bake. */
 export async function admitGameAsset(input: Uint8Array | ArrayBuffer, target?: GateBakeConfig): Promise<GateBakeResult> {
     const glb = toArrayBuffer(input);
-    const json = parseGlbJson(glb);
-    if (json.extensions?.KHR_physics_rigid_bodies || json.nodes?.some(n => n.extensions?.KHR_physics_rigid_bodies)) {
+    if (hasAuthoredPhysics(glb)) {
         const bundle = await loadGameGlb(glb);
         try {
             return { ...inspectGameAssembly(bundle), bundle, glb, scaleApplied: 1 };

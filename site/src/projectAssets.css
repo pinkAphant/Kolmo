@@ -26,3 +26,6 @@
 .project-file-name { display: flex; gap: 12px; align-items: center; }
 .project-file-name .asset-thumb { width: 80px; height: 80px; flex-shrink: 0; border-radius: 6px; background: #343d41; }
 .project-asset-list article[data-target] { border-left: 3px solid var(--accent); padding-left: 10px; }
+
+.asset-gate-fields { display: grid; gap: 10px; justify-items: start; }
+.asset-gate-fields label { display: grid; gap: 4px; }

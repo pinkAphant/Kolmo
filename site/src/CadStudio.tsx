@@ -30,7 +30,10 @@ import {
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { configureSharedKtx2Renderer } from "@khr3/core/bundle";
-import { readAssetSource } from "../../src/assetRecipe.ts";
+import { useLineup } from "./useLineup.ts";
+import { AssetLineup } from "./AssetLineup.tsx";
+import { readAssets, type Entry } from "./carLineup.ts";
+import { exportAssetRevision } from "../../src/assetRecipe.ts";
 import {
   CAR_YAML_RECIPE, lowerKolmoRecipe, parseKolmoRecipe,
   DEFAULT_CAD_ARCHETYPES,
@@ -71,15 +74,7 @@ type HfVaultAsset = {
   joints?: number;
 };
 
-const PRESETS: PresetEntry[] = ARCHETYPE_CATALOG.filter(entry => entry.kind === "cad").map((entry) => {
-  if (entry.slug === "parametric_car") {
-    return {
-      slug: entry.slug,
-      label: `Parametric Car (${entry.document.params?.length ?? 0} handles)`,
-      domain: entry.domain,
-      document: entry.document,
-    };
-  }
+const PRESETS: PresetEntry[] = ARCHETYPE_CATALOG.filter(entry => entry.kind === "cad").filter(entry=>entry.slug!=="parametric_car").map((entry) => {
   if (entry.slug.startsWith("c12_")) {
     return {
       slug: entry.slug,
@@ -234,10 +229,16 @@ type SideTab = "params" | "schema" | "yaml" | "json" | "vault";
 
 const DEFAULT_KIT = STARTER_DECLARATIVE_SCHEMAS[1] ?? STARTER_DECLARATIVE_SCHEMAS[0]!;
 
-export function CadStudio() {
+export function CadStudio({initial}:{initial?:Entry}) {
   const [assembly, setAssembly] = useState<WorkshopDocument>();
   const drafts = useRef(new Map<string, WorkshopDocument>());
-  const saveDraft = useCallback((doc: WorkshopDocument) => { drafts.current.set(doc.key, doc); }, []);
+  const line=useLineup(initial);
+  const [editing,setEditing]=useState("");
+  const active=line.items.find(row=>row.id===editing);
+  const saveDraft = useCallback((doc: WorkshopDocument, history:Entry["history"]) => {
+    if (editing) line.update(editing,{revision:{kind:"workshop",document:doc},history});
+    else drafts.current.set(doc.key,doc);
+  }, [editing,line.update]);
   const [presetSlug, setPresetSlug] = useState(PRESETS[0]!.slug);
   const [doc, setDoc] = useState<KhrCadDocument>(PRESETS[0]!.document);
   const [values, setValues] = useState<Record<string, number>>({});
@@ -364,6 +365,7 @@ export function CadStudio() {
   }, [schemaDraft]);
 
   const selectPreset = (slug: string) => {
+    retainDrawing();
     if (assemblies.some(entry => entry.key === slug)) {
       setAssembly(drafts.current.get(slug) ?? workshopRecipe({ archetype: slug }));
       return;
@@ -457,87 +459,58 @@ export function CadStudio() {
     }
   };
 
-  const [comparison, setComparison] = useState<File[] | null>(() =>
-    new URLSearchParams(location.search).has("lineup") ? [] : null);
-  function importFiles(files: File[]) {
-    if (files.length > 1) setComparison(files);
-    else if (files.length) void importDocument(files[0]);
-  }
-
-  const importDocument = async (file: File) => {
-    try {
-      if (/\.glb$/i.test(file.name)) {
-        const bytes = await file.arrayBuffer();
-        const source = readAssetSource(bytes);
-        if (source.kind === "reference") {
-          await loadGhostBuffer(bytes, file.name);
-          setSidebarOpen(true);
-          setSideTab("params");
-          return;
-        }
-        if (source.kind === "workshop") {
-          setAssembly(source.document);
-          return;
-        }
-        const restored = source.document;
-        setPresetSlug("custom");
-        setDoc(restored);
-        setValues({});
-        setJsonDraft(JSON.stringify(restored, null, 2));
-        setBreakLog([]);
-        setActiveSchemaInfo({schema: "khr3/cad"});
-        setSideTab("params");
-        setError("");
-        return;
-      }
-      const text = await file.text();
-      const parsed = parseCadData(text);
-      if (parsed.version === 1 && typeof parsed.key === "string") {
-        setAssembly(parseWorkshop(parsed));
-        return;
-      }
-      if (assemblies.some(entry => entry.key === parsed.archetype)) {
-        setAssembly(workshopRecipe(parsed));
-        return;
-      }
-      const looksLikeDeclarativeSchema =
-        !("kolmo" in parsed) && typeof parsed.name === "string" &&
-        (parsed.archetypes !== undefined || parsed.templates !== undefined || parsed.aliases !== undefined);
-
-      if (looksLikeDeclarativeSchema) {
-        setKitId("custom");
-        setSchemaDraft(text);
-        setSidebarOpen(true);
-        setSideTab("schema");
-        applySchemaAndRecipe(text, recipeDraft);
-        return;
-      }
-
-      const lowered = lowerWithSchema({
-        schema: sideTab === "schema" && schemaDraft.trim() ? schemaDraft : undefined,
-        recipe: text,
-      });
-      setPresetSlug(sideTab === "schema" ? "schema" : "custom");
-      setDoc(lowered.document);
-      setValues({});
-      setBreakLog([]);
-      setActiveSchemaInfo({ schema: lowered.schema, archetype: lowered.archetype });
-      if (sideTab === "schema") setRecipeDraft(text);
-      else if (/\.ya?ml$/i.test(file.name)) setYamlDraft(text);
-      setJsonDraft(JSON.stringify(lowered.document, null, 2));
-      setSchemaError("");
-      setError("");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
+  function editEntry(row:Entry) {
+    const source=row.revision;
+    if (!source) return;
+    setEditing(row.id);
+    line.show(false);
+    setSimulate(false);
+    setSideTab("params");
+    setError("");
+    setSchemaError("");
+    setBreakLog([]);
+    if (source.kind==="workshop") { setAssembly(source.document); return; }
+    setPresetSlug("custom");
+    setDoc(source.document);
+    setValues({});
+    setFrameKey(row.id);
+    setJsonDraft(JSON.stringify(source.document,null,2));
+    setActiveSchemaInfo({schema:source.schema,archetype:source.archetype});
+    setSidebarOpen(true);
+    if ("schemaText" in source && source.schemaText) {
+      setSchemaDraft(source.schemaText);
+      setRecipeDraft("recipeText" in source ? source.recipeText ?? "" : "");
+      setSeedArchetypeSlug(source.archetype ?? "");
+      setKitId("custom");
+      schemaLiveMountedRef.current=false;
+      setSideTab("schema");
     }
-  };
+  }
+  function drawing() {
+    return {kind:"cad" as const,schema:activeSchemaInfo.schema,archetype:activeSchemaInfo.archetype,
+      document:{...doc,params:doc.params && applyCadRecipeParams(doc.params,values,doc.units)}};
+  }
+  function retainDrawing() {
+    if (editing && active?.revision?.kind==="cad") line.update(editing,{revision:drawing()});
+    setEditing("");
+  }
+  function importFiles(files:File[]) {
+    if (!files.length) return;
+    retainDrawing();
+    void line.ingest(files,async row=>{
+      if (row.glb && !row.revision) line.show(true);
+      else editEntry(row);
+    });
+  }
 
   const handleLoadSchemaFile = async (file: File) => {
     try {
       const text = await file.text();
       setKitId("custom");
       setSchemaDraft(text);
-      applySchemaAndRecipe(text, recipeDraft);
+      setRecipeDraft("");
+      setSeedArchetypeSlug("");
+      applySchemaAndRecipe(text, "");
     } catch (e) {
       setSchemaError(e instanceof Error ? e.message : String(e));
     }
@@ -620,7 +593,7 @@ export function CadStudio() {
     const compiled = compiledRef.current;
     if (!compiled) return;
     try {
-      const buf = await compiled.toGlb(true);
+      const buf = (await exportAssetRevision(drawing())).slice().buffer;
       downloadBlob(`${doc.name || "asset"}.glb`, buf, "model/gltf-binary");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -658,9 +631,12 @@ export function CadStudio() {
 
   const jointCount = useMemo(() => doc.bodies.filter((b) => Boolean(b.joint)).length, [doc]);
 
+  if (line.visible) return <AssetLineup line={line} edit={editEntry}/>;
   if (assembly) return (
     <Suspense fallback={<div className="kolmo-modal-overlay">Opening assembly…</div>}>
-      <LocalWorkshop document={assembly} onDraft={saveDraft} onClose={() => setAssembly(undefined)}
+      <LocalWorkshop document={assembly} onDraft={saveDraft} initialHistory={active?.history}
+        onReference={line.attach} returnLabel={editing?"Lineup":"CAD Studio"}
+        onClose={() => {setAssembly(undefined);if(editing)line.show(true);setEditing("");}}
         onDrive={(bytes, document) => testAsset(document.key.replace("/", "-") + ".glb", bytes)} />
     </Suspense>
   );
@@ -681,8 +657,9 @@ export function CadStudio() {
     >
       <header>
         <button type="button" onClick={() => window.location.assign("/")}>
-          <ArrowLeft /> Wildy
+          <ArrowLeft /> World
         </button>
+        <button onClick={()=>{retainDrawing();line.show(true);}}>Lineup</button>
         <select aria-label="CAD Preset" value={presetSlug} onChange={(e) => selectPreset(e.target.value)}>
           {PRESETS.map((p) => (
             <option key={p.slug} value={p.slug}>
@@ -1039,7 +1016,7 @@ export function CadStudio() {
                 <textarea
                   aria-label="Declarative CAD Schema"
                   aria-invalid={Boolean(schemaError)}
-                  placeholder="# Leave empty to use built-in DEFAULT_CAD_ARCHETYPES (21 presets + kolmo/v1)"
+                  placeholder="# Leave empty to use built-in CAD presets or kolmo/v1"
                   value={schemaDraft}
                   onChange={(e) => {
                     setKitId("custom");
@@ -1199,5 +1176,9 @@ export function CadStudio() {
 
 const mount = document.getElementById("root");
 if (mount) {
-  createRoot(mount).render(<WorldProvider world={kolmoWorld}><CadStudio /></WorldProvider>);
+  const root=createRoot(mount);
+  const start=(initial?:Entry)=>root.render(<WorldProvider world={kolmoWorld}><CadStudio initial={initial}/></WorldProvider>);
+  const archetype="chassis/car-4door-trunk";
+  const stock=new File([JSON.stringify({archetype})],"car-4door-trunk.json");
+  void readAssets(stock).then(([row])=>start(row),error=>{console.error(error);start();});
 }

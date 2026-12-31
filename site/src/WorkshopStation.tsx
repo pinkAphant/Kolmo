@@ -8,7 +8,8 @@ import { WorkshopEdits, workshopEdits } from "./workshopEdits.ts";
 import { Box3, Vector3, type Object3D } from "three";
 import { disposeObjectTree } from "../../src/cad/presentation.ts";
 import { type WorkstationSchema } from "../../src/cad/workshopSchema.ts";
-import { disposeKhrBundle, loadKhrGlb, type KhrAssetBundle } from "@khr3/core/bundle";
+import { readAssetInput } from "../../src/assetRecipe.ts";
+import { disposeKhrBundle, type KhrAssetBundle } from "@khr3/core/bundle";
 import { ArrowLeft, Undo2, Redo2, Download, Upload, FileJson, Play, Square } from "lucide-react";
 import {
     buildWorkshop,
@@ -20,7 +21,7 @@ import {
     editNodeExtras,
     newWorkshop,
     parseWorkshop,
-    workshopInputs,
+    workshopInputs, toWorkshopRecipe,
     workshopOptions,
     replaceWorkshopInputs,
     WORKSTATIONS,
@@ -140,7 +141,10 @@ function JsonEditor({
 
 type StationProps = {
     initialKey?: string;
-    onDraft?: (doc: WorkshopDocument) => void;
+    onDraft?: (doc: WorkshopDocument, history: LocalHistory) => void;
+    initialHistory?: LocalHistory;
+    localReference?: File;
+    onReference?: (file: File) => void;
     initialFile?: string;
     returnLabel?: string;
     schema: WorkstationSchema;
@@ -175,20 +179,19 @@ export function WorkshopStation(props:StationProps) {
 }
 
 /** Full assembly editing for a local CAD document, without creating a cloud project. */
-export function LocalWorkshop({ document, onClose, onDrive, onDraft }: {
-    document: WorkshopDocument;
-    onClose: () => void;
-    onDrive: StationProps["onDrive"];
-    onDraft: (doc: WorkshopDocument) => void;
-}) {
+type LocalHistory = {past: WorkshopDocument[]; future: WorkshopDocument[]};
+
+export function LocalWorkshop({ document, ...props }: Pick<StationProps,
+    "onDrive" | "onDraft" | "onClose" | "initialHistory" | "localReference" | "onReference" | "returnLabel"
+> & {document: WorkshopDocument}) {
     const [project] = useState<OpenProject>(() => ({
         doc: document, token: "", session: "", revision: 0, selection: "", undo: 0, redo: 0,
     }));
     const schema = Object.values(WORKSTATIONS).find(s => s.archetypes.includes(document.key))!;
-    return <ProjectEditor {...{project, schema, onClose, onDrive, onDraft}} returnLabel="CAD Studio" showAssets={false} />;
+    return <ProjectEditor project={project} schema={schema} returnLabel="CAD Studio" {...props} showAssets={false} />;
 }
 
-function ProjectEditor({schema,onDraft,initialKey,initialFile,returnLabel,onClose,onDrive,project,showAssets,onAssetPlay}:StationProps & {project:OpenProject}) {
+function ProjectEditor({schema,onDraft,initialHistory,localReference,onReference,initialKey,initialFile,returnLabel,onClose,onDrive,project,showAssets,onAssetPlay}:StationProps & {project:OpenProject}) {
     const [state, setState] = useState(() => {
         const doc = parseWorkshop(project.doc);
         return { doc, model: buildWorkshop(doc) };
@@ -221,6 +224,7 @@ function ProjectEditor({schema,onDraft,initialKey,initialFile,returnLabel,onClos
     const edits = useMemo(() => workshopEdits(kolmoWorld), []);
     useLayoutEffect(() => {
         kolmoWorld.add(WorkshopEdits);
+        if (initialHistory) kolmoWorld.set(WorkshopEdits,{...edits.read(), ...initialHistory});
         if (project.selectionView) kolmoWorld.set(WorkshopEdits, {...edits.read(),selected:project.selection});
         return () => { kolmoWorld.remove(WorkshopEdits); };
     }, []);
@@ -277,6 +281,15 @@ function ProjectEditor({schema,onDraft,initialKey,initialFile,returnLabel,onClos
         })().catch(e=>{if(active)warn(String(e));});
         return ()=>{active=false;};
     },[project.token,r?.sourceId,r?.name,r?.sha256,ghost]);
+    // Only auto-attach the requested original once. Clearing the reference is an edit.
+    useEffect(() => {
+        if (!localReference) return;
+        let active = true;
+        queueMicrotask(() => {
+            if (active) void run(() => open(localReference, true, undefined, () => active));
+        });
+        return () => { active = false; };
+    }, [localReference]);
     // Build once on first use. A reference with no visible faces can still be placed and edited.
     const distance = useMemo(() => {
         if (!ghost) return null;
@@ -307,7 +320,11 @@ function ProjectEditor({schema,onDraft,initialKey,initialFile,returnLabel,onClos
     useStrictModeDispose(link?.scene ?? null, (o) => disposeObjectTree(o, { disposeTextures: true }));
     const bookmarked = useRef(initialKey);
     useEffect(() => {
-        if (onDraft) { onDraft(doc); return; }
+        if (onDraft) {
+            const {past, future} = edits.read();
+            onDraft(doc,{past,future});
+            return;
+        }
         try {
             if (initialKey) {
                 // Opening stock must leave both the domain draft and the active project intact.
@@ -410,19 +427,20 @@ function ProjectEditor({schema,onDraft,initialKey,initialFile,returnLabel,onClos
             setBusy(false);
         }
     }
-    async function open(f: File, asReference = false, sourceId?: string) {
+    async function open(f: File, asReference = false, sourceId?: string, active = () => true) {
         sidebar.current?.scrollTo(0, 0);
-        if (!/\.(glb|vrm|json)$/i.test(f.name))
-            throw Error("Choose a GLB model or Workshop JSON file.");
         const data = await f.arrayBuffer();
-        if (f.name.toLowerCase().endsWith(".json")) {
-            if (asReference) throw Error("Choose a GLB for the visual reference");
-            const next = parseWorkshop(JSON.parse(new TextDecoder().decode(data)));
-            if (commit(next)) {
-                setLink(null);
-                fit((x) => x + 1);
+        if (!asReference) {
+            const revision = readAssetInput(data);
+            if (revision.kind === "cad") throw Error("Open this drawing in CAD Studio");
+            if (revision.kind === "workshop") {
+                if (active() && commit(revision.document)) {
+                    setLink(null);
+                    setSim(null);
+                    fit(x => x + 1);
+                }
+                return;
             }
-            return;
         }
         const sha256 = crypto.subtle && Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", data)),
             n => n.toString(16).padStart(2, "0")).join("");
@@ -431,17 +449,7 @@ function ProjectEditor({schema,onDraft,initialKey,initialFile,returnLabel,onClos
         const source = await loadRawGatePreview(data).catch((error) => {
             throw Error("Could not read " + f.name + ". " + (error instanceof Error ? error.message : "Choose a valid GLB file."));
         });
-        const embedded = source.scene.userData.kolmoWorkshop;
-        if (embedded && !asReference) {
-            disposeObjectTree(source.scene, { disposeTextures: true });
-            const next = parseWorkshop(embedded);
-            if (commit(next)) {
-                setLink(null);
-                setSim(await loadKhrGlb(data));
-                fit((x) => x + 1);
-            }
-            return;
-        }
+        if (!active()) { disposeObjectTree(source.scene,{disposeTextures:true}); return; }
         const target = new Box3().setFromObject(bundle.scene);
         const raw = new Box3().setFromObject(source.scene);
         const diagonal = raw.getSize(new Vector3()).length();
@@ -452,16 +460,17 @@ function ProjectEditor({schema,onDraft,initialKey,initialFile,returnLabel,onClos
         const scale = target.getSize(new Vector3()).length() / diagonal;
         const offset = target.getCenter(new Vector3()).addScaledVector(raw.getCenter(new Vector3()), -scale);
         offset.y = target.min.y - raw.min.y * scale;
-        if (
-            !commit({
-                ...doc,
-                reference: r?.name === f.name && r.sha256 === sha256 ? { ...r, sha256, sourceId } : { name: f.name, sourceId, sha256, scale, offset: offset.toArray(), yaw: 0 },
-            })
-        ) {
+        const existing = current.current.reference;
+        const same = existing?.name === f.name && existing.sha256 === sha256;
+        if (!same && !commit({
+            ...current.current,
+            reference: {name:f.name,sourceId,sha256,scale,offset:offset.toArray(),yaw:0},
+        })) {
             disposeObjectTree(source.scene, { disposeTextures: true });
             return;
         }
         setSim(null);
+        if (f !== localReference) onReference?.(f);
         setLink({scene:source.scene, name:f.name, sha256,original:f,wheels:source.wheelCount ?? 0});
         setOpacity(0.28);
         mark(null);
@@ -691,7 +700,7 @@ function ProjectEditor({schema,onDraft,initialKey,initialFile,returnLabel,onClos
                 <button disabled={busy} title="Open a Workshop JSON or GLB file" onClick={() => file.current?.click()}>
                     <Upload /> {model.recipe ? "Import car" : "Open"}
                 </button>
-                <button onClick={() => download(fileName + ".json", JSON.stringify(doc, null, 2))}>
+                <button onClick={() => download(fileName + ".json", JSON.stringify(toWorkshopRecipe(doc), null, 2))}>
                     <FileJson /> Save
                 </button>
                 <button
@@ -707,7 +716,7 @@ function ProjectEditor({schema,onDraft,initialKey,initialFile,returnLabel,onClos
                     hidden
                     type="file"
                     ref={file}
-                    accept=".glb,.json"
+                    accept=".glb,.json,.yml,.yaml"
                     onChange={(e) => {
                         const f = e.target.files?.[0];
                         e.target.value = "";
@@ -830,7 +839,7 @@ function ProjectEditor({schema,onDraft,initialKey,initialFile,returnLabel,onClos
                 <section>
                     <h2>{model.recipe ? "Car import" : "Reference"}</h2>
                     {model.recipe && !ghost && !r && <p>Drop a car GLB anywhere. Workshop files reopen for editing. Other cars load as fitting references.</p>}
-                    <input hidden type="file" accept={model.recipe && !r ? ".glb,.json" : ".glb"} aria-label="Reference GLB" ref={referenceFile}
+                    <input hidden type="file" accept={model.recipe && !r ? ".glb,.json,.yml,.yaml" : ".glb"} aria-label="Reference GLB" ref={referenceFile}
                         onChange={e => {
                             const f = e.target.files?.[0];
                             e.target.value = "";
@@ -1177,7 +1186,7 @@ function ProjectEditor({schema,onDraft,initialKey,initialFile,returnLabel,onClos
                                     <p>Applies to all colliders on this body.</p>
                                 </details>
                             )}
-                            {j?.drive && !sim && <p>Test joints to run the exported GLB.</p>}
+                            {j?.drive && !sim && <p>Test joints in Rapier.</p>}
                         </>
                     )}
                     <div className="cad-row">
@@ -1188,7 +1197,7 @@ function ProjectEditor({schema,onDraft,initialKey,initialFile,returnLabel,onClos
                                 onClick={() =>
                                     sim
                                         ? setSim(null)
-                                        : run(async () => setSim(await loadKhrGlb(await bytes())))
+                                        : run(async () => setSim(buildWorkshop(doc).bundle))
                                 }
                             >
                                 {sim ? (
