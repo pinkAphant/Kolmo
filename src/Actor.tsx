@@ -936,7 +936,10 @@ function MountedActor({
             }
 
             if (currentTarget) {
-                const eye = fps ? eyeSocket.current : null;
+                // Walking uses a fixed eye height on the ecctrl capsule. The animated
+                // head can breathe and turn without moving the player's viewpoint.
+                // Seat transitions and cockpits still follow this frame's posed eye.
+                const eye = fps && (isVehicle || transition) ? eyeSocket.current : null;
                 if (
                     readCameraTargetPose(
                         currentTarget,
