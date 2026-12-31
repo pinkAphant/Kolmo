@@ -1,0 +1,35 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { compileAssetRecipe, exportAssetGlb, readAssetSource, resolveAssetRecipe } from "@pinkaphant/kolmo";
+import { disposeKhrBundle } from "@khr3/core/bundle";
+import { packJsonToGlb } from "@khr3/core/glb";
+import { ROVER_KIT_SCHEMA_YAML } from "@pinkaphant/kolmo/cad";
+
+test("schema defaults, authored units and native graph survive a stale schema and GLB", async t => {
+    const kit = resolveAssetRecipe(ROVER_KIT_SCHEMA_YAML);
+    assert.equal(kit.archetype, "scout");
+    const built = compileAssetRecipe('archetype: scout\nwheel: {value: 30, unit: cm}\ntrack: wheelR * 4', ROVER_KIT_SCHEMA_YAML);
+    t.after(() => disposeKhrBundle(built.bundle));
+    const doc = built.document;
+    assert.equal(built.compiled.siValues.track, 1.2);
+    assert.equal(doc.params.find(p=>p.id==="wheelR").displayUnit, "cm");
+    assert.deepEqual(resolveAssetRecipe(JSON.stringify(doc), "invalid schema").document, JSON.parse(JSON.stringify(doc)));
+    const reopened = readAssetSource((await exportAssetGlb(doc)).buffer);
+    assert.deepEqual(JSON.parse(JSON.stringify(reopened.document)), JSON.parse(JSON.stringify(doc)));
+    const next = compileAssetRecipe(reopened.document);
+    t.after(() => disposeKhrBundle(next.bundle));
+    assert.deepEqual(next.bundle.socketPoses, built.bundle.socketPoses);
+    assert.deepEqual(next.compiled.joints, built.compiled.joints);
+    assert.equal(next.compiled.joints.length, 1);
+});
+test("alias parameters, mixed unit Workshop expressions, and reference GLB stay distinct", async () => {
+    const alias = resolveAssetRecipe("archetype: car\nparameters:\n  bodyWidth: {value: 185, unit: cm}");
+    assert.equal(alias.document.params[0].default, 1.85);
+    const doc = resolveAssetRecipe("archetype: screens/flat-monitor\nparameters:\n  widthM: {value: 70, unit: cm}\n  heightM: widthM / 2").document;
+    assert.equal(doc.parameters.heightM, .35);
+    const bytes = await exportAssetGlb(doc);
+    assert.deepEqual(JSON.parse(JSON.stringify(readAssetSource(bytes.buffer).document)), doc);
+    assert.equal(readAssetSource(packJsonToGlb({asset:{version:"2.0"}, scenes:[{}]})).kind, "reference");
+    assert.throws(()=>resolveAssetRecipe("junk: 3"), /Expected an asset/);
+    assert.throws(()=>resolveAssetRecipe({archetype:"car", params:{}, parameters:{}}), /only one/);
+});

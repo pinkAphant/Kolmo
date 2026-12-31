@@ -133,6 +133,12 @@ function requireDefaultArchetype(slug: string) {
 function applyRecipeToBuiltinArchetype(slug: string, recipe: Record<string, unknown>): KhrCadDocument {
   const entry = requireDefaultArchetype(slug);
 
+  // Accept the catalog input spelling on aliases too. Custom schemas own their keys.
+  if (Object.hasOwn(recipe, "parameters")) {
+    if (Object.hasOwn(recipe, "params")) throw new RangeError("Supply only one parameter map");
+    const {parameters, ...rest} = recipe;
+    recipe = {...rest, params: parameters};
+  }
   if (recipe.params !== undefined) {
     if (!isPlainObject(recipe.params)) throw new TypeError("Expected a parameter map");
     const known = new Set(entry.document.params?.map(p => p.id));
