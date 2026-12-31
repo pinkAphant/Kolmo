@@ -1,0 +1,395 @@
+.cad {
+    position: fixed;
+    inset: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 308px;
+    grid-template-rows: auto minmax(0, 1fr);
+    color: #edf3ec;
+    background: #101714;
+    font-size: 13px;
+    --line: #304038;
+    --accent: #c4f2ad;
+}
+.cad header,
+.cad footer,
+.cad-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    flex-wrap: wrap;
+}
+.cad header {
+    grid-column: 1/-1;
+    padding: 12px 16px;
+    border-bottom: 1px solid var(--line);
+}
+.cad-spacer {
+    flex: 1;
+}
+.cad button,
+.cad select,
+.cad input[type="text"],
+.cad input[type="number"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    font: inherit;
+    font-weight: 600;
+    padding: 8px 10px;
+    color: inherit;
+    border-radius: 8px;
+    background: #1c2923;
+    border: 1px solid var(--line);
+    min-width: 0;
+    min-height: 35px;
+    max-width: 100%;
+}
+.cad button:hover,
+.cad select:hover {
+    background: #334639;
+}
+.cad button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+.cad .primary {
+    background: var(--accent);
+    color: #152212;
+}
+.cad svg {
+    width: 16px;
+    height: 16px;
+}
+.cad main {
+    position: relative;
+    overflow: hidden;
+    min-height: 0;
+    isolation: isolate;
+    background: radial-gradient(ellipse at 50% 43%, #36483e, #17221c 85%);
+}
+.cad main::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: radial-gradient(#baf0cd2e 0.8px, transparent 0.9px) 50% 50%/22px 22px;
+}
+.cad footer,
+.cad > [role="status"] {
+    position: absolute;
+    z-index: 10;
+    background: #101714ea;
+    padding: 5px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+}
+.cad main canvas {
+    cursor: grab;
+}
+.cad main canvas:active,
+.cad .cad-pin:active {
+    cursor: grabbing;
+}
+.cad main[data-aligning="true"] canvas {
+    cursor: crosshair;
+}
+.cad footer {
+    left: 12px;
+    right: 12px;
+    bottom: 12px;
+    justify-content: space-between;
+    padding-left: 12px;
+    font:
+        12px ui-monospace,
+        monospace;
+}
+.cad-counts {
+    display: inline-grid;
+    grid-template-columns: repeat(4, max-content);
+    gap: 2px 12px;
+}
+@media (max-width: 900px) {
+    .cad-counts {
+        grid-template-columns: repeat(2, max-content);
+    }
+}
+.cad > [role="status"] {
+    bottom: 80px;
+    left: 10%;
+    right: 10%;
+    padding: 12px;
+    text-align: center;
+    color: var(--accent);
+    overflow-wrap: anywhere;
+}
+.cad aside {
+    border-left: 1px solid var(--line);
+    overflow: auto;
+    scrollbar-width: thin;
+}
+.cad aside section {
+    display: grid;
+    gap: 12px;
+    padding: 18px;
+    border-bottom: 1px solid var(--line);
+    overflow-wrap: anywhere;
+    grid-template-columns: 100%;
+}
+.cad h2 {
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.14em;
+    margin: 0;
+    color: var(--accent);
+}
+.cad p,
+.cad summary {
+    font-size: 12px;
+    line-height: 1.55;
+    color: #bdccc2;
+    margin: 0;
+}
+.cad summary {
+    cursor: pointer;
+}
+.cad .cad-drop {
+    border: 1px dashed #607467;
+    min-height: 54px;
+    background: #16211a;
+}
+.cad-fields {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+.cad-fields select,
+.cad-fields input {
+    width: 100%;
+    margin-top: 4px;
+}
+.cad-range {
+    display: grid;
+    grid-template-columns: auto auto;
+    align-items: center;
+    gap: 4px;
+}
+.cad-range output {
+    text-align: right;
+    font:
+        12px ui-monospace,
+        monospace;
+    color: var(--accent);
+}
+.cad-range input {
+    grid-column: 1/-1;
+    width: 100%;
+    margin: 0;
+    accent-color: var(--accent);
+}
+.cad details > *:not(summary) {
+    margin-top: 10px;
+}
+.cad .cad-pin {
+    /* Keep Drei Html centered on the pin box, independent of the text baseline. */
+    display: block;
+    position: relative;
+    padding: 0;
+    width: 17px;
+    min-height: 17px;
+    border: 2px solid #102714;
+    border-radius: 50%;
+    color: #0b160e;
+    background: var(--accent);
+    touch-action: none;
+    cursor: grab;
+    box-shadow: 0 0 0 2px #cdffbf66;
+}
+.cad .cad-pin::after {
+    content: "";
+    position: absolute;
+    inset: -9px;
+}
+.cad .cad-pin:hover,
+.cad .cad-pin:focus {
+    background: #ffbc69;
+}
+.cad .cad-pin[aria-pressed="true"] {
+    box-shadow: 0 0 0 2px #102714, 0 0 0 4px #ffca61;
+}
+.cad-pin span {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    width: max-content;
+    height: max-content;
+    transform: translate(-50%, -175%);
+    line-height: 14px;
+    white-space: nowrap;
+    padding: 2px 5px;
+    border-radius: 4px;
+    font-size: 11px;
+    color: white;
+    background: #0d1d16f2;
+    pointer-events: none;
+}
+@media (max-width: 760px) {
+    .cad {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto minmax(0, 1fr) 32dvh;
+        font-size: 12px;
+    }
+    .cad header {
+        padding: 6px;
+        gap: 4px;
+    }
+    .cad header select {
+        max-width: 32%;
+    }
+    .cad .cad-spacer {
+        display: none;
+    }
+    .cad button,
+    .cad select {
+        padding: 6px;
+    }
+    .cad aside {
+        border-top: 1px solid var(--line);
+    }
+    .cad aside section {
+        padding: 12px;
+    }
+    .cad footer {
+        bottom: 4px;
+        left: 4px;
+        right: 4px;
+        font-size: 10px;
+    }
+}
+.cad textarea {
+    box-sizing:border-box;
+    width:100%;
+    height:15rem;
+    padding:10px;
+    border-radius:6px;
+    border:1px solid var(--line);
+    background:#101714;
+    font:12px/1.45 ui-monospace,monospace;
+    resize:vertical;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+    color: var(--accent);
+    font-size: 11px;
+    max-height: 18rem;
+    overflow: auto;
+}
+
+.cad textarea[aria-invalid=true]{border-color:#ffae53}
+.cad [role=alert]{color:#ffbd83}
+.cad aside [role="status"] {
+    position: static;
+    transform: none;
+    margin: 8px 0;
+}
+.cad-views {
+    display: grid;
+    grid-template-columns: repeat(3,1fr);
+    gap: 3px;
+    background: #101714ea;
+    padding: 3px;
+    border-radius: 10px;
+}
+.cad-views label {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    grid-column: 1 / -1;
+    padding: 6px 10px;
+}
+.cad-views button {
+    background: transparent;
+    border-color: transparent;
+}
+.cad-views button[aria-pressed="true"] {
+    background: var(--accent);
+    color: #152212;
+}
+.cad-measures div {
+    display: flex;
+    justify-content: space-between;
+    line-height: 1.6;
+}
+.cad-measures output {
+    color: var(--accent);
+    font-variant-numeric: tabular-nums;
+}
+
+.cad .cad-pin[data-guide] {
+    background: #57f4db;
+}
+.cad .cad-pin[data-guide="crownSlope"] {
+    background: #ffad55;
+    border-radius: 3px;
+}
+.cad aside output {
+    font-variant-numeric: tabular-nums;
+}
+.cad dialog {
+    margin: auto;
+    max-width: min(430px,94vw);
+    padding: 22px;
+    color: inherit;
+    background: #101714;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+}
+.cad dialog::backdrop { background: #050c09bf; }
+.cad dialog label,.cad dialog p { display: block; margin: 14px 0; }
+.cad dialog input { display:block; width:100%; margin-top:4px; padding:8px; background:#20312c; color:inherit; }
+
+/* Captions move independently of the projected hit targets. */
+.cad-pin span::before {
+    content: "";
+    position: absolute;
+    left: calc(50% + var(--anchor-x));
+    top: calc(50% + var(--anchor-y));
+    width: var(--leader);
+    height: 1px;
+    background: #d7ead5;
+    box-shadow: 0 0 1px #051009;
+    transform-origin: left center;
+    transform: rotate(var(--angle));
+}
+.cad-pin[aria-pressed=true] span {
+    background: #ffca61;
+    color: #172019;
+}
+.cad-selection {
+    position: absolute;
+    z-index: 9;
+    top: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    pointer-events: none;
+    padding: 6px 10px;
+    color: #f0f4ee;
+    border-radius: 7px;
+    background: #101714ea;
+    white-space: nowrap;
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+}
+.cad-selection strong {
+    color: #ffca61;
+    margin-right: 9px;
+}
+
+.cad-source-name { overflow-wrap: anywhere; }
+.cad-import {
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+    border-left: 3px solid var(--accent);
+    background: #192a22;
+}
+.cad .cad-import p:first-child { color: var(--accent); }

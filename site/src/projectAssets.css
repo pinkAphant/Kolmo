@@ -1,0 +1,28 @@
+.cad dialog.project-assets {
+    box-sizing: border-box;
+    width: min(780px, 94vw);
+    max-width: 94vw;
+    max-height: 90dvh;
+    background: #121c17;
+    color: #edf3ec;
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    padding: clamp(12px, 3vw, 24px);
+    overflow: auto;
+}
+.project-assets::backdrop { background: #050b08b8; }
+.project-assets-title { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 18px; }
+.project-assets h2 { font-size: 20px; margin: 0 0 5px; }
+.project-assets small { color: #b1c5b8; font-size: 12px; }
+.project-assets fieldset { border: 0; padding: 0; margin: 0; display: grid; gap: 12px; min-width: 0; }
+.project-assets input[type=search] { margin-left: auto; background: #0c130f; color: inherit; min-width: 100px; padding: 9px; border: 1px solid var(--line); border-radius: 6px; }
+.project-assets button[aria-pressed=true] { border-color: var(--accent); color: var(--accent); }
+.project-asset-list { max-height: 50dvh; overflow-y: auto; }
+.project-asset-list article { display: grid; gap: 7px; padding: 14px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.project-assets [role=alert], .project-assets .asset-issue { color: #ffbfab; margin: 0; overflow-wrap: anywhere; }
+
+.cad dialog.project-assets input[hidden] { display: none; }
+.cad dialog.project-assets input[type=search] { width: min(230px, 100%); }
+.project-file-name { display: flex; gap: 12px; align-items: center; }
+.project-file-name .asset-thumb { width: 80px; height: 80px; flex-shrink: 0; border-radius: 6px; background: #343d41; }
+.project-asset-list article[data-target] { border-left: 3px solid var(--accent); padding-left: 10px; }

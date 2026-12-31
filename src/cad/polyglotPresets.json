@@ -1,0 +1,2099 @@
+[
+  {
+    "slug": "02_pewpew_recoil_launcher",
+    "domain": "launcher",
+    "format": "JSON",
+    "document": {
+      "name": "PewPewPlasmaLauncher",
+      "bodies": [
+        {
+          "id": "Receiver",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "box",
+              "name": "GripBasePad",
+              "color": "#20252c",
+              "roughness": 0.76,
+              "metalness": 0.12,
+              "size": [
+                0.056,
+                0.018,
+                0.086
+              ],
+              "at": [
+                0,
+                0.009,
+                -0.11
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "PistolGrip",
+              "color": "#f26419",
+              "roughness": 0.36,
+              "metalness": 0.18,
+              "size": [
+                0.044,
+                0.136,
+                0.062
+              ],
+              "at": [
+                0,
+                0.084,
+                -0.098
+              ],
+              "quat": [
+                0.1391731,
+                0,
+                0,
+                0.9902681
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "TriggerGuardBottom",
+              "color": "#2b313a",
+              "roughness": 0.44,
+              "metalness": 0.82,
+              "size": [
+                0.018,
+                0.01,
+                0.064
+              ],
+              "at": [
+                0,
+                0.095,
+                -0.032
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "TriggerGuardFront",
+              "color": "#2b313a",
+              "roughness": 0.44,
+              "metalness": 0.82,
+              "size": [
+                0.018,
+                0.054,
+                0.01
+              ],
+              "at": [
+                0,
+                0.122,
+                -0.005
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "TriggerGuardRear",
+              "color": "#2b313a",
+              "roughness": 0.44,
+              "metalness": 0.82,
+              "size": [
+                0.018,
+                0.054,
+                0.01
+              ],
+              "at": [
+                0,
+                0.122,
+                -0.059
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "LowerFrame",
+              "color": "#2b313a",
+              "roughness": 0.44,
+              "metalness": 0.82,
+              "size": [
+                0.084,
+                0.088,
+                0.36
+              ],
+              "at": [
+                0,
+                0.174,
+                0.04
+              ]
+            },
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "cylinder",
+                "name": "ForendBipodLeg",
+                "color": "#434b56",
+                "roughness": 0.42,
+                "metalness": 0.82,
+                "radiusBottom": 0.016,
+                "radiusTop": 0.011,
+                "height": 0.152,
+                "at": [
+                  0.062,
+                  0.086,
+                  0.175
+                ],
+                "quat": [
+                  0,
+                  0,
+                  0.1736482,
+                  0.9848078
+                ]
+              }
+            },
+            {
+              "kind": "cylinder",
+              "name": "TaperedShroud",
+              "color": "#f26419",
+              "roughness": 0.36,
+              "metalness": 0.18,
+              "radiusBottom": 0.056,
+              "radiusTop": 0.042,
+              "height": "shroudLengthM",
+              "at": [
+                0,
+                0.225,
+                "0.255 + (shroudLengthM - m(0.26)) * 0.5"
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "cylinder",
+              "name": "MuzzleBrakeBore",
+              "color": "#d8a93e",
+              "roughness": 0.28,
+              "metalness": 0.88,
+              "height": 0.052,
+              "radiusBottom": 0.046,
+              "radiusTop": 0.046,
+              "at": [
+                0,
+                0.225,
+                "0.408 + (shroudLengthM - m(0.26)) * 1"
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "capsule",
+              "name": "PlasmaCellCanister",
+              "color": "#38d6ff",
+              "roughness": 0.16,
+              "metalness": 0.15,
+              "radiusBottom": 0.03,
+              "radiusTop": 0.022,
+              "height": 0.116,
+              "at": [
+                0,
+                0.136,
+                0.135
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            }
+          ],
+          "sockets": [
+            {
+              "id": "Socket_Muzzle",
+              "at": [
+                0,
+                0.225,
+                0.43
+              ]
+            },
+            {
+              "id": "Socket_Hand_R",
+              "at": [
+                0,
+                0.095,
+                -0.09
+              ]
+            },
+            {
+              "id": "Socket_Eject",
+              "at": [
+                0.052,
+                0.225,
+                0.03
+              ]
+            }
+          ]
+        },
+        {
+          "id": "RecoilSlide",
+          "motion": {
+            "mass": "1.6 + kg(0.88) * ((finWidthM - m(0.114)) / m(1))"
+          },
+          "solids": [
+            {
+              "kind": "box",
+              "name": "BoltCarrier",
+              "color": "#434b56",
+              "roughness": 0.42,
+              "metalness": 0.82,
+              "size": [
+                0.072,
+                0.052,
+                0.22
+              ],
+              "at": [
+                0,
+                0.244,
+                0.015
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "PicatinnyRail",
+              "color": "#2b313a",
+              "roughness": 0.44,
+              "metalness": 0.82,
+              "size": [
+                0.032,
+                0.016,
+                0.2
+              ],
+              "at": [
+                0,
+                0.278,
+                0.02
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "ChargingFin",
+              "color": "#d8a93e",
+              "roughness": 0.28,
+              "metalness": 0.88,
+              "size": [
+                "finWidthM",
+                0.018,
+                0.028
+              ],
+              "at": [
+                0,
+                0.246,
+                -0.082
+              ]
+            }
+          ],
+          "joint": {
+            "parent": "Receiver",
+            "kind": "prismatic",
+            "anchor": {
+              "worldPivot": [
+                0,
+                0.244,
+                0.015
+              ],
+              "worldAxis": [
+                0,
+                0,
+                -1
+              ]
+            },
+            "range": [
+              0,
+              0.068
+            ],
+            "drive": {
+              "mode": "force",
+              "positionTarget": 0,
+              "stiffness": 460,
+              "damping": 22,
+              "maxForce": 180
+            }
+          }
+        },
+        {
+          "id": "BlastShield",
+          "motion": {
+            "mass": 0.85
+          },
+          "solids": [
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "ShieldWing",
+                "color": "#f26419",
+                "roughness": 0.36,
+                "metalness": 0.18,
+                "size": [
+                  0.084,
+                  0.13,
+                  0.014
+                ],
+                "at": [
+                  0.084,
+                  0.235,
+                  0.19
+                ],
+                "quat": [
+                  0,
+                  -0.1218693,
+                  0,
+                  0.9925462
+                ]
+              }
+            },
+            {
+              "kind": "box",
+              "name": "ShieldBridge",
+              "color": "#2b313a",
+              "roughness": 0.44,
+              "metalness": 0.82,
+              "size": [
+                0.176,
+                0.032,
+                0.028
+              ],
+              "at": [
+                0,
+                0.282,
+                0.186
+              ]
+            }
+          ],
+          "joint": {
+            "parent": "Receiver",
+            "kind": "revolute",
+            "anchor": {
+              "on": {
+                "body": "BlastShield",
+                "part": "ShieldBridge",
+                "edge": [
+                  "-z",
+                  "-y"
+                ]
+              },
+              "towards": "+y"
+            },
+            "rangeDeg": [
+              0,
+              75
+            ],
+            "latchTorqueNm": 4.5,
+            "damping": 0.6,
+            "breakaway": {
+              "maxForceN": 680,
+              "maxTorqueNm": 95
+            }
+          }
+        }
+      ],
+      "extras": {
+        "domain": "equipment",
+        "weaponProfile": {
+          "archetype": "launcher",
+          "projectile": "plasma_grenade",
+          "kickImpulseNs": 28
+        }
+      },
+      "params": [
+        {
+          "id": "shroudLengthM",
+          "label": "Shroud length",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 0.26,
+          "min": 0.221,
+          "max": 0.299,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0,
+              0.225,
+              "0.385 + (shroudLengthM - m(0.26)) * 1"
+            ],
+            "tangent": [
+              0,
+              0,
+              1
+            ]
+          }
+        },
+        {
+          "id": "finWidthM",
+          "label": "Charging fin",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 0.114,
+          "min": 0.0969,
+          "max": 0.1311,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "0.057 + (finWidthM - m(0.114)) * 0.5",
+              0.246,
+              -0.082
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "03_marina_cabin_cruiser_boat",
+    "domain": "boat",
+    "format": "YAML",
+    "document": {
+      "name": "MarinaCabinCruiser",
+      "bodies": [
+        {
+          "id": "Hull",
+          "motion": "fixed",
+          "colliderMaterial": {
+            "friction": 0.55
+          },
+          "solids": [
+            {
+              "kind": "box",
+              "name": "KeelSkeg",
+              "color": "#1c3d6e",
+              "roughness": 0.34,
+              "metalness": 0.16,
+              "size": [
+                0.22,
+                0.14,
+                3.6
+              ],
+              "at": [
+                0,
+                0.07,
+                -0.1
+              ]
+            },
+            {
+              "kind": "profile",
+              "name": "LowerChineHull",
+              "color": "#1c3d6e",
+              "roughness": 0.34,
+              "metalness": 0.16,
+              "depth": 1.86,
+              "profile": {
+                "kind": "polygon",
+                "outline": [
+                  [
+                    -2.25,
+                    0.14
+                  ],
+                  [
+                    1.55,
+                    0.14
+                  ],
+                  [
+                    2.38,
+                    0.86
+                  ],
+                  [
+                    -2.25,
+                    0.86
+                  ]
+                ]
+              },
+              "quat": [
+                0,
+                -0.7071068,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "hollowBox",
+              "name": "AftCockpitTub",
+              "color": "#9b6437",
+              "roughness": 0.68,
+              "metalness": 0.04,
+              "size": [
+                1.76,
+                0.52,
+                1.88
+              ],
+              "thickness": 0.09,
+              "open": "+y",
+              "at": [
+                0,
+                0.98,
+                -1.24
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "Foredeck",
+              "color": "#f4f6f9",
+              "roughness": 0.24,
+              "metalness": 0.08,
+              "size": [
+                1.82,
+                0.16,
+                1.98
+              ],
+              "at": [
+                0,
+                0.94,
+                0.74
+              ]
+            },
+            {
+              "kind": "profile",
+              "name": "BowPeak",
+              "color": "#f4f6f9",
+              "roughness": 0.24,
+              "metalness": 0.08,
+              "depth": 1.32,
+              "profile": {
+                "kind": "polygon",
+                "outline": [
+                  [
+                    1.725,
+                    0.86
+                  ],
+                  [
+                    2.44,
+                    0.86
+                  ],
+                  [
+                    1.725,
+                    1.06
+                  ]
+                ]
+              },
+              "quat": [
+                0,
+                -0.7071068,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "CabinHouse",
+              "color": "#f4f6f9",
+              "roughness": 0.24,
+              "metalness": 0.08,
+              "size": [
+                1.42,
+                0.68,
+                1.24
+              ],
+              "at": [
+                0,
+                1.36,
+                0.26
+              ]
+            },
+            {
+              "kind": "profile",
+              "name": "CabinWindshield",
+              "color": "#24384d",
+              "roughness": 0.14,
+              "metalness": 0.1,
+              "opacity": 0.78,
+              "depth": 1.36,
+              "profile": {
+                "kind": "polygon",
+                "outline": [
+                  [
+                    0.876,
+                    1.04
+                  ],
+                  [
+                    1.26,
+                    1.04
+                  ],
+                  [
+                    0.876,
+                    1.64
+                  ]
+                ]
+              },
+              "quat": [
+                0,
+                -0.7071068,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "CabinRoofVisor",
+              "color": "#1c3d6e",
+              "roughness": 0.34,
+              "metalness": 0.16,
+              "size": [
+                "visorM",
+                0.056,
+                1.42
+              ],
+              "at": [
+                0,
+                1.728,
+                0.22
+              ]
+            },
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "sweep",
+                "name": "BowRail",
+                "color": "#dce3ec",
+                "roughness": 0.18,
+                "metalness": 0.94,
+                "section": {
+                  "kind": "circle",
+                  "radius": 0.018,
+                  "segments": 8
+                },
+                "path": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      0.76,
+                      1.01,
+                      0.42
+                    ],
+                    [
+                      0.76,
+                      1.24,
+                      0.48
+                    ],
+                    [
+                      0.68,
+                      1.26,
+                      1.52
+                    ],
+                    [
+                      0.18,
+                      1.26,
+                      2.28
+                    ]
+                  ]
+                }
+              }
+            },
+            {
+              "kind": "capsule",
+              "name": "BowPulpitFender",
+              "color": "#e85d22",
+              "roughness": 0.5,
+              "metalness": 0.06,
+              "radiusBottom": 0.085,
+              "radiusTop": 0.058,
+              "height": 0.26,
+              "at": [
+                0,
+                0.96,
+                2.41
+              ]
+            },
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "cylinder",
+                "name": "SideMarinaFender",
+                "color": "#e85d22",
+                "roughness": 0.5,
+                "metalness": 0.06,
+                "radiusBottom": 0.096,
+                "radiusTop": 0.078,
+                "height": "fenderM",
+                "at": [
+                  0.965,
+                  0.68,
+                  -0.52
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "MooringCleat",
+                "color": "#dce3ec",
+                "roughness": 0.18,
+                "metalness": 0.94,
+                "size": [
+                  0.056,
+                  0.048,
+                  0.18
+                ],
+                "at": [
+                  0.74,
+                  1.044,
+                  1.52
+                ]
+              }
+            },
+            {
+              "kind": "box",
+              "name": "TransomBracket",
+              "color": "#434b56",
+              "roughness": 0.42,
+              "metalness": 0.82,
+              "size": [
+                0.42,
+                0.28,
+                0.16
+              ],
+              "at": [
+                0,
+                0.66,
+                -2.25
+              ]
+            }
+          ],
+          "sockets": [
+            {
+              "id": "Socket_Helm",
+              "at": [
+                0.32,
+                1.18,
+                0.42
+              ]
+            },
+            {
+              "id": "Socket_Board",
+              "at": [
+                0.86,
+                0.88,
+                -0.45
+              ]
+            },
+            {
+              "id": "thruster_main",
+              "at": [
+                0,
+                0.22,
+                -2.52
+              ],
+              "extras": {
+                "ecctrl": {
+                  "maxThrustN": 9200
+                }
+              }
+            }
+          ]
+        },
+        {
+          "id": "OutboardMotor",
+          "motion": {
+            "mass": 38
+          },
+          "solids": [
+            {
+              "kind": "box",
+              "name": "CowlingHead",
+              "color": "#1c3d6e",
+              "roughness": 0.34,
+              "metalness": 0.16,
+              "size": [
+                0.32,
+                0.34,
+                0.42
+              ],
+              "at": [
+                0,
+                0.82,
+                -2.48
+              ]
+            },
+            {
+              "kind": "cylinder",
+              "name": "DriveLeg",
+              "color": "#20252c",
+              "roughness": 0.76,
+              "metalness": 0.12,
+              "radiusBottom": 0.076,
+              "radiusTop": 0.052,
+              "height": 0.54,
+              "at": [
+                0,
+                0.4,
+                -2.46
+              ]
+            }
+          ],
+          "joint": {
+            "parent": "Hull",
+            "kind": "revolute",
+            "anchor": {
+              "worldPivot": [
+                0,
+                0.66,
+                -2.31
+              ],
+              "worldAxis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "rangeDeg": [
+              -35,
+              35
+            ],
+            "drive": {
+              "mode": "force",
+              "positionTargetDeg": 0,
+              "stiffness": 180,
+              "damping": 18,
+              "maxForce": 140
+            }
+          }
+        },
+        {
+          "id": "OutboardPropeller",
+          "motion": {
+            "mass": 2.4
+          },
+          "solids": [
+            {
+              "kind": "cylinder",
+              "name": "PropHub",
+              "color": "#d8a93e",
+              "roughness": 0.28,
+              "metalness": 0.88,
+              "radiusBottom": 0.056,
+              "radiusTop": 0.038,
+              "height": 0.13,
+              "at": [
+                0,
+                0.21,
+                -2.52
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "repeat",
+              "mode": "radial",
+              "count": 3,
+              "radius": 0.072,
+              "axis": "z",
+              "at": [
+                0,
+                0.21,
+                -2.545
+              ],
+              "solid": {
+                "kind": "box",
+                "name": "PropBlade",
+                "color": "#d8a93e",
+                "roughness": 0.28,
+                "metalness": 0.88,
+                "size": [
+                  0.036,
+                  0.12,
+                  0.012
+                ],
+                "quat": [
+                  0,
+                  0.2079117,
+                  0,
+                  0.9781476
+                ]
+              }
+            }
+          ],
+          "joint": {
+            "parent": "OutboardMotor",
+            "kind": "revolute",
+            "anchor": {
+              "worldPivot": [
+                0,
+                0.21,
+                -2.52
+              ],
+              "worldAxis": [
+                0,
+                0,
+                1
+              ]
+            },
+            "rangeDeg": null,
+            "drive": {
+              "mode": "acceleration",
+              "velocityTarget": 42,
+              "damping": 2.5
+            }
+          }
+        }
+      ],
+      "extras": {
+        "domain": "marine",
+        "buoyancy": {
+          "displaceM3": 4.8,
+          "draftM": 0.42
+        }
+      },
+      "params": [
+        {
+          "id": "visorM",
+          "label": "Roof visor width",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 1.5,
+          "min": 1.43,
+          "max": 1.72,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "0.75 + (visorM - m(1.5)) * 0.5",
+              1.728,
+              0.22
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "fenderM",
+          "label": "Fender height",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 0.38,
+          "min": 0.323,
+          "max": 0.437,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0.965,
+              "0.87 + (fenderM - m(0.38)) * 0.5",
+              -0.52
+            ],
+            "tangent": [
+              0,
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "04_scout_heli_rotorcraft",
+    "domain": "heli",
+    "format": "K3-DSL",
+    "document": {
+      "name": "ScoutHeliRotorcraft",
+      "bodies": [
+        {
+          "id": "Airframe",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "sweep",
+                "name": "LandingSkid",
+                "color": "#434b56",
+                "roughness": 0.42,
+                "metalness": 0.82,
+                "section": {
+                  "kind": "circle",
+                  "radius": 0.04,
+                  "segments": 10
+                },
+                "path": {
+                  "kind": "points",
+                  "points": [
+                    [
+                      0.56,
+                      0.04,
+                      -0.96
+                    ],
+                    [
+                      0.56,
+                      0.04,
+                      0.98
+                    ],
+                    [
+                      0.56,
+                      0.21,
+                      1.28
+                    ]
+                  ]
+                }
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "cylinder",
+                "name": "SkidStrutF",
+                "color": "#434b56",
+                "roughness": 0.42,
+                "metalness": 0.82,
+                "radiusBottom": 0.03,
+                "radiusTop": 0.028,
+                "height": 0.54,
+                "at": [
+                  0.42,
+                  0.25,
+                  0.56
+                ],
+                "quat": [
+                  0,
+                  0,
+                  0.2923717,
+                  0.9563048
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "cylinder",
+                "name": "SkidStrutR",
+                "color": "#434b56",
+                "roughness": 0.42,
+                "metalness": 0.82,
+                "radiusBottom": 0.03,
+                "radiusTop": 0.028,
+                "height": 0.54,
+                "at": [
+                  0.42,
+                  0.25,
+                  -0.56
+                ],
+                "quat": [
+                  0,
+                  0,
+                  0.2923717,
+                  0.9563048
+                ]
+              }
+            },
+            {
+              "kind": "box",
+              "name": "BellyKeel",
+              "color": "#20252c",
+              "roughness": 0.76,
+              "metalness": 0.12,
+              "size": [
+                0.88,
+                0.18,
+                1.94
+              ],
+              "at": [
+                0,
+                0.5,
+                0.08
+              ]
+            },
+            {
+              "kind": "profile",
+              "name": "FuselageCabin",
+              "color": "#2f5d8c",
+              "roughness": 0.34,
+              "metalness": 0.28,
+              "depth": 1.12,
+              "profile": {
+                "kind": "polygon",
+                "outline": [
+                  [
+                    -0.92,
+                    0.59
+                  ],
+                  [
+                    1.16,
+                    0.59
+                  ],
+                  [
+                    1.48,
+                    0.92
+                  ],
+                  [
+                    0.82,
+                    1.56
+                  ],
+                  [
+                    -0.74,
+                    1.56
+                  ]
+                ]
+              },
+              "quat": [
+                0,
+                -0.7071068,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "profile",
+              "name": "CanopyGlazing",
+              "color": "#24384d",
+              "roughness": 0.14,
+              "metalness": 0.1,
+              "opacity": 0.78,
+              "depth": 1.136,
+              "profile": {
+                "kind": "polygon",
+                "outline": [
+                  [
+                    0.42,
+                    0.84
+                  ],
+                  [
+                    1.34,
+                    0.88
+                  ],
+                  [
+                    0.78,
+                    1.49
+                  ],
+                  [
+                    0.42,
+                    1.49
+                  ]
+                ]
+              },
+              "quat": [
+                0,
+                -0.7071068,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "EngineCowling",
+              "color": "#f5a623",
+              "roughness": 0.36,
+              "metalness": 0.16,
+              "size": [
+                0.76,
+                0.32,
+                1.14
+              ],
+              "at": [
+                0,
+                1.72,
+                -0.08
+              ]
+            },
+            {
+              "kind": "cylinder",
+              "name": "RotorMastCollar",
+              "color": "#434b56",
+              "roughness": 0.42,
+              "metalness": 0.82,
+              "radiusBottom": 0.096,
+              "radiusTop": 0.074,
+              "height": 0.214,
+              "at": [
+                0,
+                1.987,
+                0
+              ]
+            },
+            {
+              "kind": "cylinder",
+              "name": "TailBoom",
+              "color": "#2f5d8c",
+              "roughness": 0.34,
+              "metalness": 0.28,
+              "radiusBottom": 0.21,
+              "radiusTop": 0.095,
+              "height": 2.52,
+              "at": [
+                0,
+                1.26,
+                -2.02
+              ],
+              "quat": [
+                -0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "profile",
+              "name": "VerticalFin",
+              "color": "#f5a623",
+              "roughness": 0.36,
+              "metalness": 0.16,
+              "depth": 0.068,
+              "profile": {
+                "kind": "polygon",
+                "outline": [
+                  [
+                    -3.42,
+                    1.18
+                  ],
+                  [
+                    -3.06,
+                    1.18
+                  ],
+                  [
+                    -3.34,
+                    1.88
+                  ],
+                  [
+                    -3.56,
+                    1.84
+                  ]
+                ]
+              },
+              "quat": [
+                0,
+                -0.7071068,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "HorizontalStab",
+              "color": "#f5a623",
+              "roughness": 0.36,
+              "metalness": 0.16,
+              "size": [
+                0.92,
+                0.036,
+                0.24
+              ],
+              "at": [
+                0,
+                1.27,
+                -2.96
+              ]
+            }
+          ],
+          "sockets": [
+            {
+              "id": "Socket_PilotSeat",
+              "at": [
+                0.24,
+                0.74,
+                0.36
+              ]
+            },
+            {
+              "id": "rotor_mast",
+              "at": [
+                0,
+                1.98,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "MainRotor",
+          "motion": {
+            "mass": "4 + kg(12) * (bladeM / m(2.18))"
+          },
+          "solids": [
+            {
+              "kind": "cylinder",
+              "name": "MainRotorHub",
+              "color": "#434b56",
+              "roughness": 0.42,
+              "metalness": 0.82,
+              "radiusBottom": 0.115,
+              "radiusTop": 0.09,
+              "height": 0.12,
+              "at": [
+                0,
+                2.156,
+                0
+              ]
+            },
+            {
+              "kind": "repeat",
+              "mode": "radial",
+              "count": 4,
+              "radius": 0,
+              "axis": "y",
+              "at": [
+                0,
+                2.155,
+                0
+              ],
+              "solid": {
+                "kind": "box",
+                "name": "MainBlade",
+                "color": "#20252c",
+                "roughness": 0.76,
+                "metalness": 0.12,
+                "size": [
+                  "bladeM",
+                  0.022,
+                  0.165
+                ],
+                "at": [
+                  "1.15 + (bladeM - m(2.18)) * 0.5",
+                  0,
+                  0
+                ],
+                "quat": [
+                  0.0610485,
+                  0,
+                  0,
+                  0.9981348
+                ]
+              }
+            }
+          ],
+          "joint": {
+            "parent": "Airframe",
+            "kind": "revolute",
+            "anchor": {
+              "worldPivot": [
+                0,
+                2.13,
+                0
+              ],
+              "worldAxis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "rangeDeg": null,
+            "drive": {
+              "mode": "acceleration",
+              "velocityTarget": 28,
+              "damping": 4
+            }
+          }
+        },
+        {
+          "id": "TailRotor",
+          "motion": {
+            "mass": "0.5 + kg(1.7) * (tailSpanM / m(0.68))"
+          },
+          "solids": [
+            {
+              "kind": "cylinder",
+              "name": "TailRotorHub",
+              "color": "#434b56",
+              "roughness": 0.42,
+              "metalness": 0.82,
+              "radiusBottom": 0.046,
+              "radiusTop": 0.046,
+              "height": 0.096,
+              "at": [
+                0.078,
+                1.62,
+                -3.38
+              ],
+              "quat": [
+                0,
+                0,
+                0.7071068,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "TailBlade",
+              "color": "#f5a623",
+              "roughness": 0.36,
+              "metalness": 0.16,
+              "size": [
+                0.016,
+                "tailSpanM",
+                0.088
+              ],
+              "at": [
+                0.112,
+                1.62,
+                -3.38
+              ],
+              "quat": [
+                0.1045285,
+                0,
+                0,
+                0.9945219
+              ]
+            }
+          ],
+          "joint": {
+            "parent": "Airframe",
+            "kind": "revolute",
+            "anchor": {
+              "worldPivot": [
+                0.076,
+                1.62,
+                -3.38
+              ],
+              "worldAxis": [
+                1,
+                0,
+                0
+              ]
+            },
+            "rangeDeg": null,
+            "drive": {
+              "mode": "acceleration",
+              "velocityTarget": 56,
+              "damping": 2
+            }
+          }
+        }
+      ],
+      "extras": {
+        "domain": "aviation",
+        "flightTune": {
+          "maxLiftN": {
+            "$cad": "kg(18500) * m(1) / (s(1) ** 2) * (bladeM / m(2.18)) ** 2",
+            "unit": "N"
+          },
+          "cyclicGain": 2.4
+        }
+      },
+      "params": [
+        {
+          "id": "bladeM",
+          "label": "Main blade length",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 2.18,
+          "min": 1.853,
+          "max": 2.507,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "2.24 + (bladeM - m(2.18)) * 1",
+              2.155,
+              0
+            ],
+            "tangent": [
+              1,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "tailSpanM",
+          "label": "Tail rotor span",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 0.68,
+          "min": 0.578,
+          "max": 0.782,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0.112,
+              "1.96 + (tailSpanM - m(0.68)) * 0.5",
+              -3.38
+            ],
+            "tangent": [
+              0,
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "05_roadside_junk_dumpster_prop",
+    "domain": "junk",
+    "format": "JSON",
+    "document": {
+      "name": "RoadsideSalvageDumpster",
+      "bodies": [
+        {
+          "id": "DumpsterBin",
+          "motion": "fixed",
+          "colliderMaterial": {
+            "friction": 0.8
+          },
+          "solids": [
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "SkidRunner",
+                "color": "#7d4329",
+                "roughness": 0.84,
+                "metalness": 0.35,
+                "size": [
+                  0.12,
+                  0.08,
+                  1.14
+                ],
+                "at": [
+                  "0.64 + (binWidthM - m(1.58)) * 0.5",
+                  0.04,
+                  0
+                ]
+              }
+            },
+            {
+              "kind": "hollowBox",
+              "name": "SteelTub",
+              "color": "#2b533c",
+              "roughness": 0.78,
+              "metalness": 0.28,
+              "size": [
+                "binWidthM",
+                "binHeightM",
+                1.12
+              ],
+              "thickness": 0.055,
+              "open": "+y",
+              "at": [
+                0,
+                "0.57 + (binHeightM - m(0.98)) * 0.5",
+                0
+              ]
+            },
+            {
+              "kind": "repeat",
+              "name": "SideRibs",
+              "mode": "linear",
+              "count": 3,
+              "step": [
+                0,
+                0,
+                0.34
+              ],
+              "start": [
+                0,
+                0,
+                -0.34
+              ],
+              "solid": {
+                "kind": "box",
+                "name": "WallRib",
+                "color": "#2b533c",
+                "roughness": 0.78,
+                "metalness": 0.28,
+                "size": [
+                  "1.636 + (binWidthM - m(1.58)) * 1",
+                  "0.72 + (binHeightM - m(0.98)) * 1",
+                  0.044
+                ],
+                "at": [
+                  0,
+                  "0.56 + (binHeightM - m(0.98)) * 0.5",
+                  0
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "hollowBox",
+                "name": "ForkPocket",
+                "color": "#7d4329",
+                "roughness": 0.84,
+                "metalness": 0.35,
+                "size": [
+                  0.13,
+                  0.13,
+                  0.92
+                ],
+                "thickness": 0.018,
+                "open": "+z",
+                "at": [
+                  "0.85 + (binWidthM - m(1.58)) * 0.5",
+                  "0.505 + (binHeightM - m(0.98)) * 0.5",
+                  0
+                ]
+              }
+            },
+            {
+              "kind": "box",
+              "name": "HingeBarRear",
+              "color": "#434b56",
+              "roughness": 0.42,
+              "metalness": 0.82,
+              "size": [
+                "1.52 + (binWidthM - m(1.58)) * 1",
+                0.056,
+                0.064
+              ],
+              "at": [
+                0,
+                "1.038 + (binHeightM - m(0.98)) * 1",
+                -0.592
+              ]
+            },
+            {
+              "kind": "sphere",
+              "name": "ScrapMound",
+              "color": "#8c5535",
+              "roughness": 0.82,
+              "metalness": 0.42,
+              "radius": 0.36,
+              "at": [
+                -0.22,
+                0.38,
+                0.06
+              ]
+            },
+            {
+              "kind": "cylinder",
+              "name": "CrushedOilDrum",
+              "color": "#7d4329",
+              "roughness": 0.84,
+              "metalness": 0.35,
+              "radiusBottom": 0.195,
+              "radiusTop": 0.165,
+              "height": 0.56,
+              "at": [
+                0.34,
+                0.415,
+                -0.08
+              ],
+              "quat": [
+                -0.0692365,
+                0.0085012,
+                0.1215725,
+                0.9901284
+              ]
+            }
+          ]
+        },
+        {
+          "id": "DumpsterLid",
+          "motion": {
+            "mass": "kg(14) * ((binWidthM - m(0.04)) / m(1.54))"
+          },
+          "solids": [
+            {
+              "kind": "box",
+              "name": "RibbedFlipLid",
+              "color": "#1e2228",
+              "roughness": 0.84,
+              "metalness": 0.06,
+              "size": [
+                "1.54 + (binWidthM - m(1.58)) * 1",
+                0.044,
+                1.16
+              ],
+              "at": [
+                0,
+                "1.088 + (binHeightM - m(0.98)) * 1",
+                -0.016
+              ]
+            },
+            {
+              "kind": "repeat",
+              "name": "LidRidges",
+              "mode": "linear",
+              "count": 4,
+              "step": [
+                0.36,
+                0,
+                0
+              ],
+              "start": [
+                -0.54,
+                0,
+                0
+              ],
+              "solid": {
+                "kind": "box",
+                "name": "LidRidge",
+                "color": "#1e2228",
+                "roughness": 0.84,
+                "metalness": 0.06,
+                "size": [
+                  0.056,
+                  0.024,
+                  1.08
+                ],
+                "at": [
+                  0,
+                  "1.122 + (binHeightM - m(0.98)) * 1",
+                  -0.016
+                ]
+              }
+            }
+          ],
+          "joint": {
+            "parent": "DumpsterBin",
+            "kind": "revolute",
+            "anchor": {
+              "on": {
+                "body": "DumpsterLid",
+                "part": "RibbedFlipLid",
+                "edge": [
+                  "-z",
+                  "-y"
+                ]
+              },
+              "towards": "+y"
+            },
+            "rangeDeg": [
+              0,
+              118
+            ],
+            "latchTorqueNm": 8.5,
+            "damping": 1.4,
+            "breakaway": {
+              "maxForceN": 950,
+              "maxTorqueNm": 190
+            }
+          }
+        }
+      ],
+      "extras": {
+        "domain": "props",
+        "breakableJunk": {
+          "enabled": true,
+          "breakSpeed": 5.5,
+          "burstSpeed": 3.4
+        }
+      },
+      "params": [
+        {
+          "id": "binWidthM",
+          "label": "Bin width",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 1.58,
+          "min": 1.5,
+          "max": 1.85,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "0.79 + (binWidthM - m(1.58)) * 0.5",
+              0.57,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "binHeightM",
+          "label": "Tub height",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 0.98,
+          "min": 0.833,
+          "max": 1.127,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0,
+              "1.06 + (binHeightM - m(0.98)) * 1",
+              0
+            ],
+            "tangent": [
+              0,
+              1,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "06_phyllotaxis_tapered_pine_tree",
+    "domain": "foliage",
+    "format": "YAML",
+    "document": {
+      "name": "PhyllotaxisTaperedPineTree",
+      "params": [
+        {
+          "id": "treeH",
+          "label": "Crown height",
+          "unit": "mm",
+          "default": 3400,
+          "min": 2200,
+          "max": 5200,
+          "step": 100,
+          "handle": {
+            "position": [
+              0,
+              "treeH",
+              0
+            ],
+            "tangent": [
+              0,
+              0.001,
+              0
+            ]
+          }
+        },
+        {
+          "id": "crownR",
+          "label": "Crown radius",
+          "unit": "mm",
+          "default": 1050,
+          "min": 700,
+          "max": 1600,
+          "step": 50,
+          "handle": {
+            "position": [
+              "crownR",
+              "m(1.28) * (treeH / mm(3400))",
+              0
+            ],
+            "tangent": [
+              0.001,
+              0,
+              0
+            ]
+          }
+        }
+      ],
+      "bodies": [
+        {
+          "id": "PineTree",
+          "motion": "fixed",
+          "colliderMaterial": {
+            "friction": 0.85
+          },
+          "solids": [
+            {
+              "kind": "cylinder",
+              "name": "RootButtress",
+              "color": "#6b4226",
+              "roughness": 0.88,
+              "metalness": 0.02,
+              "height": 0.48,
+              "radiusBottom": 0.34,
+              "radiusTop": 0.185,
+              "at": [
+                0,
+                0.24,
+                0
+              ]
+            },
+            {
+              "kind": "capsule",
+              "name": "TaperedTrunk",
+              "color": "#6b4226",
+              "roughness": 0.88,
+              "metalness": 0.02,
+              "radiusBottom": 0.175,
+              "radiusTop": 0.095,
+              "height": "m(1.65) * (treeH / mm(3400))",
+              "at": [
+                0,
+                "m(1.24) * (treeH / mm(3400))",
+                0
+              ]
+            },
+            {
+              "kind": "cylinder",
+              "name": "UpperTrunk",
+              "color": "#6b4226",
+              "roughness": 0.88,
+              "metalness": 0.02,
+              "radiusBottom": 0.095,
+              "radiusTop": 0.042,
+              "height": "m(1.08) * (treeH / mm(3400))",
+              "at": [
+                0,
+                "m(2.56) * (treeH / mm(3400))",
+                0
+              ]
+            },
+            {
+              "kind": "cylinder",
+              "name": "BoughL",
+              "color": "#6b4226",
+              "roughness": 0.88,
+              "metalness": 0.02,
+              "radiusBottom": 0.068,
+              "radiusTop": 0.034,
+              "height": "m(0.72) * (crownR / mm(1050))",
+              "at": [
+                "m(-0.24) * (crownR / mm(1050))",
+                "m(1.48) * (treeH / mm(3400))",
+                0.06
+              ],
+              "quat": [
+                0,
+                0,
+                0.4383711,
+                0.898794
+              ]
+            },
+            {
+              "kind": "cylinder",
+              "name": "BoughR",
+              "color": "#6b4226",
+              "roughness": 0.88,
+              "metalness": 0.02,
+              "radiusBottom": 0.068,
+              "radiusTop": 0.034,
+              "height": "m(0.72) * (crownR / mm(1050))",
+              "at": [
+                "m(0.24) * (crownR / mm(1050))",
+                "m(1.62) * (treeH / mm(3400))",
+                -0.06
+              ],
+              "quat": [
+                0,
+                0,
+                -0.4383711,
+                0.898794
+              ]
+            },
+            {
+              "kind": "repeat",
+              "mode": "phyllotaxis",
+              "count": 10,
+              "radius": "m(0.62) * (crownR / mm(1050))",
+              "at": [
+                0,
+                "m(1.28) * (treeH / mm(3400))",
+                0
+              ],
+              "angleDeg": 137.508,
+              "solid": {
+                "kind": "cylinder",
+                "name": "LowerWhorlTuft",
+                "color": "#2d6e3e",
+                "roughness": 0.8,
+                "metalness": 0.02,
+                "height": "m(0.58) * (treeH / mm(3400))",
+                "radiusBottom": "m(0.36) * (crownR / mm(1050))",
+                "radiusTop": 0,
+                "at": [
+                  0,
+                  0.29,
+                  0
+                ]
+              }
+            },
+            {
+              "kind": "repeat",
+              "mode": "phyllotaxis",
+              "count": 8,
+              "radius": "m(0.44) * (crownR / mm(1050))",
+              "at": [
+                0,
+                "m(1.92) * (treeH / mm(3400))",
+                0
+              ],
+              "angleDeg": 137.508,
+              "solid": {
+                "kind": "cylinder",
+                "name": "MidWhorlTuft",
+                "color": "#3d884f",
+                "roughness": 0.78,
+                "metalness": 0.02,
+                "height": "m(0.54) * (treeH / mm(3400))",
+                "radiusBottom": "m(0.31) * (crownR / mm(1050))",
+                "radiusTop": 0,
+                "at": [
+                  0,
+                  0.27,
+                  0
+                ]
+              }
+            },
+            {
+              "kind": "repeat",
+              "mode": "phyllotaxis",
+              "count": 5,
+              "radius": "m(0.24) * (crownR / mm(1050))",
+              "at": [
+                0,
+                "m(2.52) * (treeH / mm(3400))",
+                0
+              ],
+              "angleDeg": 137.508,
+              "solid": {
+                "kind": "cylinder",
+                "name": "UpperWhorlTuft",
+                "color": "#2d6e3e",
+                "roughness": 0.8,
+                "metalness": 0.02,
+                "height": "m(0.5) * (treeH / mm(3400))",
+                "radiusBottom": "m(0.23) * (crownR / mm(1050))",
+                "radiusTop": 0,
+                "at": [
+                  0,
+                  0.25,
+                  0
+                ]
+              }
+            },
+            {
+              "kind": "cylinder",
+              "name": "LeaderSpire",
+              "color": "#3d884f",
+              "roughness": 0.78,
+              "metalness": 0.02,
+              "height": "m(0.62) * (treeH / mm(3400))",
+              "radiusBottom": 0.24,
+              "radiusTop": 0,
+              "at": [
+                0,
+                "m(3.17) * (treeH / mm(3400))",
+                0
+              ]
+            }
+          ]
+        }
+      ],
+      "extras": {
+        "domain": "foliage",
+        "windSway": {
+          "stiffness": 0.65,
+          "phaseSeed": 137
+        }
+      }
+    }
+  }
+]

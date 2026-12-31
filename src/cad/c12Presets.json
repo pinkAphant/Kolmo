@@ -1,0 +1,3597 @@
+[
+  {
+    "slug": "foundation_sq",
+    "domain": "c12",
+    "role": "structural",
+    "tier": "stone",
+    "c12Kind": "FoundationSquare",
+    "document": {
+      "name": "RustC12FoundationSquare",
+      "bodies": [
+        {
+          "id": "FoundationSquareBody",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "box",
+              "name": "FootingPad",
+              "color": "#5f5c57",
+              "roughness": 0.86,
+              "metalness": 0.05,
+              "size": [
+                "2.94 + (bayWidthM - m(3)) * 1",
+                0.1,
+                "2.94 + (bayWidthM - m(3)) * 1"
+              ],
+              "at": [
+                0,
+                "-0.55 + (plinthM - m(0.42)) * -1",
+                0
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "PlinthMasonryCore",
+              "color": "#6f6c66",
+              "roughness": 0.88,
+              "metalness": 0.04,
+              "size": [
+                "2.72 + (bayWidthM - m(3)) * 1",
+                "plinthM",
+                "2.72 + (bayWidthM - m(3)) * 1"
+              ],
+              "at": [
+                0,
+                "-0.29 + (plinthM - m(0.42)) * -0.5",
+                0
+              ]
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "SkirtApronZ",
+                "color": "#85827a",
+                "roughness": 0.9,
+                "metalness": 0.03,
+                "size": [
+                  "2.72 + (bayWidthM - m(3)) * 1",
+                  "plinthM",
+                  0.08
+                ],
+                "at": [
+                  0,
+                  "-0.29 + (plinthM - m(0.42)) * -0.5",
+                  "1.4 + (bayWidthM - m(3)) * 0.5"
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "SkirtApronX",
+                "color": "#85827a",
+                "roughness": 0.9,
+                "metalness": 0.03,
+                "size": [
+                  0.08,
+                  "plinthM",
+                  "2.72 + (bayWidthM - m(3)) * 1"
+                ],
+                "at": [
+                  "1.4 + (bayWidthM - m(3)) * 0.5",
+                  "-0.29 + (plinthM - m(0.42)) * -0.5",
+                  0
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "mirror",
+                "axis": "x",
+                "keepOriginal": true,
+                "solid": {
+                  "kind": "box",
+                  "name": "CornerPilaster",
+                  "color": "#5f5c57",
+                  "roughness": 0.86,
+                  "metalness": 0.05,
+                  "size": [
+                    0.14,
+                    "plinthM",
+                    0.14
+                  ],
+                  "at": [
+                    "1.43 + (bayWidthM - m(3)) * 0.5",
+                    "-0.29 + (plinthM - m(0.42)) * -0.5",
+                    "1.43 + (bayWidthM - m(3)) * 0.5"
+                  ]
+                }
+              }
+            },
+            {
+              "kind": "box",
+              "name": "TopWalkDeck",
+              "color": "#85827a",
+              "roughness": 0.9,
+              "metalness": 0.03,
+              "size": [
+                "bayWidthM",
+                0.08,
+                "bayWidthM"
+              ],
+              "at": [
+                0,
+                -0.04,
+                0
+              ]
+            }
+          ]
+        }
+      ],
+      "sockets": [
+        {
+          "id": "c12_edge_pz",
+          "at": [
+            0,
+            0,
+            "m(1.5) * (bayWidthM / m(3))"
+          ]
+        },
+        {
+          "id": "c12_edge_px",
+          "at": [
+            "m(1.5) * (bayWidthM / m(3))",
+            0,
+            0
+          ]
+        },
+        {
+          "id": "c12_edge_nz",
+          "at": [
+            0,
+            0,
+            "m(-1.5) * (bayWidthM / m(3))"
+          ]
+        },
+        {
+          "id": "c12_edge_nx",
+          "at": [
+            "m(-1.5) * (bayWidthM / m(3))",
+            0,
+            0
+          ]
+        },
+        {
+          "id": "c12_cell_center",
+          "at": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "params": [
+        {
+          "id": "bayWidthM",
+          "label": "Bay width",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 3,
+          "min": 2.55,
+          "max": 3.45,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "1.5 + (bayWidthM - m(3)) * 0.5",
+              0,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "plinthM",
+          "label": "Plinth depth",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 0.42,
+          "min": 0.357,
+          "max": 0.483,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0,
+              "-0.5 + (plinthM - m(0.42)) * -1",
+              0
+            ],
+            "tangent": [
+              0,
+              -1,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "foundation_tri",
+    "domain": "c12",
+    "role": "structural",
+    "tier": "stone",
+    "c12Kind": "FoundationTriangle",
+    "document": {
+      "name": "RustC12FoundationTriangle",
+      "bodies": [
+        {
+          "id": "FoundationTriangleBody",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "profile",
+              "name": "TriFootingPad",
+              "color": "#5f5c57",
+              "roughness": 0.86,
+              "metalness": 0.05,
+              "depth": 0.1,
+              "profile": {
+                "kind": "polygon",
+                "outline": [
+                  [
+                    0,
+                    "m(1.6800893) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(1.455) * (bayWidthM / m(3))",
+                    "m(-0.8400446) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(-1.455) * (bayWidthM / m(3))",
+                    "m(-0.8400446) * (bayWidthM / m(3))"
+                  ]
+                ]
+              },
+              "at": [
+                0,
+                "-0.55 + (plinthM - m(0.42)) * -1",
+                0
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "profile",
+              "name": "TriPlinthCore",
+              "color": "#6f6c66",
+              "roughness": 0.88,
+              "metalness": 0.04,
+              "depth": "plinthM",
+              "profile": {
+                "kind": "polygon",
+                "outline": [
+                  [
+                    0,
+                    "m(1.6281278) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(1.41) * (bayWidthM / m(3))",
+                    "m(-0.8140639) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(-1.41) * (bayWidthM / m(3))",
+                    "m(-0.8140639) * (bayWidthM / m(3))"
+                  ]
+                ]
+              },
+              "at": [
+                0,
+                "-0.29 + (plinthM - m(0.42)) * -0.5",
+                0
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "profile",
+              "name": "TriTopWalkDeck",
+              "color": "#85827a",
+              "roughness": 0.9,
+              "metalness": 0.03,
+              "depth": 0.08,
+              "profile": {
+                "kind": "polygon",
+                "outline": [
+                  [
+                    0,
+                    "m(1.7320508) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(1.5) * (bayWidthM / m(3))",
+                    "m(-0.8660254) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(-1.5) * (bayWidthM / m(3))",
+                    "m(-0.8660254) * (bayWidthM / m(3))"
+                  ]
+                ]
+              },
+              "at": [
+                0,
+                -0.04,
+                0
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            }
+          ]
+        }
+      ],
+      "sockets": [
+        {
+          "id": "c12_tri_edge_base",
+          "at": [
+            0,
+            0,
+            "m(-0.8660254) * (bayWidthM / m(3))"
+          ]
+        },
+        {
+          "id": "c12_tri_edge_right",
+          "at": [
+            "m(0.75) * (bayWidthM / m(3))",
+            0,
+            "m(0.4330127) * (bayWidthM / m(3))"
+          ]
+        },
+        {
+          "id": "c12_tri_edge_left",
+          "at": [
+            "m(-0.75) * (bayWidthM / m(3))",
+            0,
+            "m(0.4330127) * (bayWidthM / m(3))"
+          ]
+        }
+      ],
+      "params": [
+        {
+          "id": "bayWidthM",
+          "label": "Bay width",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 3,
+          "min": 2.55,
+          "max": 3.45,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "1.5 + (bayWidthM - m(3)) * 0.5",
+              0,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "plinthM",
+          "label": "Plinth depth",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 0.42,
+          "min": 0.357,
+          "max": 0.483,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0,
+              "-0.5 + (plinthM - m(0.42)) * -1",
+              0
+            ],
+            "tangent": [
+              0,
+              -1,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "wall_doorway",
+    "domain": "c12",
+    "role": "structural",
+    "tier": "sheet_metal",
+    "c12Kind": "Doorway",
+    "document": {
+      "name": "RustC12WallDoorway",
+      "bodies": [
+        {
+          "id": "DoorwayWallBody",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "profile",
+                "name": "DoorwayPier",
+                "color": "#5d6166",
+                "roughness": 0.48,
+                "metalness": 0.78,
+                "depth": "storyHeightM",
+                "profile": {
+                  "kind": "polygon",
+                  "outline": [
+                    [
+                      0.52,
+                      -0.08
+                    ],
+                    [
+                      "1.36 + (bayWidthM - m(3)) * 0.5",
+                      -0.08
+                    ],
+                    [
+                      "1.5 + (bayWidthM - m(3)) * 0.5",
+                      0
+                    ],
+                    [
+                      "1.36 + (bayWidthM - m(3)) * 0.5",
+                      0.08
+                    ],
+                    [
+                      0.52,
+                      0.08
+                    ]
+                  ]
+                },
+                "at": [
+                  0,
+                  "1.5 + (storyHeightM - m(3)) * 0.5",
+                  0
+                ],
+                "quat": [
+                  0.7071068,
+                  0,
+                  0,
+                  0.7071068
+                ]
+              }
+            },
+            {
+              "kind": "box",
+              "name": "DoorwayLintelCore",
+              "color": "#5d6166",
+              "roughness": 0.48,
+              "metalness": 0.78,
+              "size": [
+                1.04,
+                "0.8 + (storyHeightM - m(3)) * 1",
+                0.16
+              ],
+              "at": [
+                0,
+                "2.6 + (storyHeightM - m(3)) * 0.5",
+                0
+              ]
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "LintelHeaderBeam",
+                "color": "#44484c",
+                "roughness": 0.5,
+                "metalness": 0.8,
+                "size": [
+                  1.12,
+                  0.096,
+                  0.012
+                ],
+                "at": [
+                  0,
+                  2.268,
+                  0.086
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "mirror",
+                "axis": "x",
+                "keepOriginal": true,
+                "solid": {
+                  "kind": "box",
+                  "name": "PierCorrugatedCladding",
+                  "color": "#6e7377",
+                  "roughness": 0.44,
+                  "metalness": 0.82,
+                  "size": [
+                    "0.7 + (bayWidthM - m(3)) * 0.5",
+                    "2.72 + (storyHeightM - m(3)) * 1",
+                    0.008
+                  ],
+                  "at": [
+                    "0.93 + (bayWidthM - m(3)) * 0.25",
+                    "1.46 + (storyHeightM - m(3)) * 0.5",
+                    0.084
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      ],
+      "sockets": [
+        {
+          "id": "c12_door_insert",
+          "at": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "c12_wall_top",
+          "at": [
+            0,
+            "storyHeightM",
+            0
+          ]
+        }
+      ],
+      "params": [
+        {
+          "id": "bayWidthM",
+          "label": "Bay width",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 3,
+          "min": 2.8,
+          "max": 3.6,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "1.5 + (bayWidthM - m(3)) * 0.5",
+              1.5,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "storyHeightM",
+          "label": "Wall height",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 3,
+          "min": 2.85,
+          "max": 3.6,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0,
+              "storyHeightM",
+              0
+            ],
+            "tangent": [
+              0,
+              1,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "insert_single_door_armored_hatch",
+    "domain": "c12",
+    "role": "aperture",
+    "tier": "armored",
+    "c12Kind": "DoorLeaf",
+    "document": {
+      "name": "RustInsertArmoredSingleDoorHatch",
+      "bodies": [
+        {
+          "id": "DoorHingeRail",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "box",
+              "name": "HingeMountingStile",
+              "color": "#2b3036",
+              "roughness": 0.46,
+              "metalness": 0.84,
+              "size": [
+                0.036,
+                "leafHeightM",
+                0.042
+              ],
+              "at": [
+                -0.442,
+                "1.08 + (leafHeightM - m(2.12)) * 0.5",
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "ArmoredDoorLeaf",
+          "motion": {
+            "mass": "85 + kg(38) * ((leafHeightM - m(2.12)) / m(1))"
+          },
+          "solids": [
+            {
+              "kind": "box",
+              "name": "ArmorLeafLower",
+              "color": "#3a4046",
+              "roughness": 0.34,
+              "metalness": 0.88,
+              "size": [
+                0.882,
+                1.48,
+                0.034
+              ],
+              "at": [
+                0.019,
+                0.76,
+                0
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "ArmorLeafUpper",
+              "color": "#3a4046",
+              "roughness": 0.34,
+              "metalness": 0.88,
+              "size": [
+                0.882,
+                "0.5 + (leafHeightM - m(2.12)) * 1",
+                0.034
+              ],
+              "at": [
+                0.019,
+                "1.89 + (leafHeightM - m(2.12)) * 0.5",
+                0
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "ArmorLeafMidLeft",
+              "color": "#3a4046",
+              "roughness": 0.34,
+              "metalness": 0.88,
+              "size": [
+                0.312,
+                0.14,
+                0.034
+              ],
+              "at": [
+                -0.266,
+                1.57,
+                0
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "ArmorLeafMidRight",
+              "color": "#3a4046",
+              "roughness": 0.34,
+              "metalness": 0.88,
+              "size": [
+                0.31,
+                0.14,
+                0.034
+              ],
+              "at": [
+                0.305,
+                1.57,
+                0
+              ]
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "BlastReinforceBarTop",
+                "color": "#5b636b",
+                "roughness": 0.3,
+                "metalness": 0.9,
+                "size": [
+                  0.824,
+                  0.064,
+                  0.008
+                ],
+                "at": [
+                  0.019,
+                  "1.84 + (leafHeightM - m(2.12)) * 1",
+                  0.021
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "BlastReinforceBarBot",
+                "color": "#5b636b",
+                "roughness": 0.3,
+                "metalness": 0.9,
+                "size": [
+                  0.824,
+                  0.064,
+                  0.008
+                ],
+                "at": [
+                  0.019,
+                  0.48,
+                  0.021
+                ]
+              }
+            },
+            {
+              "kind": "box",
+              "name": "CodeLockKeypad",
+              "color": "#1c2024",
+              "roughness": 0.68,
+              "metalness": 0.16,
+              "size": [
+                0.104,
+                0.132,
+                0.008
+              ],
+              "at": [
+                0.346,
+                1.066,
+                0.021
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "CodeLockStatusLed",
+              "color": "#2ee862",
+              "roughness": 0.22,
+              "metalness": 0.05,
+              "size": [
+                0.044,
+                0.02,
+                0.008
+              ],
+              "at": [
+                0.346,
+                1.146,
+                0.021
+              ]
+            }
+          ],
+          "joint": {
+            "parent": "DoorHingeRail",
+            "kind": "revolute",
+            "anchor": {
+              "worldPivot": [
+                -0.423,
+                "1.08 + (leafHeightM - m(2.12)) * 0.5",
+                0
+              ],
+              "worldAxis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "rangeDeg": [
+              0,
+              95
+            ],
+            "latchTorqueNm": 32,
+            "damping": 4.5,
+            "breakaway": {
+              "maxForceN": 95000,
+              "maxTorqueNm": 48000
+            }
+          }
+        },
+        {
+          "id": "PeepholeHatchShutter",
+          "motion": {
+            "mass": "kg(3.2) * (shutterThicknessM / m(0.008))"
+          },
+          "solids": [
+            {
+              "kind": "box",
+              "name": "PeepholeFlipPlate",
+              "color": "#5b636b",
+              "roughness": 0.3,
+              "metalness": 0.9,
+              "size": [
+                0.252,
+                0.132,
+                "shutterThicknessM"
+              ],
+              "at": [
+                0.02,
+                1.57,
+                0.021
+              ]
+            }
+          ],
+          "joint": {
+            "parent": "ArmoredDoorLeaf",
+            "kind": "revolute",
+            "anchor": {
+              "worldPivot": [
+                0.02,
+                1.636,
+                0.021
+              ],
+              "worldAxis": [
+                1,
+                0,
+                0
+              ]
+            },
+            "rangeDeg": [
+              0,
+              110
+            ],
+            "latchTorqueNm": 4,
+            "damping": 0.6
+          }
+        }
+      ],
+      "sockets": [
+        {
+          "id": "c12_host_doorway",
+          "at": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "codelock_mount",
+          "at": [
+            0.346,
+            1.08,
+            0.025
+          ]
+        }
+      ],
+      "params": [
+        {
+          "id": "leafHeightM",
+          "label": "Door height",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 2.12,
+          "min": 2.0,
+          "max": 2.16,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0.019,
+              "2.14 + (leafHeightM - m(2.12)) * 1",
+              0
+            ],
+            "tangent": [
+              0,
+              1,
+              0
+            ]
+          }
+        },
+        {
+          "id": "shutterThicknessM",
+          "label": "Shutter plate",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 0.008,
+          "min": 0.0068,
+          "max": 0.0092,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0.02,
+              1.57,
+              "0.025 + (shutterThicknessM - m(0.008)) * 0.5"
+            ],
+            "tangent": [
+              0,
+              0,
+              0.5
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "wall_window",
+    "domain": "c12",
+    "role": "structural",
+    "tier": "stone",
+    "c12Kind": "WindowWall",
+    "document": {
+      "name": "RustC12WallWindow",
+      "bodies": [
+        {
+          "id": "WindowWallBody",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "profile",
+              "name": "WindowSillWall",
+              "color": "#6f6c66",
+              "roughness": 0.88,
+              "metalness": 0.04,
+              "depth": 0.9,
+              "profile": {
+                "kind": "polygon",
+                "outline": [
+                  [
+                    "-1.5 + (bayWidthM - m(3)) * -0.5",
+                    0
+                  ],
+                  [
+                    "-1.36 + (bayWidthM - m(3)) * -0.5",
+                    -0.08
+                  ],
+                  [
+                    "1.36 + (bayWidthM - m(3)) * 0.5",
+                    -0.08
+                  ],
+                  [
+                    "1.5 + (bayWidthM - m(3)) * 0.5",
+                    0
+                  ],
+                  [
+                    "1.36 + (bayWidthM - m(3)) * 0.5",
+                    0.08
+                  ],
+                  [
+                    "-1.36 + (bayWidthM - m(3)) * -0.5",
+                    0.08
+                  ]
+                ]
+              },
+              "at": [
+                0,
+                0.45,
+                0
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "profile",
+              "name": "WindowHeaderWall",
+              "color": "#6f6c66",
+              "roughness": 0.88,
+              "metalness": 0.04,
+              "depth": "0.9 + (storyHeightM - m(3)) * 1",
+              "profile": {
+                "kind": "polygon",
+                "outline": [
+                  [
+                    "-1.5 + (bayWidthM - m(3)) * -0.5",
+                    0
+                  ],
+                  [
+                    "-1.36 + (bayWidthM - m(3)) * -0.5",
+                    -0.08
+                  ],
+                  [
+                    "1.36 + (bayWidthM - m(3)) * 0.5",
+                    -0.08
+                  ],
+                  [
+                    "1.5 + (bayWidthM - m(3)) * 0.5",
+                    0
+                  ],
+                  [
+                    "1.36 + (bayWidthM - m(3)) * 0.5",
+                    0.08
+                  ],
+                  [
+                    "-1.36 + (bayWidthM - m(3)) * -0.5",
+                    0.08
+                  ]
+                ]
+              },
+              "at": [
+                0,
+                "2.55 + (storyHeightM - m(3)) * 0.5",
+                0
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "profile",
+                "name": "WindowSidePier",
+                "color": "#85827a",
+                "roughness": 0.9,
+                "metalness": 0.03,
+                "depth": 1.2,
+                "profile": {
+                  "kind": "polygon",
+                  "outline": [
+                    [
+                      0.65,
+                      -0.08
+                    ],
+                    [
+                      "1.36 + (bayWidthM - m(3)) * 0.5",
+                      -0.08
+                    ],
+                    [
+                      "1.5 + (bayWidthM - m(3)) * 0.5",
+                      0
+                    ],
+                    [
+                      "1.36 + (bayWidthM - m(3)) * 0.5",
+                      0.08
+                    ],
+                    [
+                      0.65,
+                      0.08
+                    ]
+                  ]
+                },
+                "at": [
+                  0,
+                  1.5,
+                  0
+                ],
+                "quat": [
+                  0.7071068,
+                  0,
+                  0,
+                  0.7071068
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "ExteriorSillLedge",
+                "color": "#5f5c57",
+                "roughness": 0.86,
+                "metalness": 0.05,
+                "size": [
+                  1.48,
+                  0.056,
+                  0.016
+                ],
+                "at": [
+                  0,
+                  0.868,
+                  0.088
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "HeaderDripBrow",
+                "color": "#5f5c57",
+                "roughness": 0.86,
+                "metalness": 0.05,
+                "size": [
+                  1.48,
+                  0.056,
+                  0.016
+                ],
+                "at": [
+                  0,
+                  2.132,
+                  0.088
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sockets": [
+        {
+          "id": "c12_window_insert",
+          "at": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "c12_wall_top",
+          "at": [
+            0,
+            "storyHeightM",
+            0
+          ]
+        }
+      ],
+      "params": [
+        {
+          "id": "bayWidthM",
+          "label": "Bay width",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 3,
+          "min": 2.8,
+          "max": 3.6,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "1.5 + (bayWidthM - m(3)) * 0.5",
+              1.5,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "storyHeightM",
+          "label": "Wall height",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 3,
+          "min": 2.85,
+          "max": 3.6,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0,
+              "storyHeightM",
+              0
+            ],
+            "tangent": [
+              0,
+              1,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "insert_window_reinforced_glass",
+    "domain": "c12",
+    "role": "aperture",
+    "tier": "armored",
+    "c12Kind": "WindowLeaf",
+    "document": {
+      "name": "RustInsertReinforcedGlassWindow",
+      "bodies": [
+        {
+          "id": "WindowArmorSash",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "box",
+              "name": "SashBottomRail",
+              "color": "#2b3036",
+              "roughness": 0.46,
+              "metalness": 0.84,
+              "size": [
+                "frameWidthM",
+                0.056,
+                0.04
+              ],
+              "at": [
+                0,
+                "0.968 + (frameHeightM - m(1.12)) * -0.5",
+                0
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "SashTopRail",
+              "color": "#2b3036",
+              "roughness": 0.46,
+              "metalness": 0.84,
+              "size": [
+                "frameWidthM",
+                0.056,
+                0.04
+              ],
+              "at": [
+                0,
+                "2.032 + (frameHeightM - m(1.12)) * 0.5",
+                0
+              ]
+            },
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "SashVerticalStile",
+                "color": "#2b3036",
+                "roughness": 0.46,
+                "metalness": 0.84,
+                "size": [
+                  0.056,
+                  "1.008 + (frameHeightM - m(1.12)) * 1",
+                  0.04
+                ],
+                "at": [
+                  "0.562 + (frameWidthM - m(1.18)) * 0.5",
+                  1.5,
+                  0
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "mirror",
+                "axis": "x",
+                "keepOriginal": true,
+                "solid": {
+                  "kind": "box",
+                  "name": "GrilleMullionOuter",
+                  "color": "#5b636b",
+                  "roughness": 0.3,
+                  "metalness": 0.9,
+                  "size": [
+                    0.024,
+                    "1.008 + (frameHeightM - m(1.12)) * 1",
+                    0.008
+                  ],
+                  "at": [
+                    "0.264 + (frameWidthM - m(1.18)) * 0.25",
+                    1.5,
+                    0.016
+                  ]
+                }
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "GrilleMullionCenter",
+                "color": "#5b636b",
+                "roughness": 0.3,
+                "metalness": 0.9,
+                "size": [
+                  0.024,
+                  "1.008 + (frameHeightM - m(1.12)) * 1",
+                  0.008
+                ],
+                "at": [
+                  0,
+                  1.5,
+                  0.016
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "id": "BallisticGlassCore",
+          "motion": {
+            "mass": "kg(26) * ((1.064 + (frameWidthM - m(1.18)) * 1) / m(1.064) * ((1.004 + (frameHeightM - m(1.12)) * 1) / m(1.004)))"
+          },
+          "solids": [
+            {
+              "kind": "box",
+              "name": "BulletproofPane",
+              "color": "#bfe4ef",
+              "roughness": 0.12,
+              "metalness": 0.1,
+              "opacity": 0.58,
+              "size": [
+                "1.064 + (frameWidthM - m(1.18)) * 1",
+                "1.004 + (frameHeightM - m(1.12)) * 1",
+                0.016
+              ],
+              "at": [
+                0,
+                1.5,
+                0
+              ]
+            }
+          ],
+          "joint": {
+            "parent": "WindowArmorSash",
+            "kind": "fixed",
+            "anchor": {
+              "worldPivot": [
+                0,
+                1.5,
+                0
+              ],
+              "worldAxis": [
+                0,
+                0,
+                1
+              ]
+            },
+            "breakaway": {
+              "maxForceN": 42000,
+              "maxTorqueNm": 18000
+            }
+          }
+        }
+      ],
+      "sockets": [
+        {
+          "id": "c12_host_window",
+          "at": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "params": [
+        {
+          "id": "frameWidthM",
+          "label": "Frame width",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 1.18,
+          "min": 1.003,
+          "max": 1.357,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "0.59 + (frameWidthM - m(1.18)) * 0.5",
+              1.3,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "frameHeightM",
+          "label": "Frame height",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 1.12,
+          "min": 0.952,
+          "max": 1.288,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0,
+              "2.06 + (frameHeightM - m(1.12)) * 0.5",
+              0
+            ],
+            "tangent": [
+              0,
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "insert_window_shutters_pair",
+    "domain": "c12",
+    "role": "aperture",
+    "tier": "wood",
+    "c12Kind": "WindowLeaf",
+    "document": {
+      "name": "RustInsertWoodShuttersPair",
+      "bodies": [
+        {
+          "id": "ShutterCasingFrame",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "box",
+              "name": "ShutterHeaderRail",
+              "color": "#543b24",
+              "roughness": 0.86,
+              "metalness": 0.04,
+              "size": [
+                "frameWidthM",
+                0.044,
+                0.04
+              ],
+              "at": [
+                0,
+                "2.038 + (frameHeightM - m(1.12)) * 0.5",
+                0
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "ShutterSillRail",
+              "color": "#543b24",
+              "roughness": 0.86,
+              "metalness": 0.04,
+              "size": [
+                "frameWidthM",
+                0.044,
+                0.04
+              ],
+              "at": [
+                0,
+                "0.962 + (frameHeightM - m(1.12)) * -0.5",
+                0
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "ShutterHingeStileL",
+              "color": "#543b24",
+              "roughness": 0.86,
+              "metalness": 0.04,
+              "size": [
+                0.036,
+                "1.032 + (frameHeightM - m(1.12)) * 1",
+                0.04
+              ],
+              "at": [
+                "-0.572 + (frameWidthM - m(1.18)) * -0.5",
+                1.5,
+                0
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "ShutterHingeStileR",
+              "color": "#543b24",
+              "roughness": 0.86,
+              "metalness": 0.04,
+              "size": [
+                0.036,
+                "1.032 + (frameHeightM - m(1.12)) * 1",
+                0.04
+              ],
+              "at": [
+                "0.572 + (frameWidthM - m(1.18)) * 0.5",
+                1.5,
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "ShutterLeafLeft",
+          "motion": {
+            "mass": "kg(11) * ((0.55 + (frameWidthM - m(1.18)) * 0.5) / m(0.55) * ((1.028 + (frameHeightM - m(1.12)) * 1) / m(1.028)))"
+          },
+          "solids": [
+            {
+              "kind": "box",
+              "name": "LeftShutterPlanks",
+              "color": "#735334",
+              "roughness": 0.84,
+              "metalness": 0.03,
+              "size": [
+                "0.55 + (frameWidthM - m(1.18)) * 0.5",
+                "1.028 + (frameHeightM - m(1.12)) * 1",
+                0.028
+              ],
+              "at": [
+                "-0.277 + (frameWidthM - m(1.18)) * -0.25",
+                1.5,
+                0
+              ]
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "LeftCrossBattenTop",
+                "color": "#543b24",
+                "roughness": 0.86,
+                "metalness": 0.04,
+                "size": [
+                  "0.508 + (frameWidthM - m(1.18)) * 0.5",
+                  0.056,
+                  0.006
+                ],
+                "at": [
+                  "-0.277 + (frameWidthM - m(1.18)) * -0.25",
+                  "1.82 + (frameHeightM - m(1.12)) * 0.5",
+                  0.017
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "LeftCrossBattenBot",
+                "color": "#543b24",
+                "roughness": 0.86,
+                "metalness": 0.04,
+                "size": [
+                  "0.508 + (frameWidthM - m(1.18)) * 0.5",
+                  0.056,
+                  0.006
+                ],
+                "at": [
+                  "-0.277 + (frameWidthM - m(1.18)) * -0.25",
+                  "1.18 + (frameHeightM - m(1.12)) * -0.5",
+                  0.017
+                ]
+              }
+            }
+          ],
+          "joint": {
+            "parent": "ShutterCasingFrame",
+            "kind": "revolute",
+            "anchor": {
+              "worldPivot": [
+                "-0.552 + (frameWidthM - m(1.18)) * -0.5",
+                1.5,
+                0
+              ],
+              "worldAxis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "rangeDeg": [
+              0,
+              105
+            ],
+            "latchTorqueNm": 9,
+            "damping": 1.2,
+            "breakaway": {
+              "maxForceN": 18000,
+              "maxTorqueNm": 7500
+            }
+          }
+        },
+        {
+          "id": "ShutterLeafRight",
+          "motion": {
+            "mass": "kg(11) * ((0.55 + (frameWidthM - m(1.18)) * 0.5) / m(0.55) * ((1.028 + (frameHeightM - m(1.12)) * 1) / m(1.028)))"
+          },
+          "solids": [
+            {
+              "kind": "box",
+              "name": "RightShutterPlanks",
+              "color": "#735334",
+              "roughness": 0.84,
+              "metalness": 0.03,
+              "size": [
+                "0.55 + (frameWidthM - m(1.18)) * 0.5",
+                "1.028 + (frameHeightM - m(1.12)) * 1",
+                0.028
+              ],
+              "at": [
+                "0.277 + (frameWidthM - m(1.18)) * 0.25",
+                1.5,
+                0
+              ]
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "RightCrossBattenTop",
+                "color": "#543b24",
+                "roughness": 0.86,
+                "metalness": 0.04,
+                "size": [
+                  "0.508 + (frameWidthM - m(1.18)) * 0.5",
+                  0.056,
+                  0.006
+                ],
+                "at": [
+                  "0.277 + (frameWidthM - m(1.18)) * 0.25",
+                  "1.82 + (frameHeightM - m(1.12)) * 0.5",
+                  0.017
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "RightCrossBattenBot",
+                "color": "#543b24",
+                "roughness": 0.86,
+                "metalness": 0.04,
+                "size": [
+                  "0.508 + (frameWidthM - m(1.18)) * 0.5",
+                  0.056,
+                  0.006
+                ],
+                "at": [
+                  "0.277 + (frameWidthM - m(1.18)) * 0.25",
+                  "1.18 + (frameHeightM - m(1.12)) * -0.5",
+                  0.017
+                ]
+              }
+            }
+          ],
+          "joint": {
+            "parent": "ShutterCasingFrame",
+            "kind": "revolute",
+            "anchor": {
+              "worldPivot": [
+                "0.552 + (frameWidthM - m(1.18)) * 0.5",
+                1.5,
+                0
+              ],
+              "worldAxis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "rangeDeg": [
+              -105,
+              0
+            ],
+            "latchTorqueNm": 9,
+            "damping": 1.2,
+            "breakaway": {
+              "maxForceN": 18000,
+              "maxTorqueNm": 7500
+            }
+          }
+        }
+      ],
+      "sockets": [
+        {
+          "id": "c12_host_window",
+          "at": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "params": [
+        {
+          "id": "frameWidthM",
+          "label": "Frame width",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 1.18,
+          "min": 1.003,
+          "max": 1.357,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "0.59 + (frameWidthM - m(1.18)) * 0.5",
+              1.3,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "frameHeightM",
+          "label": "Frame height",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 1.12,
+          "min": 0.952,
+          "max": 1.288,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0,
+              "2.06 + (frameHeightM - m(1.12)) * 0.5",
+              0
+            ],
+            "tangent": [
+              0,
+              0.5,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "wall_frame",
+    "domain": "c12",
+    "role": "structural",
+    "tier": "armored",
+    "c12Kind": "WallFrame",
+    "document": {
+      "name": "RustC12WallFrame",
+      "bodies": [
+        {
+          "id": "WallFramePortalBody",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "profile",
+                "name": "PortalColumn",
+                "color": "#2c3034",
+                "roughness": 0.42,
+                "metalness": 0.86,
+                "depth": "storyHeightM",
+                "profile": {
+                  "kind": "polygon",
+                  "outline": [
+                    [
+                      1.35,
+                      -0.08
+                    ],
+                    [
+                      "1.36 + (bayWidthM - m(3)) * 0.5",
+                      -0.08
+                    ],
+                    [
+                      "1.5 + (bayWidthM - m(3)) * 0.5",
+                      0
+                    ],
+                    [
+                      "1.36 + (bayWidthM - m(3)) * 0.5",
+                      0.08
+                    ],
+                    [
+                      1.35,
+                      0.08
+                    ]
+                  ]
+                },
+                "at": [
+                  0,
+                  "1.5 + (storyHeightM - m(3)) * 0.5",
+                  0
+                ],
+                "quat": [
+                  0.7071068,
+                  0,
+                  0,
+                  0.7071068
+                ]
+              }
+            },
+            {
+              "kind": "box",
+              "name": "PortalHeaderBeam",
+              "color": "#3f4448",
+              "roughness": 0.38,
+              "metalness": 0.88,
+              "size": [
+                2.7,
+                "0.3 + (storyHeightM - m(3)) * 1",
+                0.16
+              ],
+              "at": [
+                0,
+                "2.85 + (storyHeightM - m(3)) * 0.5",
+                0
+              ]
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "HeaderSteelFlange",
+                "color": "#6a7075",
+                "roughness": 0.32,
+                "metalness": 0.9,
+                "size": [
+                  2.6,
+                  0.088,
+                  0.012
+                ],
+                "at": [
+                  0,
+                  2.85,
+                  0.086
+                ]
+              }
+            }
+          ]
+        }
+      ],
+      "sockets": [
+        {
+          "id": "c12_frame_insert",
+          "at": [
+            0,
+            0,
+            0
+          ]
+        },
+        {
+          "id": "c12_wall_top",
+          "at": [
+            0,
+            "storyHeightM",
+            0
+          ]
+        }
+      ],
+      "params": [
+        {
+          "id": "bayWidthM",
+          "label": "Bay width",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 3,
+          "min": 3,
+          "max": 3.6,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "1.5 + (bayWidthM - m(3)) * 0.5",
+              1.5,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "storyHeightM",
+          "label": "Wall height",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 3,
+          "min": 2.85,
+          "max": 3.6,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0,
+              "storyHeightM",
+              0
+            ],
+            "tangent": [
+              0,
+              1,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "insert_garage_door_rollup",
+    "domain": "c12",
+    "role": "aperture",
+    "tier": "sheet_metal",
+    "c12Kind": "GarageDoor",
+    "document": {
+      "name": "RustInsertGarageDoorRollup",
+      "bodies": [
+        {
+          "id": "GarageGuideAndDrum",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "box",
+              "name": "RollerDrumCanister",
+              "color": "#7d442b",
+              "roughness": 0.72,
+              "metalness": 0.36,
+              "size": [
+                "frameWidthM",
+                0.22,
+                0.08
+              ],
+              "at": [
+                0,
+                "2.52 + (frameHeightM - m(2.4)) * 1",
+                0
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "SideGuideChannelL",
+              "color": "#2b3036",
+              "roughness": 0.46,
+              "metalness": 0.84,
+              "size": [
+                0.048,
+                "frameHeightM",
+                0.08
+              ],
+              "at": [
+                "-1.286 + (frameWidthM - m(2.62)) * -0.5",
+                "1.21 + (frameHeightM - m(2.4)) * 0.5",
+                0
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "SideGuideChannelR",
+              "color": "#2b3036",
+              "roughness": 0.46,
+              "metalness": 0.84,
+              "size": [
+                0.048,
+                "frameHeightM",
+                0.064
+              ],
+              "at": [
+                "1.286 + (frameWidthM - m(2.62)) * 0.5",
+                "1.21 + (frameHeightM - m(2.4)) * 0.5",
+                -0.008
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "GarageCodeLock",
+              "color": "#1c2024",
+              "roughness": 0.68,
+              "metalness": 0.16,
+              "size": [
+                0.044,
+                0.148,
+                0.016
+              ],
+              "at": [
+                "1.286 + (frameWidthM - m(2.62)) * 0.5",
+                1.16,
+                0.032
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "GarageLockLed",
+              "color": "#2ee862",
+              "roughness": 0.22,
+              "metalness": 0.05,
+              "size": [
+                0.024,
+                0.02,
+                0.016
+              ],
+              "at": [
+                "1.286 + (frameWidthM - m(2.62)) * 0.5",
+                1.248,
+                0.032
+              ]
+            }
+          ]
+        },
+        {
+          "id": "GarageCorrugatedCurtain",
+          "motion": {
+            "mass": "kg(112) * ((2.52 + (frameWidthM - m(2.62)) * 1) / m(2.52) * ((2.396 + (frameHeightM - m(2.4)) * 1) / m(2.396)))"
+          },
+          "solids": [
+            {
+              "kind": "box",
+              "name": "CurtainSheetCore",
+              "color": "#68727a",
+              "roughness": 0.42,
+              "metalness": 0.8,
+              "size": [
+                "2.52 + (frameWidthM - m(2.62)) * 1",
+                "2.396 + (frameHeightM - m(2.4)) * 1",
+                0.032
+              ],
+              "at": [
+                0,
+                "1.208 + (frameHeightM - m(2.4)) * 0.5",
+                0
+              ]
+            },
+            {
+              "kind": "repeat",
+              "mode": "linear",
+              "count": 10,
+              "step": [
+                0,
+                "m(0.235) * (frameHeightM / m(2.4))",
+                0
+              ],
+              "start": [
+                0,
+                0.15,
+                0
+              ],
+              "solid": {
+                "kind": "mirror",
+                "axis": "z",
+                "keepOriginal": true,
+                "solid": {
+                  "kind": "box",
+                  "name": "CorrugatedSlatRib",
+                  "color": "#5b636b",
+                  "roughness": 0.3,
+                  "metalness": 0.9,
+                  "size": [
+                    "2.496 + (frameWidthM - m(2.62)) * 1",
+                    0.084,
+                    0.012
+                  ],
+                  "at": [
+                    0,
+                    0,
+                    0.022
+                  ]
+                }
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "BottomGrabHandle",
+                "color": "#2b3036",
+                "roughness": 0.46,
+                "metalness": 0.84,
+                "size": [
+                  0.28,
+                  0.036,
+                  0.012
+                ],
+                "at": [
+                  0,
+                  0.268,
+                  0.022
+                ]
+              }
+            }
+          ],
+          "joint": {
+            "parent": "GarageGuideAndDrum",
+            "kind": "prismatic",
+            "anchor": {
+              "worldPivot": [
+                0,
+                "1.208 + (frameHeightM - m(2.4)) * 0.5",
+                0
+              ],
+              "worldAxis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "range": [
+              0,
+              2.24
+            ],
+            "latchForceN": 240,
+            "damping": 18,
+            "drive": {
+              "mode": "force",
+              "positionTarget": 0,
+              "stiffness": 600,
+              "damping": 40,
+              "maxForce": 1800
+            },
+            "breakaway": {
+              "maxForceN": 68000,
+              "maxTorqueNm": 34000
+            }
+          }
+        }
+      ],
+      "sockets": [
+        {
+          "id": "c12_host_wall_frame",
+          "at": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "params": [
+        {
+          "id": "frameWidthM",
+          "label": "Frame width",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 2.62,
+          "min": 2.227,
+          "max": 3.013,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "1.31 + (frameWidthM - m(2.62)) * 0.5",
+              1.3,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "frameHeightM",
+          "label": "Guide height",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 2.4,
+          "min": 2.04,
+          "max": 2.76,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0,
+              "2.41 + (frameHeightM - m(2.4)) * 1",
+              0
+            ],
+            "tangent": [
+              0,
+              1,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "insert_double_door",
+    "domain": "c12",
+    "role": "aperture",
+    "tier": "armored",
+    "c12Kind": "DoubleDoor",
+    "document": {
+      "name": "RustInsertDoubleDoor",
+      "bodies": [
+        {
+          "id": "DoubleDoorSubframe",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "box",
+              "name": "SubframeHeader",
+              "color": "#2b3036",
+              "roughness": 0.46,
+              "metalness": 0.84,
+              "size": [
+                "frameWidthM",
+                0.048,
+                0.05
+              ],
+              "at": [
+                0,
+                "2.596 + (frameHeightM - m(2.6)) * 1",
+                0
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "SubframeJambL",
+              "color": "#2b3036",
+              "roughness": 0.46,
+              "metalness": 0.84,
+              "size": [
+                0.044,
+                "2.552 + (frameHeightM - m(2.6)) * 1",
+                0.05
+              ],
+              "at": [
+                "-1.258 + (frameWidthM - m(2.56)) * -0.5",
+                "1.296 + (frameHeightM - m(2.6)) * 0.5",
+                0
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "SubframeJambR",
+              "color": "#2b3036",
+              "roughness": 0.46,
+              "metalness": 0.84,
+              "size": [
+                0.044,
+                "2.552 + (frameHeightM - m(2.6)) * 1",
+                0.05
+              ],
+              "at": [
+                "1.258 + (frameWidthM - m(2.56)) * 0.5",
+                "1.296 + (frameHeightM - m(2.6)) * 0.5",
+                0
+              ]
+            }
+          ]
+        },
+        {
+          "id": "DoubleDoorLeafLeft",
+          "motion": {
+            "mass": "kg(58) * ((1.232 + (frameWidthM - m(2.56)) * 0.5) / m(1.232) * ((2.55 + (frameHeightM - m(2.6)) * 1) / m(2.55)))"
+          },
+          "solids": [
+            {
+              "kind": "box",
+              "name": "LeftBlastLeaf",
+              "color": "#3a4046",
+              "roughness": 0.34,
+              "metalness": 0.88,
+              "size": [
+                "1.232 + (frameWidthM - m(2.56)) * 0.5",
+                "2.55 + (frameHeightM - m(2.6)) * 1",
+                0.034
+              ],
+              "at": [
+                "-0.618 + (frameWidthM - m(2.56)) * -0.5",
+                "1.295 + (frameHeightM - m(2.6)) * 0.5",
+                0
+              ]
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "LeftCrossBraceTop",
+                "color": "#5b636b",
+                "roughness": 0.3,
+                "metalness": 0.9,
+                "size": [
+                  "1.16 + (frameWidthM - m(2.56)) * 0.5",
+                  0.072,
+                  0.008
+                ],
+                "at": [
+                  "-0.618 + (frameWidthM - m(2.56)) * -0.5",
+                  "2.12 + (frameHeightM - m(2.6)) * 1",
+                  0.021
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "LeftCrossBraceBot",
+                "color": "#5b636b",
+                "roughness": 0.3,
+                "metalness": 0.9,
+                "size": [
+                  "1.16 + (frameWidthM - m(2.56)) * 0.5",
+                  0.072,
+                  0.008
+                ],
+                "at": [
+                  "-0.618 + (frameWidthM - m(2.56)) * -0.5",
+                  0.52,
+                  0.021
+                ]
+              }
+            }
+          ],
+          "joint": {
+            "parent": "DoubleDoorSubframe",
+            "kind": "revolute",
+            "anchor": {
+              "worldPivot": [
+                "-1.234 + (frameWidthM - m(2.56)) * -0.5",
+                "1.295 + (frameHeightM - m(2.6)) * 0.5",
+                0
+              ],
+              "worldAxis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "rangeDeg": [
+              0,
+              95
+            ],
+            "latchTorqueNm": 26,
+            "damping": 3.5,
+            "breakaway": {
+              "maxForceN": 62000,
+              "maxTorqueNm": 30000
+            }
+          }
+        },
+        {
+          "id": "DoubleDoorLeafRight",
+          "motion": {
+            "mass": "kg(58) * ((1.232 + (frameWidthM - m(2.56)) * 0.5) / m(1.232) * ((2.55 + (frameHeightM - m(2.6)) * 1) / m(2.55)))"
+          },
+          "solids": [
+            {
+              "kind": "box",
+              "name": "RightBlastLeaf",
+              "color": "#3a4046",
+              "roughness": 0.34,
+              "metalness": 0.88,
+              "size": [
+                "1.232 + (frameWidthM - m(2.56)) * 0.5",
+                "2.55 + (frameHeightM - m(2.6)) * 1",
+                0.034
+              ],
+              "at": [
+                "0.618 + (frameWidthM - m(2.56)) * 0.5",
+                "1.295 + (frameHeightM - m(2.6)) * 0.5",
+                0
+              ]
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "RightCrossBraceTop",
+                "color": "#5b636b",
+                "roughness": 0.3,
+                "metalness": 0.9,
+                "size": [
+                  "1.16 + (frameWidthM - m(2.56)) * 0.5",
+                  0.072,
+                  0.008
+                ],
+                "at": [
+                  "0.618 + (frameWidthM - m(2.56)) * 0.5",
+                  "2.12 + (frameHeightM - m(2.6)) * 1",
+                  0.021
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "z",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "RightCrossBraceBot",
+                "color": "#5b636b",
+                "roughness": 0.3,
+                "metalness": 0.9,
+                "size": [
+                  "1.16 + (frameWidthM - m(2.56)) * 0.5",
+                  0.072,
+                  0.008
+                ],
+                "at": [
+                  "0.618 + (frameWidthM - m(2.56)) * 0.5",
+                  0.52,
+                  0.021
+                ]
+              }
+            },
+            {
+              "kind": "box",
+              "name": "MeetingStileCodeLock",
+              "color": "#1c2024",
+              "roughness": 0.68,
+              "metalness": 0.16,
+              "size": [
+                0.104,
+                0.14,
+                0.008
+              ],
+              "at": [
+                0.096,
+                1.25,
+                0.021
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "MeetingStileLed",
+              "color": "#2ee862",
+              "roughness": 0.22,
+              "metalness": 0.05,
+              "size": [
+                0.04,
+                0.02,
+                0.008
+              ],
+              "at": [
+                0.096,
+                1.334,
+                0.021
+              ]
+            }
+          ],
+          "joint": {
+            "parent": "DoubleDoorSubframe",
+            "kind": "revolute",
+            "anchor": {
+              "worldPivot": [
+                "1.234 + (frameWidthM - m(2.56)) * 0.5",
+                "1.295 + (frameHeightM - m(2.6)) * 0.5",
+                0
+              ],
+              "worldAxis": [
+                0,
+                1,
+                0
+              ]
+            },
+            "rangeDeg": [
+              -95,
+              0
+            ],
+            "latchTorqueNm": 26,
+            "damping": 3.5,
+            "breakaway": {
+              "maxForceN": 62000,
+              "maxTorqueNm": 30000
+            }
+          }
+        }
+      ],
+      "sockets": [
+        {
+          "id": "c12_host_wall_frame",
+          "at": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "params": [
+        {
+          "id": "frameWidthM",
+          "label": "Frame width",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 2.56,
+          "min": 2.176,
+          "max": 2.944,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "1.28 + (frameWidthM - m(2.56)) * 0.5",
+              1.3,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "frameHeightM",
+          "label": "Frame height",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 2.6,
+          "min": 2.21,
+          "max": 2.99,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0,
+              "2.62 + (frameHeightM - m(2.6)) * 1",
+              0
+            ],
+            "tangent": [
+              0,
+              1,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "floor_frame_sq",
+    "domain": "c12",
+    "role": "structural",
+    "tier": "sheet_metal",
+    "c12Kind": "FloorFrame",
+    "document": {
+      "name": "RustC12FloorFrameSquare",
+      "bodies": [
+        {
+          "id": "FloorFrameSquareBody",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "profile",
+              "name": "LowerStructuralRim",
+              "color": "#44484c",
+              "roughness": 0.5,
+              "metalness": 0.8,
+              "depth": 0.064,
+              "profile": {
+                "kind": "perforated",
+                "outline": [
+                  [
+                    "m(-1.5) * (bayWidthM / m(3))",
+                    "m(-1.5) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(1.5) * (bayWidthM / m(3))",
+                    "m(-1.5) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(1.5) * (bayWidthM / m(3))",
+                    "m(1.5) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(-1.5) * (bayWidthM / m(3))",
+                    "m(1.5) * (bayWidthM / m(3))"
+                  ]
+                ],
+                "holes": [
+                  [
+                    [
+                      "m(-0.65) * (openingM / m(1.3))",
+                      "m(-0.65) * (openingM / m(1.3))"
+                    ],
+                    [
+                      "m(0.65) * (openingM / m(1.3))",
+                      "m(-0.65) * (openingM / m(1.3))"
+                    ],
+                    [
+                      "m(0.65) * (openingM / m(1.3))",
+                      "m(0.65) * (openingM / m(1.3))"
+                    ],
+                    [
+                      "m(-0.65) * (openingM / m(1.3))",
+                      "m(0.65) * (openingM / m(1.3))"
+                    ]
+                  ]
+                ]
+              },
+              "at": [
+                0,
+                0.032,
+                0
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "profile",
+              "name": "UpperDeckRabbetPlate",
+              "color": "#6e7377",
+              "roughness": 0.44,
+              "metalness": 0.82,
+              "depth": 0.016,
+              "profile": {
+                "kind": "perforated",
+                "outline": [
+                  [
+                    "m(-1.5) * (bayWidthM / m(3))",
+                    "m(-1.5) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(1.5) * (bayWidthM / m(3))",
+                    "m(-1.5) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(1.5) * (bayWidthM / m(3))",
+                    "m(1.5) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(-1.5) * (bayWidthM / m(3))",
+                    "m(1.5) * (bayWidthM / m(3))"
+                  ]
+                ],
+                "holes": [
+                  [
+                    [
+                      "m(-0.74) * (openingM / m(1.3))",
+                      "m(-0.74) * (openingM / m(1.3))"
+                    ],
+                    [
+                      "m(0.74) * (openingM / m(1.3))",
+                      "m(-0.74) * (openingM / m(1.3))"
+                    ],
+                    [
+                      "m(0.74) * (openingM / m(1.3))",
+                      "m(0.74) * (openingM / m(1.3))"
+                    ],
+                    [
+                      "m(-0.74) * (openingM / m(1.3))",
+                      "m(0.74) * (openingM / m(1.3))"
+                    ]
+                  ]
+                ]
+              },
+              "at": [
+                0,
+                0.072,
+                0
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            }
+          ]
+        }
+      ],
+      "sockets": [
+        {
+          "id": "c12_hatch_insert",
+          "at": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "params": [
+        {
+          "id": "bayWidthM",
+          "label": "Bay width",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 3,
+          "min": 2.55,
+          "max": 3.45,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "1.5 + (bayWidthM - m(3)) * 0.5",
+              0,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "openingM",
+          "label": "Opening side",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 1.3,
+          "min": 1.105,
+          "max": 1.495,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "0.65 + (openingM - m(1.3)) * 0.5",
+              0,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "insert_ladder_hatch_sq",
+    "domain": "c12",
+    "role": "aperture",
+    "tier": "sheet_metal",
+    "c12Kind": "LadderHatch",
+    "document": {
+      "name": "RustInsertLadderHatchSquare",
+      "bodies": [
+        {
+          "id": "HatchCoamingSquare",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "profile",
+              "name": "SteelHatchCoaming",
+              "color": "#2b3036",
+              "roughness": 0.46,
+              "metalness": 0.84,
+              "depth": 0.08,
+              "profile": {
+                "kind": "perforated",
+                "outline": [
+                  [
+                    -0.575,
+                    -0.575
+                  ],
+                  [
+                    0.575,
+                    -0.575
+                  ],
+                  [
+                    0.575,
+                    0.575
+                  ],
+                  [
+                    -0.575,
+                    0.575
+                  ]
+                ],
+                "holes": [
+                  [
+                    [
+                      -0.495,
+                      -0.495
+                    ],
+                    [
+                      0.495,
+                      -0.495
+                    ],
+                    [
+                      0.495,
+                      0.495
+                    ],
+                    [
+                      -0.495,
+                      0.495
+                    ]
+                  ]
+                ]
+              },
+              "at": [
+                0,
+                0.04,
+                0
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            }
+          ]
+        },
+        {
+          "id": "HatchDropLidSquare",
+          "motion": {
+            "mass": 34
+          },
+          "solids": [
+            {
+              "kind": "box",
+              "name": "DiamondPlateHatchLid",
+              "color": "#68727a",
+              "roughness": 0.42,
+              "metalness": 0.8,
+              "size": [
+                0.986,
+                0.028,
+                0.986
+              ],
+              "at": [
+                0,
+                0.066,
+                0
+              ]
+            },
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "LidUndersideRib",
+                "color": "#5b636b",
+                "roughness": 0.3,
+                "metalness": 0.9,
+                "size": [
+                  0.036,
+                  0.012,
+                  0.92
+                ],
+                "at": [
+                  0.38,
+                  0.046,
+                  0
+                ]
+              }
+            },
+            {
+              "kind": "box",
+              "name": "HatchCodeLock",
+              "color": "#1c2024",
+              "roughness": 0.68,
+              "metalness": 0.16,
+              "size": [
+                0.104,
+                0.008,
+                0.148
+              ],
+              "at": [
+                0.27,
+                0.048,
+                0.32
+              ]
+            }
+          ],
+          "joint": {
+            "parent": "HatchCoamingSquare",
+            "kind": "revolute",
+            "anchor": {
+              "worldPivot": [
+                0,
+                0.066,
+                -0.493
+              ],
+              "worldAxis": [
+                1,
+                0,
+                0
+              ]
+            },
+            "rangeDeg": [
+              -92,
+              0
+            ],
+            "latchTorqueNm": 38,
+            "damping": 4,
+            "breakaway": {
+              "maxForceN": 45000,
+              "maxTorqueNm": 22000
+            }
+          }
+        },
+        {
+          "id": "FoldOutLadderSquare",
+          "motion": {
+            "mass": "18 + kg(785.0) * (((railSpacingM - m(0.032)) * rungDepthM - m(0.368) * m(0.024)) / (m(1) * m(1)))"
+          },
+          "solids": [
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "LadderStringer",
+                "color": "#5b636b",
+                "roughness": 0.3,
+                "metalness": 0.9,
+                "size": [
+                  0.032,
+                  0.032,
+                  0.9
+                ],
+                "at": [
+                  "0.2 + (railSpacingM - m(0.4)) * 0.5",
+                  0.026,
+                  0
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "LadderPivotBracket",
+                "color": "#2b3036",
+                "roughness": 0.46,
+                "metalness": 0.84,
+                "size": [
+                  0.032,
+                  0.008,
+                  0.056
+                ],
+                "at": [
+                  "0.2 + (railSpacingM - m(0.4)) * 0.5",
+                  0.046,
+                  0.41
+                ]
+              }
+            },
+            {
+              "kind": "repeat",
+              "mode": "linear",
+              "count": 5,
+              "step": [
+                0,
+                0,
+                0.17
+              ],
+              "start": [
+                0,
+                0.026,
+                -0.34
+              ],
+              "solid": {
+                "kind": "box",
+                "name": "LadderSteelRung",
+                "color": "#68727a",
+                "roughness": 0.42,
+                "metalness": 0.8,
+                "size": [
+                  "0.368 + (railSpacingM - m(0.4)) * 1",
+                  0.02,
+                  "rungDepthM"
+                ]
+              }
+            }
+          ],
+          "joint": {
+            "parent": "HatchDropLidSquare",
+            "kind": "revolute",
+            "anchor": {
+              "worldPivot": [
+                0,
+                0.026,
+                0.42
+              ],
+              "worldAxis": [
+                1,
+                0,
+                0
+              ]
+            },
+            "rangeDeg": [
+              0,
+              178
+            ],
+            "latchTorqueNm": 14,
+            "damping": 2
+          }
+        }
+      ],
+      "sockets": [
+        {
+          "id": "c12_host_floor_frame",
+          "at": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "params": [
+        {
+          "id": "railSpacingM",
+          "label": "Rail spacing",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 0.4,
+          "min": 0.32000000000000006,
+          "max": 0.43200000000000005,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "0.2 + (railSpacingM - m(0.4)) * 0.5",
+              0.028,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "rungDepthM",
+          "label": "Rung depth",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 0.024,
+          "min": 0.0204,
+          "max": 0.0276,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0,
+              0.028,
+              "0.012 + (rungDepthM - m(0.024)) * 0.5"
+            ],
+            "tangent": [
+              0,
+              0,
+              0.5
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "floor_frame_tri",
+    "domain": "c12",
+    "role": "structural",
+    "tier": "sheet_metal",
+    "c12Kind": "FloorTriangleFrame",
+    "document": {
+      "name": "RustC12FloorFrameTriangle",
+      "bodies": [
+        {
+          "id": "FloorFrameTriangleBody",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "profile",
+              "name": "TriLowerStructuralRim",
+              "color": "#44484c",
+              "roughness": 0.5,
+              "metalness": 0.8,
+              "depth": 0.064,
+              "profile": {
+                "kind": "perforated",
+                "outline": [
+                  [
+                    0,
+                    "m(1.7320508) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(1.5) * (bayWidthM / m(3))",
+                    "m(-0.8660254) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(-1.5) * (bayWidthM / m(3))",
+                    "m(-0.8660254) * (bayWidthM / m(3))"
+                  ]
+                ],
+                "holes": [
+                  [
+                    [
+                      0,
+                      "m(0.9006664) * (openingM / m(1.56))"
+                    ],
+                    [
+                      "m(0.78) * (openingM / m(1.56))",
+                      "m(-0.4503332) * (openingM / m(1.56))"
+                    ],
+                    [
+                      "m(-0.78) * (openingM / m(1.56))",
+                      "m(-0.4503332) * (openingM / m(1.56))"
+                    ]
+                  ]
+                ]
+              },
+              "at": [
+                0,
+                0.032,
+                0
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "profile",
+              "name": "TriUpperDeckRabbetPlate",
+              "color": "#6e7377",
+              "roughness": 0.44,
+              "metalness": 0.82,
+              "depth": 0.016,
+              "profile": {
+                "kind": "perforated",
+                "outline": [
+                  [
+                    0,
+                    "m(1.7320508) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(1.5) * (bayWidthM / m(3))",
+                    "m(-0.8660254) * (bayWidthM / m(3))"
+                  ],
+                  [
+                    "m(-1.5) * (bayWidthM / m(3))",
+                    "m(-0.8660254) * (bayWidthM / m(3))"
+                  ]
+                ],
+                "holes": [
+                  [
+                    [
+                      0,
+                      "m(0.987269) * (openingM / m(1.56))"
+                    ],
+                    [
+                      "m(0.855) * (openingM / m(1.56))",
+                      "m(-0.4936345) * (openingM / m(1.56))"
+                    ],
+                    [
+                      "m(-0.855) * (openingM / m(1.56))",
+                      "m(-0.4936345) * (openingM / m(1.56))"
+                    ]
+                  ]
+                ]
+              },
+              "at": [
+                0,
+                0.072,
+                0
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            }
+          ]
+        }
+      ],
+      "sockets": [
+        {
+          "id": "c12_tri_hatch_insert",
+          "at": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "params": [
+        {
+          "id": "bayWidthM",
+          "label": "Bay width",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 3,
+          "min": 2.55,
+          "max": 3.45,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "1.5 + (bayWidthM - m(3)) * 0.5",
+              0,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "openingM",
+          "label": "Opening side",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 1.56,
+          "min": 1.326,
+          "max": 1.794,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "0.78 + (openingM - m(1.56)) * 0.5",
+              0,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        }
+      ]
+    }
+  },
+  {
+    "slug": "insert_ladder_hatch_tri",
+    "domain": "c12",
+    "role": "aperture",
+    "tier": "sheet_metal",
+    "c12Kind": "LadderHatchTriangle",
+    "document": {
+      "name": "RustInsertLadderHatchTriangle",
+      "bodies": [
+        {
+          "id": "HatchCoamingTriangle",
+          "motion": "fixed",
+          "solids": [
+            {
+              "kind": "profile",
+              "name": "TriSteelHatchCoaming",
+              "color": "#2b3036",
+              "roughness": 0.46,
+              "metalness": 0.84,
+              "depth": 0.08,
+              "profile": {
+                "kind": "perforated",
+                "outline": [
+                  [
+                    -0.425,
+                    -0.425
+                  ],
+                  [
+                    0.425,
+                    -0.425
+                  ],
+                  [
+                    0.16,
+                    0.425
+                  ],
+                  [
+                    -0.16,
+                    0.425
+                  ]
+                ],
+                "holes": [
+                  [
+                    [
+                      -0.355,
+                      -0.365
+                    ],
+                    [
+                      0.355,
+                      -0.365
+                    ],
+                    [
+                      0.11,
+                      0.365
+                    ],
+                    [
+                      -0.11,
+                      0.365
+                    ]
+                  ]
+                ]
+              },
+              "at": [
+                0,
+                0.04,
+                0
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            }
+          ]
+        },
+        {
+          "id": "HatchDropLidTriangle",
+          "motion": {
+            "mass": 21
+          },
+          "solids": [
+            {
+              "kind": "profile",
+              "name": "TriDiamondPlateLid",
+              "color": "#68727a",
+              "roughness": 0.42,
+              "metalness": 0.8,
+              "depth": 0.028,
+              "profile": {
+                "kind": "polygon",
+                "outline": [
+                  [
+                    -0.351,
+                    -0.362
+                  ],
+                  [
+                    0.351,
+                    -0.362
+                  ],
+                  [
+                    0.107,
+                    0.362
+                  ],
+                  [
+                    -0.107,
+                    0.362
+                  ]
+                ]
+              },
+              "at": [
+                0,
+                0.066,
+                0
+              ],
+              "quat": [
+                0.7071068,
+                0,
+                0,
+                0.7071068
+              ]
+            },
+            {
+              "kind": "box",
+              "name": "TriHatchCodeLock",
+              "color": "#1c2024",
+              "roughness": 0.68,
+              "metalness": 0.16,
+              "size": [
+                0.084,
+                0.008,
+                0.116
+              ],
+              "at": [
+                0,
+                0.048,
+                -0.22
+              ]
+            }
+          ],
+          "joint": {
+            "parent": "HatchCoamingTriangle",
+            "kind": "revolute",
+            "anchor": {
+              "worldPivot": [
+                0,
+                0.066,
+                -0.362
+              ],
+              "worldAxis": [
+                1,
+                0,
+                0
+              ]
+            },
+            "rangeDeg": [
+              -92,
+              0
+            ],
+            "latchTorqueNm": 26,
+            "damping": 3,
+            "breakaway": {
+              "maxForceN": 40000,
+              "maxTorqueNm": 18000
+            }
+          }
+        },
+        {
+          "id": "FoldOutLadderTriangle",
+          "motion": {
+            "mass": "12 + kg(565.1999999999999) * (((railSpacingM - m(0.024)) * rungDepthM - m(0.156) * m(0.022)) / (m(1) * m(1)))"
+          },
+          "solids": [
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "TriLadderStringer",
+                "color": "#5b636b",
+                "roughness": 0.3,
+                "metalness": 0.9,
+                "size": [
+                  0.024,
+                  0.028,
+                  0.62
+                ],
+                "at": [
+                  "0.09 + (railSpacingM - m(0.18)) * 0.5",
+                  0.028,
+                  0
+                ]
+              }
+            },
+            {
+              "kind": "mirror",
+              "axis": "x",
+              "keepOriginal": true,
+              "solid": {
+                "kind": "box",
+                "name": "TriLadderPivotBracket",
+                "color": "#2b3036",
+                "roughness": 0.46,
+                "metalness": 0.84,
+                "size": [
+                  0.024,
+                  0.008,
+                  0.048
+                ],
+                "at": [
+                  "0.09 + (railSpacingM - m(0.18)) * 0.5",
+                  0.046,
+                  -0.26
+                ]
+              }
+            },
+            {
+              "kind": "repeat",
+              "mode": "linear",
+              "count": 4,
+              "step": [
+                0,
+                0,
+                0.15
+              ],
+              "start": [
+                0,
+                0.028,
+                -0.225
+              ],
+              "solid": {
+                "kind": "box",
+                "name": "TriLadderSteelRung",
+                "color": "#68727a",
+                "roughness": 0.42,
+                "metalness": 0.8,
+                "size": [
+                  "0.156 + (railSpacingM - m(0.18)) * 1",
+                  0.018,
+                  "rungDepthM"
+                ]
+              }
+            }
+          ],
+          "joint": {
+            "parent": "HatchDropLidTriangle",
+            "kind": "revolute",
+            "anchor": {
+              "worldPivot": [
+                0,
+                0.028,
+                -0.28
+              ],
+              "worldAxis": [
+                1,
+                0,
+                0
+              ]
+            },
+            "rangeDeg": [
+              0,
+              178
+            ],
+            "latchTorqueNm": 10,
+            "damping": 1.5
+          }
+        }
+      ],
+      "sockets": [
+        {
+          "id": "c12_host_tri_floor_frame",
+          "at": [
+            0,
+            0,
+            0
+          ]
+        }
+      ],
+      "params": [
+        {
+          "id": "railSpacingM",
+          "label": "Rail spacing",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 0.18,
+          "min": 0.144,
+          "max": 0.19440000000000002,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              "0.09 + (railSpacingM - m(0.18)) * 0.5",
+              0.028,
+              0
+            ],
+            "tangent": [
+              0.5,
+              0,
+              0
+            ]
+          }
+        },
+        {
+          "id": "rungDepthM",
+          "label": "Rung depth",
+          "unit": "m",
+          "displayUnit": "mm",
+          "default": 0.022,
+          "min": 0.0187,
+          "max": 0.0253,
+          "step": 0.001,
+          "handle": {
+            "position": [
+              0,
+              0.028,
+              "0.011 + (rungDepthM - m(0.022)) * 0.5"
+            ],
+            "tangent": [
+              0,
+              0,
+              0.5
+            ]
+          }
+        }
+      ]
+    }
+  }
+]
