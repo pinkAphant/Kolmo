@@ -50,6 +50,17 @@ export const wheelExtras = z.object({
     wheelModelReversRotation: z.boolean().optional(),
 });
 
+/** Accept the public ShapeCastWheel props as well as Kolmo's serialized shorthand.
+ * rayShapeH is a half-height. Preserve explicit false and zero values. */
+export function readWheelExtras(raw: Record<string, unknown>) {
+    return wheelExtras.safeParse({
+        ...raw, radius: raw.radius ?? raw.rayShapeR, travel: raw.travel ?? raw.rayLength,
+        width: raw.width ?? (typeof raw.rayShapeH === "number" ? 2 * raw.rayShapeH : undefined),
+        drive: raw.drive ?? raw.driveWheel, steer: raw.steer ?? raw.steerWheel, brake: raw.brake ?? raw.brakeWheel,
+        wheelDensity: raw.wheelDensity ?? raw.wheelModelDensity,
+    });
+}
+
 const propellerExtras = z.object({
     maxThrust: z.number().positive(),
     maxGimbalAngle: z.number().optional(),
@@ -118,7 +129,7 @@ export function readKolmoBundle(asset: KhrAssetBundle): KolmoAssetBundle {
     asset.scene.traverse((object) => {
         const ecctrl = ecctrlOf(object);
         if (!ecctrl || !object.name) return;
-        const wheel = wheelExtras.safeParse(ecctrl);
+        const wheel = readWheelExtras(ecctrl);
         if (wheel.success && object !== asset.scene) {
             wheels.push({
                 ...wheel.data,
@@ -185,9 +196,9 @@ export function readKolmoBundle(asset: KhrAssetBundle): KolmoAssetBundle {
         socketPoses,
         totalDynamicMass: mass.totalDynamicMass,
         centerOfMass: mass.centerOfMass,
-        tune: asRecord(root.tune) as KolmoAssetBundle["tune"],
-        droneTune: asRecord(root.droneTune) as KolmoAssetBundle["droneTune"],
-        heliTune: asRecord(root.heliTune) as KolmoAssetBundle["heliTune"],
+        tune: asRecord(root.tune ?? root.carConfig) as KolmoAssetBundle["tune"],
+        droneTune: asRecord(root.droneTune ?? root.droneConfig) as KolmoAssetBundle["droneTune"],
+        heliTune: asRecord(root.heliTune ?? root.heliConfig) as KolmoAssetBundle["heliTune"],
         flightTune: asRecord(root.flightTune) as KolmoAssetBundle["flightTune"],
     };
 }

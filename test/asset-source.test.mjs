@@ -33,3 +33,37 @@ test("alias parameters, mixed unit Workshop expressions, and reference GLB stay 
     assert.throws(()=>resolveAssetRecipe("junk: 3"), /Expected an asset/);
     assert.throws(()=>resolveAssetRecipe({archetype:"car", params:{}, parameters:{}}), /only one/);
 });
+
+test("Gate preserves ecctrl config, SI wheel dimensions, slip curves and all original bytes", async t => {
+    const { admitGameAsset } = await import("@pinkaphant/kolmo/gate");
+    const { patchGlbJsonChunk } = await import("@khr3/core/glb");
+    const input = {archetype:"parametric_car"};
+    const built = compileAssetRecipe(input);
+    t.after(()=>disposeKhrBundle(built.bundle));
+    assert.equal(built.bundle.tune.engineHorsepower, 240);
+    const curve = {points:[{x:0,y:0},{x:.12,y:1},{x:1,y:.7}],samples:80};
+    const file = patchGlbJsonChunk(await exportAssetGlb(input), json=>{
+        for (const node of json.nodes) {
+            const w = node.extras?.ecctrl;
+            if (!w?.rayShapeR) continue;
+            for (const k of ["radius","width","travel","drive","steer","brake"]) delete w[k];
+            Object.assign(w,{lngSlipRatioCurveData:curve,driveTorqueWeight:0,brakeWheel:false});
+        }
+    });
+    const snapshot = file.slice(0);
+    const {bundle,glb,kind} = await admitGameAsset(file);
+    t.after(()=>disposeKhrBundle(bundle));
+    assert.equal(kind,"vehicle");
+    assert.deepEqual(glb,snapshot);
+    assert.equal(bundle.tune.engineMaxRPM,6500);
+    assert.equal(bundle.wheels.length,4);
+    for (const wheel of bundle.wheels) {
+        const before = built.bundle.wheels.find(w=>w.nodeName===wheel.nodeName);
+        assert.equal(wheel.width,before.width);
+        assert.equal(wheel.drive,before.drive);
+        assert.equal(wheel.steer,before.steer);
+        assert.equal(wheel.brake,false);
+        assert.equal(wheel.driveTorqueWeight,0);
+        assert.deepEqual(wheel.lngSlipRatioCurveData,curve);
+    }
+});

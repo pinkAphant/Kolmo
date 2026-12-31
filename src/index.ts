@@ -271,7 +271,7 @@ export {
     type SocketKind,
 } from "@khr3/c12";
 export { DYADIC_MESH_QUANTUM_M, DYADIC_MESH_STEPS_PER_M, snapToDyadicMeshGrid } from "@khr3/cad/mesh";
-export { inspectAndNormalizeSiAsset, validateSiScene, type SiExtentRange, type SiGateOptions, type SiGateResult } from "./gate.ts";
+export { inspectGameAssembly, admitGameAsset, inspectAndNormalizeSiAsset, validateSiScene, type SiExtentRange, type SiGateOptions, type SiGateResult } from "./gate.ts";
 export type { EcctrlHandle } from "@pinkaphant/ecctrl";
 export type { EcctrlVehicleHandle } from "@pinkaphant/ecctrl/vehicle";
 export type { KhrAssetBundle } from "@khr3/core/bundle";

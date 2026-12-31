@@ -37,6 +37,7 @@ import {
     type ThrustPropellerProps,
     type WaterConfigType,
 } from "@pinkaphant/ecctrl/vehicle";
+import { readWheelExtras } from "./cad/vehicleGlb.ts";
 import { compileVehicleScene } from "./cad/vehicleScene.ts";
 import { DEFAULT_SI_WHEEL_DENSITY, wheelJounceLift, roadSuspension } from "@khr3/cad/mechanics";
 import { toEcctrlFlightConfig, type KolmoAssetBundle } from "./cad/bundle.ts";
@@ -182,7 +183,7 @@ function vehicleRayIgnored(userData: object): { ecctrl: { excludeVehicleRay: boo
 }
 
 function resolveFlightConfig(root: Record<string, unknown> | null, override?: Partial<FlightConfigType>): Partial<FlightConfigType> | undefined {
-    const mapped = toEcctrlFlightConfig(asRecord(root?.flightTune));
+    const mapped = asRecord(root?.flightConfig) ?? toEcctrlFlightConfig(asRecord(root?.flightTune));
     if (!mapped && !override) return undefined;
     return { ...mapped, ...override };
 }
@@ -304,8 +305,10 @@ function readAnchors(asset: KhrParsedAsset, chassis: KhrParsedBody): { wheels: A
             if (visited.has(object)) return;
             visited.add(object);
             hideColliderOnly(object);
-            const data = asRecord(object.userData.ecctrl);
-            if (!data) return;
+            const raw = asRecord(object.userData.ecctrl);
+            if (!raw) return;
+            const data: Record<string, unknown> = raw.radius !== undefined || raw.rayShapeR !== undefined
+                ? readWheelExtras(raw).data ?? raw : raw;
             object.getWorldPosition(_local).applyQuaternion(bodyQuat).add(bodyPos);
             _local.sub(chassis.position).applyQuaternion(invChassisQuat);
             object.getWorldQuaternion(_worldQuat).premultiply(bodyQuat).premultiply(invChassisQuat);
@@ -1219,9 +1222,9 @@ function VehicleAssembly({ asset, ...props }: MountedProps): React.JSX.Element {
         return sum;
     }, [connected, chassis]);
 
-    const droneTuneRecord = asRecord(root?.droneTune) as Partial<DroneConfigType> | null;
+    const droneTuneRecord = asRecord(root?.droneTune ?? root?.droneConfig) as Partial<DroneConfigType> | null;
     const heliConfig = useMemo(() => {
-        const raw = asRecord(root?.heliTune) as Partial<HeliConfigType> | null;
+        const raw = asRecord(root?.heliTune ?? root?.heliConfig) as Partial<HeliConfigType> | null;
         const isHeli = Boolean(raw || props.heliConfig || (props.droneConfig?.controlMode ?? droneTuneRecord?.controlMode) === "HELI");
         if (!isHeli) return undefined;
         return { ...(extraMassKg > 0 ? { extraMassKg } : {}), ...raw, ...props.heliConfig };
@@ -1230,7 +1233,7 @@ function VehicleAssembly({ asset, ...props }: MountedProps): React.JSX.Element {
     const flightConfig = useMemo(() => resolveFlightConfig(root, props.flightConfig), [root, props.flightConfig]);
 
     const waterConfig = useMemo(() => {
-        const raw = asRecord(root?.water) as Partial<WaterConfigType> | null;
+        const raw = asRecord(root?.water ?? root?.waterConfig) as Partial<WaterConfigType> | null;
         if (!raw && !props.waterConfig) return undefined;
         return { ...raw, ...props.waterConfig };
     }, [root, props.waterConfig]);
@@ -1245,7 +1248,7 @@ function VehicleAssembly({ asset, ...props }: MountedProps): React.JSX.Element {
                 ref={onVehicleRef}
                 enable={props.enable}
                 colliders={false}
-                carConfig={{ ...DEFAULT_SI_ROAD_CAR_CONFIG, ...(asRecord(root?.tune) as Partial<CarConfigType> | null), ...props.carConfig }}
+                carConfig={{ ...DEFAULT_SI_ROAD_CAR_CONFIG, ...(asRecord(root?.tune ?? root?.carConfig) as Partial<CarConfigType> | null), ...props.carConfig }}
                 droneConfig={{ ...(droneTuneRecord ?? {}), ...props.droneConfig }}
                 {...(heliConfig ? { heliConfig } : {})}
                 {...(flightConfig ? { flightConfig } : {})}

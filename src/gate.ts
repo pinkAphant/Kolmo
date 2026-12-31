@@ -906,6 +906,52 @@ export async function bakeGateAssetGlb(
     }
 }
 
+/** One admission check for compiled drawings and loaded KHR assets. */
+export function inspectGameAssembly(bundle: KolmoAssetBundle): Pick<GateBakeResult, "kind" | "sizeM"> {
+    const gate = validateSiScene(bundle.scene, {min:0.01,max:2000});
+    if (!gate.valid || !gate.sizeM.every(Number.isFinite)) throw Error(gate.issues.join(", ") || "Invalid dimensions");
+    const names = new Set(bundle.bodies.map(b=>b.nodeName));
+    if (!names.size || names.size !== bundle.bodies.length) throw Error("Missing or duplicate physics bodies");
+    for (const body of bundle.bodies) {
+        if (body.joint && !names.has(body.joint.connectedNodeName)) throw Error("Disconnected joint on "+body.nodeName);
+    }
+    const rig = bundle.wheels.length || bundle.propellers.length;
+    const seat = bundle.socketPoses.Socket_DriverSeat ?? bundle.socketPoses.Socket_Seat_Driver;
+    if (rig && seat && !bundle.socketPoses.Socket_DriverExit) {
+        const chassis = bundle.bodies.find(b => !b.isKinematic && !b.joint && b.colliders.length && (b.mass ?? 0) > 0);
+        if (chassis) {
+            const signX = seat.position[0] >= 0 ? 1 : -1;
+            const exitPos: [number, number, number] = [
+                signX * (gate.sizeM[0] * 0.5 + 0.65),
+                Math.max(0.2, seat.position[1]),
+                seat.position[2],
+            ];
+            const exitNode = new THREE.Object3D();
+            exitNode.name = "Socket_DriverExit";
+            exitNode.position.copy(chassis.object.worldToLocal(new THREE.Vector3(...exitPos)));
+            chassis.object.add(exitNode);
+            bundle.sockets.Socket_DriverExit = exitPos;
+            bundle.socketPoses.Socket_DriverExit = {
+                name: "Socket_DriverExit",
+                position: exitPos,
+                quaternion: [0, 0, 0, 1],
+                parentPartName: chassis.nodeName,
+            };
+        }
+    }
+    if (rig && (!seat || !bundle.socketPoses.Socket_DriverExit ||
+        !bundle.bodies.some(b => !b.isKinematic && !b.joint && b.colliders.length && (b.mass ?? 0)>0)))
+        throw Error("Vehicle needs a dynamic chassis, driver seat and exit");
+    let skinned = false;
+    bundle.scene.traverse(n => { if ((n as THREE.SkinnedMesh).isSkinnedMesh) skinned = true; });
+    const kind = rig ? "vehicle" : skinned ? "character" : bundle.scene.userData.kolmoWorkshop?.domain === "Architecture" ? "building" : "prop";
+    for (const link of bundle.joints ?? []) {
+        if (!names.has(link.nodeName) || !names.has(link.connectedNodeName))
+            throw Error("Disconnected joint on " + link.nodeName);
+    }
+    return { kind, sizeM: gate.sizeM };
+}
+
 /** Keep authored physics and transforms intact. Only unrigged input needs a fresh bake. */
 export async function admitGameAsset(input: Uint8Array | ArrayBuffer, target?: GateBakeConfig): Promise<GateBakeResult> {
     const glb = toArrayBuffer(input);
@@ -913,44 +959,7 @@ export async function admitGameAsset(input: Uint8Array | ArrayBuffer, target?: G
     if (json.extensions?.KHR_physics_rigid_bodies || json.nodes?.some(n => n.extensions?.KHR_physics_rigid_bodies)) {
         const bundle = await loadGameGlb(glb);
         try {
-            const gate = validateSiScene(bundle.scene, {min:0.01,max:2000});
-            if (!gate.valid || !gate.sizeM.every(Number.isFinite)) throw Error(gate.issues.join(", ") || "Invalid dimensions");
-            const names = new Set(bundle.bodies.map(b=>b.nodeName));
-            if (!names.size || names.size !== bundle.bodies.length) throw Error("Missing or duplicate physics bodies");
-            for (const body of bundle.bodies) {
-                if (body.joint && !names.has(body.joint.connectedNodeName)) throw Error("Disconnected joint on "+body.nodeName);
-            }
-            const rig = bundle.wheels.length || bundle.propellers.length;
-            const seat = bundle.socketPoses.Socket_DriverSeat ?? bundle.socketPoses.Socket_Seat_Driver;
-            if (rig && seat && !bundle.socketPoses.Socket_DriverExit) {
-                const chassis = bundle.bodies.find(b => !b.isKinematic && !b.joint && b.colliders.length && (b.mass ?? 0) > 0);
-                if (chassis) {
-                    const signX = seat.position[0] >= 0 ? 1 : -1;
-                    const exitPos: [number, number, number] = [
-                        signX * (gate.sizeM[0] * 0.5 + 0.65),
-                        Math.max(0.2, seat.position[1]),
-                        seat.position[2],
-                    ];
-                    const exitNode = new THREE.Object3D();
-                    exitNode.name = "Socket_DriverExit";
-                    exitNode.position.copy(chassis.object.worldToLocal(new THREE.Vector3(...exitPos)));
-                    chassis.object.add(exitNode);
-                    bundle.sockets.Socket_DriverExit = exitPos;
-                    bundle.socketPoses.Socket_DriverExit = {
-                        name: "Socket_DriverExit",
-                        position: exitPos,
-                        quaternion: [0, 0, 0, 1],
-                        parentPartName: chassis.nodeName,
-                    };
-                }
-            }
-            if (rig && (!seat || !bundle.socketPoses.Socket_DriverExit ||
-                !bundle.bodies.some(b => !b.isKinematic && !b.joint && b.colliders.length && (b.mass ?? 0)>0)))
-                throw Error("Vehicle needs a dynamic chassis, driver seat and exit");
-            let skinned = false;
-            bundle.scene.traverse(n => { if ((n as THREE.SkinnedMesh).isSkinnedMesh) skinned = true; });
-            const kind = rig ? "vehicle" : skinned ? "character" : bundle.scene.userData.kolmoWorkshop?.domain === "Architecture" ? "building" : "prop";
-            return {kind, bundle, glb, sizeM:gate.sizeM, scaleApplied:1};
+            return { ...inspectGameAssembly(bundle), bundle, glb, scaleApplied: 1 };
         } catch (error) {
             disposeKhrBundle(bundle);
             throw error;
