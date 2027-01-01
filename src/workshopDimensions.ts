@@ -1,4 +1,3 @@
-import { airframeDrawings } from "./aircraft/drawings.ts";
 import { additionalSettings } from "./workshopSettings.ts";
 import { cadValue, convertCadValue } from "@khr3/cad";
 import { type CadParamDescriptor, type CadRecipeSchema, type Landmark } from "./cad/workshopSchema.ts";
@@ -30,34 +29,8 @@ function field(
     return { id, label, stock, legacy, unit, min: Number((stock * 0.75).toPrecision(15)), max: Number((stock * 1.25).toPrecision(15)) };
 }
 
-/** These drawings move stations relative to a fixed datum. The ratios are
- * construction coefficients, never scene transforms. */
-export function drawingAxes(group: string, id: string) {
-    return ["space", "aircraft"].includes(group) ? dimensions({ group, id }) : [];
-}
-
-export function drawingInputs(axes: Dimension[], values: Record<string, number>) {
-    const inputs = { ...values };
-    for (const axis of axes) {
-        if (values[axis.id] === undefined) continue;
-        if (Object.hasOwn(values, axis.legacy!)) throw new RangeError("Duplicate dimension " + axis.id);
-        inputs[axis.legacy!] = values[axis.id] / axis.stock;
-        delete inputs[axis.id];
-    }
-    return inputs;
-}
-
 export function dimensions({ group, id }: { group: string; id: string }): Dimension[] {
     switch (group) {
-        case "space":
-        case "aircraft": {
-            const plan = airframeDrawings[id as keyof typeof airframeDrawings];
-            return [
-                field("spanM", id === "helicopter" ? "Rotor span" : id === "quad-drone" ? "Arm span" :
-                    id === "starfighter" ? "Combined foil span" : "Span", 2 * plan.halfSpan, "spanScale"),
-                field("lengthM", "Fuselage", Number((plan.nose - plan.tail).toPrecision(15)), "lengthScale"),
-            ];
-        }
         case "people":
             return [field("heightM", "Stature (m)", personStock(id).heightM, "sizeScale")];
         default:
@@ -161,8 +134,7 @@ function recipeSettings(key: string, values: Record<string, number>, hull?: Inde
     for (const d of additionalSettings(group,id)) {
         const value = values[d.id] ?? d.stock;
         if (d.unit === "deg" || d.unit === "kg") {
-            const stock = d.unit === "kg" ? drawingAxes(group, id).reduce((kg, axis) => kg * ((values[axis.id] ?? axis.stock) / axis.stock), d.stock) : d.stock;
-            settings.push({ ...d, quantity:d.unit === "kg" ? "mass" : "angle", frame:"asset", default:stock, value: values[d.id] ?? stock, inputPerUnit:1 });
+            settings.push({ ...d, quantity:d.unit === "kg" ? "mass" : "angle", frame:"asset", default:d.stock, value: values[d.id] ?? d.stock, inputPerUnit:1 });
         } else add(d.id, d.label, d.unit === "m" ? "mm" : d.unit, d.min, d.max, d.stock, value, d.step);
     }
     return settings;
@@ -209,13 +181,9 @@ export function constructionSchema(key: string, bundle: KolmoAssetBundle, values
                 position:[s.side,s.belt,s.zDoorRear], tangent:[0,0,-.001]}, Math.round(s.cab*440),1,"Cowl toward rear");
         }
     } else for (const field of dimensions({group,id})) {
-        // A station landmark has derivatives with respect to its drawing
-        // coefficient. Expose the derivative per meter on the authoring handle.
-        const axis = drawingAxes(group,id).find(d => d.id === field.id);
-        const point = bundle.constructionPoints?.[axis?.legacy ?? field.id];
+        const point = bundle.constructionPoints?.[field.id];
         if (!point) throw new Error("Missing construction point " + key + "/" + field.id);
-        const tangent = axis ? point.tangent.map(n => n / axis.stock) as Landmark["tangent"] : point.tangent;
-        const h = {...field,...point,tangent,value:values[field.id] ?? field.stock};
+        const h = {...field,...point,value:values[field.id] ?? field.stock};
         if (field.unit === "deg") {
             parameters.push({...h, quantity:"angle",unit:"deg",step:.1,frame:"asset",default:field.stock,inputPerUnit:1});
         } else if (field.unit === "mm") length(h,field.stock,1);

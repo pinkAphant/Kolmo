@@ -1,4 +1,3 @@
-import { recipeMassKg } from "@khr3/cad/mass";
 import * as THREE from 'three';
 import type { DroneConfigType } from '@pinkaphant/ecctrl/vehicle';
 import type { FlightConfig } from '../cad/bundle.ts';
@@ -12,11 +11,10 @@ import {
   type VehicleArchetypeId,
   type VehicleLoadout,
 } from './vehicleSpecs.ts';
-import { buildWheelPuckGroup } from '../cars/garage/wheelStyles.ts';
+import { buildWheelPuckSolids } from '../cars/garage/wheelStyles.ts';
 import { computeCompositeMass, type PartMassItem } from '@khr3/cad/mechanics';
 import { disposeObjectTree } from '../cad/presentation.ts';
-import { qMm } from '@khr3/cad/mesh';
-import { applyRgb555ShaderToScene, createCraftMaterials, getAllocatedCraftMaterials } from './craftMaterials.ts';
+import { createCraftMaterials, getAllocatedCraftMaterials } from './craftMaterials.ts';
 import { beginHullAudit, endHullAudit, type IndexedCraftHull } from './craftHull.ts';
 import type { VehicleBuildContext } from './buildContext.ts';
 import { buildHelicopterArchetype } from './archetypes/buildHelicopter.ts';
@@ -87,9 +85,9 @@ export function buildProceduralVehicle(
     const off = offsets[obj.name];
     if (off) {
       obj.position.set(
-        qMm(obj.position.x + off[0]),
-        qMm(obj.position.y + off[1]),
-        qMm(obj.position.z + off[2])
+        (obj.position.x + off[0]),
+        (obj.position.y + off[1]),
+        (obj.position.z + off[2])
       );
     }
     partsByName.set(obj.name, obj);
@@ -99,9 +97,9 @@ export function buildProceduralVehicle(
   const addSocket = (name: string, pos: [number, number, number], color: number) => {
     const s = new THREE.Object3D();
     s.name = name;
-    s.position.set(qMm(pos[0]), qMm(pos[1]), qMm(pos[2]));
+    s.position.set(pos[0], pos[1], pos[2]);
     chassisGroup.add(s);
-    ikDots.push({ name, position: [qMm(pos[0]), qMm(pos[1]), qMm(pos[2])], color });
+    ikDots.push({ name, position: [pos[0], pos[1], pos[2]], color });
   };
 
   const addGearWheel = (
@@ -114,22 +112,20 @@ export function buildProceduralVehicle(
     scaleR = 1.0
   ) => {
     if (!loadout.landingGear) return;
-    const r = Math.max(0.05, qMm(loadout.wheelPuck.radius * scaleR));
-    const w = Math.max(0.04, qMm(loadout.wheelPuck.width * scaleR));
-    const side: 1 | -1 = wx >= 0 ? 1 : -1;
-    const wg = buildWheelPuckGroup({ ...loadout.wheelPuck, radius: r, width: w }, side, name, flat);
-    applyRgb555ShaderToScene(wg, loadout.finish === 'studio-flat');
-    wg.position.set(qMm(wx), qMm(wy), qMm(wz));
+    const r = Math.max(0.05, loadout.wheelPuck.radius * scaleR);
+    const w = Math.max(0.04, loadout.wheelPuck.width * scaleR);
+    const wg = buildWheelPuckSolids({ ...loadout.wheelPuck, radius: r, width: w }, name);
+    wg.position.set(wx, wy, wz);
     root.add(wg);
     partsByName.set(name, wg);
-    const travel = qMm(loadout.suspensionTravelM);
+    const travel = loadout.suspensionTravelM;
     const isNose = steer && !drive;
     const driveMain = loadout.drivetrain === 'rwd' || loadout.drivetrain === 'awd';
     const driveNose = loadout.drivetrain === 'fwd' || loadout.drivetrain === 'awd';
     const driveWheel = isNose ? driveNose : driveMain;
     wheels.push({
       name,
-      position: [qMm(wx), qMm(wy), qMm(wz)],
+      position: [wx, wy, wz],
       radius: r,
       width: w,
       travel,
@@ -143,15 +139,15 @@ export function buildProceduralVehicle(
 
   const addThrusterNode = (meta: EcctrlPropellerMeta, node: THREE.Object3D, parent: THREE.Object3D = chassisGroup) => {
     const off = offsets[meta.name];
-    const wx = qMm(meta.position[0] + (off ? off[0] : 0));
-    const wy = qMm(meta.position[1] + (off ? off[1] : 0));
-    const wz = qMm(meta.position[2] + (off ? off[2] : 0));
+    const wx = (meta.position[0] + (off ? off[0] : 0));
+    const wy = (meta.position[1] + (off ? off[1] : 0));
+    const wz = (meta.position[2] + (off ? off[2] : 0));
     meta.position = [wx, wy, wz];
     if (parent !== chassisGroup) {
       root.updateMatrixWorld(true);
       const localPos = new THREE.Vector3(wx, wy, wz);
       parent.worldToLocal(localPos);
-      node.position.set(qMm(localPos.x), qMm(localPos.y), qMm(localPos.z));
+      node.position.set(localPos.x, localPos.y, localPos.z);
     } else {
       node.position.set(wx, wy, wz);
     }
@@ -203,23 +199,6 @@ export function buildProceduralVehicle(
     builtHulls = endHullAudit();
   }
 
-  // Use the same loadout at the catalog dimensions as a density reference.
-  // Run outside the hull audit so each build keeps its own source drawings.
-  if (loadout.fuselageScale !== 1 || loadout.wingspanScale !== 1) {
-    const reference = buildProceduralVehicle({ ...loadout, wingspanScale: 1, fuselageScale: 1 }, offsets);
-    try {
-      for (const item of massItems) {
-        const name = item.name!;
-        const original = reference.partsByName.get(name);
-        if (!original) continue;
-        item.massKg = recipeMassKg(item.massKg, original, partsByName.get(name)!);
-        const joint = joints.find(j => j.nodeName === name);
-        if (joint) joint.massKg = item.massKg;
-      }
-    } finally {
-      reference.dispose();
-    }
-  }
   const mass = computeCompositeMass(
     massItems.length > 0 ? massItems : [{ massKg: spec.baseMassKg, center: res.chassisBoxCenter }]
   );
@@ -230,9 +209,9 @@ export function buildProceduralVehicle(
         ...(res.aeroCenter
           ? {
               aeroCenterOffset: [
-                qMm(res.aeroCenter[0] - mass.centerOfMass[0]),
-                qMm(res.aeroCenter[1] - mass.centerOfMass[1]),
-                qMm(res.aeroCenter[2] - mass.centerOfMass[2]),
+                (res.aeroCenter[0] - mass.centerOfMass[0]),
+                (res.aeroCenter[1] - mass.centerOfMass[1]),
+                (res.aeroCenter[2] - mass.centerOfMass[2]),
               ] as [number, number, number],
             }
           : {}),
@@ -249,13 +228,13 @@ export function buildProceduralVehicle(
   const canonicalSeatPos: [number, number, number] =
     findSocketPos('Socket_DriverSeat', 'Socket_Seat', 'IK_Hips_Pilot') ?? [
       0,
-      qMm(mass.centerOfMass[1] + 0.15),
+      (mass.centerOfMass[1] + 0.15),
       0,
     ];
   const canonicalExitPos: [number, number, number] =
     findSocketPos('Socket_DriverExit', 'Socket_Exit') ?? [
-      qMm(canonicalSeatPos[0] + 1.35),
-      qMm(Math.max(0.25, canonicalSeatPos[1] - 0.15)),
+      (canonicalSeatPos[0] + 1.35),
+      (Math.max(0.25, canonicalSeatPos[1] - 0.15)),
       canonicalSeatPos[2],
     ];
   if (!findSocketPos('Socket_DriverSeat')) {

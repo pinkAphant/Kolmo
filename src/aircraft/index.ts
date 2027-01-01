@@ -26,16 +26,9 @@ export {
   type VacantSocketPreview,
 } from './vehicleBuilder.ts';
 
-export {
-  aircraftRigToKhrBundle,
-  aircraftRigToKhrBundle as rigToKhrBundle,
-  buildEcctrlSceneTune,
-  compileAircraftBundle,
-  exportVehicleGlb,
-  exportVehicleGlb as exportAircraftGlb,
-  validateFlightKhrBuffer,
-  type FlightSceneTune,
-} from './glbExporter.ts';
+export { buildEcctrlSceneTune, type FlightSceneTune } from './sceneTune.ts';
+
+export { AIRCRAFT_DOCUMENTS, AIRCRAFT_IDS, aircraftAxes, aircraftDocument } from './aircraftDocument.ts';
 
 export {
   applyRgb555ShaderToScene,
@@ -74,8 +67,7 @@ export {
   buildSkidCasterBracket,
   buildTubularSkidGear,
   type AirfoilStationSpec,
-  type WingWithFlapResult,
-} from "@khr3/cad/aero";
+} from "../cad/aeroSolids.ts";
 
 export type {
   ArchetypeGeometryResult,

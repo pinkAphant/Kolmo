@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { resolveCadMeasurements, type CadOverrides, type CadParamUnit, type KhrCadExpr } from "@khr3/cad";
-import { drawingAxes, dimensions, surfaceFields, carFieldUnit } from "./workshopDimensions.ts";
+import { dimensions, surfaceFields, carFieldUnit } from "./workshopDimensions.ts";
 import { additionalSettings } from "./workshopSettings.ts";
 import { RANGES, defaultValue, type CarNumericKey } from "./cars/recipeRanges.ts";
 import type { VehicleArchetypeId } from "./cars/index.ts";
@@ -45,28 +45,6 @@ export function inputSchema(entry: Drawing) {
         d.id, (d.unit === "mm" ? finite.int() : finite).min(d.min).max(d.max).meta({ title: d.label, unit: d.unit, default: d.stock,
             description: d.unit === "ratio" ? d.label + " relative to stock" : d.label, handle: d.id }).optional(),
     ])) }).strict();
-}
-
-// Preserve dependencies when opening earlier station-ratio documents.
-export function migrateMeasurements({group, id}: Drawing, inputs: CadOverrides) {
-    const axes = drawingAxes(group, id);
-    const fields = new Map(axes.map(d => [d.legacy!, d]));
-    const result: Record<string, KhrCadExpr> = Object.create(null);
-    for (const [name, input] of Object.entries(inputs)) {
-        const axis = fields.get(name);
-        if (axis && Object.hasOwn(inputs, axis.id)) throw new RangeError("Duplicate dimension " + name);
-        if (typeof input === "string") {
-            const expr = input.replace(/\b[a-zA-Z_]\w*\b/g, token => {
-                const d = fields.get(token);
-                return d ? `(${d.id} / m(${d.stock}))` : token;
-            });
-            result[axis?.id ?? name] = axis ? `m(${axis.stock}) * (${expr})` : expr;
-        } else if (axis) {
-            const ratio = resolveCadMeasurements({ ratio: { unit: "ratio", input } }).ratio;
-            result[axis.id] = ratio * axis.stock;
-        } else result[name] = input;
-    }
-    return result;
 }
 
 export function resolveMeasurements(entry: Drawing, parameters: CadOverrides) {

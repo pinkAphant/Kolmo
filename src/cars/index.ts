@@ -19,7 +19,6 @@ export {
     buildVehicle,
     compileKolmogorovCarBundle,
     compileKolmogorovRecipeBundle,
-    compileKolmogorovSpacecraftBundle,
     exportKhrBundleToGlb,
     exportKolmogorovCarGlb,
     formatGarageGene,

@@ -24,9 +24,18 @@ export interface FitParam {
 }
 
 export interface FitOptions {
+    /**
+     * The unit of each number in `extras` that moves with the dimensions, by its key. Such a number
+     * becomes a `{ $cad, unit }` measurement, which khr3 resolves when it compiles the document.
+     */
+    readonly extraUnits?: Readonly<Record<string, ExtraUnit>>;
     /** Largest miss, in metres, between the expressions and a check sample. */
     readonly tolerance?: number;
 }
+
+/** khr3 CAD units an extra can be measured in. */
+export type ExtraUnit = "m" | "kg" | "ratio";
+const UNIT_FACTOR: Record<ExtraUnit, string> = { m: "m(1)*", kg: "kg(1)*", ratio: "" };
 
 /** Smallest change, in the field's unit across a parameter's range, that a term must make. */
 const SIGNIFICANT = 1e-6;
@@ -111,6 +120,20 @@ export function fitDocument(params: readonly FitParam[], draw: (values: Record<s
         return terms.length ? `${kg ? `kg(${fix(m.a)})` : fix(m.a)}+${terms.join("+")}` : fix(m.a);
     };
 
+    // An extra's measurement in its own unit: the polynomial in pure numbers, times the unit.
+    const measurement = (m: Model, unit: ExtraUnit) => {
+        const x = (i: number) => `((${params[i]!.id}-${fix(params[i]!.default)})/m(1))`;
+        const terms = [
+            ...m.p.flatMap((cs, i) => cs.flatMap((v, k) => v === 0 ? [] : [`${Array.from({ length: k + 1 }, () => x(i)).join("*")}*${coefFix(v)}`])),
+            ...m.d.flatMap((ds, k) => ds.flatMap((v, t) => {
+                if (v === 0) return [];
+                const { i, j } = pairs[k]!, [u, w] = MIXED[t]!;
+                return [`${[...Array(u).fill(x(i)), ...Array(w).fill(x(j))].join("*")}*${coefFix(v)}`];
+            })),
+        ];
+        return `${UNIT_FACTOR[unit]}(${[fix(m.a), ...terms].join("+")})`;
+    };
+
     const walk = (a: Json, others: Json[], path: string): Json => {
         if (typeof a === "number") {
             if (!others.every(o => typeof o === "number")) throw new Error(`The drawing changed the kind of ${path}`);
@@ -135,7 +158,12 @@ export function fitDocument(params: readonly FitParam[], draw: (values: Record<s
             });
             if (m.p.every(cs => cs.every(c => c === 0)) && m.d.every(ds => ds.every(c => c === 0))) return a;
             if (FIXED.test(path)) { misses.push(`${path} moves with a dimension, but it must stay fixed`); return a; }
-            if (/(^|\.)extras\./.test(path)) { misses.push(`${path} is an extra, which carries no expression`); return a; }
+            if (/(^|\.)extras\./.test(path)) {
+                const key = path.split(".").reverse().find(part => !/^\d+$/.test(part))!;
+                const unit = options.extraUnits?.[key];
+                if (!unit) { misses.push(`${path} is an extra with no unit, so it carries no expression`); return a; }
+                return { $cad: measurement(m, unit), unit } as unknown as Json;
+            }
             return expr(m, path);
         }
         if (Array.isArray(a)) {

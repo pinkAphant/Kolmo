@@ -8,7 +8,7 @@ import {
   buildDetailedCockpit,
   buildNacaWingWithNestedFlap,
   buildOleoGearStrut,
-} from "@khr3/cad/aero";
+} from "../../cad/aeroSolids.ts";
 import {
   buildHullStationBulkhead,
   buildIndexedCraftHull,
@@ -17,7 +17,8 @@ import {
   type HullStationSpec,
   markSolid,
 } from '../craftHull.ts';
-import { buildChamferBox, loftClosedSectionRings, qMm, sweepTube, type Vec3 } from '@khr3/cad/mesh';
+import { loftClosedSectionRings, sweepTube } from '../../cad/aeroSolids.ts';
+import type { Vec3 } from '@khr3/cad/mesh';
 
 /**
  * Delta Supersonic Spaceplane — 9-station chined area-ruled fuselage from sharp needle radome
@@ -47,7 +48,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
     addThrusterNode,
   } = ctx;
 
-  const baseY = qMm(0.62 + liftY);
+  const baseY = 0.62 + liftY;
   const wallT = 0.018;
 
   const stations: HullStationSpec[] = [
@@ -198,7 +199,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
     buildHullStationBulkhead(hull, 'jet_cockpit_aft_firewall', 3, true, 0.018, mats.chassis),
     buildHullStationBulkhead(hull, 'jet_cockpit_fwd_firewall', 5, false, 0.016, mats.chassis)
   );
-  registerPart(undertray, 410, [0, qMm(baseY + 0.28), qMm(-0.85 * fS)]);
+  registerPart(undertray, 410, [0, baseY + 0.28, -0.85 * fS]);
 
   // 2. Dorsal Avionics Spine (`s0..s3` upper deck)
   const dorsalSpine = extractHullPanel(
@@ -209,7 +210,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
     mats.spine
   );
   chassisGroup.add(dorsalSpine);
-  registerPart(dorsalSpine, 165, [0, qMm(baseY + 0.72), qMm(-1.45 * fS)]);
+  registerPart(dorsalSpine, 165, [0, baseY + 0.72, -1.45 * fS]);
 
   // 3. Chined Radar Forebody (`s5..s7`) + Dielectric Radome Tip (`s7..s8`) + Mach Pitot Boom
   const forebody = extractHullPanel(
@@ -239,7 +240,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
   );
   chassisGroup.add(forebody, radomeTip, pitotProbe);
   chassisGroup.add(buildHullStationBulkhead(hull, 'jet_nose_tip_cap', 8, true, 0.01, mats.radomeTip));
-  registerPart(forebody, 115, [0, qMm(baseY + 0.34), qMm(2.95 * fS)]);
+  registerPart(forebody, 115, [0, baseY + 0.34, 2.95 * fS]);
 
   // 4. Aft-Hinged Clamshell Bubble Canopy (`canopy`, `s3..s5` strips `0,1,2,9,10,11`, hinged at `s3`!)
   const canopyHinge = hull.point(3, 0);
@@ -268,7 +269,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
     'canopy_bow_frame',
     ([2, 1, 0, 11, 10] as const).map((r) => {
       const pt = hull.point(4, r);
-      return [qMm(pt[0] - canopyPivot[0]), qMm(pt[1] - canopyPivot[1] - 0.012), qMm(pt[2] - canopyPivot[2])];
+      return [pt[0] - canopyPivot[0], pt[1] - canopyPivot[1] - 0.012, pt[2] - canopyPivot[2]];
     }),
     0.018,
     6,
@@ -277,7 +278,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
   );
   canopyGroup.add(canopyBubble, canopySideRails, canopyArch);
   chassisGroup.add(canopyGroup);
-  registerPart(canopyGroup, 34, [0, qMm(canopyPivot[1] - 0.1), qMm(canopyPivot[2] + 0.85 * fS)], true);
+  registerPart(canopyGroup, 34, [0, canopyPivot[1] - 0.1, canopyPivot[2] + 0.85 * fS], true);
 
   joints.push({
     nodeName: 'canopy',
@@ -334,7 +335,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
   }
 
   // 6. Cranked-Arrow Supersonic NACA 0008 Delta Wings + Swept Trailing-Edge Elevons (`flap_l`, `flap_r`)
-  const halfSpan = qMm(drawing.halfSpan * wS);
+  const halfSpan = drawing.halfSpan * wS;
   for (const s of [1, -1] as const) {
     const sideTag = s > 0 ? 'l' : 'r';
     const flapName = s > 0 ? 'flap_l' : 'flap_r';
@@ -342,7 +343,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
       wingName: `delta_wing_${sideTag}`,
       flapName,
       side: s,
-      rootOriginWorld: [qMm(s * 0.86), qMm(baseY + 0.31), 0],
+      rootOriginWorld: [s * 0.86, baseY + 0.31, 0],
       stationsLocal: [
         // LEX root strake -> cranked delta -> outboard wingtip
         { x: 0, y: 0, zLead: 0.72 * fS, zTrail: -2.95 * fS, thicknessRatio: 0.085 },
@@ -357,7 +358,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
 
     markSolid(delta.wingGroup);
     chassisGroup.add(delta.wingGroup, delta.flapGroup);
-    registerPart(delta.wingGroup, 115, [qMm(s * halfSpan * 0.48), qMm(baseY + 0.28), qMm(-1.65 * fS)]);
+    registerPart(delta.wingGroup, 115, [s * halfSpan * 0.48, baseY + 0.28, -1.65 * fS]);
     registerPart(delta.flapGroup, 20, delta.flapPivotWorld, true);
 
     joints.push({
@@ -387,9 +388,9 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
       mat: mats.fin,
       tipMat: mats.wingTip,
     });
-    ctGrp.position.set(qMm(s * 0.64), qMm(baseY + 0.56), qMm(-2.52 * fS));
+    ctGrp.position.set(s * 0.64, baseY + 0.56, -2.52 * fS);
     chassisGroup.add(ctGrp);
-    registerPart(ctGrp, 24, [qMm(s * 0.78), qMm(baseY + 1.02), qMm(-2.68 * fS)], true);
+    registerPart(ctGrp, 24, [s * 0.78, baseY + 1.02, -2.68 * fS], true);
     joints.push({
       nodeName: ctName,
       connectedNodeName: 'Chassis',
@@ -405,7 +406,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
 
     // Breakaway Wingtip Ordnance/Sensor Rails (`wingtip_rail_l/r` at `Socket_Pylon_L/R`)
     const pylonSocket = s > 0 ? 'Socket_Pylon_L' : 'Socket_Pylon_R';
-    const pylonPos: [number, number, number] = [qMm(s * (halfSpan + 0.06)), qMm(baseY + 0.25), qMm(-2.22 * fS)];
+    const pylonPos: [number, number, number] = [(s * (halfSpan + 0.06)), baseY + 0.25, -2.22 * fS];
     addSocket(pylonSocket, pylonPos, 0x38bdf8);
     if (loadout.wingtipPods) {
       const railName = `wingtip_rail_${sideTag}`;
@@ -438,13 +439,13 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
 
   // 7. Tricycle Oleo Landing Gear
   if (loadout.landingGear) {
-    const noseWheelY = Math.max(0.05, qMm(loadout.wheelPuck.radius * 0.85));
-    const mainWheelY = Math.max(0.05, qMm(loadout.wheelPuck.radius));
+    const noseWheelY = Math.max(0.05, loadout.wheelPuck.radius * 0.85);
+    const mainWheelY = Math.max(0.05, loadout.wheelPuck.radius);
     chassisGroup.add(
       buildOleoGearStrut({
         name: 'jet_oleo_nose',
-        topWorld: [0, qMm(baseY + 0.12), qMm(2.0 * fS)],
-        axleWorld: [0, noseWheelY, qMm(2.05 * fS)],
+        topWorld: [0, baseY + 0.12, 2.0 * fS],
+        axleWorld: [0, noseWheelY, 2.05 * fS],
         mats,
       })
     );
@@ -452,8 +453,8 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
       chassisGroup.add(
         buildOleoGearStrut({
           name: `jet_oleo_${s > 0 ? 'l' : 'r'}`,
-          topWorld: [qMm(s * 0.88), qMm(baseY + 0.16), qMm(-1.15 * fS)],
-          axleWorld: [qMm(s * 1.16 * wS), mainWheelY, qMm(-1.15 * fS)],
+          topWorld: [s * 0.88, baseY + 0.16, -1.15 * fS],
+          axleWorld: [s * 1.16 * wS, mainWheelY, -1.15 * fS],
           mats,
         })
       );
@@ -488,7 +489,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
     addThrusterNode(
       {
         name: nName,
-        position: [qMm(s * 0.44), qMm(baseY + 0.36), qMm(-3.24 * fS)],
+        position: [s * 0.44, baseY + 0.36, -3.24 * fS],
         rotation: [Math.PI / 2, 0, 0],
         maxThrust: Math.round(9200 * tScale),
         torqueRatio: 0,
@@ -524,7 +525,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
       addThrusterNode(
         {
           name: rName,
-          position: [qMm(rPos[0]), qMm(rPos[1]), qMm(rPos[2])],
+          position: [rPos[0], rPos[1], rPos[2]],
           rotation: rRot,
           maxThrust: Math.round(1400 * tScale),
           torqueRatio: 0,
@@ -541,9 +542,9 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
 
   // Keep JetBody_Col below hinged canopy (yMin = baseY + 0.436) & canted tails (yMin = baseY + 0.525),
   // and DeltaWing_Col forward of swept trailing-edge elevons flap_l/flap_r (zMax = -2.205*fS)
-  const chassisBoxSize: [number, number, number] = [1.68, 0.42, qMm(6.2 * fS)];
-  const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.17), qMm(-0.35 * fS)];
-  const aeroCenter: [number, number, number] = [0, qMm(baseY + 0.32), qMm(-0.85 * fS)];
+  const chassisBoxSize: [number, number, number] = [1.68, 0.42, 6.2 * fS];
+  const chassisBoxCenter: [number, number, number] = [0, baseY + 0.17, -0.35 * fS];
+  const aeroCenter: [number, number, number] = [0, baseY + 0.32, -0.85 * fS];
 
   return {
     spanPoint: [halfSpan, baseY + 0.25, -2.4 * fS],
@@ -553,7 +554,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
     aeroCenter,
     flightTune: {
       ...spec.flightTune,
-      wingArea: qMm((spec.flightTune?.wingArea ?? 22) * wS * fS),
+      wingArea: ((spec.flightTune?.wingArea ?? 22) * wS * fS),
     },
   };
 }

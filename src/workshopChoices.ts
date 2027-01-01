@@ -24,18 +24,14 @@ export const personChoices = z.object({
 
 
 
-export const aircraftChoices = carChoices.pick({ drivetrain:true, wheelPreset:true, seatStyle:true }).extend({
-    finish: z.enum(["cad-harlequin","factory-gloss","matte-primer","studio-flat"]),
-    landingGear:z.boolean(), wingtipPods:z.boolean(), addRcsPods:z.boolean(), cullInnerBackface:z.boolean(),
-}).partial().strict();
 
 const families: Record<string, z.ZodObject> = {
-    aircraft: aircraftChoices, chassis: carChoices,
+    chassis: carChoices,
     people: personChoices,
 };
 const empty = z.object({}).strict();
 export function choiceSchema(group: string) {
     return families[group] ?? empty;
 }
-export type WorkshopChoices = z.infer<typeof aircraftChoices> | z.infer<typeof carChoices>
+export type WorkshopChoices = z.infer<typeof carChoices>
     | z.infer<typeof personChoices>;

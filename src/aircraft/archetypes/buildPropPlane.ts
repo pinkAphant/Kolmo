@@ -8,7 +8,7 @@ import {
   buildDetailedCockpit,
   buildNacaWingWithNestedFlap,
   buildOleoGearStrut,
-} from "@khr3/cad/aero";
+} from "../../cad/aeroSolids.ts";
 import {
   buildHullStationBulkhead,
   buildIndexedCraftHull,
@@ -17,7 +17,7 @@ import {
   type HullStationSpec,
   markSolid,
 } from '../craftHull.ts';
-import { buildChamferBox, qMm, revolveProfile, sweepTube } from '@khr3/cad/mesh';
+import { buildChamferBox, revolveProfile, sweepTube } from '../../cad/aeroSolids.ts';
 
 /**
  * STOL Utility Bush Plane — 9-station click-clack taildragger fuselage,
@@ -48,7 +48,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     addThrusterNode,
   } = ctx;
 
-  const baseY = qMm(0.68 + liftY);
+  const baseY = 0.68 + liftY;
   const wallT = 0.018;
 
   // 9-station high-wing STOL taildragger fuselage (`z = -3.12 .. +2.34 * fS`)
@@ -179,7 +179,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
   );
   chassisGroup.add(tailCone);
   chassisGroup.add(buildHullStationBulkhead(hull, 'tailpost_cap', 0, false, 0.012, mats.aft));
-  registerPart(tailCone, 115, [0, qMm(baseY + 0.62), qMm(-1.95 * fS)]);
+  registerPart(tailCone, 115, [0, baseY + 0.62, -1.95 * fS]);
 
   const cabinTub = extractHullPanel(
     hull,
@@ -201,8 +201,8 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     mats.fore
   );
   chassisGroup.add(cabinTub, cabinRoof);
-  registerPart(cabinTub, 145, [0, qMm(baseY + 0.38), qMm(0.24 * fS)]);
-  registerPart(cabinRoof, 58, [0, qMm(baseY + 1.28), qMm(0.32 * fS)]);
+  registerPart(cabinTub, 145, [0, baseY + 0.38, 0.24 * fS]);
+  registerPart(cabinRoof, 58, [0, baseY + 1.28, 0.32 * fS]);
 
   // 2. Sculpted Engine Cowling (`s5..s7`) + Solid Engine & Tailcone Firewalls + Chin Scoop & Cheek Louvers
   const engineCowl = extractHullPanel(
@@ -255,7 +255,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
       )
     );
   }
-  registerPart(engineCowl, 140, [0, qMm(baseY + 0.53), qMm(1.88 * fS)]);
+  registerPart(engineCowl, 140, [0, baseY + 0.53, 1.88 * fS]);
 
   // 3. Flush Windshield (`s4..s5` upper deck) + Aft Quarter Windows (`s2..s3` strips `2` & `9`)
   const windshield = extractHullPanel(
@@ -284,7 +284,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
       extractHullPanel(hull, `${dName}_glass`, [{ s0: 3, s1: 4, strips: s > 0 ? [2] : [9] }], 0.008, mats.glass, doorPivot)
     );
     chassisGroup.add(dGrp);
-    registerPart(dGrp, 19, [doorPivot[0], doorPivot[1], qMm(doorPivot[2] - 0.48 * fS)], true);
+    registerPart(dGrp, 19, [doorPivot[0], doorPivot[1], doorPivot[2] - 0.48 * fS], true);
 
     joints.push({
       nodeName: dName,
@@ -301,9 +301,9 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
   }
 
   // 5. High-Mounted Cambered NACA 2414 STOL Wings + Integral Trailing-Edge Flaps + V-Braced Lift Struts
-  const halfSpan = qMm(drawing.halfSpan * wS);
-  const wingRootY = qMm(baseY + 1.24);
-  const wingRootZ = qMm(0.34 * fS);
+  const halfSpan = drawing.halfSpan * wS;
+  const wingRootY = baseY + 1.24;
+  const wingRootZ = 0.34 * fS;
 
   for (const s of [1, -1] as const) {
     const sideTag = s > 0 ? 'l' : 'r';
@@ -312,7 +312,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
       wingName: `main_wing_${sideTag}`,
       flapName,
       side: s,
-      rootOriginWorld: [qMm(s * 0.44), wingRootY, wingRootZ],
+      rootOriginWorld: [s * 0.44, wingRootY, wingRootZ],
       stationsLocal: [
         { x: 0, y: 0, zLead: 0.72 * fS, zTrail: -0.66 * fS, thicknessRatio: 0.14 },
         { x: s * (halfSpan * 0.14), y: 0.02, zLead: 0.72 * fS, zTrail: -0.66 * fS, thicknessRatio: 0.14 },
@@ -326,7 +326,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
 
     markSolid(builtWing.wingGroup);
     chassisGroup.add(builtWing.wingGroup, builtWing.flapGroup);
-    registerPart(builtWing.wingGroup, 62, [qMm(s * halfSpan * 0.48), qMm(wingRootY + 0.06), wingRootZ]);
+    registerPart(builtWing.wingGroup, 62, [s * halfSpan * 0.48, wingRootY + 0.06, wingRootZ]);
     registerPart(builtWing.flapGroup, 14, builtWing.flapPivotWorld, true);
 
     joints.push({
@@ -344,9 +344,9 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
 
     // Twin V-braced streamline wing lift struts anchored at forward station-4 lower chine clevis (clearing open doors)
     const clevisPt = hull.point(4, s > 0 ? 4 : 8);
-    const strutRoot: [number, number, number] = [qMm(clevisPt[0]), qMm(clevisPt[1] + 0.02), qMm(clevisPt[2])];
-    const strutFwdAttach: [number, number, number] = [qMm(s * (0.44 + halfSpan * 0.48)), qMm(wingRootY + 0.03), qMm(wingRootZ + 0.34 * fS)];
-    const strutAftAttach: [number, number, number] = [qMm(s * (0.44 + halfSpan * 0.48)), qMm(wingRootY + 0.02), qMm(wingRootZ - 0.24 * fS)];
+    const strutRoot: [number, number, number] = [clevisPt[0], clevisPt[1] + 0.02, clevisPt[2]];
+    const strutFwdAttach: [number, number, number] = [(s * (0.44 + halfSpan * 0.48)), wingRootY + 0.03, wingRootZ + 0.34 * fS];
+    const strutAftAttach: [number, number, number] = [(s * (0.44 + halfSpan * 0.48)), wingRootY + 0.02, wingRootZ - 0.24 * fS];
     chassisGroup.add(
       sweepTube(`wing_strut_fwd_${sideTag}`, [strutRoot, strutFwdAttach], 0.026, 4, 8, mats.strut),
       sweepTube(`wing_strut_aft_${sideTag}`, [strutRoot, strutAftAttach], 0.022, 4, 8, mats.strut),
@@ -373,7 +373,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
 
     // Optional Under-Wing Bush Drop-Tank / Cargo Pods (`wingtipPods` toggle)
     const pylonSocket = s > 0 ? 'Socket_Pylon_L' : 'Socket_Pylon_R';
-    const pylonPos: [number, number, number] = [qMm(s * (0.44 + halfSpan * 0.42)), qMm(wingRootY - 0.24), qMm(wingRootZ + 0.04 * fS)];
+    const pylonPos: [number, number, number] = [(s * (0.44 + halfSpan * 0.42)), wingRootY - 0.24, wingRootZ + 0.04 * fS];
     addSocket(pylonSocket, pylonPos, 0x38bdf8);
     if (loadout.wingtipPods) {
       const podName = `wing_pod_${sideTag}`;
@@ -415,7 +415,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     mat: mats.fin,
     tipMat: mats.wingTip,
   });
-  vFin.position.set(0, qMm(baseY + 0.72), qMm(-2.72 * fS));
+  vFin.position.set(0, baseY + 0.72, -2.72 * fS);
   markSolid(vFin);
   chassisGroup.add(vFin);
 
@@ -430,22 +430,22 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
       mat: mats.fin,
       tipMat: mats.wingTip,
     });
-    hStab.position.set(qMm(s * 0.08), qMm(baseY + 0.68), qMm(-2.76 * fS));
+    hStab.position.set(s * 0.08, baseY + 0.68, -2.76 * fS);
     markSolid(hStab);
     chassisGroup.add(hStab);
   }
 
   // 7. Taildragger Bush Landing Gear (Main Sprung Oleo Legs + Balloon Bush Wheels + Steerable Tailwheel)
   if (loadout.landingGear) {
-    const mainWheelR = Math.max(0.05, qMm(loadout.wheelPuck.radius * 1.18));
-    const tailWheelR = Math.max(0.05, qMm(loadout.wheelPuck.radius * 0.55));
+    const mainWheelR = Math.max(0.05, loadout.wheelPuck.radius * 1.18);
+    const tailWheelR = Math.max(0.05, loadout.wheelPuck.radius * 0.55);
     for (const s of [1, -1] as const) {
-      const wx = qMm(s * 1.12 * wS);
-      const wz = qMm(0.76 * fS);
+      const wx = s * 1.12 * wS;
+      const wz = 0.76 * fS;
       chassisGroup.add(
         buildOleoGearStrut({
           name: `main_gear_leg_${s > 0 ? 'l' : 'r'}`,
-          topWorld: [qMm(s * 0.46), qMm(baseY + 0.14), qMm(0.68 * fS)],
+          topWorld: [s * 0.46, baseY + 0.14, 0.68 * fS],
           axleWorld: [wx, mainWheelR, wz],
           mats,
         })
@@ -481,24 +481,24 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     registerPart,
     addSocket,
     seatRiserHeight: 0.19,
-    floorLength: qMm(1.82 * fS),
-    floorZOffset: qMm(-0.22 * fS),
+    floorLength: 1.82 * fS,
+    floorZOffset: -0.22 * fS,
     dashYOffset: -0.07,
     dashZOffset: -0.04,
     omitAftBulkhead: true,
   });
 
   // Rear expedition cargo crate & avionics battery pack seated on the flat aft cabin deck in front of `cabin_tail_firewall`
-  const cargoDeckY = qMm(baseY + 0.194);
+  const cargoDeckY = baseY + 0.194;
   const cargoGrp = new THREE.Group();
   cargoGrp.name = 'cabin_aft_cargo';
-  cargoGrp.position.set(0, cargoDeckY, qMm(-0.42 * fS));
+  cargoGrp.position.set(0, cargoDeckY, -0.42 * fS);
   cargoGrp.add(
     buildChamferBox('aft_cargo_crate', [0.56, 0.24, 0.36 * fS], 0.02, mats.spine, { pos: [-0.08, 0.12, 0] }),
     buildChamferBox('aft_avionics_pack', [0.22, 0.18, 0.28 * fS], 0.016, mats.hub, { pos: [0.3, 0.09, -0.02 * fS] })
   );
   chassisGroup.add(cargoGrp);
-  registerPart(cargoGrp, 20, [0, qMm(cargoDeckY + 0.12), qMm(-0.42 * fS)]);
+  registerPart(cargoGrp, 20, [0, cargoDeckY + 0.12, -0.42 * fS]);
 
   // 9. Nose Constant-Speed Tractor Propeller (`nose_prop`, aligned to lowered/tightened spinner collar at `y = baseY + 0.53`)
   const noseProp = buildArticulatedRotorAssembly({
@@ -513,7 +513,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
   addThrusterNode(
     {
       name: 'nose_prop',
-      position: [0, qMm(baseY + 0.53), qMm(2.485 * fS)],
+      position: [0, baseY + 0.53, 2.485 * fS],
       rotation: [Math.PI / 2, 0, 0],
       maxThrust: Math.round(7800 * tScale),
       torqueRatio: 0.03,
@@ -529,9 +529,9 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
 
   // Keep BushFuselage_Col inboard of hinged door_fl/door_fr (x = ±0.536),
   // and BushWing_Col forward of trailing-edge flap_l/flap_r (zMax = 0.114*fS) & above under-wing pods (yMax = wingRootY - 0.023)
-  const chassisBoxSize: [number, number, number] = [0.98, 1.32, qMm(5.3 * fS)];
-  const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.68), qMm(-0.35 * fS)];
-  const aeroCenter: [number, number, number] = [0, qMm(wingRootY), qMm(0.06 * fS)];
+  const chassisBoxSize: [number, number, number] = [0.98, 1.32, 5.3 * fS];
+  const chassisBoxCenter: [number, number, number] = [0, baseY + 0.68, -0.35 * fS];
+  const aeroCenter: [number, number, number] = [0, wingRootY, 0.06 * fS];
 
   return {
     spanPoint: [halfSpan, wingRootY + 0.14, wingRootZ],
@@ -541,7 +541,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     aeroCenter,
     flightTune: {
       ...spec.flightTune,
-      wingArea: qMm((spec.flightTune?.wingArea ?? 16.8) * wS * fS),
+      wingArea: ((spec.flightTune?.wingArea ?? 16.8) * wS * fS),
     },
   };
 }

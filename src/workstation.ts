@@ -1,6 +1,6 @@
 import { choiceSchema, type WorkshopChoices } from "./workshopChoices.ts";
 export type { WorkshopChoices } from "./workshopChoices.ts";
-import { inputSchema, migrateMeasurements, resolveMeasurements } from "./workshopParameters.ts";
+import { inputSchema, resolveMeasurements } from "./workshopParameters.ts";
 import { convertCadValue, type CadParamUnit, type KhrCadExpr } from "@khr3/cad";
 import { panelPartitions } from "@khr3/cad/drawing";
 import { applyAssemblyEdits, placeAssemblySockets, solidVolume } from "@khr3/cad/mechanics";
@@ -9,7 +9,7 @@ import { Mesh, type Object3D } from "three";
 import { wheelExtras } from "./cad/vehicleGlb.ts";
 import { workstationSchema, type WorkstationSchema } from "./cad/workshopSchema.ts";
 import { z } from "zod";
-import { drawingAxes, dimensions, constructionSchema, carStations, workshopPatch, type WorkshopSchema } from "./workshopDimensions.ts";
+import { dimensions, constructionSchema, carStations, workshopPatch, type WorkshopSchema } from "./workshopDimensions.ts";
 import { carFitPoints, FIT_VIEWS, type FitProjection } from "./cars/fitting.ts";
 import { KOLMO_ARCHETYPES, getWorkshopArchetype } from "./archetypes.ts";
 import {
@@ -36,7 +36,6 @@ function domain(id: keyof typeof DOMAIN_NAMES, groups: string[], initial?: strin
 // A domain has a Workshop station while the Workshop still builds some of its assets. CAD schemas open in the CAD editor.
 const stations = Object.fromEntries([
     ...domain("garage", ["chassis"], "chassis/car-4door-trunk"),
-    ...domain("aviation", ["aircraft", "space"]),
     ...domain("people", ["people"]),
 ]);
 
@@ -86,10 +85,6 @@ export function workshopParameterSchema(key: string) {
 
 function parametersFor(key: string) {
     return inputSchema(getWorkshopArchetype(key));
-}
-
-function migrateDrawingInputs(key: string, parameters: Record<string, KhrCadExpr>) {
-    return migrateMeasurements(getWorkshopArchetype(key), parameters);
 }
 
 function resolveInputs(key: string, parameters: Record<string, unknown>) {
@@ -172,12 +167,6 @@ export function workshopJsonSchema(station: WorkstationSchema, key?: string) {
 export function parseWorkshop(value: unknown): WorkshopDocument {
     const doc = docSchema.parse(value);
     const entry = getWorkshopArchetype(doc.key);
-    if (doc.expressions) {
-        doc.expressions = migrateDrawingInputs(doc.key, doc.expressions) as Record<string, string>;
-    }
-    for (const axis of drawingAxes(entry.group, entry.id)) {
-        if (doc.displayUnits?.[axis.legacy!] === "ratio") delete doc.displayUnits[axis.legacy!];
-    }
     // Normalize version-one ratio fields once, before a document enters history.
     for (const field of dimensions(entry)) {
         const alias = field.legacy;
@@ -263,7 +252,7 @@ const recipeInput = docSchema.pick({
  */
 export function workshopRecipe(input: unknown): WorkshopDocument {
     const { archetype, parameters: supplied = {}, choices, ...edits } = recipeInput.parse(input);
-    const parameters = migrateDrawingInputs(archetype, supplied as Record<string, KhrCadExpr>) as typeof supplied;
+    const parameters = supplied;
     const station = Object.values(WORKSTATIONS).find(s => s.archetypes.includes(archetype));
     if (!station) throw new RangeError("Unknown workshop archetype " + archetype);
     const expressions: Record<string, string> = {};

@@ -10,7 +10,6 @@ export {
     GENE_WORD,
     compileKolmogorovCarBundle,
     compileKolmogorovRecipeBundle,
-    compileKolmogorovSpacecraftBundle,
     exportKolmogorovCarGlb,
     type CarRecipe,
     type CompileKolmogorovCarOptions,

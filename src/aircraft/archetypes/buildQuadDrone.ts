@@ -5,7 +5,7 @@ import {
   buildArticulatedRotorAssembly,
   buildDeLavalBellNozzle,
   buildTubularSkidGear,
-} from "@khr3/cad/aero";
+} from "../../cad/aeroSolids.ts";
 import {
   buildHullStationBulkhead,
   buildIndexedCraftHull,
@@ -14,7 +14,7 @@ import {
   type HullStationSpec,
   markSolid,
 } from '../craftHull.ts';
-import { buildChamferBox, qMm, revolveProfile, sweepTube } from '@khr3/cad/mesh';
+import { buildChamferBox, revolveProfile, sweepTube } from '../../cad/aeroSolids.ts';
 
 /**
  * Heavy Cargo Quadrotor — 6-station faceted avionics & battery monocoque hull,
@@ -40,7 +40,7 @@ export function buildQuadDroneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     addThrusterNode,
   } = ctx;
 
-  const baseY = qMm(0.46 + liftY);
+  const baseY = 0.46 + liftY;
   const wallT = 0.015;
 
   const coreStations: HullStationSpec[] = [
@@ -148,7 +148,7 @@ export function buildQuadDroneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
   chassisGroup.add(upperCarapace);
   chassisGroup.add(buildHullStationBulkhead(hull, 'drone_aft_transom', 0, false, 0.014, mats.chassis));
   chassisGroup.add(buildHullStationBulkhead(hull, 'drone_nose_cap', 5, true, 0.014, mats.radomeTip));
-  registerPart(upperCarapace, 118, [0, qMm(baseY + 0.36), 0]);
+  registerPart(upperCarapace, 118, [0, baseY + 0.36, 0]);
 
   // Top removable battery cartridge pack + GPS mast puck + forward EO/LiDAR sensor turret
   const batteryPack = buildChamferBox('battery_cartridge', [0.46, 0.14, 0.84 * fS], 0.025, mats.tank, {
@@ -156,7 +156,7 @@ export function buildQuadDroneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
   });
   const gpsMast = new THREE.Group();
   gpsMast.name = 'gps_mast';
-  gpsMast.position.set(0, qMm(baseY + 0.72), qMm(-0.42 * fS));
+  gpsMast.position.set(0, baseY + 0.72, -0.42 * fS);
   gpsMast.add(
     revolveProfile(
       'gps_stem',
@@ -183,7 +183,7 @@ export function buildQuadDroneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
   );
   const noseGimbal = new THREE.Group();
   noseGimbal.name = 'nose_eo_gimbal';
-  noseGimbal.position.set(0, qMm(baseY + 0.16), qMm(0.94 * fS));
+  noseGimbal.position.set(0, baseY + 0.16, 0.94 * fS);
   noseGimbal.add(
     revolveProfile(
       'eo_turret_ball',
@@ -218,7 +218,7 @@ export function buildQuadDroneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     )
   );
   chassisGroup.add(rampGroup);
-  registerPart(rampGroup, 14, [0, rampPivot[1], qMm(rampPivot[2] + 0.45 * fS)], true);
+  registerPart(rampGroup, 14, [0, rampPivot[1], rampPivot[2] + 0.45 * fS], true);
   joints.push({
     nodeName: 'cargo_ramp',
     connectedNodeName: 'Chassis',
@@ -233,10 +233,10 @@ export function buildQuadDroneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
   });
 
   // 3. Four Diagonal Outrigger Booms, Brushless Stator Cans, Annular Duct Shrouds, & 4 Counter-Rotating Rotors
-  const armX = qMm(drawing.halfSpan * wS);
-  const armZ = qMm(1.04 * fS);
-  const rotorY = qMm(baseY + 0.56);
-  const propRadius = qMm(0.64 * Math.min(wS, 1.28));
+  const armX = drawing.halfSpan * wS;
+  const armZ = 1.04 * fS;
+  const rotorY = baseY + 0.56;
+  const propRadius = (0.64 * Math.min(wS, 1.28));
 
   const quadrants: {
     tag: string;
@@ -251,8 +251,8 @@ export function buildQuadDroneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
   ];
 
   for (const q of quadrants) {
-    const mx = qMm(q.sx * armX);
-    const mz = qMm(q.sz * armZ);
+    const mx = q.sx * armX;
+    const mz = q.sz * armZ;
     const rootX = q.sx * 0.42;
     const rootZ = q.sz * 0.44 * fS;
 
@@ -333,7 +333,7 @@ export function buildQuadDroneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
 
     markSolid(armGrp);
     chassisGroup.add(armGrp);
-    registerPart(armGrp, 16, [qMm(mx * 0.72), qMm(baseY + 0.44), qMm(mz * 0.72)]);
+    registerPart(armGrp, 16, [mx * 0.72, baseY + 0.44, mz * 0.72]);
 
     // Counter-rotating NACA rotor assembly
     const rotorName = `rotor_${q.tag}`;
@@ -376,7 +376,7 @@ export function buildQuadDroneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     addThrusterNode(
       {
         name: 'aux_pusher',
-        position: [0, qMm(baseY + 0.32), qMm(-0.96 * fS)],
+        position: [0, baseY + 0.32, -0.96 * fS],
         rotation: [Math.PI / 2, 0, 0],
         maxThrust: Math.round(1800 * tScale),
         torqueRatio: 0,
@@ -395,23 +395,23 @@ export function buildQuadDroneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     const skid = buildTubularSkidGear({
       name: `drone_skid_${s > 0 ? 'l' : 'r'}`,
       side: s,
-      length: qMm(1.68 * fS),
+      length: 1.68 * fS,
       tubeRadius: 0.028,
-      strutHeight: qMm(baseY + 0.1),
+      strutHeight: baseY + 0.1,
       inwardCant: 0.18,
       mats,
     });
-    skid.position.set(qMm(s * 0.58 * wS), 0.02, 0);
+    skid.position.set(s * 0.58 * wS, 0.02, 0);
     // With no wheels, the skid tubes are what the drone lands on.
     markSolid(skid);
     chassisGroup.add(skid);
   }
 
-  addSocket('Socket_Payload_Bay', [0, qMm(baseY + 0.08), 0], 0xf59e0b);
-  addSocket('Socket_Seat', [0, qMm(baseY + 0.42), qMm(0.18 * fS)], 0xe879f9);
+  addSocket('Socket_Payload_Bay', [0, baseY + 0.08, 0], 0xf59e0b);
+  addSocket('Socket_Seat', [0, baseY + 0.42, 0.18 * fS], 0xe879f9);
 
-  const chassisBoxSize: [number, number, number] = [qMm(2.15 * wS), 0.56, qMm(2.15 * fS)];
-  const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.44), 0];
+  const chassisBoxSize: [number, number, number] = [2.15 * wS, 0.56, 2.15 * fS];
+  const chassisBoxCenter: [number, number, number] = [0, baseY + 0.44, 0];
 
   return {
     spanPoint: [armX, baseY + 0.32, armZ],

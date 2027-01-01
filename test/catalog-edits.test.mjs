@@ -61,7 +61,7 @@ test("electronics use their family settings", t => {
     t.after(() => { disposeKhrBundle(stock.bundle); disposeKhrBundle(wide.bundle); });
     const [w0] = monitor.document.params.filter(p => p.id === "widthM").map(p => p.default);
     assert.ok(Math.abs(wide.bundle.bodies[0].mass / stock.bundle.bodies[0].mass - .74 / w0) < 1e-9);
-    assert.throws(() => workshopRecipe({archetype:"space/spacecraft",choices:{waterjet:"high-flow-nozzle"}}));
+    assert.throws(() => workshopRecipe({archetype:"people/person",choices:{waterjet:"high-flow-nozzle"}}));
     assert.throws(() => getArchetype("blades/dagger").compile({bladeLengthM:{value:2,unit:"kg"}}));
 });
 

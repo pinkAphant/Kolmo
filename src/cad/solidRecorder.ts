@@ -22,8 +22,7 @@ export type BaseSolid =
     | { kind: "profile"; outline: Vec2[]; holes: Vec2[][]; depth: number }
     /** Closed rings, equally sampled, in local coordinates. */
     | { kind: "loft"; rings: Vec3[][] }
-    /** A round wire swept along local points (a centripetal Catmull-Rom spline). */
-    /** A round section along a spline. A path that bends (a rail, a rope) collides as a chain of segments; a coil as its hull. */
+    /** A round wire swept along local points (a centripetal Catmull-Rom spline). A path that bends (a rail, a rope) collides as a chain of segments; a coil as its hull. */
     | { kind: "sweep"; radius: number; points: Vec3[]; segments: number; radial?: number; closed?: boolean; collider: "segments" | "convexHull" }
     /** A triangulated surface thickened inward (against its faces' normals) into a shell panel. */
     | { kind: "shell"; positions: Vec3[]; triangles: [number, number, number][]; thickness: number }

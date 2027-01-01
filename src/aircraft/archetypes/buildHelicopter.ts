@@ -8,7 +8,7 @@ import {
   buildDetailedCockpit,
   buildSkidCasterBracket,
   buildTubularSkidGear,
-} from "@khr3/cad/aero";
+} from "../../cad/aeroSolids.ts";
 import {
   buildHullStationBulkhead,
   buildIndexedCraftHull,
@@ -17,7 +17,7 @@ import {
   type HullStationSpec,
   markSolid,
 } from '../craftHull.ts';
-import { buildChamferBox, qMm, revolveProfile, sweepTube } from '@khr3/cad/mesh';
+import { buildChamferBox, revolveProfile, sweepTube } from '../../cad/aeroSolids.ts';
 
 /**
  * Light Scout Rotorcraft — 8-station integer-snapped click-clack teardrop pod,
@@ -45,12 +45,12 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     addThrusterNode,
   } = ctx;
 
-  const baseY = qMm(0.56 + liftY);
+  const baseY = 0.56 + liftY;
   const wallT = 0.018;
 
-  const boomRootZ = qMm((drawing.tail + 2.68) * fS);
-  const boomLen = qMm(2.68 * fS);
-  const boomPivotY = qMm(baseY + 0.62);
+  const boomRootZ = ((drawing.tail + 2.68) * fS);
+  const boomLen = 2.68 * fS;
+  const boomPivotY = baseY + 0.62;
   const boomPivot: [number, number, number] = [0, boomPivotY, boomRootZ];
 
   // Unified 10-station rotorcraft hull (`s0..s2` breakaway tail boom + `s2..s9` scout cabin)
@@ -225,8 +225,8 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     buildHullStationBulkhead(hull, 'cabin_aft_collar', 2, false, 0.014, mats.chassis),
     buildHullStationBulkhead(hull, 'cabin_aft_firewall', 4, true, 0.016, mats.chassis)
   );
-  registerPart(bellyTub, 210, [0, qMm(baseY + 0.34), qMm(-0.18 * fS)]);
-  registerPart(cabinPylonBay, 36, [0, qMm(baseY + 0.64), qMm(-0.42 * fS)]);
+  registerPart(bellyTub, 210, [0, baseY + 0.34, -0.18 * fS]);
+  registerPart(cabinPylonBay, 36, [0, baseY + 0.64, -0.42 * fS]);
 
   // 2. Dorsal roof deck & mast saddle (`s3..s6` upper deck)
   const roofDeck = extractHullPanel(
@@ -237,7 +237,7 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     mats.fore
   );
   chassisGroup.add(roofDeck);
-  registerPart(roofDeck, 65, [0, qMm(baseY + 1.18), qMm(-0.14 * fS)]);
+  registerPart(roofDeck, 65, [0, baseY + 1.18, -0.14 * fS]);
 
   // 3. Forward nose chin & avionics lower cheek fairing (`s6..s7` side cheeks + `s7..s8` lower tub + `s8..s9` nose cap)
   const noseChin = extractHullPanel(
@@ -253,12 +253,12 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
   );
   chassisGroup.add(noseChin);
   chassisGroup.add(buildHullStationBulkhead(hull, 'nose_radome_cap', 9, true, 0.014, mats.radomeTip));
-  registerPart(noseChin, 52, [0, qMm(baseY + 0.36), qMm(1.3 * fS)]);
+  registerPart(noseChin, 52, [0, baseY + 0.36, 1.3 * fS]);
 
   // Under-nose electro-optical IR sensor turret
   const irTurretGroup = new THREE.Group();
   irTurretGroup.name = 'nose_sensor_turret';
-  irTurretGroup.position.set(0, qMm(baseY + 0.16), qMm(1.34 * fS));
+  irTurretGroup.position.set(0, baseY + 0.16, 1.34 * fS);
   irTurretGroup.add(
     revolveProfile(
       'ir_gimbal_ball',
@@ -294,9 +294,9 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
   const canopyBow = sweepTube(
     'canopy_center_mullion',
     [
-      [p6[0], qMm(p6[1] + 0.014), qMm(p6[2] + 0.014)],
-      [p7[0], qMm(p7[1] + 0.014), qMm(p7[2] + 0.012)],
-      [p8[0], qMm(p8[1] + 0.014), qMm(p8[2] - 0.016)],
+      [p6[0], p6[1] + 0.014, p6[2] + 0.014],
+      [p7[0], p7[1] + 0.014, p7[2] + 0.012],
+      [p8[0], p8[1] + 0.014, p8[2] - 0.016],
     ],
     0.016,
     4,
@@ -333,7 +333,7 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     );
     doorGroup.add(lowerDoor, doorWindow);
     chassisGroup.add(doorGroup);
-    registerPart(doorGroup, 18, [doorPivot[0], doorPivot[1], qMm(doorPivot[2] - 0.36 * fS)], true);
+    registerPart(doorGroup, 18, [doorPivot[0], doorPivot[1], doorPivot[2] - 0.36 * fS], true);
 
     joints.push({
       nodeName: dName,
@@ -350,11 +350,11 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
   }
 
   // 6. Dorsal Turboshaft Doghouse Fairing + Twin Angled Exhaust Stacks + Precision Rotor Mast
-  const mastYTop = qMm(baseY + 1.72);
-  const mastHeight = qMm(mastYTop - (baseY + 1.24));
+  const mastYTop = baseY + 1.72;
+  const mastHeight = (mastYTop - (baseY + 1.24));
   const doghouse = new THREE.Group();
   doghouse.name = 'turboshaft_doghouse';
-  doghouse.position.set(0, qMm(baseY + 1.32), qMm(-0.52 * fS));
+  doghouse.position.set(0, baseY + 1.32, -0.52 * fS);
   doghouse.add(buildChamferBox('doghouse_cowl', [0.58, 0.28, 1.22 * fS], 0.055, mats.spine));
   doghouse.add(buildChamferBox('doghouse_intake_scoop', [0.42, 0.16, 0.34 * fS], 0.035, mats.intake, { pos: [0, 0.08, 0.48 * fS] }));
   for (const s of [1, -1] as const) {
@@ -379,7 +379,7 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     doghouse.add(exhaust);
   }
   chassisGroup.add(doghouse);
-  registerPart(doghouse, 95, [0, qMm(baseY + 1.34), qMm(-0.44 * fS)]);
+  registerPart(doghouse, 95, [0, baseY + 1.34, -0.44 * fS]);
 
   // Rotor mast whose exact top face meets `main_rotor` hub Y (`mastYTop`) within 0.0 mm!
   const mastMesh = revolveProfile(
@@ -394,7 +394,7 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     ],
     12,
     mats.hub,
-    { pos: [0, qMm(baseY + 1.24 + mastHeight * 0.5), qMm(-0.18 * fS)] }
+    { pos: [0, baseY + 1.24 + mastHeight * 0.5, -0.18 * fS] }
   );
   chassisGroup.add(mastMesh);
 
@@ -424,7 +424,7 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     mat: mats.fin,
     tipMat: mats.wingTip,
   });
-  vFinUpper.position.set(0, 0.08, qMm(-boomLen + 0.24));
+  vFinUpper.position.set(0, 0.08, -boomLen + 0.24);
 
   const vFinVentral = buildAirfoilTailSurface({
     name: 'tail_vfin_ventral',
@@ -436,7 +436,7 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     sweepBack: 0.18,
     mat: mats.fin,
   });
-  vFinVentral.position.set(0, -0.04, qMm(-boomLen + 0.24));
+  vFinVentral.position.set(0, -0.04, -boomLen + 0.24);
 
   const hStabR = buildAirfoilTailSurface({
     name: 'tail_hstab_l',
@@ -448,7 +448,7 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     mat: mats.fin,
     tipMat: mats.wingTip,
   });
-  hStabR.position.set(0.04, 0.88, qMm(-boomLen - 0.04));
+  hStabR.position.set(0.04, 0.88, -boomLen - 0.04);
 
   const hStabL = buildAirfoilTailSurface({
     name: 'tail_hstab_r',
@@ -460,11 +460,11 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     mat: mats.fin,
     tipMat: mats.wingTip,
   });
-  hStabL.position.set(-0.04, 0.88, qMm(-boomLen - 0.04));
+  hStabL.position.set(-0.04, 0.88, -boomLen - 0.04);
 
   tailBoom.add(boomTube, boomTipCap, boomRootCap, vFinUpper, vFinVentral, hStabR, hStabL);
   chassisGroup.add(tailBoom);
-  registerPart(tailBoom, 28, [0, qMm(baseY + 0.68), qMm(boomRootZ - boomLen * 0.5)], true);
+  registerPart(tailBoom, 28, [0, baseY + 0.68, boomRootZ - boomLen * 0.5], true);
 
   joints.push({
     nodeName: 'tail_boom',
@@ -484,23 +484,23 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     const skid = buildTubularSkidGear({
       name: `skid_${s > 0 ? 'l' : 'r'}`,
       side: s,
-      length: qMm(2.74 * fS),
-      strutHeight: qMm(baseY + 0.12),
+      length: 2.74 * fS,
+      strutHeight: baseY + 0.12,
       inwardCant: 0.34 * wS,
       mats,
     });
-    skid.position.set(qMm(s * 0.82 * wS), 0.04, qMm(0.06 * fS));
+    skid.position.set(s * 0.82 * wS, 0.04, 0.06 * fS);
     // The skid tubes are solid like the hull panels: hard landings meet the gear, not the cabin.
     markSolid(skid);
     chassisGroup.add(skid);
   }
   const skidWheelScale = 0.36;
-  const skidWheelR = Math.max(0.05, qMm(loadout.wheelPuck.radius * skidWheelScale));
+  const skidWheelR = Math.max(0.05, loadout.wheelPuck.radius * skidWheelScale);
   const skidWheelY = skidWheelR;
-  const skidWheelW = Math.max(0.04, qMm(loadout.wheelPuck.width * skidWheelScale));
-  const skidRunnerX = qMm(0.82 * wS);
-  const skidRunnerY = qMm(0.04 + 0.036);
-  const skidWheelX = qMm(skidRunnerX + 0.036 + skidWheelW * 0.5 + 0.012);
+  const skidWheelW = Math.max(0.04, loadout.wheelPuck.width * skidWheelScale);
+  const skidRunnerX = 0.82 * wS;
+  const skidRunnerY = 0.04 + 0.036;
+  const skidWheelX = skidRunnerX + 0.036 + skidWheelW * 0.5 + 0.012;
   addGearWheel('wheel_fl', skidWheelX, skidWheelY, 0.64 * fS, true, false, skidWheelScale);
   addGearWheel('wheel_fr', -skidWheelX, skidWheelY, 0.64 * fS, true, false, skidWheelScale);
   addGearWheel('wheel_rl', skidWheelX, skidWheelY, -0.44 * fS, false, true, skidWheelScale);
@@ -529,7 +529,7 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
   // 9. Optional Breakaway Stub-Wing Pylons & Ordnance Pods mounted cleanly into the flat `s2..s3` bay behind the door swing arc
   for (const s of [1, -1] as const) {
     const sockName = s > 0 ? 'Socket_Pylon_L' : 'Socket_Pylon_R';
-    const sockPos: [number, number, number] = [qMm(s * 1.18 * wS), qMm(baseY + 0.4), qMm(-0.56 * fS)];
+    const sockPos: [number, number, number] = [s * 1.18 * wS, baseY + 0.4, -0.56 * fS];
     addSocket(sockName, sockPos, 0x38bdf8);
     if (loadout.wingtipPods) {
       const stubWing = buildChamferBox(`stub_wing_${s > 0 ? 'l' : 'r'}`, [0.58 * wS, 0.075, 0.36], 0.02, mats.wing, {
@@ -580,11 +580,11 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
   });
 
   // 11. Main Swashplate Rotor (`main_rotor`) & Anti-Torque Tail Rotor (`tail_rotor`)
-  const mainRotorPos: [number, number, number] = [0, mastYTop, qMm(-0.18 * fS)];
+  const mainRotorPos: [number, number, number] = [0, mastYTop, -0.18 * fS];
   const mainRotor = buildArticulatedRotorAssembly({
     name: 'main_rotor',
     bladeCount: loadout.rotorBladeCount,
-    radius: qMm(drawing.halfSpan * wS),
+    radius: drawing.halfSpan * wS,
     chord: 0.22,
     mats,
     hasSwashplate: true,
@@ -607,8 +607,8 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     mainRotor
   );
 
-  const tailRotorZ = qMm(boomRootZ - boomLen + 0.18);
-  const tailRotorPos: [number, number, number] = [0.16, qMm(baseY + 0.88), tailRotorZ];
+  const tailRotorZ = boomRootZ - boomLen + 0.18;
+  const tailRotorPos: [number, number, number] = [0.16, baseY + 0.88, tailRotorZ];
   const tailRotor = buildArticulatedRotorAssembly({
     name: 'tail_rotor',
     bladeCount: 4,
@@ -636,8 +636,8 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     tailBoom
   );
 
-  const chassisBoxSize: [number, number, number] = [1.14, 1.32, qMm(3.2 * fS)];
-  const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.68), qMm(0.02 * fS)];
+  const chassisBoxSize: [number, number, number] = [1.14, 1.32, 3.2 * fS];
+  const chassisBoxCenter: [number, number, number] = [0, baseY + 0.68, 0.02 * fS];
 
   return {
     spanPoint: [drawing.halfSpan * wS, mastYTop, mainRotorPos[2]],

@@ -1,4 +1,3 @@
-import { DEFAULT_LOADOUT as aircraftDefaults } from "./aircraft/vehicleSpecs.ts";
 import { personStock } from "./people/bodyArchetypes.ts";
 
 type Range = readonly [min: number, max: number, unit: "count" | "m" | "deg" | "ratio" | "kg", step: number];
@@ -16,21 +15,7 @@ const person = {
     seed: [0, 2147483647, "count", 1],
 } satisfies Record<string, Range>;
 
-const aircraft = {
-    rideHeightM: [-.25, .5, "m", 1],
-    suspensionTravelM: [.02, .8, "m", 1],
-    rotorBladeCount: [2, 12, "count", 1],
-    boostMultiplier: [.1, 5, "ratio", .01],
-    thrusterScale: [.25, 3, "ratio", .01],
-    tireRadius: [.08, .65, "m", 1],
-    tireWidth: [.04, .4, "m", 1],
-    wheelSides: [6, 64, "count", 1],
-    rimRatio: [.15, .95, "ratio", .01],
-} satisfies Record<string, Range>;
-
-
-
-export type AdditionalKey = keyof typeof aircraft | "massKg" | keyof typeof person;
+export type AdditionalKey = "massKg" | keyof typeof person;
 
 function fields(ranges: Record<string, Range>, defaults: object) {
     return Object.entries(ranges).map(([id, [min, max, unit, step]]) => {
@@ -41,11 +26,6 @@ function fields(ranges: Record<string, Range>, defaults: object) {
 }
 
 export function additionalSettings(group: string, id: string) {
-    if (group === "aircraft") {
-        const wheel = aircraftDefaults.wheelPuck;
-        return fields(aircraft, { ...aircraftDefaults, tireRadius: wheel.radius, tireWidth: wheel.width,
-            wheelSides: wheel.sides, rimRatio: wheel.rimRatio });
-    }
     if (group === "people") return fields(person, personStock(id));
     return [];
 }

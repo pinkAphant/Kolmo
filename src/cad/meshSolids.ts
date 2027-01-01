@@ -3,12 +3,12 @@
  *
  * Each function keeps the signature of the `@khr3/cad/mesh` or `@khr3/cad/fittings` builder that a
  * drawing was written against and returns what that builder meshed as solids: a chamfer box is a
- * rounded box, a strut a cylinder, a lathe a revolve, a swept tube a swept wire, a lofted solid or
+ * rounded box, a strut a two-ring loft, a lathe a revolve, a swept tube a swept wire, a lofted solid or
  * foil a loft, a profile a profile solid and a quad shell a shell panel. The fittings are built
  * from the same recorded pieces the khr3 builders merge.
  */
 import * as THREE from "three";
-import { ellipseProfile, filletPolygon2D, naca00Profile, qMm, makeSocket, type PlaneBasis3D, type SharedCadOptions } from "@khr3/cad/mesh";
+import { ellipseProfile, filletPolygon2D, naca00Profile, makeSocket, type PlaneBasis3D, type SharedCadOptions } from "@khr3/cad/mesh";
 import { SolidGeometry, mergeSolids, stockChoice, stockFrame, type Vec2, type Vec3 } from "./solidRecorder.ts";
 
 /** khr3 passes points as readonly tuples. */
@@ -263,7 +263,7 @@ export function buildCadPropellerGeometry(opts: { blades: number; radiusM: numbe
 function seatMesh(name: string, geometry: SolidGeometry, material: THREE.Material, pos?: P3, rot?: P3) {
     const mesh = new THREE.Mesh(geometry, material);
     mesh.name = name;
-    if (pos) mesh.position.set(qMm(pos[0]), qMm(pos[1]), qMm(pos[2]));
+    if (pos) mesh.position.set(pos[0], pos[1], pos[2]);
     if (rot) mesh.rotation.set(rot[0], rot[1], rot[2]);
     return mesh;
 }
@@ -291,9 +291,9 @@ export function buildCadSeat(opts: CadSeatOptions) {
     const backHeight = opts.backHeight ?? (kind === "saddle" ? 0.14 : kind === "chair" ? 0.46 : 0.54);
     const panThick = kind === "saddle" ? 0.1 : 0.08;
     const legH = opts.legs && opts.legs > 0 ? opts.legs : 0;
-    const panY = qMm(legH + panThick * 0.5 + 0.01);
+    const panY = legH + panThick * 0.5 + 0.01;
     if (legH > 0.02) {
-        const lx = qMm(width * 0.4), lz = qMm(depth * 0.38);
+        const lx = width * 0.4, lz = depth * 0.38;
         for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
             group.add(seatMesh(`${name}_leg_${sx > 0 ? "l" : "r"}_${sz > 0 ? "f" : "b"}`, makeTaperedStrut([sx * lx, 0, sz * lz], [sx * lx * 0.9, legH, sz * lz * 0.9], 0.018, 0.015, 6), frameMat));
         }
@@ -301,35 +301,35 @@ export function buildCadSeat(opts: CadSeatOptions) {
     group.add(extrudeProfile(`${name}_pan`, [[-depth * 0.5, -panThick * 0.5], [depth * 0.5, -panThick * 0.42], [depth * 0.5, panThick * 0.52], [-depth * 0.5, panThick * 0.42]], [],
         planeBasis([-width * 0.5, panY, kind === "saddle" ? 0 : 0.02], [0, 0, 1], [0, 1, 0]), width, material, { cornerRadiusM: Math.min(0.022, panThick * 0.35), cornerSegs: 2 }));
     if (kind !== "saddle" && backHeight > 0.05) {
-        const backY = qMm(panY + panThick * 0.4), backZ = qMm(-depth * 0.38);
+        const backY = panY + panThick * 0.4, backZ = -depth * 0.38;
         group.add(extrudeProfile(`${name}_back`, [[-0.046, 0], [0.052, 0], [0.012, backHeight * 0.58], [-0.014, backHeight], [-0.072, backHeight * 0.96], [-0.064, backHeight * 0.42]], [],
             planeBasis([-(width * 0.94) * 0.5, backY, backZ], [0, 0, 1], [0, 1, 0]), width * 0.94, material, { cornerRadiusM: 0.022, cornerSegs: 2 }));
     } else if (kind === "saddle" && backHeight > 0.05) {
-        group.add(seatMesh(`${name}_lumbar`, makeChamferBox([width * 0.88, backHeight, 0.12], 0.02), bolsterMat, [0, qMm(panY + panThick * 0.45), qMm(-depth * 0.36)], [-0.22, 0, 0]));
+        group.add(seatMesh(`${name}_lumbar`, makeChamferBox([width * 0.88, backHeight, 0.12], 0.02), bolsterMat, [0, panY + panThick * 0.45, -depth * 0.36], [-0.22, 0, 0]));
     }
     if (opts.headrest && kind !== "saddle") {
-        const yBackTop = qMm(panY + panThick * 0.4 + backHeight), zBackTop = qMm(-depth * 0.38 - 0.04);
+        const yBackTop = panY + panThick * 0.4 + backHeight, zBackTop = -depth * 0.38 - 0.04;
         const hw = Math.min(0.22, width * 0.54), postGap = 0.022;
         for (const ps of [-1, 1]) {
             group.add(seatMesh(`${name}_headrest_post_${ps > 0 ? "l" : "r"}`,
                 SolidGeometry.of({ kind: "cylinder", radiusTop: 0.006, radiusBottom: 0.006, height: postGap + 0.028, segments: 6 }), frameMat,
-                [ps * hw * 0.28, qMm(yBackTop + postGap * 0.5), zBackTop], [-0.14, 0, 0]));
+                [ps * hw * 0.28, yBackTop + postGap * 0.5, zBackTop], [-0.14, 0, 0]));
         }
         group.add(extrudeProfile(`${name}_headrest`, [[-0.034, 0], [0.038, 0.006], [0.03, 0.11], [-0.038, 0.1]], [],
-            planeBasis([-hw * 0.5, qMm(yBackTop + postGap), zBackTop], [0, 0, 1], [0, 1, 0]), hw, bolsterMat, { cornerRadiusM: 0.018, cornerSegs: 2 }));
+            planeBasis([-hw * 0.5, yBackTop + postGap, zBackTop], [0, 0, 1], [0, 1, 0]), hw, bolsterMat, { cornerRadiusM: 0.018, cornerSegs: 2 }));
     }
     if ((opts.bolster ?? kind === "bucket") && kind !== "saddle") {
         for (const bs of [1, -1]) {
-            group.add(seatMesh(`${name}_bolster_${bs > 0 ? "l" : "r"}`, makeChamferBox([0.055, 0.12, depth * 0.9], 0.014), bolsterMat, [bs * (width * 0.5 - 0.01), qMm(panY + 0.05), 0.02]));
+            group.add(seatMesh(`${name}_bolster_${bs > 0 ? "l" : "r"}`, makeChamferBox([0.055, 0.12, depth * 0.9], 0.014), bolsterMat, [bs * (width * 0.5 - 0.01), panY + 0.05, 0.02]));
         }
     }
-    const seatSocketLocal: Vec3 = [0, qMm(panY + panThick * 0.5 + 0.03), 0];
+    const seatSocketLocal: Vec3 = [0, panY + panThick * 0.5 + 0.03, 0];
     group.add(makeSocket(opts.socketName ?? (opts.name ? `Socket_Seat_${opts.name}` : "Socket_Seat"), seatSocketLocal));
     return { group, seatSocketLocal };
 }
 
 export interface CadHelmControlsOptions {
-    kind: "wheel" | "yoke" | "handlebar" | "tiller"; material: THREE.Material; accentMaterial?: THREE.Material; gripMaterial?: THREE.Material;
+    kind: "wheel" | "yoke" | "handlebar" | "tiller" | "stick"; material: THREE.Material; accentMaterial?: THREE.Material; gripMaterial?: THREE.Material;
     name?: string; radius?: number; columnLength?: number; span?: number; pedals?: boolean;
 }
 
@@ -345,8 +345,8 @@ export function buildCadHelmControls(opts: CadHelmControlsOptions) {
         group.add(seatMesh(`${name}_rim`, torusSolid(r, 0.022, 6, kind === "yoke" ? 8 : 14), gripMat),
             seatMesh(`${name}_hub`, makeChamferBox([r * 0.55, r * 0.34, 0.04], 0.008), accentMat),
             seatMesh(`${name}_column`, makeTaperedStrut([0, 0, 0], [0, 0, colLen], 0.02, 0.024, 6), material));
-        handLLocal = [qMm(r * 0.92), 0, 0];
-        handRLocal = [qMm(-r * 0.92), 0, 0];
+        handLLocal = [r * 0.92, 0, 0];
+        handRLocal = [-r * 0.92, 0, 0];
     } else if (kind === "handlebar") {
         const half = (opts.span ?? 0.92) * 0.5;
         group.add(seatMesh(name, makeSweptTube([[-half, 0.03, -0.08], [-half * 0.54, 0.02, 0.01], [0, 0, 0.03], [half * 0.54, 0.02, 0.01], [half, 0.03, -0.08]], 0.02, { tubularSegments: 16, radialSegments: 8 }), material),
@@ -354,15 +354,15 @@ export function buildCadHelmControls(opts: CadHelmControlsOptions) {
         for (const side of [-1, 1]) {
             group.add(seatMesh(`${name}_grip_${side > 0 ? "l" : "r"}`, makeTaperedStrut([side * half * 0.67, 0.024, -0.015], [side * (half + 0.02), 0.032, -0.09], 0.029, 0.031, 8), gripMat));
         }
-        handLLocal = [qMm(half * 0.85), 0.03, -0.06];
-        handRLocal = [qMm(-half * 0.85), 0.03, -0.06];
+        handLLocal = [half * 0.85, 0.03, -0.06];
+        handRLocal = [-half * 0.85, 0.03, -0.06];
     } else {
         const colLen = opts.columnLength ?? 0.31;
         group.add(seatMesh(`${name}_boot`, makeChamferBox([0.1, 0.05, 0.1], 0.015), material),
-            seatMesh(`${name}_column`, makeSweptTube([[0, 0.02, 0], [0, qMm(colLen * 0.56), -0.02], [0, colLen, 0.015]], 0.018, { tubularSegments: 6, radialSegments: 7 }), accentMat),
-            seatMesh(`${name}_grip`, makeChamferBox([0.055, 0.075, 0.065], 0.014), gripMat, [0, qMm(colLen + 0.02), 0.02], [0.18, 0, 0]));
-        handRLocal = [0, qMm(colLen + 0.02), 0.02];
-        handLLocal = [0.24, qMm(colLen * 0.65), -0.14];
+            seatMesh(`${name}_column`, makeSweptTube([[0, 0.02, 0], [0, colLen * 0.56, -0.02], [0, colLen, 0.015]], 0.018, { tubularSegments: 6, radialSegments: 7 }), accentMat),
+            seatMesh(`${name}_grip`, makeChamferBox([0.055, 0.075, 0.065], 0.014), gripMat, [0, colLen + 0.02, 0.02], [0.18, 0, 0]));
+        handRLocal = [0, colLen + 0.02, 0.02];
+        handLLocal = [0.24, colLen * 0.65, -0.14];
     }
     if (opts.pedals) {
         for (const side of [-1, 1]) {

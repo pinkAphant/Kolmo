@@ -1,18 +1,16 @@
 import { compileKolmoCad } from "./cad/compile.ts";
-import { inputSchema, migrateMeasurements, resolveMeasurements } from "./workshopParameters.ts";
+import { inputSchema, resolveMeasurements } from "./workshopParameters.ts";
 import { type CadOverrides } from "@khr3/cad";
 import { readKolmoBundle } from "./cad/vehicleGlb.ts";
 import { personStock } from "./people/bodyArchetypes.ts";
-import { DEFAULT_LOADOUT as aircraftDefaults } from "./aircraft/vehicleSpecs.ts";
 import { DEFAULT_CAD_ARCHETYPES } from "./cad/schemaAgnostic.ts";
-import { aircraftChoices, carChoices, personChoices, choiceSchema, type WorkshopChoices } from "./workshopChoices.ts";
+import { carChoices, personChoices, choiceSchema, type WorkshopChoices } from "./workshopChoices.ts";
 import type { CarRecipe } from "./cars/index.ts";
 import type { IndexedHull } from "./cars/garage/indexedHull.ts";
-import { carInputs, drawingAxes, drawingInputs } from "./workshopDimensions.ts";
+import { carInputs } from "./workshopDimensions.ts";
 import { implicitCollider } from "@khr3/cad";
 import type { KolmoAssetBundle } from "./cad/bundle.ts";
-import { compileKolmogorovRecipeBundle as car, compileKolmogorovSpacecraftBundle } from "./cars/index.ts";
-import { ARCHETYPE_SPECS, compileAircraftBundle } from "./aircraft/index.ts";
+import { compileKolmogorovRecipeBundle as car } from "./cars/index.ts";
 import { BODY_ARCHETYPE_IDS, compilePersonBundle } from "./people/index.ts";
 import { ARCHETYPE_SPECS as chassis } from "./cars/garage/vehicleSpecs.ts";
 
@@ -32,7 +30,7 @@ function defineFamily<T extends string>(
         const key = group + "/" + id;
         const drawing = {group,id,key};
         function compile(parameters: CadOverrides = {}, choices?: WorkshopChoices) {
-            const inputs = migrateMeasurements(drawing, parameters);
+            const inputs = { ...parameters };
             if (group === "chassis" && inputs.wheelbaseScale !== undefined) {
                 if (inputs.bodyScaleZ !== undefined) throw new RangeError("Duplicate body length factor");
                 inputs.bodyScaleZ = inputs.wheelbaseScale;
@@ -43,8 +41,7 @@ function defineFamily<T extends string>(
             return assemble(values, choices);
         }
         function assemble(parameters: Record<string, number>, choices?: WorkshopChoices) {
-            const axes = drawingAxes(group, id);
-            const result = construct(id, drawingInputs(axes, parameters), choices && choiceSchema(group).parse(choices));
+            const result = construct(id, parameters, choices && choiceSchema(group).parse(choices));
             for (const body of result.bundle.bodies) body.colliders = body.colliders.map(collider => implicitCollider(collider));
             return result;
         }
@@ -55,14 +52,6 @@ function defineFamily<T extends string>(
     });
 }
 
-function family<T extends string>(
-    group: string,
-    ids: readonly T[],
-    build: (id: T, params: Record<string, number>) => KolmoAssetBundle,
-) {
-    return defineFamily(group, ids, (id, params) => ({ bundle: build(id, params) }));
-}
-
 /** Descriptors only. Each compilation owns a fresh scene, bodies and sockets. */
 export const ARCHETYPE_CATALOG = [
     ...defineFamily("chassis", keys(chassis), (archetype, params, choices) => {
@@ -70,20 +59,6 @@ export const ARCHETYPE_CATALOG = [
         const bundle = car(recipe);
         return { recipe, bundle, indexedHull: bundle.indexedHull };
     }),
-    ...defineFamily("aircraft", keys(ARCHETYPE_SPECS), (id, p, choices) => {
-        const { wheelPreset, cullInnerBackface, ...loadout } = aircraftChoices.parse(choices ?? {});
-        const {spanScale = 1, lengthScale = 1, tireRadius, tireWidth, wheelSides, rimRatio, ...tuning} = p;
-        const wheel = aircraftDefaults.wheelPuck;
-        return { bundle: compileAircraftBundle(id, {
-            ...loadout, ...tuning, wingspanScale: spanScale, fuselageScale: lengthScale,
-            wheelPuck: { ...wheel, radius: tireRadius ?? wheel.radius, width: tireWidth ?? wheel.width,
-                sides: wheelSides ?? wheel.sides, rimRatio: rimRatio ?? wheel.rimRatio,
-                preset: wheelPreset ?? wheel.preset, cullInnerBackface: cullInnerBackface ?? wheel.cullInnerBackface },
-        }) };
-    }),
-    ...family("space", ["spacecraft"], (_, p) =>
-        compileKolmogorovSpacecraftBundle(undefined, p.spanScale, p.lengthScale),
-    ),
     ...defineFamily("people", ["person", ...BODY_ARCHETYPE_IDS], (id, shape, choices) => {
         const stock = personStock(id);
         const heightM = shape.heightM ?? stock.heightM;

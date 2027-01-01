@@ -8,7 +8,6 @@ import {
     carRecipeDefault,
     compileKolmogorovCarBundle,
     compileKolmogorovRecipeBundle,
-    compileKolmogorovSpacecraftBundle,
     editCarDimensions,
     exportKhrBundleToGlb,
     exportKolmogorovCarGlb,
@@ -19,7 +18,7 @@ import {
     trainCarStencil,
     unpackKolmogorovGene,
 } from "@pinkaphant/kolmo/cars";
-import { initRapier } from "@pinkaphant/kolmo";
+import { getArchetype, initRapier } from "@pinkaphant/kolmo";
 
 // Bodies that mix materials take their mass from Rapier.
 await initRapier();
@@ -239,7 +238,7 @@ describe("@pinkaphant/kolmo/cars — procedural CAD compiler, KHR GLB invariants
             }
         }
 
-        const ship = compileKolmogorovSpacecraftBundle(0x59ace01, 1.1, 1.05);
+        const ship = getArchetype("space/spacecraft").build({ spanM: 3.48 * 1.1, lengthM: 3.7 * 1.05 });
         assert.equal(ship.wheels.length, 0);
         assert.equal(ship.propellers.length, 2);
         assert.equal(ship.flightTune?.controlMode, "6DOF");
