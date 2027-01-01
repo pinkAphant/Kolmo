@@ -48,7 +48,7 @@ export function WorldEditor() {
   const [saveFailed, setSaveFailed] = useState(false);
   const hoverKey = useRef("");
   // Pointers held down on the ground, by pointerId; a release only counts as a click without a drag or a pinch.
-  const pointers = useRef(new Map<number, { x: number; y: number; pinch: boolean }>());
+  const pointers = useRef(new Map<number, { x: number; y: number; pinch: boolean; dragged: boolean }>());
   const doc = history.doc;
 
   useEffect(() => {
@@ -81,12 +81,22 @@ export function WorldEditor() {
     return () => removeEventListener("keydown", onKey);
   }, [cancel]);
 
-  // A pointer released off the ground plane never reaches its handler, so forget it here.
+  // Watch held pointers on the window: a drag that wanders off the ground plane or comes back to where it
+  // started is still a drag, and a pointer released off the ground never reaches its handler.
   useEffect(() => {
+    const move = (e: PointerEvent) => {
+      const down = pointers.current.get(e.pointerId);
+      if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) down.dragged = true;
+    };
     const release = (e: PointerEvent) => { pointers.current.delete(e.pointerId); };
+    addEventListener("pointermove", move);
     addEventListener("pointerup", release);
     addEventListener("pointercancel", release);
-    return () => { removeEventListener("pointerup", release); removeEventListener("pointercancel", release); };
+    return () => {
+      removeEventListener("pointermove", move);
+      removeEventListener("pointerup", release);
+      removeEventListener("pointercancel", release);
+    };
   }, []);
 
   // Previews are recomputed only when the snapped target changes, never per frame.
@@ -114,7 +124,7 @@ export function WorldEditor() {
 
   const onDown = (e: ThreeEvent<PointerEvent>) => {
     const held = pointers.current;
-    held.set(e.pointerId, { x: e.clientX, y: e.clientY, pinch: false });
+    held.set(e.pointerId, { x: e.clientX, y: e.clientY, pinch: false, dragged: false });
     if (held.size > 1) for (const p of held.values()) p.pinch = true;
   };
 
@@ -122,7 +132,7 @@ export function WorldEditor() {
     const down = pointers.current.get(e.pointerId);
     pointers.current.delete(e.pointerId);
     // A drag pans or rotates the map and a pinch zooms it; neither is a click.
-    if (!down || down.pinch || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
+    if (!down || down.pinch || down.dragged || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
     if (e.button === 2) return cancel();
     if (e.button !== 0) return;
     const { x, z } = e.point;

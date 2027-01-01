@@ -60,13 +60,13 @@ export function nearestFreeSocket(doc: WorldDoc, x: number, z: number, reach = 2
   const used = usedKeys(doc);
   let best: SocketRef | null = null, bestD = reach;
   for (const pad of doc.pads) {
-    for (let socket = 0; socket < 4; socket++) {
+    worldSockets("Street", padPose(pad)).forEach((world, socket) => {
       const ref = { pad: pad.id, socket };
-      if (used.has(socketKey(ref))) continue;
-      const [sx, , sz] = socketPoint(doc, ref);
+      if (used.has(socketKey(ref))) return;
+      const [sx, , sz] = c12ToMeters(world.mid);
       const d = Math.hypot(sx - x, sz - z);
       if (d < bestD) { best = ref; bestD = d; }
-    }
+    });
   }
   return best;
 }
