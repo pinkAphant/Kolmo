@@ -1,0 +1,1647 @@
+[
+  {
+    "key": "chassis/pickup",
+    "domain": "garage",
+    "name": "39afb13e71de",
+    "colliders": 134,
+    "meshes": 187
+  },
+  {
+    "key": "chassis/pickup-ext",
+    "domain": "garage",
+    "name": "c33ed4022733",
+    "colliders": 133,
+    "meshes": 187
+  },
+  {
+    "key": "chassis/car-2door-trunk",
+    "domain": "garage",
+    "name": "b362cf881a4e",
+    "colliders": 158,
+    "meshes": 204
+  },
+  {
+    "key": "chassis/car-4door-trunk",
+    "domain": "garage",
+    "name": "b5869a4a6f4f",
+    "colliders": 183,
+    "meshes": 236
+  },
+  {
+    "key": "chassis/minivan",
+    "domain": "garage",
+    "name": "c1e808f5b0f7",
+    "colliders": 183,
+    "meshes": 234
+  },
+  {
+    "key": "chassis/suv-4door",
+    "domain": "garage",
+    "name": "6ec3a6160972",
+    "colliders": 157,
+    "meshes": 208
+  },
+  {
+    "key": "aircraft/helicopter",
+    "domain": "aviation",
+    "name": "5acd676816d4",
+    "colliders": 8,
+    "meshes": 110
+  },
+  {
+    "key": "aircraft/quad-drone",
+    "domain": "aviation",
+    "name": "8d8c30c70418",
+    "colliders": 4,
+    "meshes": 80
+  },
+  {
+    "key": "aircraft/prop-plane",
+    "domain": "aviation",
+    "name": "ec103a68d726",
+    "colliders": 8,
+    "meshes": 100
+  },
+  {
+    "key": "aircraft/supersonic-jet",
+    "domain": "aviation",
+    "name": "e25dd4998574",
+    "colliders": 10,
+    "meshes": 97
+  },
+  {
+    "key": "aircraft/starfighter",
+    "domain": "aviation",
+    "name": "02af66fbca36",
+    "colliders": 6,
+    "meshes": 107
+  },
+  {
+    "key": "aircraft/jetpack",
+    "domain": "aviation",
+    "name": "e2dc46aa4048",
+    "colliders": 3,
+    "meshes": 52
+  },
+  {
+    "key": "space/spacecraft",
+    "domain": "aviation",
+    "name": "f007d7f834ee",
+    "colliders": 2,
+    "meshes": 5
+  },
+  {
+    "key": "watercraft/yacht",
+    "domain": "marine",
+    "name": "588bc361f4ad",
+    "colliders": 26,
+    "meshes": 138
+  },
+  {
+    "key": "watercraft/canoe",
+    "domain": "marine",
+    "name": "9f2fd26cf160",
+    "colliders": 11,
+    "meshes": 37
+  },
+  {
+    "key": "watercraft/kayak",
+    "domain": "marine",
+    "name": "621e06da00e6",
+    "colliders": 7,
+    "meshes": 33
+  },
+  {
+    "key": "watercraft/fishing",
+    "domain": "marine",
+    "name": "c8b998934f79",
+    "colliders": 11,
+    "meshes": 61
+  },
+  {
+    "key": "watercraft/speed",
+    "domain": "marine",
+    "name": "7ae701cf0638",
+    "colliders": 13,
+    "meshes": 72
+  },
+  {
+    "key": "watercraft/pwc",
+    "domain": "marine",
+    "name": "05f845669901",
+    "colliders": 13,
+    "meshes": 71
+  },
+  {
+    "key": "watercraft/sailboat",
+    "domain": "marine",
+    "name": "d46776ae9371",
+    "colliders": 9,
+    "meshes": 65
+  },
+  {
+    "key": "watercraft/classic",
+    "domain": "marine",
+    "name": "1ff737862288",
+    "colliders": 15,
+    "meshes": 223
+  },
+  {
+    "key": "watercraft/tug",
+    "domain": "marine",
+    "name": "308ca274b74f",
+    "colliders": 28,
+    "meshes": 153
+  },
+  {
+    "key": "watercraft/bodyboard",
+    "domain": "marine",
+    "name": "44ede1bc7ce0",
+    "colliders": 1,
+    "meshes": 8
+  },
+  {
+    "key": "watercraft/surfboard",
+    "domain": "marine",
+    "name": "ef64e04f1460",
+    "colliders": 1,
+    "meshes": 12
+  },
+  {
+    "key": "watercraft/tube",
+    "domain": "marine",
+    "name": "861b78e4cd8f",
+    "colliders": 12,
+    "meshes": 42
+  },
+  {
+    "key": "firearms/pistol",
+    "domain": "equipment",
+    "name": "2b46931f4e31",
+    "colliders": 2,
+    "meshes": 19
+  },
+  {
+    "key": "firearms/revolver",
+    "domain": "equipment",
+    "name": "ce61a2c178f1",
+    "colliders": 2,
+    "meshes": 45
+  },
+  {
+    "key": "firearms/shotgun",
+    "domain": "equipment",
+    "name": "3d3669a28202",
+    "colliders": 3,
+    "meshes": 33
+  },
+  {
+    "key": "firearms/smg",
+    "domain": "equipment",
+    "name": "6a8d9c5b41f1",
+    "colliders": 2,
+    "meshes": 34
+  },
+  {
+    "key": "firearms/bolt-rifle",
+    "domain": "equipment",
+    "name": "2038f3751ada",
+    "colliders": 2,
+    "meshes": 31
+  },
+  {
+    "key": "firearms/rotary-gl",
+    "domain": "equipment",
+    "name": "5708c69a443c",
+    "colliders": 2,
+    "meshes": 41
+  },
+  {
+    "key": "firearms/rpg",
+    "domain": "equipment",
+    "name": "f22c1abb3c64",
+    "colliders": 2,
+    "meshes": 30
+  },
+  {
+    "key": "firearms/pistol-service",
+    "domain": "equipment",
+    "name": "a3e71e9c07cc",
+    "colliders": 2,
+    "meshes": 27
+  },
+  {
+    "key": "firearms/pistol-subcompact",
+    "domain": "equipment",
+    "name": "1b82c3700c89",
+    "colliders": 2,
+    "meshes": 19
+  },
+  {
+    "key": "firearms/pistol-handcannon",
+    "domain": "equipment",
+    "name": "ebeeddb651d9",
+    "colliders": 2,
+    "meshes": 25
+  },
+  {
+    "key": "firearms/revolver-snub",
+    "domain": "equipment",
+    "name": "0367e25463d7",
+    "colliders": 2,
+    "meshes": 28
+  },
+  {
+    "key": "firearms/revolver-magnum",
+    "domain": "equipment",
+    "name": "9eb0530b5861",
+    "colliders": 2,
+    "meshes": 45
+  },
+  {
+    "key": "firearms/smg-roller",
+    "domain": "equipment",
+    "name": "148e78e29ec3",
+    "colliders": 2,
+    "meshes": 35
+  },
+  {
+    "key": "firearms/smg-machine-pistol",
+    "domain": "equipment",
+    "name": "5f8c21fa0996",
+    "colliders": 2,
+    "meshes": 31
+  },
+  {
+    "key": "firearms/smg-drum-classic",
+    "domain": "equipment",
+    "name": "4dd2d362313b",
+    "colliders": 2,
+    "meshes": 34
+  },
+  {
+    "key": "firearms/rifle-bolt-field",
+    "domain": "equipment",
+    "name": "104aaf05207f",
+    "colliders": 2,
+    "meshes": 33
+  },
+  {
+    "key": "firearms/rifle-bolt-precision",
+    "domain": "equipment",
+    "name": "4a9d95ec24f8",
+    "colliders": 2,
+    "meshes": 33
+  },
+  {
+    "key": "firearms/shotgun-trench",
+    "domain": "equipment",
+    "name": "55132de50137",
+    "colliders": 3,
+    "meshes": 33
+  },
+  {
+    "key": "firearms/launcher-rotary-gl",
+    "domain": "equipment",
+    "name": "bb00e6b7cba9",
+    "colliders": 2,
+    "meshes": 40
+  },
+  {
+    "key": "firearms/launcher-rpg",
+    "domain": "equipment",
+    "name": "2e0ec9c9f31c",
+    "colliders": 2,
+    "meshes": 23
+  },
+  {
+    "key": "blades/short_sword",
+    "domain": "equipment",
+    "name": "146fcbeb76d2",
+    "colliders": 1,
+    "meshes": 15
+  },
+  {
+    "key": "blades/long_sword",
+    "domain": "equipment",
+    "name": "c7866271a239",
+    "colliders": 1,
+    "meshes": 15
+  },
+  {
+    "key": "blades/heavy_sword",
+    "domain": "equipment",
+    "name": "5e5156d02f50",
+    "colliders": 1,
+    "meshes": 18
+  },
+  {
+    "key": "blades/scimitar",
+    "domain": "equipment",
+    "name": "28fdf368f223",
+    "colliders": 1,
+    "meshes": 15
+  },
+  {
+    "key": "blades/dagger",
+    "domain": "equipment",
+    "name": "1a5f8d977b2a",
+    "colliders": 1,
+    "meshes": 13
+  },
+  {
+    "key": "blades/spear",
+    "domain": "equipment",
+    "name": "bc1cd8ba0950",
+    "colliders": 1,
+    "meshes": 12
+  },
+  {
+    "key": "blades/cane",
+    "domain": "equipment",
+    "name": "d303ed70a84f",
+    "colliders": 1,
+    "meshes": 4
+  },
+  {
+    "key": "blades/crowbar",
+    "domain": "equipment",
+    "name": "b83566053aca",
+    "colliders": 1,
+    "meshes": 5
+  },
+  {
+    "key": "blades/tire_iron",
+    "domain": "equipment",
+    "name": "955a6b0e4347",
+    "colliders": 1,
+    "meshes": 8
+  },
+  {
+    "key": "blades/mace",
+    "domain": "equipment",
+    "name": "962068e02757",
+    "colliders": 1,
+    "meshes": 33
+  },
+  {
+    "key": "blades/hatchet",
+    "domain": "equipment",
+    "name": "2c2346846f1d",
+    "colliders": 1,
+    "meshes": 11
+  },
+  {
+    "key": "blades/chainsaw",
+    "domain": "equipment",
+    "name": "49e8bfa0a897",
+    "colliders": 1,
+    "meshes": 60
+  },
+  {
+    "key": "blades/bright_saber",
+    "domain": "equipment",
+    "name": "3b087138cda8",
+    "colliders": 1,
+    "meshes": 15
+  },
+  {
+    "key": "buildings/cabin-cruiser",
+    "domain": "architecture",
+    "name": "14b0595a8ead",
+    "colliders": 45,
+    "meshes": 21
+  },
+  {
+    "key": "buildings/catamaran-houseboat",
+    "domain": "architecture",
+    "name": "1d9a2774e190",
+    "colliders": 107,
+    "meshes": 38
+  },
+  {
+    "key": "buildings/bay-cottage",
+    "domain": "architecture",
+    "name": "743513cd1d5c",
+    "colliders": 50,
+    "meshes": 25
+  },
+  {
+    "key": "buildings/hex-lodge",
+    "domain": "architecture",
+    "name": "58314d651a41",
+    "colliders": 95,
+    "meshes": 45
+  },
+  {
+    "key": "buildings/diner-loft",
+    "domain": "architecture",
+    "name": "3799df6c4d52",
+    "colliders": 91,
+    "meshes": 35
+  },
+  {
+    "key": "buildings/starter-pad",
+    "domain": "architecture",
+    "name": "7e5c9fb31d76",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/airlock_bulkhead_locker",
+    "domain": "props",
+    "name": "ad437464662f",
+    "colliders": 3,
+    "meshes": 3
+  },
+  {
+    "key": "furniture/airlock_jump_seat",
+    "domain": "props",
+    "name": "318b847f7c36",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/airlock_pressure_gauge_panel",
+    "domain": "props",
+    "name": "8e7ab53c91d6",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/airlock_sample_canister",
+    "domain": "props",
+    "name": "b6f4b567e95f",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/airlock_telemetry_console",
+    "domain": "props",
+    "name": "1e14e5163076",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/alarm_clock_split_flip",
+    "domain": "props",
+    "name": "4fbe3aa469bd",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/alchemy_apothecary_chest",
+    "domain": "props",
+    "name": "43cfd2fe1968",
+    "colliders": 3,
+    "meshes": 3
+  },
+  {
+    "key": "furniture/alchemy_astrolabe_rug",
+    "domain": "props",
+    "name": "5a0583a9ce19",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/alchemy_carved_stool",
+    "domain": "props",
+    "name": "ffe5d25f7f52",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/alchemy_herb_drying_rack",
+    "domain": "props",
+    "name": "64bdacd718a4",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/alchemy_retort_alembic",
+    "domain": "props",
+    "name": "bb06b89b2388",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/alchemy_scribing_table",
+    "domain": "props",
+    "name": "13df210af4e3",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/arcade_cocktail_table",
+    "domain": "props",
+    "name": "97fa6d3d85bc",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/arcade_highscore_marquee",
+    "domain": "props",
+    "name": "b69587b203ba",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/arcade_molded_stool",
+    "domain": "props",
+    "name": "c6c171f81b95",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/arcade_neon_carpet_rug",
+    "domain": "props",
+    "name": "7c14e0fbb3c9",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/arcade_pinball_cabinet",
+    "domain": "props",
+    "name": "c98078002839",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/arcade_token_hopper_box",
+    "domain": "props",
+    "name": "23cfff726b23",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/arcade_upright_cabinet",
+    "domain": "props",
+    "name": "60ef26934354",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/armchair_club_leather",
+    "domain": "props",
+    "name": "79e01dae3673",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/bar_bottle_flight_tray",
+    "domain": "props",
+    "name": "377484a4a8d6",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/bar_dartboard_cabinet",
+    "domain": "props",
+    "name": "960858910928",
+    "colliders": 3,
+    "meshes": 3
+  },
+  {
+    "key": "furniture/bar_high_pub_table",
+    "domain": "props",
+    "name": "6097c33cf801",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/bar_keg_cooler_cabinet",
+    "domain": "props",
+    "name": "b1b1996d524b",
+    "colliders": 3,
+    "meshes": 3
+  },
+  {
+    "key": "furniture/bar_swivel_pub_stool",
+    "domain": "props",
+    "name": "711bb57ca507",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/bath_cotton_bathmat",
+    "domain": "props",
+    "name": "689446c04b17",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/bath_medicine_mirror_cabinet",
+    "domain": "props",
+    "name": "943dc68f7510",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/bath_vanity_sink_cabinet",
+    "domain": "props",
+    "name": "84b20377739c",
+    "colliders": 3,
+    "meshes": 3
+  },
+  {
+    "key": "furniture/bedroom_boucle_ottoman",
+    "domain": "props",
+    "name": "8d7e52f07ace",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/bedroom_dresser_low",
+    "domain": "props",
+    "name": "ce203461a7c4",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/bedroom_framed_landscape",
+    "domain": "props",
+    "name": "0bd07df88a9c",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/bedroom_nightstand_table",
+    "domain": "props",
+    "name": "2622b3936de0",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/bedroom_wardrobe_double",
+    "domain": "props",
+    "name": "bfa212a00402",
+    "colliders": 3,
+    "meshes": 3
+  },
+  {
+    "key": "furniture/bedroom_wool_runner_rug",
+    "domain": "props",
+    "name": "40b31f637823",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/bodega_cash_register_retro",
+    "domain": "props",
+    "name": "82e932f19648",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/bodega_checkout_counter",
+    "domain": "props",
+    "name": "1dada302de23",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/bodega_ice_chest_freezer",
+    "domain": "props",
+    "name": "7ce5db21dbea",
+    "colliders": 3,
+    "meshes": 3
+  },
+  {
+    "key": "furniture/bodega_price_board_sign",
+    "domain": "props",
+    "name": "c70f504d53fa",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/diner_checker_floor_mat",
+    "domain": "props",
+    "name": "f0eaafb97a04",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/diner_chrome_vinyl_chair",
+    "domain": "props",
+    "name": "230a2ce65ba0",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/diner_condiment_caddy",
+    "domain": "props",
+    "name": "1b6152ff9334",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/diner_jukebox_neon",
+    "domain": "props",
+    "name": "da8e807a971e",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/diner_laminate_table",
+    "domain": "props",
+    "name": "1eb27d4eb4b8",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/diner_neon_open_sign",
+    "domain": "props",
+    "name": "e1bf6707cd52",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/diner_pie_display_case",
+    "domain": "props",
+    "name": "4c5936c0b072",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/dining_flatweave_rug",
+    "domain": "props",
+    "name": "84d37581f3e7",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/dining_fruit_bowl_ceramic",
+    "domain": "props",
+    "name": "636cab5513bd",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/dining_hutch_buffet",
+    "domain": "props",
+    "name": "5e3aeecba55b",
+    "colliders": 3,
+    "meshes": 3
+  },
+  {
+    "key": "furniture/dining_pendulum_wall_clock",
+    "domain": "props",
+    "name": "e21322512912",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/dining_spindle_chair",
+    "domain": "props",
+    "name": "d8bb6b3d70d1",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/dining_trestle_table",
+    "domain": "props",
+    "name": "a4da5d43a7ad",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/kitchen_butcher_island",
+    "domain": "props",
+    "name": "0ad21af09c9c",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/kitchen_counter_stool",
+    "domain": "props",
+    "name": "9d8861ac8888",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/kitchen_espresso_maker",
+    "domain": "props",
+    "name": "8cc07a9cc161",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/kitchen_fridge_double_door",
+    "domain": "props",
+    "name": "fe09cac144b5",
+    "colliders": 3,
+    "meshes": 3
+  },
+  {
+    "key": "furniture/kitchen_kettle_enamel",
+    "domain": "props",
+    "name": "55be2db22374",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/kitchen_magnetic_knife_rack",
+    "domain": "props",
+    "name": "3ec3a5f8e72f",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/kitchen_runner_mat",
+    "domain": "props",
+    "name": "dd6fc3a671c2",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/kitchen_sink_counter_hinged",
+    "domain": "props",
+    "name": "e708f99bc1ae",
+    "colliders": 3,
+    "meshes": 3
+  },
+  {
+    "key": "furniture/living_bookcase_tall",
+    "domain": "props",
+    "name": "1fbfb1628e2b",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/living_ceramic_planter_top",
+    "domain": "props",
+    "name": "5d65fd83f046",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/living_coffee_table_oak",
+    "domain": "props",
+    "name": "96082e3b9391",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/living_credenza_hinged",
+    "domain": "props",
+    "name": "90337f19e66a",
+    "colliders": 3,
+    "meshes": 3
+  },
+  {
+    "key": "furniture/living_standing_arc_lamp",
+    "domain": "props",
+    "name": "896b8239feec",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/living_wall_sconce_brass",
+    "domain": "props",
+    "name": "ef298b72f567",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/living_woven_area_rug",
+    "domain": "props",
+    "name": "78df73c9a128",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/music_acoustic_foam_panel",
+    "domain": "props",
+    "name": "f9ba0a19a583",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/music_amp_stack_cabinet",
+    "domain": "props",
+    "name": "1718e4986028",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/music_drummer_throne_stool",
+    "domain": "props",
+    "name": "70f30c593eef",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/music_mixing_console_desk",
+    "domain": "props",
+    "name": "5a5aace902c0",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/music_vinyl_turntable_deck",
+    "domain": "props",
+    "name": "69aad0792562",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/office_banker_desk_lamp",
+    "domain": "props",
+    "name": "43d81ec3374e",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/office_cork_pinboard",
+    "domain": "props",
+    "name": "c4eb6f004a34",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/office_drafting_desk",
+    "domain": "props",
+    "name": "524cdedfd050",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/office_filing_cabinet_drawers",
+    "domain": "props",
+    "name": "553e8ff1dd35",
+    "colliders": 4,
+    "meshes": 4
+  },
+  {
+    "key": "furniture/office_task_chair_swivel",
+    "domain": "props",
+    "name": "b0e9ee1b4c39",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/outdoor_folding_deck_chair",
+    "domain": "props",
+    "name": "08c5e509e6db",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/outdoor_slatted_picnic_table",
+    "domain": "props",
+    "name": "ec63e00c07d9",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/outdoor_storm_lantern",
+    "domain": "props",
+    "name": "83374e404b60",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/outdoor_teak_deck_box",
+    "domain": "props",
+    "name": "df9f89d79d44",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/workshop_bench_vise_cast",
+    "domain": "props",
+    "name": "84c0a18bd8f1",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/workshop_heavy_steel_bench",
+    "domain": "props",
+    "name": "3fe7fee19af7",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "furniture/workshop_pegboard_tool_rack",
+    "domain": "props",
+    "name": "d7e7af7e82c2",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/workshop_rubber_anti_fatigue_mat",
+    "domain": "props",
+    "name": "13538d68489a",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/workshop_shop_stool",
+    "domain": "props",
+    "name": "01acc8068c8a",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "furniture/workshop_tool_locker_hinged",
+    "domain": "props",
+    "name": "f333e69cf716",
+    "colliders": 3,
+    "meshes": 3
+  },
+  {
+    "key": "c12/c12_foundation_square",
+    "domain": "architecture",
+    "name": "14d2d54a3c0a",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "c12/c12_foundation_triangle",
+    "domain": "architecture",
+    "name": "cbe261c03952",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "c12/c12_street_curb_3x3",
+    "domain": "architecture",
+    "name": "66d3942b6036",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "c12/c12_wall_timber",
+    "domain": "architecture",
+    "name": "5c380459ae05",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "c12/half-wall",
+    "domain": "architecture",
+    "name": "6a09ae646556",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "c12/low-wall",
+    "domain": "architecture",
+    "name": "eff9e1600035",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "c12/c12_doorway_frame",
+    "domain": "architecture",
+    "name": "f03aba719f92",
+    "colliders": 3,
+    "meshes": 1
+  },
+  {
+    "key": "c12/c12_door_leaf_hinged",
+    "domain": "architecture",
+    "name": "ece5b044c308",
+    "colliders": 4,
+    "meshes": 2
+  },
+  {
+    "key": "c12/window-wall",
+    "domain": "architecture",
+    "name": "eaf6d07e5227",
+    "colliders": 4,
+    "meshes": 1
+  },
+  {
+    "key": "c12/window-leaf",
+    "domain": "architecture",
+    "name": "92d0c323bcfd",
+    "colliders": 5,
+    "meshes": 2
+  },
+  {
+    "key": "c12/wall-frame",
+    "domain": "architecture",
+    "name": "579e58f70346",
+    "colliders": 3,
+    "meshes": 1
+  },
+  {
+    "key": "c12/double-door",
+    "domain": "architecture",
+    "name": "490da0af10bd",
+    "colliders": 5,
+    "meshes": 3
+  },
+  {
+    "key": "c12/garage-door",
+    "domain": "architecture",
+    "name": "5e5978d9b948",
+    "colliders": 4,
+    "meshes": 2
+  },
+  {
+    "key": "c12/c12_floor_square_3x3",
+    "domain": "architecture",
+    "name": "752c73f986a8",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "c12/c12_floor_triangle_3m",
+    "domain": "architecture",
+    "name": "5c555a2d2f93",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "c12/floor-frame",
+    "domain": "architecture",
+    "name": "3c2e40cf3255",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "c12/floor-triangle-frame",
+    "domain": "architecture",
+    "name": "94f419b1d1e6",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "c12/ladder-hatch",
+    "domain": "architecture",
+    "name": "bd16a166521b",
+    "colliders": 9,
+    "meshes": 3
+  },
+  {
+    "key": "c12/ladder-hatch-triangle",
+    "domain": "architecture",
+    "name": "122b4cfa8b5c",
+    "colliders": 9,
+    "meshes": 3
+  },
+  {
+    "key": "c12/c12_roof_gable_3x3",
+    "domain": "architecture",
+    "name": "265f2bf2e1ca",
+    "colliders": 2,
+    "meshes": 1
+  },
+  {
+    "key": "c12/c12_roof_triangle_spire",
+    "domain": "architecture",
+    "name": "1cc58cbbee38",
+    "colliders": 3,
+    "meshes": 3
+  },
+  {
+    "key": "c12/roof-slope",
+    "domain": "architecture",
+    "name": "f2dbb3bd71f6",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "c12/roof-triangle-slope",
+    "domain": "architecture",
+    "name": "42fbf34984af",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "c12/roof-gable",
+    "domain": "architecture",
+    "name": "2d14427f9cdb",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "c12/c12_stairs_timber",
+    "domain": "architecture",
+    "name": "0eacd6ec4059",
+    "colliders": 2,
+    "meshes": 1
+  },
+  {
+    "key": "screens/crt-tv",
+    "domain": "screens",
+    "name": "8fca3fc2cdcc",
+    "colliders": 2,
+    "meshes": 18
+  },
+  {
+    "key": "screens/flat-monitor",
+    "domain": "screens",
+    "name": "45b86e5d09c6",
+    "colliders": 2,
+    "meshes": 9
+  },
+  {
+    "key": "screens/arcade-cabinet",
+    "domain": "screens",
+    "name": "e654b687cd95",
+    "colliders": 2,
+    "meshes": 19
+  },
+  {
+    "key": "screens/jumbotron",
+    "domain": "screens",
+    "name": "64ce0742cd6c",
+    "colliders": 3,
+    "meshes": 55
+  },
+  {
+    "key": "screens/smart-phone",
+    "domain": "screens",
+    "name": "d486a606a94e",
+    "colliders": 1,
+    "meshes": 13
+  },
+  {
+    "key": "screens/y2k-phone",
+    "domain": "screens",
+    "name": "3b8147b9fed0",
+    "colliders": 1,
+    "meshes": 12
+  },
+  {
+    "key": "screens/car-headunit",
+    "domain": "screens",
+    "name": "6d971bf6dd06",
+    "colliders": 1,
+    "meshes": 12
+  },
+  {
+    "key": "screens/appliance-vfd",
+    "domain": "screens",
+    "name": "8685b44d9a74",
+    "colliders": 3,
+    "meshes": 17
+  },
+  {
+    "key": "screens/led-marquee",
+    "domain": "screens",
+    "name": "d625232777a7",
+    "colliders": 1,
+    "meshes": 10
+  },
+  {
+    "key": "screens/fuel-totem",
+    "domain": "screens",
+    "name": "cdfa451c22ee",
+    "colliders": 2,
+    "meshes": 23
+  },
+  {
+    "key": "screens/cash-register",
+    "domain": "screens",
+    "name": "d38664cf488a",
+    "colliders": 6,
+    "meshes": 24
+  },
+  {
+    "key": "props/disk",
+    "domain": "props",
+    "name": "6b5ff701aebd",
+    "colliders": 32,
+    "meshes": 33
+  },
+  {
+    "key": "props/pipe-collar",
+    "domain": "props",
+    "name": "59eafd14ff97",
+    "colliders": 12,
+    "meshes": 13
+  },
+  {
+    "key": "props/arch",
+    "domain": "props",
+    "name": "dad0671cd822",
+    "colliders": 6,
+    "meshes": 7
+  },
+  {
+    "key": "props/door-opening",
+    "domain": "props",
+    "name": "8ff5f6bfbaf6",
+    "colliders": 3,
+    "meshes": 1
+  },
+  {
+    "key": "props/perforated-plate",
+    "domain": "props",
+    "name": "75f40a3ebb08",
+    "colliders": 13,
+    "meshes": 14
+  },
+  {
+    "key": "props/round-tree",
+    "domain": "props",
+    "name": "3d6cc8ce4261",
+    "colliders": 2,
+    "meshes": 3
+  },
+  {
+    "key": "props/pine-tree",
+    "domain": "props",
+    "name": "b43d21cee711",
+    "colliders": 4,
+    "meshes": 4
+  },
+  {
+    "key": "props/stout-palm",
+    "domain": "props",
+    "name": "2b727cd4cc06",
+    "colliders": 8,
+    "meshes": 8
+  },
+  {
+    "key": "props/bamboo-grove",
+    "domain": "props",
+    "name": "408da121e11d",
+    "colliders": 11,
+    "meshes": 11
+  },
+  {
+    "key": "props/shrub-cluster",
+    "domain": "props",
+    "name": "e92290356b7d",
+    "colliders": 3,
+    "meshes": 3
+  },
+  {
+    "key": "props/flower-bed",
+    "domain": "props",
+    "name": "cee5b8b4fbc0",
+    "colliders": 2,
+    "meshes": 7
+  },
+  {
+    "key": "props/mushroom-cluster",
+    "domain": "props",
+    "name": "c90278a9d3d4",
+    "colliders": 7,
+    "meshes": 7
+  },
+  {
+    "key": "props/wood-lantern",
+    "domain": "props",
+    "name": "14a5303fcf19",
+    "colliders": 7,
+    "meshes": 7
+  },
+  {
+    "key": "props/stone-lantern",
+    "domain": "props",
+    "name": "4513b7385339",
+    "colliders": 5,
+    "meshes": 5
+  },
+  {
+    "key": "props/planter-box",
+    "domain": "props",
+    "name": "2caa889181e0",
+    "colliders": 4,
+    "meshes": 4
+  },
+  {
+    "key": "props/water-bucket",
+    "domain": "props",
+    "name": "eea96310fced",
+    "colliders": 1,
+    "meshes": 3
+  },
+  {
+    "key": "props/stepping-stones",
+    "domain": "props",
+    "name": "086d3535f765",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "props/garden-rock",
+    "domain": "props",
+    "name": "e55f01270788",
+    "colliders": 2,
+    "meshes": 2
+  },
+  {
+    "key": "props/park-bench",
+    "domain": "props",
+    "name": "eb2634ae596e",
+    "colliders": 12,
+    "meshes": 12
+  },
+  {
+    "key": "props/picnic-table",
+    "domain": "props",
+    "name": "e1a2ce63002b",
+    "colliders": 7,
+    "meshes": 7
+  },
+  {
+    "key": "props/storage-barrel",
+    "domain": "props",
+    "name": "2743186098db",
+    "colliders": 1,
+    "meshes": 3
+  },
+  {
+    "key": "props/timber-fence",
+    "domain": "props",
+    "name": "c253b2d016a7",
+    "colliders": 5,
+    "meshes": 5
+  },
+  {
+    "key": "props/torii-gate",
+    "domain": "props",
+    "name": "e36c81d18001",
+    "colliders": 8,
+    "meshes": 8
+  },
+  {
+    "key": "props/footbridge",
+    "domain": "props",
+    "name": "f7620f711f43",
+    "colliders": 11,
+    "meshes": 11
+  },
+  {
+    "key": "people/person",
+    "domain": "people",
+    "name": "0d1dfbc08a0a",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "people/lithe",
+    "domain": "people",
+    "name": "dc63af13b14a",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "people/athletic",
+    "domain": "people",
+    "name": "e4fa5cc60621",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "people/heavy",
+    "domain": "people",
+    "name": "d398846f7a0f",
+    "colliders": 1,
+    "meshes": 1
+  },
+  {
+    "key": "parametric_car",
+    "domain": "cad",
+    "name": "c5320c9142cd",
+    "colliders": 12,
+    "meshes": 16
+  },
+  {
+    "key": "01_fastback_coupe_car",
+    "domain": "cad",
+    "name": "d981ff24907c",
+    "colliders": 75,
+    "meshes": 81
+  },
+  {
+    "key": "02_pewpew_recoil_launcher",
+    "domain": "cad",
+    "name": "751d457bf88b",
+    "colliders": 17,
+    "meshes": 17
+  },
+  {
+    "key": "03_marina_cabin_cruiser_boat",
+    "domain": "cad",
+    "name": "889fbab86614",
+    "colliders": 26,
+    "meshes": 27
+  },
+  {
+    "key": "04_scout_heli_rotorcraft",
+    "domain": "cad",
+    "name": "5923c4488ee6",
+    "colliders": 21,
+    "meshes": 26
+  },
+  {
+    "key": "05_roadside_junk_dumpster_prop",
+    "domain": "cad",
+    "name": "8ec045171806",
+    "colliders": 28,
+    "meshes": 16
+  },
+  {
+    "key": "06_phyllotaxis_tapered_pine_tree",
+    "domain": "cad",
+    "name": "e7774090f4a1",
+    "colliders": 29,
+    "meshes": 29
+  },
+  {
+    "key": "c12_foundation_sq",
+    "domain": "cad",
+    "name": "7c16deda3433",
+    "colliders": 11,
+    "meshes": 11
+  },
+  {
+    "key": "c12_foundation_tri",
+    "domain": "cad",
+    "name": "3020f895a2ec",
+    "colliders": 3,
+    "meshes": 6
+  },
+  {
+    "key": "c12_wall_doorway",
+    "domain": "cad",
+    "name": "6b09767fead5",
+    "colliders": 9,
+    "meshes": 11
+  },
+  {
+    "key": "c12_insert_single_door_armored_hatch",
+    "domain": "cad",
+    "name": "440a0f9631ed",
+    "colliders": 12,
+    "meshes": 12
+  },
+  {
+    "key": "c12_wall_window",
+    "domain": "cad",
+    "name": "f92423a0d89a",
+    "colliders": 8,
+    "meshes": 12
+  },
+  {
+    "key": "c12_insert_window_reinforced_glass",
+    "domain": "cad",
+    "name": "6cc82b88a6b6",
+    "colliders": 11,
+    "meshes": 11
+  },
+  {
+    "key": "c12_insert_window_shutters_pair",
+    "domain": "cad",
+    "name": "f7fafd6bfab9",
+    "colliders": 14,
+    "meshes": 14
+  },
+  {
+    "key": "c12_wall_frame",
+    "domain": "cad",
+    "name": "6470eedff8a4",
+    "colliders": 5,
+    "meshes": 7
+  },
+  {
+    "key": "c12_insert_garage_door_rollup",
+    "domain": "cad",
+    "name": "6e0a1c1c75e4",
+    "colliders": 28,
+    "meshes": 28
+  },
+  {
+    "key": "c12_insert_double_door",
+    "domain": "cad",
+    "name": "92f700eac739",
+    "colliders": 15,
+    "meshes": 15
+  },
+  {
+    "key": "c12_floor_frame_sq",
+    "domain": "cad",
+    "name": "587a8869550b",
+    "colliders": 8,
+    "meshes": 2
+  },
+  {
+    "key": "c12_insert_ladder_hatch_sq",
+    "domain": "cad",
+    "name": "c9e5a2bef81a",
+    "colliders": 17,
+    "meshes": 14
+  },
+  {
+    "key": "c12_floor_frame_tri",
+    "domain": "cad",
+    "name": "3df41e1266ca",
+    "colliders": 6,
+    "meshes": 8
+  },
+  {
+    "key": "c12_insert_ladder_hatch_tri",
+    "domain": "cad",
+    "name": "59a308c42668",
+    "colliders": 14,
+    "meshes": 16
+  }
+]
