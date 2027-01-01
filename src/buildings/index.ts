@@ -32,7 +32,7 @@ export {
 export * from './houseRecipes.ts';
 export * from './recipeFiles.ts';
 export * from './glbCatalog.ts';
-export * from './catalogPropCad.ts';
+export * from './furnitureDocument.ts';
 export * from './autoFurnishEngine.ts';
 export * from './houseValidation.ts';
 export * from './importValidation.ts';

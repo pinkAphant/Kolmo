@@ -19,6 +19,7 @@ import {
     loadKhrGlb,
     compileKhrBundle,
     disposeKhrBundle,
+    disposeSceneResources,
     exportJointKind,
     meshColliderOptions,
 } from "@khr3/core/bundle";
@@ -47,10 +48,8 @@ import { extractGlbJsonManifest } from '@khr3/core/glb';
 import { getGlbCatalogItem, type GlbCatalogItem } from './glbCatalog.ts';
 import { cloneForCleanGltfExport } from "@khr3/cad/parts";
 import { C12_SKIN_THEMES } from './c12Themes.ts';
-import {
-  buildCatalogPropCarcassGeometry,
-  buildCatalogPropLeafGeometry,
-} from './catalogPropCad.ts';
+import { furnitureDocument } from './furnitureDocument.ts';
+import { compileCadDocument } from '@khr3/cad';
 import {
   C12_PHYSICS_SPEC,
   buildingKit, openingDrawing, type BuildingDimensions,
@@ -191,134 +190,26 @@ function createCleanExportMaterial(
   });
 }
 
-/**
- * Deterministically synthesizes a `[1, 1, 1]` SI `KolmoAssetBundle` matching `GlbCatalogItem`
- * bounding dimensions, ground datum (`minYM`), and articulated KHR joint count so `autoFurnishFloorplan`,
- * `compileBuildingBundle`, and `exportC12HouseGlb` operate 100% headlessly in Node >= 22 with zero external files.
- */
-export function synthesizeCatalogPropBundle(
+/** The catalog prop a house places, compiled from its schema in the house's skin theme. */
+export function catalogPropBundle(
   file: string,
   skinTheme: C12SkinThemeId = 'rambler',
-  stock: GlbCatalogItem | undefined = getGlbCatalogItem(file),
-  dimensions: Partial<Pick<GlbCatalogItem, 'widthM' | 'heightM' | 'depthM'>> = {},
+  stock: GlbCatalogItem = getGlbCatalogItem(file) ?? unlistedCatalogItem(file),
 ): KolmoAssetBundle {
-  const meta = stock;
-  const pal = C12_SKIN_THEMES[skinTheme] ?? C12_SKIN_THEMES.rambler;
-  const w = Math.max(0.08, dimensions.widthM ?? meta?.widthM ?? 0.6);
-  const h = Math.max(0.02, dimensions.heightM ?? meta?.heightM ?? 0.75);
-  const d = Math.max(0.08, dimensions.depthM ?? meta?.depthM ?? 0.6);
-  const minY = meta?.minYM ?? 0;
-  const cx = meta?.centerXM ?? 0;
-  const cz = meta?.centerZM ?? 0;
-  const jointCount = Math.max(0, meta?.jointCount ?? 0);
-
-  const scene = new THREE.Group();
-  scene.name = `Prop_${file.replace(/\.glb$/i, '').replace(/[^a-zA-Z0-9_]+/g, '_')}`;
-
-  const staticGroup = new THREE.Group();
-  staticGroup.name = 'Structure_Static';
-  scene.add(staticGroup);
-
-  const mat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    vertexColors: true,
-    roughness: pal.roughness,
-    metalness: pal.metalness,
-    side: THREE.DoubleSide,
-    flatShading: true,
-  });
-
-  const carcassD = jointCount > 0 ? Math.max(0.05, d - 0.044) : d;
-  const carcassZ = jointCount > 0 ? cz - 0.022 : cz;
-  const baseGeo = buildCatalogPropCarcassGeometry(meta, file, w, h, d, minY, cx, cz, jointCount, pal);
-  const baseMesh = new THREE.Mesh(baseGeo, mat);
-  baseMesh.name = 'Prop_Carcass';
-  staticGroup.add(baseMesh);
-
-  const specs: KhrExportNodeSpec[] = [
-    {
-      nodeName: 'Structure_Static',
-      motion: { isKinematic: true },
-    },
-    {
-      nodeName: 'Prop_Carcass_Col',
-      collider: {
-        shape: { type: 'box', size: [w, h, carcassD] },
-        ...C12_PHYSICS_SPEC.surface,
-      },
-    },
-  ];
-  const baseCol = new THREE.Object3D();
-  baseCol.name = 'Prop_Carcass_Col';
-  baseCol.position.set(cx, minY + h * 0.5, carcassZ);
-  staticGroup.add(baseCol);
-
-  if (jointCount > 0) {
-    const leafW = Math.max(0.08, Number(((w - 0.02) / jointCount).toFixed(4)));
-    const leafH = Math.max(0.08, Number((h * 0.72).toFixed(4)));
-    const leafT = 0.036;
-    const stockWidth = Math.max(0.08, Number((((meta?.widthM ?? w) - 0.02) / jointCount).toFixed(4)));
-    const stockHeight = Math.max(0.08, Number(((meta?.heightM ?? h) * 0.72).toFixed(4)));
-    const leafMass = 2.5 * (leafW / stockWidth) * (leafH / stockHeight);
-    const hingeZ = cz + d * 0.5 - leafT * 0.5;
-    const hingeY = minY + Math.max(0.02, h * 0.14);
-
-    for (let j = 0; j < jointCount; j++) {
-      const hingeX = cx - w * 0.5 + 0.01 + j * leafW;
-      const leafGroup = new THREE.Group();
-      leafGroup.name = `Prop_Leaf_${j}`;
-      leafGroup.position.set(hingeX, hingeY, hingeZ);
-      scene.add(leafGroup);
-
-      const leafGeo = buildCatalogPropLeafGeometry(leafW, leafH, leafT, pal);
-      const leafMesh = new THREE.Mesh(leafGeo, mat.clone());
-      leafMesh.name = `Prop_Leaf_${j}_Mesh`;
-      leafGroup.add(leafMesh);
-
-      const leafCol = new THREE.Object3D();
-      leafCol.name = `Prop_Leaf_${j}_Col`;
-      leafCol.position.set(leafW * 0.48, leafH * 0.5, 0);
-      leafGroup.add(leafCol);
-
-      specs.push(
-        {
-          nodeName: leafCol.name,
-          collider: {
-            shape: { type: 'box', size: [Number((leafW * 0.96).toFixed(4)), leafH, leafT] },
-            ...C12_PHYSICS_SPEC.surface,
-          },
-        },
-        {
-          nodeName: leafGroup.name,
-          motion: {
-            mass: leafMass,
-          },
-          joint: {
-            connectedNodeName: 'Structure_Static',
-            kind: 'revolute',
-            axis: [0, 1, 0],
-            limits: [0, 1.5],
-            drive: {
-              mode: 'force',
-              stiffness: 80,
-              damping: 10,
-              positionTarget: 0,
-              velocityTarget: 0,
-            },
-          },
-          extras: { role: 'prop_leaf' },
-        },
-      );
-    }
+  const compiled = compileCadDocument(furnitureDocument(stock, skinTheme));
+  try {
+    return readKolmoBundle(compiled.toBundle());
+  } catch (error) {
+    disposeSceneResources(compiled.scene);
+    throw error;
   }
+}
 
-  const bundle = compileKhrSceneSpecsToBundle(scene, specs);
-  bundle.constructionPoints = {
-    widthM: { position: [cx + w / 2, minY + h / 2, cz], tangent: [0.5, 0, 0] },
-    heightM: { position: [cx, minY + h, cz], tangent: [0, 1, 0] },
-    depthM: { position: [cx, minY + h / 2, cz + d / 2], tangent: [0, 0, 0.5] },
-  };
-  return bundle;
+/** A file the catalog doesn't list gets the stock envelope every prop starts from. */
+function unlistedCatalogItem(file: string): GlbCatalogItem {
+  const slug = file.replace(/\.glb$/i, '');
+  return { file, slug, label: slug, widthM: 0.6, heightM: 0.75, depthM: 0.6, minYM: 0, centerXM: 0, centerZM: 0,
+    category: 'living', slot: 'wall', jointCount: 0, dynamicBodyCount: 0, skinPieceKind: null, isSurfaceHost: false, searchBlob: slug };
 }
 
 /**
@@ -1435,7 +1326,7 @@ export function compileBuildingBundle(
       if (provided) {
         propMap.set(p.file, provided);
       } else {
-        const synthesized = synthesizeCatalogPropBundle(p.file, skinTheme);
+        const synthesized = catalogPropBundle(p.file, skinTheme);
         ownedPropBundles.push(synthesized);
         propMap.set(p.file, synthesized);
       }
@@ -1504,7 +1395,7 @@ export async function exportC12HouseGlb(
         ownedPropBundles.push(loaded);
         propMap.set(p.file, loaded);
       } else {
-        const synthesized = synthesizeCatalogPropBundle(p.file, skinTheme);
+        const synthesized = catalogPropBundle(p.file, skinTheme);
         ownedPropBundles.push(synthesized);
         propMap.set(p.file, synthesized);
       }

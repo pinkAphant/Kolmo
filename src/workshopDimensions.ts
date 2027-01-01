@@ -4,7 +4,6 @@ import { airframeDrawings } from "./aircraft/drawings.ts";
 import { vesselDimensions } from "./watercraft/vessels/drawings.ts";
 import { screenProfiles } from "./screens/profiles.ts";
 import { additionalSettings } from "./workshopSettings.ts";
-import { CONSTRUCTION_STOCK } from "./buildings/glbCatalog.ts";
 import { cadValue, convertCadValue } from "@khr3/cad";
 import { type CadParamDescriptor, type CadRecipeSchema, type Landmark } from "./cad/workshopSchema.ts";
 import { RANGES, defaultValue, type CarNumericKey } from "./cars/recipeRanges.ts";
@@ -57,14 +56,6 @@ export function drawingInputs(axes: Dimension[], values: Record<string, number>)
 
 export function dimensions({ group, id }: { group: string; id: string }): Dimension[] {
     switch (group) {
-        case "furniture": {
-            const item = CONSTRUCTION_STOCK.get(id)!;
-            return (["widthM", "heightM", "depthM"] as const).map((key, i) => {
-                const min = key === "heightM" ? 0.02 : 0.08;
-                const dim = field(key, ["Width", "Height", "Depth"][i], Math.max(min, item[key]), undefined, "m");
-                return { ...dim, min: Math.max(min, dim.min) };
-            });
-        }
         case "c12": {
             const kind = structuralKinds.get(id)!;
             const d = defaultBuildingDimensions;

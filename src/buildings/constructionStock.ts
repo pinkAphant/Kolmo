@@ -4,12 +4,11 @@ import { Object3D, type Vector3Tuple } from "three";
 import type { KolmoAssetBundle } from "../cad/bundle.ts";
 import { collectCanonicalSockets } from "@khr3/core/bundle";
 import { CONSTRUCTION_STOCK } from "./glbCatalog.ts";
-import { compileBuildingBundle, synthesizeCatalogPropBundle } from "./houseExporter.ts";
+import { compileBuildingBundle } from "./houseExporter.ts";
 import { paperWorldSockets } from "./houseRecipes.ts";
 import type { C12SkinThemeId, HousePiece } from "./houseSchema.ts";
 import { defaultBuildingDimensions } from "./c12Geometries.ts";
 
-export const furniture = [...CONSTRUCTION_STOCK.values()].filter(item => !item.skinPieceKind);
 export const structuralSkins = PIECE_KINDS.map(kind => {
     const skin = [...CONSTRUCTION_STOCK.values()].find(item => item.skinPieceKind === kind);
     return {kind, slug: skin?.slug ?? kind.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase()};
@@ -61,13 +60,7 @@ export function buildStock(id: string, parameters: Record<string, number>, skinT
             attach(bundle, socket.kind + "_" + i, [toFloat(x) * bayWidthM / SIDE_METERS,
                 toFloat(y) * storyHeightM / STORY_METERS, toFloat(z) * bayWidthM / SIDE_METERS], yawToFloat(socket.yaw));
         }
-    } else {
-        if (!item) throw new RangeError("Unknown construction stock " + id);
-        bundle = synthesizeCatalogPropBundle(item.file, skinTheme, item, parameters);
-        const { centerXM: x, minYM: y, centerZM: z } = item;
-        attach(bundle, "Base", [x, y, z]);
-        if (item.isSurfaceHost) attach(bundle, "Surface", [x, y + (parameters.heightM ?? item.heightM), z]);
-    }
+    } else throw new RangeError("Unknown C12 stock " + id);
     Object.assign(bundle, collectCanonicalSockets(bundle.scene, null, new Set(bundle.bodies.map(b => b.object))));
     bundle.scene.userData.catalog = item ? { file: item.file, category: item.category, slot: item.slot, kind:item.skinPieceKind } : {category:"c12",slot:"c12",kind};
     return bundle;

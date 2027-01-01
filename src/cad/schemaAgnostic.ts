@@ -13,6 +13,8 @@ export * from "@khr3/cad/declarative";
 import { STARTER_CAR_DOCUMENT } from "./carDocument.ts";
 import { CAR_YAML_RECIPE } from "./carRecipe.ts";
 import { PROP_DOCUMENTS } from "./propDocuments.ts";
+import { furnitureDocument } from "../buildings/furnitureDocument.ts";
+import { CONSTRUCTION_STOCK } from "../buildings/glbCatalog.ts";
 export { CAR_YAML_RECIPE, parseCadData as parseKolmoRecipe };
 import polyglotPresetsRaw from "./polyglotPresets.json";
 import c12PresetsRaw from "./c12Presets.json";
@@ -122,6 +124,8 @@ export const DEFAULT_CAD_ARCHETYPES: readonly ArchetypeEntry[] = [
     document: p.document,
   })),
   ...Object.entries(PROP_DOCUMENTS).map(([id, document]) => ({ slug: "props/" + id, domain: "props", document })),
+  ...[...CONSTRUCTION_STOCK.values()].filter(item => !item.skinPieceKind)
+    .map(item => ({ slug: "furniture/" + item.slug, domain: "furniture", document: furnitureDocument(item) })),
 ];
 
 const SKIP_RECOLOR_SOLID_RE = /(wheel|tire|rim|bumper|glass|window|lamp|axle|exhaust|grille|floor|tub|rubber|blade|rotor)/i;

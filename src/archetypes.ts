@@ -3,7 +3,7 @@ import { compileCadDocument, type CadOverrides } from "@khr3/cad";
 import { readKolmoBundle } from "./cad/vehicleGlb.ts";
 import { personStock } from "./people/bodyArchetypes.ts";
 import { DEFAULT_LOADOUT as aircraftDefaults } from "./aircraft/vehicleSpecs.ts";
-import { buildStock, furniture, structuralSkins } from "./buildings/constructionStock.ts";
+import { buildStock, structuralSkins } from "./buildings/constructionStock.ts";
 import { DEFAULT_CAD_ARCHETYPES } from "./cad/schemaAgnostic.ts";
 import { aircraftChoices, screenChoices, carChoices, buildingChoices, bladeChoices, personChoices, equipmentChoices, choiceSchema, type WorkshopChoices } from "./workshopChoices.ts";
 import { WEAPON_CATALOG } from "./firearms/weaponSpecs.ts";
@@ -129,8 +129,6 @@ export const ARCHETYPE_CATALOG = [
         HOUSE_PRESET_RECIPES.map((p) => p.id),
         (id, p, choices) => ({ bundle: compileBuildingBundle(id, { dimensions: p, ...buildingChoices.parse(choices ?? {}) }) }),
     ),
-    ...defineFamily("furniture", furniture.map(i => i.slug), (id, p, choices) =>
-        ({ bundle: buildStock(id, p, buildingChoices.parse(choices ?? {}).skinTheme) })),
     ...defineFamily("c12", structuralSkins.map(i => i.slug), (id, p, choices) =>
         ({ bundle: buildStock(id, p, buildingChoices.parse(choices ?? {}).skinTheme) })),
     ...defineFamily("screens", SCREEN_ARCHETYPE_IDS, (id, {massKg, ...dimensions}, choices) =>

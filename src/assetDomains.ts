@@ -1,8 +1,12 @@
-import type { WorkshopId } from "./workstation.ts";
 import type { CatalogFile } from "./vault/catalog.ts";
 import type { GateAssetKind } from "./gate.ts";
 
-export type AssetDomain = WorkshopId | "character" | "unknown";
+/** Where an asset belongs, whichever editor owns it. */
+export const DOMAIN_NAMES = {
+    garage: "Automotive", aviation: "Aerial", marine: "Marina", architecture: "Architecture",
+    equipment: "Equipment", props: "Props", screens: "Screens", people: "People",
+} as const;
+export type AssetDomain = keyof typeof DOMAIN_NAMES | "character" | "unknown";
 const aliases: Record<string, AssetDomain> = {
     garage: "garage", automotive: "garage", vehicles: "garage", vehicle: "garage", cars: "garage", chassis: "garage",
     character: "character", characters: "character", clothing: "character", wardrobe: "character", avatars: "character",
