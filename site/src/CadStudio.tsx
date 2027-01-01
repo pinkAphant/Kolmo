@@ -21,6 +21,8 @@ import {
   Sparkles,
   Tag,
   Upload,
+  Pause,
+  Play,
 } from "lucide-react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -39,7 +41,7 @@ import {
 } from "../../src/cad/schemaAgnostic.ts";
 import { ARCHETYPE_CATALOG } from "../../src/archetypes.ts";
 import { workshopRecipe, type WorkshopDocument } from "../../src/workstation.ts";
-import { Stage } from "./stage.tsx";
+import { Stage, setPlaying, usePlaying } from "./stage.tsx";
 import { WorldEditor } from "./WorldEditor.tsx";
 import "./workshop.css";
 
@@ -254,6 +256,9 @@ export function CadStudio({initial}:{initial?:Session}) {
     }
   };
   const [handles, setHandles] = useState(false);
+  const playing = usePlaying();
+  // The world stops when the studio closes, so another view never opens on a running simulation.
+  useEffect(() => () => setPlaying(false), []);
   const [showLabels, setShowLabels] = useState(false);
   const [error, setError] = useState<string>("");
   const [ready, setReady] = useState(false);
@@ -670,6 +675,9 @@ export function CadStudio({initial}:{initial?:Session}) {
           {presetSlug === "custom" && <option value="custom">Custom: {doc.name}</option>}
         </select>
 
+        <button type="button" className={playing ? "primary" : undefined} onClick={() => setPlaying(!playing)}>
+          {playing ? <Pause /> : <Play />} {playing ? "Pause" : "Play"}
+        </button>
         <button type="button" className={handles ? "primary" : undefined} onClick={() => setHandles((h) => !h)}>
           <Move3d /> Handles
         </button>
@@ -785,7 +793,7 @@ export function CadStudio({initial}:{initial?:Session}) {
               document={doc}
               values={values}
               onChange={(_, patch) => editParams(patch)}
-              simulate={false}
+              simulate={playing}
               handles={handles}
               onCompiled={handleCompiled}
               onDiagnostic={(err) => setError(err.message)}

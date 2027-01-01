@@ -1,9 +1,11 @@
 // Kolmo's one r3f Canvas. Every view claims it with <Stage>: the canvas moves into that view's
 // stage element and renders that view's scene. The newest claim owns it, so a dialog's preview
 // can take the stage from the view behind it and hand it back when it closes.
-import { Fragment, useId, useLayoutEffect, useRef, useSyncExternalStore, type HTMLAttributes, type ReactNode } from "react";
+import { Fragment, Suspense, useId, useLayoutEffect, useRef, useSyncExternalStore, type HTMLAttributes, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { Canvas, useThree } from "@react-three/fiber";
+import { Canvas, useFrame, useThree } from "@react-three/fiber";
+import { Physics } from "@pinkaphant/react-three-rapier";
+import { TimeControl } from "@pinkaphant/ecctrl/time";
 import { configureSharedKtx2Renderer } from "@khr3/core/bundle";
 
 type Claim = { id: string; slot: HTMLElement; scene: ReactNode; missed?: (event: MouseEvent) => void };
@@ -52,6 +54,30 @@ export function Stage({ children, missed, ...props }: HTMLAttributes<HTMLDivElem
     return <div ref={slot} {...props} className={"kolmo-stage" + (props.className ? " " + props.className : "")} />;
 }
 
+// Whether the one physics world runs. Views toggle it with setPlaying and read it with usePlaying.
+let playing = false;
+const playListeners = new Set<() => void>();
+export function setPlaying(next: boolean) {
+    if (playing === next) return;
+    playing = next;
+    for (const listener of playListeners) listener();
+}
+export function usePlaying() {
+    return useSyncExternalStore(listener => { playListeners.add(listener); return () => { playListeners.delete(listener); }; }, () => playing);
+}
+
+/**
+ * The world only steps when TimeControl steps it. The canvas draws on demand, so while the world
+ * plays each frame asks for the next.
+ */
+function Clock() {
+    const running = usePlaying();
+    const invalidate = useThree(state => state.invalidate);
+    useFrame(() => { if (running) invalidate(); });
+    useLayoutEffect(() => { if (running) invalidate(); }, [running, invalidate]);
+    return <TimeControl paused={!running} />;
+}
+
 function Scene() {
     const claim = useSyncExternalStore(subscribe, owner);
     const invalidate = useThree(state => state.invalidate);
@@ -74,7 +100,13 @@ export function StageCanvas() {
             style={{ touchAction: "none" }}
             onCreated={({ renderer }) => configureSharedKtx2Renderer(renderer)}
             onPointerMissed={event => owner()?.missed?.(event)}>
-            <Scene />
+            {/* Kolmo's one physics world. Rapier loads before the first scene draws. */}
+            <Suspense fallback={null}>
+                <Physics paused timeStep="vary">
+                    <Clock />
+                    <Scene />
+                </Physics>
+            </Suspense>
         </Canvas>,
         host,
     );
