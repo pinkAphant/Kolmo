@@ -2,7 +2,7 @@ import type { Entry } from "./carLineup.ts";
 
 /** Everything the author would lose on a reload. Stays in this browser and is never uploaded. */
 export type Session = {
-    items: Entry[]; selected: string; compared: string[]; tool: string;
+    items: Entry[]; selected: string; compared: string[];
     camera?: {ids:string; position:number[]; target:number[]};
 };
 
@@ -26,7 +26,7 @@ async function run<T>(mode:IDBTransactionMode, action:(store:IDBObjectStore)=>ID
     } finally { db.close(); }
 }
 export const readSession = () => run<Session|undefined>("readonly",s=>s.get("session"));
-/** Tabs share one session. Revisions and candidates only accumulate, so a stale tab cannot erase them. */
+/** Tabs share one session. Assets and their revisions only accumulate, so a stale tab cannot erase them. */
 export function mergeSession(saved:Session|undefined, mine:Session):Session {
     if (!saved) return mine;
     const old = new Map(saved.items.map(i=>[i.id,i]));

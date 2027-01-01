@@ -3,20 +3,16 @@ import { branch, checkout, readAssets, record, type Entry, type Revision } from 
 import { writeSession, type Session } from "./lineupStorage.ts";
 
 type Failure = {id: string; name: string; message: string};
-/** Lineup modes. Editing is not a mode: it opens the asset in its editor. */
-export type Tool = "Generate" | "Explode";
-
 export function useLineup(initial?:Session) {
     const [items, setItems] = useState<Entry[]>(initial?.items ?? []);
     const [selected, select] = useState(initial?.selected ?? "");
     const [compared, setCompared] = useState<string[]>(initial?.compared ?? []);
-    const [tool, setTool] = useState<Tool>(initial?.tool === "Explode" ? "Explode" : "Generate");
     const [failures, setFailures] = useState<Failure[]>([]);
     const [visible, show] = useState(true);
     const [saved, setSaved] = useState(initial ? "Opened from this browser" : "");
     const camera = useRef(initial?.camera);
     const latest = useRef<Session>(null!);
-    latest.current = {items,selected,compared,tool,camera:camera.current};
+    latest.current = {items,selected,compared,camera:camera.current};
     const flush = useCallback(async () => {
         try { await writeSession({...latest.current,camera:camera.current}); setSaved("Saved in this browser"); }
         catch (e) { setSaved("Not saved: "+String(e)); }
@@ -24,10 +20,10 @@ export function useLineup(initial?:Session) {
     const opened = useRef(items);
     useEffect(() => {
         // Opening a session is not a change to it.
-        if (initial && items === opened.current && selected === initial.selected && compared === initial.compared && tool === initial.tool) return;
+        if (initial && items === opened.current && selected === initial.selected && compared === initial.compared) return;
         const timer = setTimeout(flush,250);
         return () => clearTimeout(timer);
-    }, [items,selected,compared,tool,initial,flush]);
+    }, [items,selected,compared,initial,flush]);
     const update = useCallback((id:string, patch:Partial<Entry>) => {
         setItems(all => all.map(item => item.id === id ? {...item,...patch} : item));
     }, []);
@@ -80,6 +76,6 @@ export function useLineup(initial?:Session) {
     /** Shared with the editor so opening it keeps the viewing angle. */
     const viewFrom = () => camera.current?.position.map((n,i)=>n-camera.current!.target[i]);
     const dismiss = (id:string) => setFailures(old=>old.filter(f=>f.id!==id));
-    return {items,current,compared,setCompared,select,tool,setTool,failures,dismiss,visible,show,ingest,add,update,edit,commit,goto,fork,attach,camera,viewFrom,flush,saved};
+    return {items,current,compared,setCompared,select,failures,dismiss,visible,show,ingest,add,update,edit,commit,goto,fork,attach,camera,viewFrom,flush,saved};
 }
 export type Lineup = ReturnType<typeof useLineup>;

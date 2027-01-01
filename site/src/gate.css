@@ -13,12 +13,10 @@
 .lineup .controls,.lineup aside{padding:14px;overflow:auto;display:flex;flex-direction:column;gap:12px;min-height:0;scrollbar-width:thin}
 .lineup .controls>*,.lineup aside>*{flex-shrink:0}
 .cad.lineup aside section{padding:0 0 14px;gap:9px}
-.lineup .controls label:not(.cad-range):not(.locks label){display:grid;gap:4px;min-width:0}
+.lineup .controls label:not(.cad-range){display:grid;gap:4px;min-width:0}
 .lineup input[type=number]{width:84px}
 .cad.lineup input[type=search]{padding:9px 11px;border-radius:8px;border:1px solid var(--line);background:#1c2923;color:inherit;font:inherit}
-.locks{display:grid;gap:5px}
-.locks label{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:6px;align-items:center;font-size:12px}
-.locks output,.lineup .meter{font:12px ui-monospace,monospace;color:var(--accent)}
+.lineup .meter{font:12px ui-monospace,monospace;color:var(--accent)}
 .lineup .meter{font-size:18px;min-height:24px}
 .cad-views.two{grid-template-columns:1fr 1fr}
 .stock-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px}
@@ -52,7 +50,5 @@
 .cad.lineup textarea{height:90px;min-height:72px;width:100%}
 .lineup [role=alert]{color:#ffbd96;overflow-wrap:anywhere;white-space:pre-wrap}
 @media(max-width:900px){.cad.lineup{grid-template-columns:200px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr) 34vh}.lineup .controls{grid-row:2/4}.lineup aside{grid-column:2}}
-.cad-views.four{grid-template-columns:repeat(4,1fr)}.cad .cad-views.four button{padding:7px 2px}
-.intent{display:grid;gap:10px}.intent select,.intent input[type=file]{max-width:100%;min-width:0}
 .tree li{display:grid;grid-template-columns:minmax(0,1fr) 28px}.tree li>ul{grid-column:1/-1}
 .cad .tree button.eye{justify-content:center;padding:4px;opacity:.55}.cad .tree button.eye[aria-pressed=true]{background:none;color:#ffbd96;opacity:1}
