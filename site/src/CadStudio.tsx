@@ -38,7 +38,7 @@ import {
   parseCadData,
 } from "../../src/cad/schemaAgnostic.ts";
 import { ARCHETYPE_CATALOG } from "../../src/archetypes.ts";
-import { workshopRecipe, type WorkshopDocument } from "../../src/workstation.ts";
+import { type WorkshopDocument } from "../../src/workstation.ts";
 import { Stage } from "./stage.tsx";
 import { WorldEditor } from "./WorldEditor.tsx";
 import "./workshop.css";
@@ -220,26 +220,27 @@ type SideTab = "params" | "schema" | "yaml" | "json" | "vault";
 
 const DEFAULT_KIT = STARTER_DECLARATIVE_SCHEMAS[1] ?? STARTER_DECLARATIVE_SCHEMAS[0]!;
 
-type View = "lineup" | "cad" | "world";
-const VIEWS: readonly (readonly [View, string])[] = [["lineup", "Workstation"], ["cad", "CAD"], ["world", "World"]];
+type View = "editor" | "lineup" | "world";
+const VIEWS: readonly (readonly [View, string])[] = [["editor", "Editor"], ["lineup", "Workstation"], ["world", "World"]];
 
-/** The same three views in every header. An assembly opens in the Workshop and returns with its own button. */
+/** The same three views in every header, the Workshop's included. Editor edits the asset selected in the lineup. */
 function ViewNav({ view, go }: { view: View; go: (view: View) => void }) {
   return <nav className="views" aria-label="Views">{VIEWS.map(([id, label]) =>
     <button key={id} type="button" aria-pressed={view === id} onClick={() => { if (id !== view) go(id); }}>{label}</button>)}</nav>;
 }
 
-/** Kolmo: the Workstation lineup, the CAD editor, the Workshop and the world editor, in one page on one Canvas. */
+/**
+ * Kolmo in one page on one Canvas. Every asset is a lineup entry, and the Editor edits the selected one:
+ * a khr3 CAD drawing in the CAD editor, or an assembly the Workshop still builds in the Workshop.
+ */
 export function CadStudio({initial}:{initial?:Session}) {
   const [assembly, setAssembly] = useState<WorkshopDocument>();
-  const drafts = useRef(new Map<string, WorkshopDocument>());
   const line=useLineup(initial);
   const [world,setWorld]=useState(false);
   const [editing,setEditing]=useState("");
   const active=line.items.find(row=>row.id===editing);
   const saveDraft = useCallback((doc: WorkshopDocument, history:Entry["history"]) => {
-    if (editing) line.update(editing,{revision:{kind:"workshop",document:doc},history});
-    else drafts.current.set(doc.key,doc);
+    line.update(editing,{revision:{kind:"workshop",document:doc},history});
   }, [editing,line.update]);
   const [presetSlug, setPresetSlug] = useState(PRESETS[0]!.slug);
   const [doc, setDoc] = useState<KhrCadDocument>(PRESETS[0]!.document);
@@ -316,8 +317,9 @@ export function CadStudio({initial}:{initial?:Session}) {
       if (!nextSchema.trim() && nextRecipe.trim()) {
         const input = parseCadData(nextRecipe);
         if (assemblies.some(entry => entry.key === input.archetype)) {
-          setAssembly(workshopRecipe(input));
+          // An assembly recipe becomes a lineup entry, like every other asset, and opens in the Workshop.
           setSchemaError("");
+          importFiles([new File([nextRecipe], "recipe.yaml")]);
           return;
         }
       }
@@ -381,21 +383,11 @@ export function CadStudio({initial}:{initial?:Session}) {
     }
   }, [schemaDraft]);
 
+  /** Every catalog pick, from the library, the preset list or the Workstation, becomes the lineup's selected entry. */
   const selectPreset = (slug: string) => {
+    if (!assemblies.some(entry => entry.key === slug) && !PRESETS.some(p => p.slug === slug)) return;
     retainDrawing();
-    if (assemblies.some(entry => entry.key === slug)) {
-      setAssembly(drafts.current.get(slug) ?? workshopRecipe({ archetype: slug }));
-      return;
-    }
-    const entry = PRESETS.find((p) => p.slug === slug);
-    if (!entry) return;
-    setPresetSlug(slug);
-    setDoc(entry.document);
-    setValues({});
-    setJsonDraft(JSON.stringify(entry.document, null, 2));
-    setActiveSchemaInfo({ schema: "kolmo/v1", archetype: slug });
-    setSchemaError("");
-    setError("");
+    line.open(slug).then(editEntry, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   };
 
   const selectStarterKit = (id: string) => {
@@ -476,12 +468,13 @@ export function CadStudio({initial}:{initial?:Session}) {
     setError("");
     setSchemaError("");
     if (source.kind==="workshop") { setAssembly(source.document); return; }
-    setPresetSlug("custom");
+    const info = cadSourceInfo(source) ?? {schema:source.schema, archetype:source.archetype};
+    setPresetSlug(PRESETS.some(p => p.slug === info.archetype) ? info.archetype! : "custom");
     setDoc(source.document);
     setValues({});
     setFrameKey(row.id);
     setJsonDraft(JSON.stringify(source.document,null,2));
-    setActiveSchemaInfo(cadSourceInfo(source) ?? {schema:source.schema, archetype:source.archetype});
+    setActiveSchemaInfo(info);
     setSidebarOpen(true);
     if (source.schemaText) {
       setPresetSlug("schema");
@@ -626,19 +619,23 @@ export function CadStudio({initial}:{initial?:Session}) {
 
   const jointCount = useMemo(() => doc.bodies.filter((b) => Boolean(b.joint)).length, [doc]);
 
-  const closeAssembly = () => {setAssembly(undefined);if(editing){line.commit(editing,"Edit");line.show(true);}setEditing("");};
+  const closeAssembly = () => {setAssembly(undefined);if(editing)line.commit(editing,"Edit");setEditing("");};
   const go = (next: View) => {
     if (assembly) closeAssembly(); else retainDrawing();
     setWorld(next === "world");
     line.show(next === "lineup");
+    if (next === "editor" && line.current?.revision) editEntry(line.current);
   };
-  const nav = <ViewNav view={world ? "world" : line.visible ? "lineup" : "cad"} go={go} />;
+  // The editor is in front: Kolmo opens on the session's selected asset.
+  const openSelected = useEffectEvent(() => { if (line.current?.revision) editEntry(line.current); });
+  useEffect(() => openSelected(), []);
+  const nav = <ViewNav view={world ? "world" : line.visible ? "lineup" : "editor"} go={go} />;
   if (world) return <WorldEditor nav={nav}/>;
-  if (line.visible) return <AssetLineup line={line} edit={editEntry} nav={nav}/>;
+  if (line.visible) return <AssetLineup line={line} nav={nav}/>;
   if (assembly) return (
     <Suspense fallback={<div className="kolmo-modal-overlay">Opening assembly…</div>}>
-      <LocalWorkshop viewFrom={editing ? line.viewFrom() : undefined} document={assembly} onDraft={saveDraft} initialHistory={active?.history}
-        onReference={line.attach} returnLabel={editing?"Workstation":"CAD"} onClose={closeAssembly} />
+      <LocalWorkshop key={editing} viewFrom={line.viewFrom()} document={assembly} onDraft={saveDraft} initialHistory={active?.history}
+        onReference={line.attach} nav={nav} onClose={closeAssembly} />
     </Suspense>
   );
 

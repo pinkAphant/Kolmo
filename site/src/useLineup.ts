@@ -8,7 +8,8 @@ export function useLineup(initial?:Session) {
     const [selected, select] = useState(initial?.selected ?? "");
     const [compared, setCompared] = useState<string[]>(initial?.compared ?? []);
     const [failures, setFailures] = useState<Failure[]>([]);
-    const [visible, show] = useState(true);
+    // The editor is in front. The lineup is where assets are reviewed and compared.
+    const [visible, show] = useState(false);
     const [saved, setSaved] = useState(initial ? "Opened from this browser" : "");
     const camera = useRef(initial?.camera);
     const latest = useRef<Session>(null!);
@@ -40,6 +41,14 @@ export function useLineup(initial?:Session) {
         select(entries[0].id);
         setCompared(compare ? entries.slice(0,6).map(e=>e.id) : []);
     }, []);
+    /** Put a catalog asset in the lineup, or find the copy already there, and select it. */
+    const open = useCallback(async (key:string) => {
+        const [entry] = await readAssets(new File([JSON.stringify({archetype:key})],key.split("/").pop()+".json"));
+        const old = latest.current.items.find(i=>i.digest===entry.digest);
+        if (old) { select(old.id); return old; }
+        add([entry],false);
+        return entry;
+    }, [add]);
     const fork = useCallback(async (entry:Entry, snapshot?:string) => add([await branch(entry,snapshot)]), [add]);
     const attach = useCallback(async (file:File) => {
         const [entry] = await readAssets(file);
@@ -76,6 +85,6 @@ export function useLineup(initial?:Session) {
     /** Shared with the editor so opening it keeps the viewing angle. */
     const viewFrom = () => camera.current?.position.map((n,i)=>n-camera.current!.target[i]);
     const dismiss = (id:string) => setFailures(old=>old.filter(f=>f.id!==id));
-    return {items,current,compared,setCompared,select,failures,dismiss,visible,show,ingest,add,update,edit,commit,goto,fork,attach,camera,viewFrom,flush,saved};
+    return {items,current,compared,setCompared,select,failures,dismiss,visible,show,ingest,add,open,update,edit,commit,goto,fork,attach,camera,viewFrom,flush,saved};
 }
 export type Lineup = ReturnType<typeof useLineup>;
