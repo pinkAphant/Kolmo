@@ -17,6 +17,7 @@ import { PROP_DOCUMENTS } from "./propDocuments.ts";
 import { furnitureDocument } from "../buildings/furnitureDocument.ts";
 import { CONSTRUCTION_STOCK } from "../buildings/glbCatalog.ts";
 import { MELEE_DOCUMENTS } from "../blades/bladeDocument.ts";
+import { C12_DOCUMENTS } from "../buildings/c12Document.ts";
 export { CAR_YAML_RECIPE, parseCadData as parseKolmoRecipe };
 import polyglotPresetsRaw from "./polyglotPresets.json";
 import c12PresetsRaw from "./c12Presets.json";
@@ -128,6 +129,7 @@ export const DEFAULT_CAD_ARCHETYPES: readonly ArchetypeEntry[] = [
   ...Object.entries(PROP_DOCUMENTS).map(([id, document]) => ({ slug: "props/" + id, domain: "props", document })),
   ...[...CONSTRUCTION_STOCK.values()].filter(item => !item.skinPieceKind)
     .map(item => ({ slug: "furniture/" + item.slug, domain: "furniture", document: furnitureDocument(item) })),
+  ...Object.entries(C12_DOCUMENTS).map(([slug, document]) => ({ slug: "c12/" + slug, domain: "c12", document })),
   ...Object.entries(MELEE_DOCUMENTS).map(([id, document]) => ({ slug: "blades/" + id, domain: "blades", document })),
 ];
 

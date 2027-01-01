@@ -1,5 +1,3 @@
-import { structuralKinds } from "./buildings/constructionStock.ts";
-import { stockOpening, hosts } from "./buildings/pieceDrawings.ts";
 import { airframeDrawings } from "./aircraft/drawings.ts";
 import { vesselDimensions } from "./watercraft/vessels/drawings.ts";
 import { screenProfiles } from "./screens/profiles.ts";
@@ -55,22 +53,6 @@ export function drawingInputs(axes: Dimension[], values: Record<string, number>)
 
 export function dimensions({ group, id }: { group: string; id: string }): Dimension[] {
     switch (group) {
-        case "c12": {
-            const kind = structuralKinds.get(id)!;
-            const d = defaultBuildingDimensions;
-            const fields = [field("bayWidthM", "Bay", d.bayWidthM, undefined, "m")];
-            if (kind.startsWith("Foundation")) fields.push(field("foundationDepthM", "Depth", d.foundationDepthM, undefined, "m"));
-            if (kind === "FoundationSquare") fields.push(field("rimWidthM", "Rim", d.rimWidthM, undefined, "m"));
-            if (["DoorLeaf","Doorway","Stairs","Wall","HalfWall","LowWall","WindowLeaf","WindowWall","WallFrame","DoubleDoor","GarageDoor","RoofGable","RoofSlope","RoofTriangleSlope","Roof","RoofTriangle"].includes(kind))
-                fields.push(field("storyHeightM", "Story", d.storyHeightM, undefined, "m"));
-            if (["Doorway","WindowWall","WallFrame"].includes(hosts[kind] ?? kind)) {
-                const spec = stockOpening(kind);
-                fields.push(field("openingWidthM","Opening width",spec.widthM,undefined,"m"),
-                    field("openingHeightM","Opening height",spec.heightM,undefined,"m"));
-                if (spec.sillM) fields.push(field("sillM","Sill",spec.sillM,undefined,"m"));
-            }
-            return fields;
-        }
         case "buildings": {
             const d = defaultBuildingDimensions;
             return [

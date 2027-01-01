@@ -33,6 +33,7 @@ export * from './houseRecipes.ts';
 export * from './recipeFiles.ts';
 export * from './glbCatalog.ts';
 export * from './furnitureDocument.ts';
+export * from './c12Document.ts';
 export * from './autoFurnishEngine.ts';
 export * from './houseValidation.ts';
 export * from './importValidation.ts';

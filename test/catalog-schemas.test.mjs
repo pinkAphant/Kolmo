@@ -11,18 +11,18 @@ await initRapier();
 
 const props = DEFAULT_CAD_ARCHETYPES.filter(a => a.slug.startsWith("props/"));
 // The families Kolmo now draws as schemas. Each is checked the same way.
-const schemas = DEFAULT_CAD_ARCHETYPES.filter(a => /^(props|furniture|blades)\//.test(a.slug));
+const schemas = DEFAULT_CAD_ARCHETYPES.filter(a => /^(props|furniture|blades|c12)\//.test(a.slug));
 const positions = scene => {
     const out = [];
     scene.traverse(o => { const a = o.geometry?.attributes?.position; if (a) out.push(...a.array); });
     return out;
 };
 
-test("props, furniture and blades are CAD schemas in the catalog, not Workshop builders", () => {
+test("props, furniture, blades and C12 stock are CAD schemas in the catalog, not Workshop builders", () => {
     assert.equal(props.length, 24);
-    assert.equal(schemas.length, 24 + 86 + 13);
+    assert.equal(schemas.length, 24 + 86 + 13 + 25);
     for (const { slug } of schemas) assert.equal(getArchetype(slug).kind, "cad");
-    for (const group of ["props", "furniture", "blades"])
+    for (const group of ["props", "furniture", "blades", "c12"])
         assert.ok(!ARCHETYPE_CATALOG.some(a => a.kind === "workshop" && a.group === group), group);
 });
 

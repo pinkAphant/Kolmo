@@ -33,6 +33,14 @@ export class Q {
         return this.op(sym, b, fn);
     }
     and(b: Q) { return this.op("&&", b, (x, y) => +(x && y)); }
+    /** `yes` while this 0 or 1 condition holds, otherwise `no`. */
+    pick(yes: number | Q, no: number | Q) {
+        const a = Q.of(yes), b = Q.of(no);
+        if (this.literal) return this.value ? a : b;
+        return new Q(`(${this.expr}) ? ${a.term} : ${b.term}`, this.value ? a.value : b.value, false);
+    }
+    /** A length literal that stays a length where it divides another, as in a count of courses. */
+    static m(n: number) { return new Q(`m(${n})`, n, false); }
 }
 
 export const qmin = (...args: (number | Q)[]) => Q.call("min", Math.min, args);

@@ -54,7 +54,7 @@ const pwcChoices = z.object(Object.fromEntries(VESSEL_PART_CATALOG.pwc.map(socke
     [socket.id, z.enum(socket.variants.map(option => option.id)).optional()]))).strict();
 
 const families: Record<string, z.ZodObject> = {
-    aircraft: aircraftChoices, screens: screenChoices, chassis: carChoices, furniture: stockChoices, c12: stockChoices, buildings: buildingChoices,
+    aircraft: aircraftChoices, screens: screenChoices, chassis: carChoices, buildings: buildingChoices,
     people: personChoices, firearms: equipmentChoices,
 };
 const empty = z.object({}).strict();
