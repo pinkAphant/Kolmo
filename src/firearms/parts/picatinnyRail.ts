@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { cylinderSolid, discSolid, plateSolid } from "../../cad/solidRecorder.ts";
 import {
     buildMachinedBlock,
     buildSafeLathe,
@@ -6,7 +7,7 @@ import {
     extrudeSideProfile,
     mergeClean,
     projectPrimitive,
-} from "@khr3/cad/fabrication";
+} from "../fabrication.ts";
 import { makeSocket } from "@khr3/cad/mesh";
 import type {
   OpticAttachmentId,
@@ -157,10 +158,10 @@ export function buildPicatinnyDovetailClamp(
   const fasteners = new THREE.Mesh(
     mergeClean(
       [
-        new THREE.CylinderGeometry(0.0018, 0.0018, 0.0352, 6)
+        cylinderSolid(0.0018, 0.0018, 0.0352, 6)
           .rotateZ(Math.PI / 2)
           .translate(0, RAIL_EAR_Y, 0),
-        new THREE.CylinderGeometry(0.0036, 0.0036, 0.0032, 6)
+        cylinderSolid(0.0036, 0.0036, 0.0032, 6)
           .rotateZ(Math.PI / 2)
           .translate(-0.0154, RAIL_EAR_Y, 0),
       ],
@@ -273,7 +274,7 @@ export function buildPicatinnyOptic(
     hood.castShadow = true;
     g.add(hood);
 
-    const lens = new THREE.Mesh(new THREE.PlaneGeometry(0.0198, 0.016), mats.redDotShader);
+    const lens = new THREE.Mesh(plateSolid(0.0198, 0.016), mats.redDotShader);
     lens.position.set(0, 0.0276, 0.008);
     lens.name = "RedDot_Lens";
     lens.userData.opticLensType = "red-dot";
@@ -308,7 +309,7 @@ export function buildPicatinnyOptic(
 
     const batHousing = new THREE.Mesh(
       projectPrimitive(
-        new THREE.CylinderGeometry(0.0036, 0.0036, 0.0332, 8)
+        cylinderSolid(0.0036, 0.0036, 0.0332, 8)
           .rotateZ(Math.PI / 2)
           .translate(0, 0.017, 0.0195),
         3,
@@ -341,7 +342,7 @@ export function buildPicatinnyOptic(
     outerHood.castShadow = true;
     g.add(outerHood);
 
-    const lens = new THREE.Mesh(new THREE.PlaneGeometry(0.0252, 0.0212), mats.holoShader);
+    const lens = new THREE.Mesh(plateSolid(0.0252, 0.0212), mats.holoShader);
     lens.position.set(0, 0.0325, -0.004);
     lens.name = "Holographic_Lens";
     lens.userData.opticLensType = "holographic";
@@ -422,14 +423,14 @@ export function buildPicatinnyOptic(
         [{ kind: "circle", cx: 0, cy: 0.0355, r: 0.0152, segments: 14 }],
         3,
       ),
-      new THREE.CylinderGeometry(0.0102, 0.0108, 0.011, 12).translate(0, 0.058, 0),
-      new THREE.CylinderGeometry(0.0092, 0.0098, 0.01, 12)
+      cylinderSolid(0.0102, 0.0108, 0.011, 12).translate(0, 0.058, 0),
+      cylinderSolid(0.0092, 0.0098, 0.01, 12)
         .rotateZ(Math.PI / 2)
         .translate(-0.0225, 0.0355, 0),
-      new THREE.CylinderGeometry(0.0086, 0.0092, 0.009, 12)
+      cylinderSolid(0.0086, 0.0092, 0.009, 12)
         .rotateZ(Math.PI / 2)
         .translate(0.022, 0.0355, 0),
-      new THREE.CylinderGeometry(0.0182, 0.0182, 0.012, 14)
+      cylinderSolid(0.0182, 0.0182, 0.012, 14)
         .rotateX(Math.PI / 2)
         .translate(0, 0.0355, -0.055),
       buildMachinedBlock(0.004, 0.01, 0.006, 0.0004, 3).translate(0, 0.0587, -0.055),
@@ -439,7 +440,7 @@ export function buildPicatinnyOptic(
     turrets.castShadow = true;
     g.add(turrets);
 
-    const lensRear = new THREE.Mesh(new THREE.CircleGeometry(0.0168, 14), mats.zoomScopeShader);
+    const lensRear = new THREE.Mesh(discSolid(0.0168, 14), mats.zoomScopeShader);
     lensRear.position.set(0, 0.0355, -0.1072);
     lensRear.rotation.y = Math.PI;
     lensRear.name = "ZoomScope_OcularLens";
@@ -448,7 +449,7 @@ export function buildPicatinnyOptic(
     g.add(lensRear);
 
     const lensFront = new THREE.Mesh(
-      projectPrimitive(new THREE.CircleGeometry(0.0198, 14), 3),
+      projectPrimitive(discSolid(0.0198, 14), 3),
       mats.emissiveAccent,
     );
     lensFront.position.set(0, 0.0355, 0.122);
@@ -477,7 +478,7 @@ export function buildPicatinnyOptic(
   ];
   const thermalBox = extrudeFrontProfile(thermalHousingProfile, 0.068, 0, [], 3);
   const keypad = buildMachinedBlock(0.018, 0.0042, 0.034, 0.0005, 3).translate(0, 0.0546, -0.005);
-  const batCap = new THREE.CylinderGeometry(0.0095, 0.0095, 0.009, 8)
+  const batCap = cylinderSolid(0.0095, 0.0095, 0.009, 8)
     .rotateZ(Math.PI / 2)
     .translate(0.0255, 0.032, 0.012);
   const thermalMain = new THREE.Mesh(mergeClean([thermalBox, keypad, batCap], 3), mats.slideSteel);
@@ -511,7 +512,7 @@ export function buildPicatinnyOptic(
   eyeCup.name = "ThermalIR_RubberEyecup";
   g.add(eyeCup);
 
-  const lensRear = new THREE.Mesh(new THREE.CircleGeometry(0.0146, 14), mats.thermalIrShader);
+  const lensRear = new THREE.Mesh(discSolid(0.0146, 14), mats.thermalIrShader);
   lensRear.position.set(0, 0.034, -0.0732);
   lensRear.rotation.y = Math.PI;
   lensRear.name = "ThermalIR_Eyepiece";
@@ -520,7 +521,7 @@ export function buildPicatinnyOptic(
   g.add(lensRear);
 
   const lensFront = new THREE.Mesh(
-    projectPrimitive(new THREE.CircleGeometry(0.018, 14), 3),
+    projectPrimitive(discSolid(0.018, 14), 3),
     mats.darkGunmetal,
   );
   lensFront.position.set(0, 0.034, 0.079);
@@ -592,7 +593,7 @@ export function buildUnderbarrelAttachment(
     g.add(bezel);
 
     const emitter = new THREE.Mesh(
-      projectPrimitive(new THREE.CircleGeometry(0.005, 8), 3),
+      projectPrimitive(discSolid(0.005, 8), 3),
       mats.emissiveAccent,
     );
     emitter.position.set(0, -0.024, 0.0342);

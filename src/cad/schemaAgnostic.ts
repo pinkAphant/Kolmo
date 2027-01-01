@@ -20,6 +20,7 @@ import { MELEE_DOCUMENTS } from "../blades/bladeDocument.ts";
 import { C12_DOCUMENTS } from "../buildings/c12Document.ts";
 import { houseDocument } from "../buildings/houseDocument.ts";
 import { SCREEN_DOCUMENTS } from "../screens/screenDocument.ts";
+import { WEAPON_DOCUMENTS } from "../firearms/weaponDocument.ts";
 import { HOUSE_PRESET_RECIPES } from "../buildings/houseRecipes.ts";
 export { CAR_YAML_RECIPE, parseCadData as parseKolmoRecipe };
 import polyglotPresetsRaw from "./polyglotPresets.json";
@@ -134,6 +135,7 @@ export const DEFAULT_CAD_ARCHETYPES: readonly ArchetypeEntry[] = [
     .map(item => ({ slug: "furniture/" + item.slug, domain: "furniture", document: furnitureDocument(item) })),
   ...HOUSE_PRESET_RECIPES.map(p => ({ slug: "buildings/" + p.id, domain: "buildings", document: houseDocument({
     name: p.name, pieces: p.build(), skinTheme: p.recommendedSkin, interiorStyle: p.recommendedInterior }) })),
+  ...Object.entries(WEAPON_DOCUMENTS).map(([id, document]) => ({ slug: "firearms/" + id, domain: "firearms", document })),
   ...Object.entries(SCREEN_DOCUMENTS).map(([id, document]) => ({ slug: "screens/" + id, domain: "screens", document })),
   ...Object.entries(C12_DOCUMENTS).map(([slug, document]) => ({ slug: "c12/" + slug, domain: "c12", document })),
   ...Object.entries(MELEE_DOCUMENTS).map(([id, document]) => ({ slug: "blades/" + id, domain: "blades", document })),

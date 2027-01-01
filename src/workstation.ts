@@ -38,7 +38,6 @@ const stations = Object.fromEntries([
     ...domain("garage", ["chassis"], "chassis/car-4door-trunk"),
     ...domain("aviation", ["aircraft", "space"]),
     ...domain("marine", ["watercraft"], "watercraft/tug"),
-    ...domain("equipment", ["firearms", "blades"]),
     ...domain("people", ["people"]),
 ]);
 

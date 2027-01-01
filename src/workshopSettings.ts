@@ -1,6 +1,5 @@
 import { DEFAULT_LOADOUT as aircraftDefaults } from "./aircraft/vehicleSpecs.ts";
 import { personStock } from "./people/bodyArchetypes.ts";
-import { DEFAULT_LOADOUT, WEAPON_CATALOG } from "./firearms/weaponSpecs.ts";
 
 type Range = readonly [min: number, max: number, unit: "count" | "m" | "deg" | "ratio" | "kg", step: number];
 const person = {
@@ -29,14 +28,9 @@ const aircraft = {
     rimRatio: [.15, .95, "ratio", .01],
 } satisfies Record<string, Range>;
 
-const equipment = {
-    opticRailSlot: [-32, 32, "count", 1],
-    zeroElevationDeg: [-5, 5, "deg", 1 / 60],
-    zeroWindageDeg: [-5, 5, "deg", 1 / 60],
-} satisfies Record<string, Range>;
 
 
-export type AdditionalKey = keyof typeof aircraft | "massKg" | keyof typeof person | keyof typeof equipment;
+export type AdditionalKey = keyof typeof aircraft | "massKg" | keyof typeof person;
 
 function fields(ranges: Record<string, Range>, defaults: object) {
     return Object.entries(ranges).map(([id, [min, max, unit, step]]) => {
@@ -53,9 +47,5 @@ export function additionalSettings(group: string, id: string) {
             wheelSides: wheel.sides, rimRatio: wheel.rimRatio });
     }
     if (group === "people") return fields(person, personStock(id));
-    if (group === "firearms") {
-        const spec = { ...DEFAULT_LOADOUT, ...WEAPON_CATALOG.find(p => p.id === id)?.loadoutPatch };
-        return fields(equipment, { ...spec, zeroElevationDeg: spec.zeroElevationMoa! / 60, zeroWindageDeg: spec.zeroWindageMoa! / 60 });
-    }
     return [];
 }

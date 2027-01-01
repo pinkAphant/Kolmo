@@ -24,24 +24,6 @@ export const personChoices = z.object({
 }).partial().strict();
 
 
-export const equipmentChoices = z.object({
-    finish: z.enum(["parkerized","stainless","blackout","fde-tan"]),
-    pistolChassis: z.enum(["service-9","subcompact-snub","heavy-handcannon"]),
-    revolverChassis: z.enum(["snub-nose","magnum-long"]),
-    smgChassis: z.enum(["roller-smg","compact-smg","drum-smg"]),
-    rifleChassis: z.enum(["field-walnut","precision-marksman"]),
-    optic: z.enum(["iron","red-dot","holographic","zoom-scope","thermal-ir"]),
-    scopeZoom: z.enum(["2","4","8","16","20"]),
-    zeroDistanceM: z.enum(["50","100","150","200","500"]),
-    thermalPalette: z.enum(["ironbow","white-hot","nv-green"]),
-    muzzle: z.enum(["standard","compensator","suppressor","tri-lug"]),
-    underbarrel: z.enum(["none","laser-lam","angled-grip","vertical-grip"]),
-    magazine: z.enum(["standard","extended","drum"]),
-    gripStyle: z.enum(["ergo-stippled","palm-swell","flared-comp"]),
-    laserActive: z.boolean(), precisionSightIn: z.boolean(),
-    ammoType: z.enum(["ball","tracer","incendiary"]),
-    shotgunLoad: z.enum(["slug","buckshot"]),
-}).partial().strict();
 
 export const aircraftChoices = carChoices.pick({ drivetrain:true, wheelPreset:true, seatStyle:true }).extend({
     finish: z.enum(["cad-harlequin","factory-gloss","matte-primer","studio-flat"]),
@@ -52,7 +34,7 @@ const pwcChoices = z.object(Object.fromEntries(VESSEL_PART_CATALOG.pwc.map(socke
 
 const families: Record<string, z.ZodObject> = {
     aircraft: aircraftChoices, chassis: carChoices,
-    people: personChoices, firearms: equipmentChoices,
+    people: personChoices,
 };
 const empty = z.object({}).strict();
 export function choiceSchema(group: string, id: string) {
@@ -60,4 +42,4 @@ export function choiceSchema(group: string, id: string) {
     return families[group] ?? empty;
 }
 export type WorkshopChoices = z.infer<typeof aircraftChoices> | z.infer<typeof pwcChoices> | z.infer<typeof carChoices>
-    | z.infer<typeof personChoices> | z.input<typeof equipmentChoices>;
+    | z.infer<typeof personChoices>;

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { cylinderSolid } from "../cad/solidRecorder.ts";
 import {
     buildHelicalSpringZ,
     buildHollowTubeZ,
@@ -9,15 +10,11 @@ import {
     mergeClean,
     projectPrimitive,
     type UvTrimBand,
-} from "@khr3/cad/fabrication";
-import { countObjectRawTris, makeSocket } from "@khr3/cad/mesh";
+} from "./fabrication.ts";
+import { makeSocket } from "@khr3/cad/mesh";
 import type {
-  AmmoCrafterSpec,
   CustomCadPartSpec,
   IkAnchorId,
-  ImportedPartTag,
-  ImportedRoleId,
-  InspectablePartMeta,
   ModularLoadout,
   MovablePartId,
   VacantSocketPreviewSpec,
@@ -29,7 +26,7 @@ import {
   enforceFlatShadingOnOpaqueMaterials,
   type ArmoryMaterials,
 } from "./materials.ts";
-import { DEFAULT_AMMO_CRAFTER, DEFAULT_LOADOUT, WEAPON_ARCHETYPES } from "./weaponSpecs.ts";
+import { DEFAULT_LOADOUT, WEAPON_ARCHETYPES } from "./weaponSpecs.ts";
 import { buildFireControlAndGrip } from "./parts/fireControlGroup.ts";
 import { buildBoxMagazine, buildRifleBoxMagazine } from "./parts/magazineBuilder.ts";
 import { buildMuzzleAttachment } from "./parts/muzzleDevices.ts";
@@ -86,10 +83,6 @@ export function buildCustomCadPartGroup(
   return group;
 }
 
-export { buildPicatinnyRailMesh, buildPicatinnyOptic, buildUnderbarrelAttachment };
-export { buildMuzzleAttachment };
-export { extrudeSideProfile };
-
 export interface ExplodableAssemblyPart {
   node: THREE.Object3D;
   basePos: THREE.Vector3;
@@ -133,98 +126,6 @@ function tagMovableSubtree(node: THREE.Object3D, partId: MovablePartId): void {
   });
 }
 
-export function countObjectTriangles(node: THREE.Object3D): number {
-  return countObjectRawTris(node);
-}
-
-export function tagInspectableSubtree(
-  node: THREE.Object3D,
-  meta: Omit<InspectablePartMeta, "triCount">,
-): void {
-  const fullMeta: InspectablePartMeta = {
-    ...meta,
-    triCount: countObjectTriangles(node),
-  };
-  node.userData.inspectMeta = fullMeta;
-  node.traverse((child) => {
-    child.userData.inspectMeta = fullMeta;
-  });
-}
-
-export function inferImportedRoleFromName(rawName: string): ImportedRoleId {
-  const lower = rawName.toLowerCase();
-  if (/wheel|tire|rim|tyre|caster/.test(lower)) return "wheel_shapecast";
-  if (/slide|bolt|carrier/.test(lower)) return "slide_bolt";
-  if (/pump|forend/.test(lower)) return "pump_forend";
-  if (/trig/.test(lower)) return "trigger";
-  if (/mag|clip|drum|warhead/.test(lower)) return "magazine";
-  if (/door|cover|hatch|flap|gate|hood|trunk|bonnet/.test(lower)) return "hinged_door";
-  if (/under|lower.*rail|bottom.*rail|laser/.test(lower)) return "bottom_rail";
-  if (/optic|sight|scope|top.*rail|picatinny|spoiler|roof/.test(lower)) return "top_rail";
-  if (/muzzle|suppressor|silencer|comp|flash|exhaust/.test(lower)) return "muzzle";
-  if (/grip|handle|steer/.test(lower)) return "grip";
-  if (/barrel|bore|axle|shaft/.test(lower)) return "barrel";
-  if (/receiver|frame|body|chassis|hull/.test(lower)) return "receiver_body";
-  return "untagged";
-}
-
-export interface EnumeratedImportedSegment {
-  segmentId: string;
-  mesh: THREE.Mesh;
-  defaultTag: ImportedPartTag;
-}
-
-/**
- * Deterministically enumerates every mesh segment in an imported .glb
- * so 3D viewport tagging and KHR .glb export map 1:1 by `segmentId`.
- */
-export function enumerateImportedSegments(root: THREE.Object3D): EnumeratedImportedSegment[] {
-  root.updateMatrixWorld(true);
-  const results: EnumeratedImportedSegment[] = [];
-  const box = new THREE.Box3();
-  const size = new THREE.Vector3();
-  let index = 0;
-
-  root.traverse((obj) => {
-    if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
-    const segmentId = `seg_${index}`;
-    const fallbackName = `part_${index}`;
-    const originalName =
-      obj.name?.trim() ||
-      (obj.parent && obj.parent !== root && obj.parent.name?.trim() ? obj.parent.name.trim() : "") ||
-      fallbackName;
-    box.setFromObject(obj);
-    box.getSize(size);
-    const role = inferImportedRoleFromName(originalName);
-    const triCount = countObjectTriangles(obj);
-
-    results.push({
-      segmentId,
-      mesh: obj,
-      defaultTag: {
-        segmentId,
-        originalName,
-        customName: originalName,
-        role,
-        triCount,
-        bboxSizeM: [
-          Number(Math.max(0.002, size.x).toFixed(4)),
-          Number(Math.max(0.002, size.y).toFixed(4)),
-          Number(Math.max(0.002, size.z).toFixed(4)),
-        ],
-      },
-    });
-    index++;
-  });
-
-  return results;
-}
-
-/**
- * Builds the headless modular faceted CAD weapon rig across all 7 archetypes
- * (`pistol`, `revolver`, `smg`, `shotgun`, `bolt-rifle`, `rotary-gl`, `rpg`)
- * at strict `[1, 1, 1]` SI meter scale.
- */
 export function buildWeaponRig(
   archetypeId: WeaponArchetypeId = "pistol",
   loadout: ModularLoadout = DEFAULT_LOADOUT,
@@ -300,22 +201,6 @@ export function buildWeaponRig(
     movableParts.Trigger_Revolute = fcg.triggerNode;
     tagMovableSubtree(fcg.gripGroup, "Standard_GripAssembly");
     tagMovableSubtree(fcg.triggerNode, "Trigger_Revolute");
-    tagInspectableSubtree(fcg.gripGroup, {
-      partKey: "Standard_GripAssembly",
-      displayName: "Shared Universal Grip",
-      subtitle: "Modular Backstrap & Rake",
-      mountKind: "grip",
-      movablePartId: "Standard_GripAssembly",
-      anchorBias: "bottom",
-    });
-    tagInspectableSubtree(fcg.triggerNode, {
-      partKey: "Trigger_Revolute",
-      displayName: "Trigger Shoe",
-      subtitle: "Single / Double Action",
-      mountKind: "mechanism",
-      movablePartId: "Trigger_Revolute",
-      anchorBias: "bottom",
-    });
   }
 
   // Top 21.2mm Picatinny Rail + Clamped Optic
@@ -397,9 +282,6 @@ export function buildWeaponRig(
           ? 0.072
           : cfg.underRailLengthM;
 
-  let underRailGroupRef: THREE.Group | null = null;
-  let underAttachRef: THREE.Group | null = null;
-  let drumSmgForegripMeshRef: THREE.Mesh | null = null;
 
   if (!isStandaloneCustom && effectiveUnderRailPos) {
     const underRailGroup = new THREE.Group();
@@ -413,7 +295,6 @@ export function buildWeaponRig(
     underMesh.rotation.z = Math.PI;
     underRailGroup.add(underMesh);
     receiverNode.add(underRailGroup);
-    underRailGroupRef = underRailGroup;
 
     const underAttach = buildUnderbarrelAttachment(loadout.underbarrel, activeMats);
     if (underAttach) {
@@ -424,7 +305,6 @@ export function buildWeaponRig(
       movableParts.UnderbarrelMount = underAttach;
       tagMovableSubtree(underAttach, "UnderbarrelMount");
       registerExplode(underAttach, [0, -0.065, 0.02]);
-      underAttachRef = underAttach;
     } else {
       basePositions.UnderbarrelMount = underRailGroup.position.clone();
       movableParts.UnderbarrelMount = underRailGroup;
@@ -440,7 +320,6 @@ export function buildWeaponRig(
   let extractorNode: THREE.Group | null = null;
   let chamberCartridges: THREE.Group[] = [];
   let recoilSpringNode: THREE.Mesh | null = null;
-  let pistolRailBridgeRef: THREE.Group | null = null;
   let customMuzzlePos: [number, number, number] | null = null;
   let customBoreRadius: number | null = null;
 
@@ -468,7 +347,6 @@ export function buildWeaponRig(
     chamberNode = res.chamberNode;
     magNode = res.magNode;
     recoilSpringNode = res.recoilSpringNode;
-    pistolRailBridgeRef = res.railBridgeNode;
     customMuzzlePos = res.effectiveMuzzlePos;
     customBoreRadius = res.boreRadius;
   }
@@ -635,7 +513,7 @@ export function buildWeaponRig(
     const bGeoFront = buildHollowTubeZ(0.0122, 0.009, 0.488, 0.56, 12, 0.001, 3).translate(0, 0.03, 0);
     const tubeGeoRear = buildHollowTubeZ(0.0106, 0.0084, 0.14, 0.422, 12, 0, 3).translate(0, 0.004, 0);
     const tubeGeoFront = buildHollowTubeZ(0.0106, 0.0084, 0.488, 0.51, 12, 0, 3).translate(0, 0.004, 0);
-    const endCap = new THREE.CylinderGeometry(0.012, 0.012, 0.02, 12)
+    const endCap = cylinderSolid(0.012, 0.012, 0.02, 12)
       .rotateX(Math.PI / 2)
       .translate(0, 0.004, 0.52);
 
@@ -676,7 +554,7 @@ export function buildWeaponRig(
     barrelGroup.add(bMesh);
 
     const beadSight = new THREE.Mesh(
-      projectPrimitive(new THREE.CylinderGeometry(0.0022, 0.0022, 0.004, 8).translate(0, 0.049, 0.534), 3),
+      projectPrimitive(cylinderSolid(0.0022, 0.0022, 0.004, 8).translate(0, 0.049, 0.534), 3),
       activeMats.brass,
     );
     barrelGroup.add(beadSight);
@@ -762,7 +640,7 @@ export function buildWeaponRig(
     magNode.add(
       new THREE.Mesh(
         projectPrimitive(
-          new THREE.CylinderGeometry(0.0084, 0.0084, 0.058, 10).rotateX(Math.PI / 2),
+          cylinderSolid(0.0084, 0.0084, 0.058, 10).rotateX(Math.PI / 2),
           3,
         ),
         activeMats.shotgunHullRed,
@@ -911,7 +789,6 @@ export function buildWeaponRig(
       woodGripMesh.name = "SMG_WalnutVerticalForegrip";
       woodGripMesh.castShadow = true;
       frontGroup.add(woodGripMesh);
-      drumSmgForegripMeshRef = woodGripMesh;
 
       if (loadout.underbarrel !== "none") {
         const barrelAccessoryCollar = new THREE.Mesh(
@@ -974,7 +851,7 @@ export function buildWeaponRig(
 
       const cockingTube = new THREE.Mesh(
         projectPrimitive(
-          new THREE.CylinderGeometry(0.0072, 0.0072, 0.16, 12)
+          cylinderSolid(0.0072, 0.0072, 0.16, 12)
             .rotateX(Math.PI / 2)
             .translate(0, 0.043, 0.272),
           3,
@@ -1040,10 +917,10 @@ export function buildWeaponRig(
     const boltGeo = mergeClean(
       [
         buildMachinedBlock(0.023, 0.024, isCompactSmg ? 0.078 : 0.094, 0.0006, 3),
-        new THREE.CylinderGeometry(0.0036, 0.0036, 0.016, 10)
+        cylinderSolid(0.0036, 0.0036, 0.016, 10)
           .rotateZ(Math.PI / 2)
           .translate(0.0195, 0.005, 0.02),
-        new THREE.CylinderGeometry(0.0066, 0.0066, 0.012, 12)
+        cylinderSolid(0.0066, 0.0066, 0.012, 12)
           .rotateZ(Math.PI / 2)
           .translate(0.0335, 0.005, 0.02),
       ],
@@ -1305,7 +1182,6 @@ export function buildWeaponRig(
     customMuzzlePos ?? (isCompactSmg ? [0, 0.024, 0.215] : [...cfg.muzzlePos]);
 
   // Hollow-Bore Muzzle Attachment (Pistol, Revolver, Shotgun, SMG, Bolt-Rifle)
-  let muzzleGroupRef: THREE.Group | null = null;
   if (!isStandaloneCustom && archetypeId !== "rpg" && archetypeId !== "rotary-gl") {
     const boreR =
       customBoreRadius ??
@@ -1318,7 +1194,6 @@ export function buildWeaponRig(
     movableParts.MuzzleMount = muzzleGroup;
     tagMovableSubtree(muzzleGroup, "MuzzleMount");
     registerExplode(muzzleGroup, [0, 0, 0.14]);
-    muzzleGroupRef = muzzleGroup;
   }
 
   if (!isStandaloneCustom) {
@@ -1344,220 +1219,6 @@ export function buildWeaponRig(
       tagMovableSubtree(magNode, "Magazine_Well");
     }
 
-    // 3D part & mount metadata tagging (general -> specific)
-    receiverNode.children.forEach((child) => {
-      if (
-        child.name.includes("Frame") ||
-        child.name.includes("Receiver") ||
-        child.name.includes("Tube") ||
-        child.name.includes("TriggerHousing") ||
-        child.name.includes("StockBed")
-      ) {
-        tagInspectableSubtree(child, {
-          partKey: "Receiver_Body",
-          displayName:
-            archetypeId === "pistol"
-              ? "Receiver Frame"
-              : archetypeId === "revolver"
-                ? "Forged Window Frame"
-                : archetypeId === "bolt-rifle"
-                  ? "Rifle Receiver & Stock"
-                  : archetypeId === "rotary-gl"
-                    ? "Rotary Bridge Frame"
-                    : archetypeId === "shotgun"
-                      ? "Shotgun Receiver Body"
-                      : archetypeId === "smg"
-                        ? "SMG Receiver Body"
-                        : "Venturi Launch Tube",
-          subtitle: "Chassis & Surface Finish",
-          mountKind: "body",
-          anchorBias: "top",
-        });
-      } else if (child.name.includes("Stock") || child.name.includes("Heatshield")) {
-        tagInspectableSubtree(child, {
-          partKey: "Stock_Assembly",
-          displayName:
-            archetypeId === "rpg" ? "Walnut Shoulder Heatshield" : "Buttstock Assembly",
-          subtitle: "Shoulder Stock",
-          mountKind: "body",
-          anchorBias: "top",
-        });
-      } else if (child.name.includes("Barrel") || child.name.includes("Handguard")) {
-        tagInspectableSubtree(child, {
-          partKey: "Barrel_Assembly",
-          displayName: "Hollow Barrel Assembly",
-          subtitle: "Hollow Rifled Bore",
-          mountKind: "muzzle",
-          movablePartId: muzzleGroupRef ? "MuzzleMount" : undefined,
-          anchorBias: "top",
-        });
-      }
-    });
-
-    if (recoilSpringNode) {
-      tagInspectableSubtree(recoilSpringNode, {
-        partKey: "Recoil_Spring",
-        displayName: "Helical Return Spring",
-        subtitle: "Coiled Return Spring",
-        mountKind: "mechanism",
-        anchorBias: "top",
-      });
-    }
-
-    if (hammerNode) {
-      tagInspectableSubtree(hammerNode, {
-        partKey: "Hammer_Revolute",
-        displayName: "Combat Hammer",
-        subtitle: "Revolute Striker",
-        mountKind: "mechanism",
-        anchorBias: "top",
-      });
-    }
-
-    if (chamberNode) {
-      tagInspectableSubtree(chamberNode, {
-        partKey: "Chamber_Breech",
-        displayName:
-          archetypeId === "revolver" || archetypeId === "rotary-gl"
-            ? "Swing-Out Crane Yoke"
-            : archetypeId === "shotgun"
-              ? "Shell Loading Gate"
-              : archetypeId === "smg"
-                ? "Hinged Top Cover"
-                : archetypeId === "rpg"
-                  ? "Venturi Breech Collar"
-                  : "Chamber Breech Hood",
-        subtitle: "Articulated Breech",
-        mountKind: "mechanism",
-        movablePartId: "Chamber_Breech",
-        anchorBias: "top",
-      });
-    }
-
-    if (slideNode) {
-      tagInspectableSubtree(slideNode, {
-        partKey: "Slide_Blowback",
-        displayName:
-          archetypeId === "pistol"
-            ? "Reciprocating Slide"
-            : archetypeId === "revolver"
-              ? revolverChassis === "snub-nose"
-                ? "6-Round Fluted Cylinder"
-                : "8-Round Magnum Cylinder"
-              : archetypeId === "rotary-gl"
-                ? "6-Shot 40mm Drum"
-                : archetypeId === "bolt-rifle"
-                  ? "Turn-Bolt Carrier"
-                  : "Bolt Carrier",
-        subtitle: "Primary Action Carrier",
-        mountKind: "mechanism",
-        movablePartId: "Slide_Blowback",
-        anchorBias: "top",
-      });
-    }
-
-    if (pumpNode) {
-      tagInspectableSubtree(pumpNode, {
-        partKey: "Pump_Action",
-        displayName: "Corncob Pump Forend",
-        subtitle: "Sliding Action Forend",
-        mountKind: "mechanism",
-        movablePartId: "Pump_Action",
-        anchorBias: "bottom",
-      });
-    }
-
-    if (pistolRailBridgeRef) {
-      tagInspectableSubtree(pistolRailBridgeRef, {
-        partKey: "Pistol_RailBridgeMount",
-        displayName: "Optic Bridge Mount",
-        subtitle: "Bolt-On Frame Riser",
-        mountKind: "top-rail",
-        movablePartId: "OpticMount",
-        anchorBias: "top",
-      });
-    }
-    const topSubtitle =
-      loadout.optic === "iron"
-        ? "MIL-STD-1913 · Iron Sights"
-        : `MIL-STD-1913 · ${loadout.optic}`;
-    tagInspectableSubtree(topRailGroup, {
-      partKey: "Top_Optic_Rail",
-      displayName: "Top 21.2mm Optic Rail",
-      subtitle: topSubtitle,
-      mountKind: "top-rail",
-      movablePartId: "OpticMount",
-      anchorBias: "top",
-    });
-    tagInspectableSubtree(opticMountGroup, {
-      partKey: "Top_Optic_Rail",
-      displayName: loadout.optic === "iron" ? "Top Iron Sights" : "Top 21.2mm Optic",
-      subtitle: topSubtitle,
-      mountKind: "top-rail",
-      movablePartId: "OpticMount",
-      anchorBias: "top",
-    });
-
-    const bottomSubtitle =
-      loadout.underbarrel === "none"
-        ? "MIL-STD-1913 Underbarrel"
-        : `MIL-STD-1913 · ${loadout.underbarrel}`;
-    if (underRailGroupRef) {
-      tagInspectableSubtree(underRailGroupRef, {
-        partKey: "Bottom_Picatinny_Rail",
-        displayName: "Bottom 21.2mm Rail Mount",
-        subtitle: bottomSubtitle,
-        mountKind: "bottom-rail",
-        movablePartId: "UnderbarrelMount",
-        anchorBias: "bottom",
-      });
-    }
-    if (underAttachRef) {
-      tagInspectableSubtree(underAttachRef, {
-        partKey: "Bottom_Picatinny_Rail",
-        displayName: "Underbarrel Attachment",
-        subtitle: bottomSubtitle,
-        mountKind: "bottom-rail",
-        movablePartId: "UnderbarrelMount",
-        anchorBias: "bottom",
-      });
-    }
-    if (drumSmgForegripMeshRef) {
-      tagInspectableSubtree(drumSmgForegripMeshRef, {
-        partKey: "Bottom_Picatinny_Rail",
-        displayName: "Walnut Ribbed Foregrip",
-        subtitle: "Underbarrel Mount",
-        mountKind: "bottom-rail",
-        anchorBias: "bottom",
-      });
-    }
-
-    if (muzzleGroupRef) {
-      tagInspectableSubtree(muzzleGroupRef, {
-        partKey: "MuzzleMount",
-        displayName: loadout.muzzle === "standard" ? "Muzzle Crown" : "Muzzle Device",
-        subtitle: "Threaded Muzzle",
-        mountKind: "muzzle",
-        movablePartId: "MuzzleMount",
-        anchorBias: "front",
-      });
-    }
-
-    if (magNode) {
-      tagInspectableSubtree(magNode, {
-        partKey: "Magazine_Well",
-        displayName:
-          archetypeId === "rpg"
-            ? "85mm Rocket"
-            : archetypeId === "shotgun"
-              ? "12ga Shell Carrier"
-              : "Detachable Magazine",
-        subtitle: "Feed Assembly",
-        mountKind: "magazine",
-        movablePartId: "Magazine_Well",
-        anchorBias: "bottom",
-      });
-    }
   }
 
   let customCadNode: THREE.Group | null = null;
@@ -1567,28 +1228,11 @@ export function buildWeaponRig(
     basePositions.CustomCadPart = customCadNode.position.clone();
     movableParts.CustomCadPart = customCadNode;
     tagMovableSubtree(customCadNode, "CustomCadPart");
-    tagInspectableSubtree(customCadNode, {
-      partKey: "CustomCadPart",
-      displayName: customCadPart.name || "2D Extruded Part",
-      subtitle: "2D Extruded Profile",
-      mountKind: "mechanism",
-      movablePartId: "CustomCadPart",
-      anchorBias: "top",
-    });
     registerExplode(customCadNode, [0, 0.06, 0.03]);
   }
 
   // Fallback sweep: ensure zero untagged meshes anywhere in receiverNode
   receiverNode.traverse((obj) => {
-    if (obj instanceof THREE.Mesh && !obj.userData.inspectMeta) {
-      tagInspectableSubtree(obj, {
-        partKey: "Receiver_Body",
-        displayName: archetypeId === "rpg" ? "Forward Stabilizer Grip" : "Receiver Body",
-        subtitle: "Receiver Housing",
-        mountKind: "body",
-        anchorBias: "bottom",
-      });
-    }
   });
 
   const ikNodes: Partial<Record<IkAnchorId, THREE.Object3D>> = {};
@@ -1732,7 +1376,7 @@ export function buildWeaponRig(
       g.add(
         new THREE.Mesh(
           projectPrimitive(
-            new THREE.CylinderGeometry(0.0086, 0.0086, 0.06, 6).rotateX(Math.PI / 2),
+            cylinderSolid(0.0086, 0.0086, 0.06, 6).rotateX(Math.PI / 2),
             3,
           ),
           activeMats.shotgunHullRed,
@@ -1745,7 +1389,7 @@ export function buildWeaponRig(
       g.add(
         new THREE.Mesh(
           projectPrimitive(
-            new THREE.CylinderGeometry(0.015, 0.015, 0.14, 6).rotateX(Math.PI / 2),
+            cylinderSolid(0.015, 0.015, 0.14, 6).rotateX(Math.PI / 2),
             3,
           ),
           activeMats.darkGunmetal,
@@ -1762,7 +1406,7 @@ export function buildWeaponRig(
       const len = archetypeId === "rotary-gl" ? 0.085 : 0.036;
       g.add(
         new THREE.Mesh(
-          projectPrimitive(new THREE.CylinderGeometry(r, r, len, 6).rotateX(Math.PI / 2), 3),
+          projectPrimitive(cylinderSolid(r, r, len, 6).rotateX(Math.PI / 2), 3),
           archetypeId === "rotary-gl" ? activeMats.smokeCanisterAmber : activeMats.brass,
         ),
       );
@@ -1818,363 +1462,3 @@ export function buildWeaponRig(
   };
 }
 
-export interface AmmoLodGeometrySet {
-  projectileLod0: THREE.BufferGeometry;
-  projectileLod1: THREE.BufferGeometry;
-  projectileLod2: THREE.BufferGeometry;
-  casingLod0: THREE.BufferGeometry;
-  casingLod1: THREE.BufferGeometry;
-  casingLod2: THREE.BufferGeometry;
-  /** Exact casing base-to-mouth height in SI meters so upright cartridges stand flush on Y=0 */
-  caseLengthM: number;
-  /** Local Z offset for upright casing center above pedestal (`caseLengthM * 0.5`) */
-  uprightCaseZ: number;
-  /** Local Z offset for upright projectile seated cleanly into the casing mouth */
-  uprightProjZ: number;
-  /** Total assembled cartridge height in SI meters */
-  totalHeightM: number;
-  triCounts: { lod0: number; lod1: number; lod2: number };
-  dispose: () => void;
-}
-
-function countGeoTris(g: THREE.BufferGeometry): number {
-  if (g.index) return Math.round(g.index.count / 3);
-  return Math.round((g.attributes.position?.count ?? 0) / 3);
-}
-
-function computeAmmoDimensionsAndBuilders(
-  archetypeId: WeaponArchetypeId,
-  crafterSpec: AmmoCrafterSpec,
-) {
-  const rScale = Math.max(0.65, Math.min(1.75, crafterSpec.caliberScale));
-  const lScale = Math.max(0.7, Math.min(1.65, crafterSpec.lengthScale));
-  const payload = crafterSpec.payload;
-
-  let baseR = 0.0046;
-  let projL = 0.015;
-  let caseL = 0.019;
-
-  if (payload === "warhead-85mm") {
-    baseR = 0.024;
-    projL = 0.096;
-    caseL = 0.072;
-  } else if (payload === "grenade-40mm") {
-    baseR = 0.0195;
-    projL = 0.052;
-    caseL = 0.046;
-  } else if (payload === "hull-12ga") {
-    baseR = 0.0094;
-    projL = 0.02;
-    caseL = 0.056;
-  } else if (payload === "rifle-762") {
-    baseR = 0.006;
-    projL = 0.026;
-    caseL = 0.051;
-  } else if (payload === "spire-556") {
-    baseR = 0.0048;
-    projL = 0.019;
-    caseL = 0.042;
-  } else if (payload === "magnum-44") {
-    baseR = 0.0056;
-    projL = 0.018;
-    caseL = 0.0326;
-  } else if (payload === "heavy-45") {
-    baseR = 0.0058;
-    projL = 0.0165;
-    caseL = 0.0228;
-  } else if (archetypeId === "rpg" && payload === "service-9mm") {
-    baseR = 0.0046;
-    projL = 0.015;
-    caseL = 0.019;
-  }
-
-  const R = baseR * rScale;
-  const L = projL * lScale;
-  const cL = caseL * lScale;
-  const maxRadiusM = payload === "warhead-85mm" ? R * 1.25 : R * 1.22;
-
-  const makeProjectile = (sides: number): THREE.BufferGeometry => {
-    let pts: [number, number][];
-    if (payload === "warhead-85mm") {
-      pts = [
-        [0.0001, -L * 0.5],
-        [R * 0.46, -L * 0.5],
-        [R * 0.52, -L * 0.22],
-        [R * 1.25, L * 0.08],
-        [R * 1.18, L * 0.28],
-        [R * 0.36, L * 0.62],
-        [R * 0.14, L * 0.72],
-        [0.0001, L * 0.75],
-      ];
-    } else if (payload === "grenade-40mm") {
-      pts = [
-        [0.0001, -L * 0.48],
-        [R * 0.96, -L * 0.48],
-        [R * 0.98, L * 0.08],
-        [R * 0.84, L * 0.36],
-        [R * 0.48, L * 0.54],
-        [0.0001, L * 0.6],
-      ];
-    } else if (payload === "spire-556" || payload === "rifle-762") {
-      const neckR = R * 0.64;
-      pts = [
-        [0.0001, -L * 0.5],
-        [neckR * 0.84, -L * 0.5],
-        [neckR, -L * 0.34],
-        [neckR, L * 0.02],
-        [neckR * 0.68, L * 0.36],
-        [0.0001, L * 0.66],
-      ];
-    } else if (payload === "hull-12ga") {
-      pts = [
-        [0.0001, -L * 0.45],
-        [R * 0.92, -L * 0.45],
-        [R * 0.92, L * 0.18],
-        [R * 0.72, L * 0.42],
-        [0.0001, L * 0.5],
-      ];
-    } else if (payload === "heavy-45" || payload === "magnum-44") {
-      pts = [
-        [0.0001, -L * 0.46],
-        [R, -L * 0.46],
-        [R, L * 0.08],
-        [R * 0.78, L * 0.38],
-        [R * 0.42, L * 0.46],
-        [R * 0.26, L * 0.34],
-        [0.0001, L * 0.34],
-      ];
-    } else {
-      pts = [
-        [0.0001, -L * 0.46],
-        [R, -L * 0.46],
-        [R, L * 0.06],
-        [R * 0.78, L * 0.38],
-        [0.0001, L * 0.56],
-      ];
-    }
-    return buildSafeLathe(pts, sides, true, 3);
-  };
-
-  const makeCasing = (sides: number): THREE.BufferGeometry => {
-    const cR = R * 1.06;
-    if (payload === "spire-556" || payload === "rifle-762") {
-      const neckR = R * 0.7;
-      const pts: [number, number][] = [
-        [0.0001, -cL * 0.5],
-        [cR * 1.04, -cL * 0.5],
-        [cR * 1.04, -cL * 0.44],
-        [cR * 0.88, -cL * 0.4],
-        [cR, -cL * 0.34],
-        [cR * 0.96, cL * 0.18],
-        [neckR, cL * 0.32],
-        [neckR, cL * 0.5],
-        [neckR * 0.84, cL * 0.5],
-        [neckR * 0.84, cL * 0.24],
-        [0.0001, cL * 0.24],
-      ];
-      return buildSafeLathe(pts, sides, true, 3);
-    }
-    if (payload === "hull-12ga" || payload === "grenade-40mm") {
-      const pts: [number, number][] = [
-        [0.0001, -cL * 0.5],
-        [cR * 1.12, -cL * 0.5],
-        [cR * 1.12, -cL * 0.45],
-        [cR * 1.02, -cL * 0.44],
-        [cR, cL * 0.5],
-        [cR * 0.88, cL * 0.5],
-        [cR * 0.88, cL * 0.28],
-        [0.0001, cL * 0.28],
-      ];
-      return buildSafeLathe(pts, sides, true, 3);
-    }
-    if (payload === "warhead-85mm") {
-      const stemR = R * 0.48;
-      const pts: [number, number][] = [
-        [0.0001, -cL * 0.5],
-        [stemR * 1.18, -cL * 0.5],
-        [stemR * 0.94, -cL * 0.32],
-        [stemR, cL * 0.5],
-        [stemR * 0.82, cL * 0.5],
-        [0.0001, cL * 0.25],
-      ];
-      return buildSafeLathe(pts, sides, true, 3);
-    }
-    const rimMul = payload === "magnum-44" ? 1.16 : 1.06;
-    const pts: [number, number][] = [
-      [0.0001, -cL * 0.5],
-      [cR * rimMul, -cL * 0.5],
-      [cR * rimMul, -cL * 0.42],
-      [cR * 0.9, -cL * 0.36],
-      [cR, -cL * 0.28],
-      [cR * 0.98, cL * 0.5],
-      [cR * 0.84, cL * 0.5],
-      [cR * 0.84, cL * 0.2],
-      [0.0001, cL * 0.2],
-    ];
-    return buildSafeLathe(pts, sides, true, 3);
-  };
-
-  const uprightCaseZ = cL * 0.5;
-  const uprightProjZ = cL + L * 0.24;
-  const totalHeightM =
-    cL + L * (payload === "warhead-85mm" ? 0.99 : payload === "spire-556" ? 0.9 : 0.78);
-
-  return {
-    cL,
-    uprightCaseZ,
-    uprightProjZ,
-    totalHeightM,
-    maxRadiusM,
-    makeProjectile,
-    makeCasing,
-  };
-}
-
-/**
- * Parametric cartridge generator (`LOD0` N-gon up to 20-gon, `LOD1` 6-gon, `LOD2` 3-gon).
- */
-export function buildAmmoLodSet(
-  archetypeId: WeaponArchetypeId,
-  radialSides: number,
-  crafterSpec: AmmoCrafterSpec = DEFAULT_AMMO_CRAFTER,
-): AmmoLodGeometrySet {
-  const n0 = Math.max(3, Math.min(20, Math.round(radialSides)));
-  const { cL, uprightCaseZ, uprightProjZ, totalHeightM, makeProjectile, makeCasing } =
-    computeAmmoDimensionsAndBuilders(archetypeId, crafterSpec);
-
-  const projectileLod0 = makeProjectile(n0);
-  const projectileLod1 = makeProjectile(6);
-  const projectileLod2 = makeProjectile(3);
-
-  const casingLod0 = makeCasing(n0);
-  const casingLod1 = makeCasing(6);
-  const casingLod2 = makeCasing(3);
-
-  return {
-    projectileLod0,
-    projectileLod1,
-    projectileLod2,
-    casingLod0,
-    casingLod1,
-    casingLod2,
-    caseLengthM: cL,
-    uprightCaseZ,
-    uprightProjZ,
-    totalHeightM,
-    triCounts: {
-      lod0: countGeoTris(projectileLod0) + countGeoTris(casingLod0),
-      lod1: countGeoTris(projectileLod1) + countGeoTris(casingLod1),
-      lod2: countGeoTris(projectileLod2) + countGeoTris(casingLod2),
-    },
-    dispose: () => {
-      projectileLod0.dispose();
-      projectileLod1.dispose();
-      projectileLod2.dispose();
-      casingLod0.dispose();
-      casingLod1.dispose();
-      casingLod2.dispose();
-    },
-  };
-}
-
-export interface AmmoLodChainStep {
-  lodIndex: number;
-  sides: number;
-  isBillboard: boolean;
-  label: string;
-  projectileGeo: THREE.BufferGeometry | null;
-  casingGeo: THREE.BufferGeometry | null;
-  billboardGeo: THREE.BufferGeometry | null;
-  triCount: number;
-  lodSwitchDistanceM: number;
-}
-
-export interface AmmoLodChainSet {
-  steps: AmmoLodChainStep[];
-  caseLengthM: number;
-  uprightCaseZ: number;
-  uprightProjZ: number;
-  totalHeightM: number;
-  maxRadiusM: number;
-  dispose: () => void;
-}
-
-/**
- * Generates the descending cartridge LOD chain from `maxSides` (`20`-gon max)
- * through intermediate N-gons (`20, 16, 12, 8, 6, 4, 3`) down to a `2`-gon (`2`-triangle)
- * alpha-cutout silhouette billboard.
- */
-export function buildAmmoLodChain(
-  archetypeId: WeaponArchetypeId,
-  maxSides: number,
-  crafterSpec: AmmoCrafterSpec = DEFAULT_AMMO_CRAFTER,
-): AmmoLodChainSet {
-  const heroSides = Math.max(4, Math.min(20, Math.round(maxSides)));
-  const { cL, uprightCaseZ, uprightProjZ, totalHeightM, maxRadiusM, makeProjectile, makeCasing } =
-    computeAmmoDimensionsAndBuilders(archetypeId, crafterSpec);
-
-  const canonicalSteps = [20, 16, 12, 8, 6, 4, 3, 2];
-  const sideTargets: number[] = [heroSides];
-  for (let i = 0; i < canonicalSteps.length; i++) {
-    const cand = canonicalSteps[i]!;
-    if (cand < heroSides) {
-      sideTargets.push(cand);
-    }
-  }
-
-  const steps: AmmoLodChainStep[] = [];
-  const baseSwitchDist = Math.max(0.22, totalHeightM * 4.5);
-
-  for (let i = 0; i < sideTargets.length; i++) {
-    const sides = sideTargets[i]!;
-    const lodSwitchDistanceM = i === 0 ? 0 : Number((baseSwitchDist * i * 0.72).toFixed(3));
-    if (sides === 2) {
-      const billboardGeo = new THREE.PlaneGeometry(maxRadiusM * 2.24, totalHeightM).translate(
-        0,
-        totalHeightM * 0.5,
-        0,
-      );
-      steps.push({
-        lodIndex: i,
-        sides: 2,
-        isBillboard: true,
-        label: "2-gon Alpha Billboard",
-        projectileGeo: null,
-        casingGeo: null,
-        billboardGeo,
-        triCount: countGeoTris(billboardGeo),
-        lodSwitchDistanceM,
-      });
-    } else {
-      const projectileGeo = makeProjectile(sides);
-      const casingGeo = makeCasing(sides);
-      steps.push({
-        lodIndex: i,
-        sides,
-        isBillboard: false,
-        label: i === 0 ? `${sides}-gon Hero` : `${sides}-gon LOD${i}`,
-        projectileGeo,
-        casingGeo,
-        billboardGeo: null,
-        triCount: countGeoTris(projectileGeo) + countGeoTris(casingGeo),
-        lodSwitchDistanceM,
-      });
-    }
-  }
-
-  return {
-    steps,
-    caseLengthM: cL,
-    uprightCaseZ,
-    uprightProjZ,
-    totalHeightM,
-    maxRadiusM,
-    dispose: () => {
-      for (let i = 0; i < steps.length; i++) {
-        steps[i]!.projectileGeo?.dispose();
-        steps[i]!.casingGeo?.dispose();
-        steps[i]!.billboardGeo?.dispose();
-      }
-    },
-  };
-}

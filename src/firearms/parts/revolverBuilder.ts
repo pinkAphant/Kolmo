@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { cylinderSolid } from "../../cad/solidRecorder.ts";
 import type { ModularLoadout, RevolverChassisId } from "../physicsSchema.ts";
 import type { ArmoryMaterials } from "../materials.ts";
 import {
@@ -8,7 +9,7 @@ import {
     extrudeSideProfile,
     mergeClean,
     projectPrimitive,
-} from "@khr3/cad/fabrication";
+} from "../fabrication.ts";
 import { RAIL_BASE_SKIRT_Y } from "./picatinnyRail.ts";
 
 export interface AssemblyBuildContext {
@@ -132,11 +133,11 @@ export function buildFlutedCylinderAssembly(params: {
   ).translate(0, 0, starCenterZ);
   const rodStartZ = -lengthZ * 0.5;
   const rodEndZ = lengthZ * 0.5 + (isLauncher40mm ? 0.036 : 0.031);
-  const rodGeo = new THREE.CylinderGeometry(rodR, rodR, rodEndZ - rodStartZ, 8)
+  const rodGeo = cylinderSolid(rodR, rodR, rodEndZ - rodStartZ, 8)
     .rotateX(Math.PI / 2)
     .translate(0, 0, (rodStartZ + rodEndZ) * 0.5);
   const tipLen = isLauncher40mm ? 0.012 : 0.007;
-  const knurlTip = new THREE.CylinderGeometry(outerRadius * 0.175, outerRadius * 0.15, tipLen, 8)
+  const knurlTip = cylinderSolid(outerRadius * 0.175, outerRadius * 0.15, tipLen, 8)
     .rotateX(Math.PI / 2)
     .translate(0, 0, rodEndZ + tipLen * 0.5);
   const extractorMesh = new THREE.Mesh(
@@ -154,10 +155,10 @@ export function buildFlutedCylinderAssembly(params: {
 
   const sharedCaseGeo = mergeClean(
     [
-      new THREE.CylinderGeometry(caseR, caseR * 0.99, caseLen, 8)
+      cylinderSolid(caseR, caseR * 0.99, caseLen, 8)
         .rotateX(Math.PI / 2)
         .translate(0, 0, -lengthZ * 0.5 + caseLen * 0.5),
-      new THREE.CylinderGeometry(rimR, rimR, rimThick, 8)
+      cylinderSolid(rimR, rimR, rimThick, 8)
         .rotateX(Math.PI / 2)
         .translate(0, 0, -lengthZ * 0.5 - rimThick * 0.5),
     ],
@@ -165,7 +166,7 @@ export function buildFlutedCylinderAssembly(params: {
   );
   const noseLen = lengthZ * 0.24;
   const sharedNoseGeo = projectPrimitive(
-    new THREE.CylinderGeometry(caseR * 0.58, caseR * 0.92, noseLen, 8)
+    cylinderSolid(caseR * 0.58, caseR * 0.92, noseLen, 8)
       .rotateX(Math.PI / 2)
       .translate(0, 0, -lengthZ * 0.5 + caseLen + noseLen * 0.5),
     3,
@@ -414,7 +415,7 @@ export function buildRevolverAssembly(
     mergeClean(
       [
         extrudeFrontProfile(craneLProfile, armDepth, 0, [], 3).translate(0, 0, armZ),
-        new THREE.CylinderGeometry(0.0032, 0.0032, cranePinLen, 8)
+        cylinderSolid(0.0032, 0.0032, cranePinLen, 8)
           .rotateX(Math.PI / 2)
           .translate(0, 0, armZ + armDepth * 0.5 + cranePinLen * 0.5),
       ],
@@ -472,7 +473,7 @@ export function buildRevolverAssembly(
   magNode.userData.weaponRole = "magazine_well";
   magNode.position.set(-craneX, dyArm, -lengthZ * 0.5 - 0.0042);
   const starHub = new THREE.Mesh(
-    projectPrimitive(new THREE.CylinderGeometry(0.0052, 0.0052, 0.0024, 8).rotateX(Math.PI / 2), 3),
+    projectPrimitive(cylinderSolid(0.0052, 0.0052, 0.0024, 8).rotateX(Math.PI / 2), 3),
     mats.brass,
   );
   starHub.name = "Revolver_SpeedloaderHub";
@@ -511,10 +512,10 @@ export function buildRotaryLauncherAssembly(
   const spineTopY = ctx.railPos[1] + RAIL_BASE_SKIRT_Y;
 
   const lowerPack = buildMachinedBlock(0.02, 0.0225, 0.084, 0.0005, 3).translate(0, 0.00675, -0.038);
-  const rearBulkhead = new THREE.CylinderGeometry(0.061, 0.061, 0.014, 16)
+  const rearBulkhead = cylinderSolid(0.061, 0.061, 0.014, 16)
     .rotateX(Math.PI / 2)
     .translate(0, cylCenterY, 0.011);
-  const frontBulkhead = new THREE.CylinderGeometry(0.061, 0.061, 0.014, 16)
+  const frontBulkhead = cylinderSolid(0.061, 0.061, 0.014, 16)
     .rotateX(Math.PI / 2)
     .translate(0, cylCenterY, 0.161);
   const craneHingeKnuckle = buildHollowTubeZ(0.0105, 0.0068, 0.168, 0.18, 12, 0, 3).translate(
@@ -592,10 +593,10 @@ export function buildRotaryLauncherAssembly(
   const stockMesh = new THREE.Mesh(
     mergeClean(
       [
-        new THREE.CylinderGeometry(0.0055, 0.0055, 0.18, 10)
+        cylinderSolid(0.0055, 0.0055, 0.18, 10)
           .rotateX(Math.PI / 2)
           .translate(-0.015, 0.044, -0.186),
-        new THREE.CylinderGeometry(0.0055, 0.0055, 0.18, 10)
+        cylinderSolid(0.0055, 0.0055, 0.18, 10)
           .rotateX(Math.PI / 2)
           .translate(0.015, 0.044, -0.186),
         buildMachinedBlock(0.044, 0.105, 0.016, 0.001, 2).translate(0, 0.018, -0.284),
@@ -629,7 +630,7 @@ export function buildRotaryLauncherAssembly(
       mergeClean(
         [
           extrudeFrontProfile(craneArmProfile, 0.006, 0, [], 3).translate(0, 0, 0.065),
-          new THREE.CylinderGeometry(0.0065, 0.0065, 0.022, 12)
+          cylinderSolid(0.0065, 0.0065, 0.022, 12)
             .rotateX(Math.PI / 2)
             .translate(0, 0, 0.079),
         ],
@@ -674,7 +675,7 @@ export function buildRotaryLauncherAssembly(
   magNode.position.set(-craneX, dyCrane, -0.069);
   magNode.add(
     new THREE.Mesh(
-      projectPrimitive(new THREE.CylinderGeometry(0.009, 0.009, 0.003, 8).rotateX(Math.PI / 2), 3),
+      projectPrimitive(cylinderSolid(0.009, 0.009, 0.003, 8).rotateX(Math.PI / 2), 3),
       mats.smokeCanisterAmber,
     ),
   );

@@ -10,7 +10,6 @@ import { resolveArchetypeSpec } from "./cars/garage/vehicleBuilder.ts";
 import { DEFAULT_HULL_SHAPE, HULL_SHAPE_RANGES, type IndexedHull } from "./cars/garage/indexedHull.ts";
 import type { KolmoAssetBundle } from "./cad/bundle.ts";
 import { personStock } from "./people/bodyArchetypes.ts";
-import { DEFAULT_LOADOUT } from "./firearms/weaponSpecs.ts";
 
 type Dimension = {
     id: string;
@@ -72,8 +71,6 @@ export function dimensions({ group, id }: { group: string; id: string }): Dimens
         }
         case "people":
             return [field("heightM", "Stature (m)", personStock(id).heightM, "sizeScale")];
-        case "firearms":
-            return [field("gripRakeDeg", "Rake (°)", DEFAULT_LOADOUT.gripRakeDeg, "sizeScale", "deg")];
         default:
             return [];
     }

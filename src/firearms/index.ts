@@ -1,54 +1,18 @@
-export {
-  compileArmoryWeaponBundle,
-  type ArmorySupportedArchetypeId,
-} from "./compiler.ts";
+/**
+ * `@pinkaphant/kolmo/firearms` — Kolmo's 20 firearms as khr3 CAD schemas (`WEAPON_DOCUMENTS`),
+ * plus ballistics and the cartridge meshes that weapons fire.
+ */
+export { WEAPON_DOCUMENTS, WEAPON_IDS, weaponDocument } from "./weaponDocument.ts";
 
 export {
   buildAmmoLodChain,
   buildAmmoLodSet,
-  buildMuzzleAttachment,
-  buildPicatinnyOptic,
-  buildPicatinnyRailMesh,
-  buildUnderbarrelAttachment,
-  buildWeaponRig,
-  countObjectTriangles,
-  enumerateImportedSegments,
-  extrudeSideProfile,
-  inferImportedRoleFromName,
-  tagInspectableSubtree,
+  buildAmmoLodsGlbBuffer,
+  exportAmmoLodsGlb,
   type AmmoLodChainSet,
   type AmmoLodChainStep,
   type AmmoLodGeometrySet,
-  type BuiltWeaponRig,
-  type EnumeratedImportedSegment,
-  type ExplodableAssemblyPart,
-} from "./proceduralGeometry.ts";
-
-export {
-  buildAmmoLodsGlbBuffer,
-  buildWeaponKhrGlbBuffer,
-  exportAmmoLodsGlb,
-  exportCustomCadGlb,
-  exportWeaponPhysicsGlb,
-  patchGlbJsonChunk,
-  sanitizeShaderMaterials,
-  validateGlbBinary,
-  type ExportWeaponPhysicsGlbResult,
-  type GlbValidationOptions,
-  type GltfNodeJson,
-  type GltfRootJson,
-} from "./glbPhysicsExporter.ts";
-
-export {
-  computeAabbSeparationMeters,
-  findCoplanarZFightingOverlaps,
-  validateWeaponSiBounds,
-  verifyAllArchetypeAssemblies,
-  verifyWeaponRigContacts,
-  type ContactAuditEntry,
-  type CoplanarOverlapEntry,
-  type RigAssemblyAuditReport,
-} from "./assemblyVerifier.ts";
+} from "./ammo.ts";
 
 export {
   validateJointGraph,

@@ -38,8 +38,8 @@ function findMeshColorHex(root, nameSubstring) {
 }
 
 describe("Declarative Schema + Recipe CAD Compiler (schemaAgnostic)", () => {
-  it("falls back cleanly across DEFAULT_CAD_ARCHETYPES (186 presets), kolmo/v1 YAML, raw KhrCadDocument, and JS CadSchemaAdapter", async () => {
-    assert.equal(DEFAULT_CAD_ARCHETYPES.length, 186);
+  it("falls back cleanly across DEFAULT_CAD_ARCHETYPES (206 presets), kolmo/v1 YAML, raw KhrCadDocument, and JS CadSchemaAdapter", async () => {
+    assert.equal(DEFAULT_CAD_ARCHETYPES.length, 206);
 
     // 1. Zero-config default fallback -> parametric_car
     const def = compileWithSchema();

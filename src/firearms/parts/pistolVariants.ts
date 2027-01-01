@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { cylinderSolid } from "../../cad/solidRecorder.ts";
 import {
     buildHelicalSpringZ,
     buildHollowTubeZ,
@@ -7,7 +8,7 @@ import {
     extrudeSideProfile,
     mergeClean,
     projectPrimitive,
-} from "@khr3/cad/fabrication";
+} from "../fabrication.ts";
 import { makeSocket } from "@khr3/cad/mesh";
 import type { ModularLoadout, PistolChassisId } from "../physicsSchema.ts";
 import type { ArmoryMaterials } from "../materials.ts";
@@ -119,16 +120,16 @@ export function buildPistolVariantAssembly(
       const bridgeBolts = new THREE.Mesh(
         mergeClean(
           [
-            new THREE.CylinderGeometry(0.0024, 0.0024, headLen, 6)
+            cylinderSolid(0.0024, 0.0024, headLen, 6)
               .rotateZ(Math.PI / 2)
               .translate(-headCenterX, 0.0025, railZ - boltZOffset),
-            new THREE.CylinderGeometry(0.0024, 0.0024, headLen, 6)
+            cylinderSolid(0.0024, 0.0024, headLen, 6)
               .rotateZ(Math.PI / 2)
               .translate(headCenterX, 0.0025, railZ - boltZOffset),
-            new THREE.CylinderGeometry(0.0024, 0.0024, headLen, 6)
+            cylinderSolid(0.0024, 0.0024, headLen, 6)
               .rotateZ(Math.PI / 2)
               .translate(-headCenterX, 0.0025, railZ + boltZOffset),
-            new THREE.CylinderGeometry(0.0024, 0.0024, headLen, 6)
+            cylinderSolid(0.0024, 0.0024, headLen, 6)
               .rotateZ(Math.PI / 2)
               .translate(headCenterX, 0.0025, railZ + boltZOffset),
           ],
@@ -285,7 +286,7 @@ export function buildPistolVariantAssembly(
   const springLen = isSubcompact ? 0.056 : isHandcannon ? 0.118 : 0.086;
   const guideRod = new THREE.Mesh(
     projectPrimitive(
-      new THREE.CylinderGeometry(0.0024, 0.0024, springLen + 0.004, 6).rotateX(Math.PI / 2),
+      cylinderSolid(0.0024, 0.0024, springLen + 0.004, 6).rotateX(Math.PI / 2),
       3,
     ),
     mats.machinedRail,

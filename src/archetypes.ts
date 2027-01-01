@@ -5,19 +5,15 @@ import { readKolmoBundle } from "./cad/vehicleGlb.ts";
 import { personStock } from "./people/bodyArchetypes.ts";
 import { DEFAULT_LOADOUT as aircraftDefaults } from "./aircraft/vehicleSpecs.ts";
 import { DEFAULT_CAD_ARCHETYPES } from "./cad/schemaAgnostic.ts";
-import { aircraftChoices, carChoices, personChoices, equipmentChoices, choiceSchema, type WorkshopChoices } from "./workshopChoices.ts";
-import { WEAPON_CATALOG } from "./firearms/weaponSpecs.ts";
-import type { ModularLoadout } from "./firearms/physicsSchema.ts";
+import { aircraftChoices, carChoices, personChoices, choiceSchema, type WorkshopChoices } from "./workshopChoices.ts";
 import type { CarRecipe } from "./cars/index.ts";
 import type { IndexedHull } from "./cars/garage/indexedHull.ts";
 import { carInputs, drawingAxes, drawingInputs } from "./workshopDimensions.ts";
-import { Vector3 } from "three";
 import { implicitCollider } from "@khr3/cad";
 import type { KolmoAssetBundle } from "./cad/bundle.ts";
 import { compileKolmogorovRecipeBundle as car, compileKolmogorovSpacecraftBundle } from "./cars/index.ts";
 import { ARCHETYPE_SPECS, compileAircraftBundle } from "./aircraft/index.ts";
 import { VESSEL_IDS, compileVesselBundle } from "./watercraft/index.ts";
-import { WEAPON_ARCHETYPES, compileArmoryWeaponBundle } from "./firearms/index.ts";
 import { BODY_ARCHETYPE_IDS, compilePersonBundle } from "./people/index.ts";
 import { ARCHETYPE_SPECS as chassis } from "./cars/garage/vehicleSpecs.ts";
 
@@ -91,25 +87,6 @@ export const ARCHETYPE_CATALOG = [
     ),
     ...defineFamily("watercraft", VESSEL_IDS, (id, p, options) =>
         ({ bundle: compileVesselBundle(id, options as Record<string,string>, p) })),
-    ...defineFamily("firearms", [...keys(WEAPON_ARCHETYPES), ...WEAPON_CATALOG.map(item => item.id)], (id, params, choices) => {
-        const variant = WEAPON_CATALOG.find(item => item.id === id);
-        const type = variant?.archetypeId ?? id as keyof typeof WEAPON_ARCHETYPES;
-        const { zeroElevationDeg, zeroWindageDeg, ...inputs } = params;
-        const { scopeZoom, zeroDistanceM, ...accessories } = equipmentChoices.parse(choices ?? {});
-        const loadout: Partial<ModularLoadout> = { ...variant?.loadoutPatch, ...accessories, ...inputs };
-        if (scopeZoom) loadout.scopeZoom = Number(scopeZoom) as ModularLoadout["scopeZoom"];
-        if (zeroDistanceM) loadout.zeroDistanceM = Number(zeroDistanceM) as ModularLoadout["zeroDistanceM"];
-        if (zeroElevationDeg !== undefined) loadout.zeroElevationMoa = zeroElevationDeg * 60;
-        if (zeroWindageDeg !== undefined) loadout.zeroWindageMoa = zeroWindageDeg * 60;
-        const bundle = compileArmoryWeaponBundle(type, loadout);
-        const pivot = bundle.scene.getObjectByName("Grip_RakePivot")!;
-        const end = pivot.localToWorld(new Vector3(0, -0.1, 0));
-        const tangent = new Vector3(1, 0, 0)
-            .cross(end.clone().sub(pivot.getWorldPosition(new Vector3())))
-            .multiplyScalar(Math.PI / 180);
-        bundle.constructionPoints = { gripRakeDeg: { position: end.toArray(), tangent: tangent.toArray() } };
-        return { bundle };
-    }),
     ...defineFamily("people", ["person", ...BODY_ARCHETYPE_IDS], (id, shape, choices) => {
         const stock = personStock(id);
         const heightM = shape.heightM ?? stock.heightM;

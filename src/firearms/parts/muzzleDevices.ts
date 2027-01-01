@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { MuzzleAttachmentId } from "../physicsSchema.ts";
 import type { ArmoryMaterials } from "../materials.ts";
-import { buildHollowTubeZ, buildMachinedBlock, extrudeFrontProfile, mergeClean } from "@khr3/cad/fabrication";
+import { buildHollowTubeZ, buildMachinedBlock, extrudeFrontProfile, mergeClean } from "../fabrication.ts";
 
 /**
  * Crisp flat-shaded Muzzle Attachments seated dead-flush at `z = 0` (`effectiveMuzzlePos`)

@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildWorkshop, workshopRecipe, workshopControls, KOLMO_ARCHETYPES, ARCHETYPE_CATALOG, getArchetype, readAssetSource } from "@pinkaphant/kolmo";
@@ -70,4 +71,21 @@ test("socket loadouts and electronics use their family settings", t => {
     assert.ok(Math.abs(wide.bundle.bodies[0].mass / stock.bundle.bodies[0].mass - .74 / w0) < 1e-9);
     assert.throws(() => workshopRecipe({archetype:"watercraft/tug",choices:{waterjet:"high-flow-nozzle"}}));
     assert.throws(() => getArchetype("blades/dagger").compile({bladeLengthM:{value:2,unit:"kg"}}));
+});
+
+test("firearm grips turn with the rake and barrels stretch to the muzzle", t => {
+    const pistol = getArchetype("firearms/pistol");
+    assert.equal(pistol.kind, "cad");
+    const stock = pistol.compile(), raked = pistol.compile({gripRakeDeg: 16}), long = pistol.compile({barrelLengthM: {value: 17, unit: "cm"}});
+    t.after(() => [stock, raked, long].forEach(m => disposeKhrBundle(m.bundle)));
+    const hand = m => m.bundle.socketPoses.Socket_Hand_R.position, muzzle = m => m.bundle.socketPoses.Socket_Muzzle.position;
+    const grip = m => { const box = new THREE.Box3(); m.bundle.scene.traverse(o => { if (o.isMesh && o.name.startsWith("Ergonomic_HollowPolymerGrip")) box.expandByObject(o); }); return box; };
+    assert.ok(grip(raked).min.z < grip(stock).min.z - 0.003);
+    assert.deepEqual(muzzle(raked), muzzle(stock));
+    const length = pistol.document.params.find(p => p.id === "barrelLengthM").default;
+    assert.ok(Math.abs(muzzle(long)[2] - muzzle(stock)[2] - (0.17 - length)) < 1e-9);
+    assert.deepEqual(hand(long), hand(stock));
+    const slide = m => m.bundle.bodies.find(b => b.nodeName === "Slide");
+    assert.equal(slide(long).joint.kind, "prismatic");
+    assert.equal(slide(long).mass, slide(stock).mass);
 });

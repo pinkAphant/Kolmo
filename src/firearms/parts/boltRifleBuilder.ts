@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { cylinderSolid } from "../../cad/solidRecorder.ts";
 import {
     buildHollowTubeZ,
     buildMachinedBlock,
@@ -6,7 +7,7 @@ import {
     buildTurnedKnobAt,
     extrudeSideProfile,
     mergeClean,
-} from "@khr3/cad/fabrication";
+} from "../fabrication.ts";
 import { makeSocket } from "@khr3/cad/mesh";
 import type { ModularLoadout, RifleChassisId } from "../physicsSchema.ts";
 import type { ArmoryMaterials } from "../materials.ts";
@@ -212,7 +213,7 @@ export function buildBoltRifleAssembly(
       rearStockZ - buttPadDepth * 0.5,
     ),
     buildMachinedBlock(0.035, 0.027, 0.015, 0.0006, 3).translate(0, 0.0165, 0.415),
-    new THREE.CylinderGeometry(0.0032, 0.0032, 0.007, 8).translate(0, -0.0043, 0.415),
+    cylinderSolid(0.0032, 0.0032, 0.007, 8).translate(0, -0.0043, 0.415),
   ];
   const stockHardware = new THREE.Mesh(mergeClean(hardwareGeos, 3), mats.darkGunmetal);
   stockGroup.add(stockHardware);
@@ -256,16 +257,16 @@ export function buildBoltRifleAssembly(
   slideNode.userData.weaponRole = "slide_blowback";
   slideNode.position.set(0, 0.024, 0.01);
 
-  const boltShroud = new THREE.CylinderGeometry(0.0112, 0.0104, 0.024, 12)
+  const boltShroud = cylinderSolid(0.0112, 0.0104, 0.024, 12)
     .rotateX(Math.PI / 2)
     .translate(0, 0, -0.094);
-  const boltRearShaft = new THREE.CylinderGeometry(0.0098, 0.0098, 0.017, 12)
+  const boltRearShaft = cylinderSolid(0.0098, 0.0098, 0.017, 12)
     .rotateX(Math.PI / 2)
     .translate(0, 0, -0.0735);
-  const boltCollar = new THREE.CylinderGeometry(0.0114, 0.0114, 0.018, 12)
+  const boltCollar = cylinderSolid(0.0114, 0.0114, 0.018, 12)
     .rotateX(Math.PI / 2)
     .translate(0, 0, -0.056);
-  const boltCyl = new THREE.CylinderGeometry(0.0098, 0.0098, 0.157, 12)
+  const boltCyl = cylinderSolid(0.0098, 0.0098, 0.157, 12)
     .rotateX(Math.PI / 2)
     .translate(0, 0, 0.0315);
 
