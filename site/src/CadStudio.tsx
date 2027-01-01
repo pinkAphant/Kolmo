@@ -65,22 +65,14 @@ type HfVaultAsset = {
   joints?: number;
 };
 
-const PRESETS: PresetEntry[] = ARCHETYPE_CATALOG.filter(entry => entry.kind === "cad").filter(entry=>entry.slug!=="parametric_car").map((entry) => {
-  if (entry.slug.startsWith("c12_")) {
-    return {
-      slug: entry.slug,
-      label: `C12 ${entry.slug.slice(4).replaceAll("_", " ")}`,
-      domain: entry.domain,
-      document: entry.document,
-    };
-  }
-  return {
+// A catalog document is drawn the first time a preset reads it.
+const PRESETS: PresetEntry[] = ARCHETYPE_CATALOG.filter(entry => entry.kind === "cad").filter(entry=>entry.slug!=="parametric_car").map((entry) =>
+  Object.defineProperty({
     slug: entry.slug,
-    label: `${entry.slug.includes("/") ? entry.document.name : entry.slug.replace(/^\d+_/, "").replaceAll("_", " ")} (${entry.domain})`,
+    label: entry.slug.startsWith("c12_") ? `C12 ${entry.slug.slice(4).replaceAll("_", " ")}`
+      : `${entry.slug.includes("/") ? entry.label : entry.slug.replace(/^\d+_/, "").replaceAll("_", " ")} (${entry.domain})`,
     domain: entry.domain,
-    document: entry.document,
-  };
-});
+  } as PresetEntry, "document", { enumerable: true, get: () => entry.document }));
 
 const gltfLoader = new GLTFLoader();
 

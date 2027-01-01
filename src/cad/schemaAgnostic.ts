@@ -21,6 +21,8 @@ import { C12_DOCUMENTS } from "../buildings/c12Document.ts";
 import { houseDocument } from "../buildings/houseDocument.ts";
 import { SCREEN_DOCUMENTS } from "../screens/screenDocument.ts";
 import { WEAPON_DOCUMENTS } from "../firearms/weaponDocument.ts";
+import { VESSEL_DOCUMENTS } from "../watercraft/vesselDocument.ts";
+import { VESSEL_CATALOG } from "../watercraft/vessels/registry.ts";
 import { HOUSE_PRESET_RECIPES } from "../buildings/houseRecipes.ts";
 export { CAR_YAML_RECIPE, parseCadData as parseKolmoRecipe };
 import polyglotPresetsRaw from "./polyglotPresets.json";
@@ -101,7 +103,7 @@ export function findDefaultArchetype(slugOrAlias: string): ArchetypeEntry | unde
   }
   const exact = DEFAULT_CAD_ARCHETYPES.find((a) => a.slug.toLowerCase() === lower);
   if (exact) return exact;
-  const byDocName = DEFAULT_CAD_ARCHETYPES.find((a) => a.document.name.toLowerCase() === lower);
+  const byDocName = DEFAULT_CAD_ARCHETYPES.find((a) => a.label.toLowerCase() === lower);
   if (byDocName) return byDocName;
   const stripped = DEFAULT_CAD_ARCHETYPES.find(
     (a) => a.slug.replace(/^\d+_/, "").toLowerCase() === lower || a.slug.replace(/^c12_/, "").toLowerCase() === lower,
@@ -115,7 +117,23 @@ const recipePresets = [
 ];
 
 /** Built-in default archetypes available when no custom schema/recipe is supplied. Kolmo's props are among them. */
-export const DEFAULT_CAD_ARCHETYPES: readonly ArchetypeEntry[] = [
+/** A catalog entry whose document is drawn the first time it is read. */
+export interface CatalogArchetype extends ArchetypeEntry {
+  /** The document's name, known without drawing it. */
+  readonly label: string;
+}
+
+function lazyArchetype(slug: string, domain: string, label: string, draw: () => KhrCadDocument): CatalogArchetype {
+  let document: KhrCadDocument | undefined;
+  return Object.defineProperty({ slug, domain, label } as CatalogArchetype, "document", {
+    enumerable: true,
+    get: () => document ??= draw(),
+  });
+}
+
+const labelled = (entry: ArchetypeEntry): CatalogArchetype => "label" in entry ? entry as CatalogArchetype : { ...entry, label: entry.document.name };
+
+export const DEFAULT_CAD_ARCHETYPES: readonly CatalogArchetype[] = [
   { slug: "parametric_car", domain: "car", document: STARTER_CAR_DOCUMENT },
   ...recipePresets.map(({slug, domain, source}) => ({
     slug, domain, source, document: lowerDeclarative(source, {}, undefined, library).document,
@@ -137,9 +155,10 @@ export const DEFAULT_CAD_ARCHETYPES: readonly ArchetypeEntry[] = [
     name: p.name, pieces: p.build(), skinTheme: p.recommendedSkin, interiorStyle: p.recommendedInterior }) })),
   ...Object.entries(WEAPON_DOCUMENTS).map(([id, document]) => ({ slug: "firearms/" + id, domain: "firearms", document })),
   ...Object.entries(SCREEN_DOCUMENTS).map(([id, document]) => ({ slug: "screens/" + id, domain: "screens", document })),
+  ...VESSEL_CATALOG.map(({ id, label }) => lazyArchetype("watercraft/" + id, "watercraft", label, () => VESSEL_DOCUMENTS[id]!)),
   ...Object.entries(C12_DOCUMENTS).map(([slug, document]) => ({ slug: "c12/" + slug, domain: "c12", document })),
   ...Object.entries(MELEE_DOCUMENTS).map(([id, document]) => ({ slug: "blades/" + id, domain: "blades", document })),
-];
+].map(labelled);
 
 const SKIP_RECOLOR_SOLID_RE = /(wheel|tire|rim|bumper|glass|window|lamp|axle|exhaust|grille|floor|tub|rubber|blade|rotor)/i;
 

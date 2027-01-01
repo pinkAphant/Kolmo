@@ -70,10 +70,10 @@ describe("@khr3/cad Schema CAD Studio, kolmo/v1 YAML & the Workshop domains", ()
 
     it("compiles and exports valid KHR GLBs across every Workshop domain plus detached car components", async () => {
         const stationIds = Object.keys(WORKSTATIONS);
-        // Props, furniture, C12 stock, houses, screens and firearms are CAD schemas, so they have no Workshop station.
+        // Props, furniture, C12 stock, houses, screens, firearms and watercraft are CAD schemas, so they have no Workshop station.
         assert.deepEqual(
             stationIds.sort(),
-            ["aviation", "garage", "marine", "people"],
+            ["aviation", "garage", "people"],
         );
 
         for (const [stationId, schema] of Object.entries(WORKSTATIONS)) {

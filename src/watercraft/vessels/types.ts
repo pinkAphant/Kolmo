@@ -1,6 +1,5 @@
-import type { DisplacementCell } from "@khr3/cad/hull";
-export type { DisplacementCell } from "@khr3/cad/hull";
 import * as THREE from "three";
+import type { SolidGeometry, Vec3 as SolidVec3 } from "../../cad/solidRecorder.ts";
 import type { Vec3 } from "@khr3/cad/mesh";
 
 export type VesselKitTag = string;
@@ -96,14 +95,6 @@ export interface Socket {
   clearanceM: number;
 }
 
-
-
-export interface CollisionCell {
-  id: string;
-  vertices: Vec3[];
-  walkable: boolean;
-}
-
 export interface WalkSurface {
   id: string;
   partId: string;
@@ -162,8 +153,10 @@ export interface VesselRig {
   root: THREE.Group;
   parts: VesselPart[];
   sockets: Socket[];
-  displacementCells: DisplacementCell[];
-  collisionCells: CollisionCell[];
+  /** Shared control surfaces that hull panels thicken, in asset coordinates. */
+  surfaces: ReadonlyMap<string, { positions: SolidVec3[]; triangles: [number, number, number][]; faceTags: string[] }>;
+  /** Volumes only the physics sees: buoyancy cells and walking ramps. */
+  volumes: readonly { id: string; geometry: SolidGeometry; kind: "displacement" | "collision" }[];
   walkSurfaces: WalkSurface[];
   anchors: VesselAnchors;
   mass: MassProperties;

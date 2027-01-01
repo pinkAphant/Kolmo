@@ -13,7 +13,6 @@ import { implicitCollider } from "@khr3/cad";
 import type { KolmoAssetBundle } from "./cad/bundle.ts";
 import { compileKolmogorovRecipeBundle as car, compileKolmogorovSpacecraftBundle } from "./cars/index.ts";
 import { ARCHETYPE_SPECS, compileAircraftBundle } from "./aircraft/index.ts";
-import { VESSEL_IDS, compileVesselBundle } from "./watercraft/index.ts";
 import { BODY_ARCHETYPE_IDS, compilePersonBundle } from "./people/index.ts";
 import { ARCHETYPE_SPECS as chassis } from "./cars/garage/vehicleSpecs.ts";
 
@@ -45,7 +44,7 @@ function defineFamily<T extends string>(
         }
         function assemble(parameters: Record<string, number>, choices?: WorkshopChoices) {
             const axes = drawingAxes(group, id);
-            const result = construct(id, drawingInputs(axes, parameters), choices && choiceSchema(group, id).parse(choices));
+            const result = construct(id, drawingInputs(axes, parameters), choices && choiceSchema(group).parse(choices));
             for (const body of result.bundle.bodies) body.colliders = body.colliders.map(collider => implicitCollider(collider));
             return result;
         }
@@ -85,8 +84,6 @@ export const ARCHETYPE_CATALOG = [
     ...family("space", ["spacecraft"], (_, p) =>
         compileKolmogorovSpacecraftBundle(undefined, p.spanScale, p.lengthScale),
     ),
-    ...defineFamily("watercraft", VESSEL_IDS, (id, p, options) =>
-        ({ bundle: compileVesselBundle(id, options as Record<string,string>, p) })),
     ...defineFamily("people", ["person", ...BODY_ARCHETYPE_IDS], (id, shape, choices) => {
         const stock = personStock(id);
         const heightM = shape.heightM ?? stock.heightM;
@@ -110,10 +107,13 @@ export const ARCHETYPE_CATALOG = [
             const bundle = readKolmoBundle(compiled.toBundle());
             return { bundle, compiled };
         }
-        return {
-            ...entry, kind: "cad" as const, key: entry.slug, group: entry.domain, id: entry.slug,
+        // Read the document through the entry, which may draw it only when first asked.
+        return Object.defineProperty({
+            slug: entry.slug, domain: entry.domain, label: entry.label, ...(entry.source && { source: entry.source }),
+            kind: "cad" as const, key: entry.slug, group: entry.domain, id: entry.slug,
             compile, build: (parameters?: CadOverrides) => compile(parameters).bundle,
-        };
+        } as typeof entry & { kind: "cad"; key: string; group: string; id: string; compile: typeof compile; build: (parameters?: CadOverrides) => KolmoAssetBundle },
+        "document", { enumerable: true, get: () => entry.document });
     }),
 ] as const;
 

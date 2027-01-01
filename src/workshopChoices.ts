@@ -1,4 +1,3 @@
-import { VESSEL_PART_CATALOG } from "./watercraft/vessels/partCatalog.ts";
 import { z } from "zod";
 
 export const carChoices = z.object({
@@ -29,17 +28,14 @@ export const aircraftChoices = carChoices.pick({ drivetrain:true, wheelPreset:tr
     finish: z.enum(["cad-harlequin","factory-gloss","matte-primer","studio-flat"]),
     landingGear:z.boolean(), wingtipPods:z.boolean(), addRcsPods:z.boolean(), cullInnerBackface:z.boolean(),
 }).partial().strict();
-const pwcChoices = z.object(Object.fromEntries(VESSEL_PART_CATALOG.pwc.map(socket =>
-    [socket.id, z.enum(socket.variants.map(option => option.id)).optional()]))).strict();
 
 const families: Record<string, z.ZodObject> = {
     aircraft: aircraftChoices, chassis: carChoices,
     people: personChoices,
 };
 const empty = z.object({}).strict();
-export function choiceSchema(group: string, id: string) {
-    if (group === "watercraft" && id === "pwc") return pwcChoices;
+export function choiceSchema(group: string) {
     return families[group] ?? empty;
 }
-export type WorkshopChoices = z.infer<typeof aircraftChoices> | z.infer<typeof pwcChoices> | z.infer<typeof carChoices>
+export type WorkshopChoices = z.infer<typeof aircraftChoices> | z.infer<typeof carChoices>
     | z.infer<typeof personChoices>;

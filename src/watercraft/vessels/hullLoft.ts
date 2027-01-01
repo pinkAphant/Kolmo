@@ -1,8 +1,12 @@
 import * as THREE from "three";
-import { makeSweptTube, snapMacroScalar, snapMacroVec3, type Vec2, type Vec3 } from "@khr3/cad/mesh";
-import { computeConvexDisplacement, hullStations, stationSection, type HullDimensions, type HullLoft, type HullPieceZone, type HullStation } from "@khr3/cad/hull";
+import { type Vec2, type Vec3 } from "@khr3/cad/mesh";
+import { hullStations, type HullDimensions, type HullPieceZone, type HullStation } from "@khr3/cad/hull";
+import { stationSection, type HullLoft } from "./hullSurface.ts";
+import { computeSurfaceOffsets } from "@khr3/cad";
+import { SolidGeometry, stockChoice, type Vec3 as SolidVec3 } from "../../cad/solidRecorder.ts";
 import type { VesselAssembly } from "./assembly.ts";
 import type { VesselMaterials, VesselMaterialSlot } from "./materials.ts";
+import { makeSweptTube } from "../../cad/meshSolids.ts";
 
 /** Project the stock deck drawing into the edited station frame, before CAD.
  * Fittings keep their gauge. Only panel spans and mounting points follow the plan. */
@@ -51,6 +55,11 @@ export interface AddModularHullOptions {
   waterMask?: boolean;
 }
 
+/**
+ * Adds a hull loft as CAD: one control surface with a panel per paint zone, thickened inward like
+ * the loft's shell, plus transparent hold volumes that fill the shell up to its inner skin. The
+ * hold volumes are the buoyancy cells, split along the hull as the loft's displacement cells are.
+ */
 export function addModularHull(
   assembly: VesselAssembly,
   loft: HullLoft,
@@ -58,14 +67,7 @@ export function addModularHull(
   totalHullMassKg: number,
   options: AddModularHullOptions = {},
 ): void {
-  loft.geometry?.dispose();
-  if (options.waterMask !== false) {
-    assembly.setWaterMask(loft.waterMaskGeometry);
-  } else {
-    loft.waterMaskGeometry.dispose();
-  }
 
-  const trimesh = assembly.spec.boardable;
   const pieceSpecs: {
     zone: HullPieceZone;
     partId: string;
@@ -76,99 +78,47 @@ export function addModularHull(
     explode: Vec3;
     collider: boolean;
   }[] = [
-    {
-      zone: "bottom",
-      partId: `${loft.id}-keel-bottom`,
-      kitTag: "keel_bottom",
-      matSlot: "lower",
-      role: "hull",
-      massFrac: 0.36,
-      explode: [0, -0.44, 0],
-      collider: true,
-    },
-    {
-      zone: "strake-port",
-      partId: `${loft.id}-port-bootstripe`,
-      kitTag: "port_bootstripe",
-      matSlot: "bootstripe",
-      role: "hull",
-      massFrac: 0.08,
-      explode: [0.36, -0.14, 0],
-      collider: false,
-    },
-    {
-      zone: "strake-stbd",
-      partId: `${loft.id}-stbd-bootstripe`,
-      kitTag: "stbd_bootstripe",
-      matSlot: "bootstripe",
-      role: "hull",
-      massFrac: 0.08,
-      explode: [-0.36, -0.14, 0],
-      collider: false,
-    },
-    {
-      zone: "topside-port",
-      partId: `${loft.id}-port-topside`,
-      kitTag: "port_topside",
-      matSlot: "hull",
-      role: "hull",
-      massFrac: 0.17,
-      explode: [0.52, 0.08, 0],
-      collider: true,
-    },
-    {
-      zone: "topside-stbd",
-      partId: `${loft.id}-stbd-topside`,
-      kitTag: "stbd_topside",
-      matSlot: "hull",
-      role: "hull",
-      massFrac: 0.17,
-      explode: [-0.52, 0.08, 0],
-      collider: true,
-    },
-    {
-      zone: "transom",
-      partId: `${loft.id}-transom-module`,
-      kitTag: "transom",
-      matSlot: "hullSecondary",
-      role: "hull",
-      massFrac: 0.06,
-      explode: [0, 0.04, -0.5],
-      collider: true,
-    },
-    {
-      zone: "bow",
-      partId: `${loft.id}-bow-stem`,
-      kitTag: "bow_stem",
-      matSlot: "hullSecondary",
-      role: "hull",
-      massFrac: 0.03,
-      explode: [0, 0.08, 0.5],
-      collider: true,
-    },
-    {
-      zone: "deck",
-      partId: `${loft.id}-deck-cap`,
-      kitTag: "deck",
-      matSlot: "deck",
-      role: "deck",
-      massFrac: 0.05,
-      explode: [0, 0.46, 0.14],
-      collider: true,
-    },
+    { zone: "bottom", partId: `${loft.id}-keel-bottom`, kitTag: "keel_bottom", matSlot: "lower", role: "hull", massFrac: 0.36, explode: [0, -0.44, 0], collider: true },
+    { zone: "strake-port", partId: `${loft.id}-port-bootstripe`, kitTag: "port_bootstripe", matSlot: "bootstripe", role: "hull", massFrac: 0.08, explode: [0.36, -0.14, 0], collider: false },
+    { zone: "strake-stbd", partId: `${loft.id}-stbd-bootstripe`, kitTag: "stbd_bootstripe", matSlot: "bootstripe", role: "hull", massFrac: 0.08, explode: [-0.36, -0.14, 0], collider: false },
+    { zone: "topside-port", partId: `${loft.id}-port-topside`, kitTag: "port_topside", matSlot: "hull", role: "hull", massFrac: 0.17, explode: [0.52, 0.08, 0], collider: true },
+    { zone: "topside-stbd", partId: `${loft.id}-stbd-topside`, kitTag: "stbd_topside", matSlot: "hull", role: "hull", massFrac: 0.17, explode: [-0.52, 0.08, 0], collider: true },
+    { zone: "transom", partId: `${loft.id}-transom-module`, kitTag: "transom", matSlot: "hullSecondary", role: "hull", massFrac: 0.06, explode: [0, 0.04, -0.5], collider: true },
+    { zone: "bow", partId: `${loft.id}-bow-stem`, kitTag: "bow_stem", matSlot: "hullSecondary", role: "hull", massFrac: 0.03, explode: [0, 0.08, 0.5], collider: true },
+    { zone: "deck", partId: `${loft.id}-deck-cap`, kitTag: "deck", matSlot: "deck", role: "deck", massFrac: 0.05, explode: [0, 0.46, 0.14], collider: true },
   ];
 
-  const activeSpecs = pieceSpecs.filter((s) => Boolean(loft.pieceGeometries[s.zone]));
-  const totalFrac = activeSpecs.reduce((acc, s) => acc + s.massFrac, 0) || 1;
+  // One surface for every zone, so the panels share their inward offsets at each seam.
+  const positions: Vec3[] = [];
+  const index = new Map<string, number>();
+  const at = (p: readonly number[]) => {
+    const key = p.map(v => v.toFixed(7)).join(",");
+    let i = index.get(key);
+    if (i === undefined) { i = positions.push([p[0]!, p[1]!, p[2]!]) - 1; index.set(key, i); }
+    return i;
+  };
+  const triangles: [number, number, number][] = [];
+  const faceTags: string[] = [];
+  for (const panel of loft.panels) {
+    const ids = panel.face.map(at);
+    for (let k = 1; k + 1 < ids.length; k++) {
+      const tri: [number, number, number] = [ids[0]!, ids[k]!, ids[k + 1]!];
+      if (new Set(tri).size < 3) continue;
+      triangles.push(tri);
+      faceTags.push(panel.zone);
+    }
+  }
+  assembly.surfaces.set(loft.id, { positions: positions as SolidVec3[], triangles, faceTags });
 
+  const zones = new Set(faceTags);
+  const activeSpecs = pieceSpecs.filter((spec) => zones.has(spec.zone));
+  const totalFrac = activeSpecs.reduce((acc, spec) => acc + spec.massFrac, 0) || 1;
   for (const spec of activeSpecs) {
-    const geo = loft.pieceGeometries[spec.zone]!;
-    assembly.add(spec.partId, geo, materials[spec.matSlot], spec.role, totalHullMassKg * (spec.massFrac / totalFrac), {
-      kitTag: spec.kitTag,
-      collider: spec.collider,
-      trimesh: spec.collider ? trimesh : false,
-      explodeOffset: spec.explode,
-    });
+    const points = triangles.flatMap((t, i) => faceTags[i] === spec.zone ? t.map(k => positions[k]! as SolidVec3) : []);
+    assembly.add(spec.partId, SolidGeometry.of({ kind: "panel", surface: loft.id, tag: spec.zone, thickness: loft.thickness, points }),
+      materials[spec.matSlot], spec.role, totalHullMassKg * (spec.massFrac / totalFrac), {
+        kitTag: spec.kitTag, collider: spec.collider, explodeOffset: spec.explode,
+      });
   }
 
   if (options.rubRails !== false && loft.stations.length >= 3) {
@@ -176,7 +126,7 @@ export function addModularHull(
     const railMat = options.rubRailMaterial ?? materials.rubber;
     for (const side of [-1, 1] as const) {
       const pts: Vec3[] = loft.stations.map((st) =>
-        snapMacroVec3([side * (st.width + r * 0.45), st.sheerY - r * 0.25, st.z]),
+        ([side * (st.width + r * 0.45), st.sheerY - r * 0.25, st.z]),
       );
       const tag = side > 0 ? "port" : "stbd";
       assembly.add(
@@ -195,7 +145,7 @@ export function addModularHull(
     const ribMat = options.ribMaterial ?? materials.wood;
     const zSpan = loft.surface.zMax - loft.surface.zMin;
     for (let i = 1; i <= count; i += 1) {
-      const z = snapMacroScalar(loft.surface.zMin + (zSpan * (i + 0.5)) / (count + 1));
+      const z = loft.surface.zMin + (zSpan * (i + 0.5)) / (count + 1);
       const st = loft.surface.stationAt(z);
       const yBot = st.bottomY + loft.thickness + 0.012;
       const yMid = st.chineY + loft.thickness * 0.7;
@@ -210,7 +160,7 @@ export function addModularHull(
           [wMid, yMid, z],
           [wTop, yTop, z],
         ] as Vec3[]
-      ).map(snapMacroVec3);
+      );
       assembly.add(
         `${loft.id}-rib-frame-${i}`,
         makeSweptTube(ribPts, Math.max(0.011, loft.thickness * 0.52), { tubularSegments: 10, radialSegments: 6 }),
@@ -222,15 +172,24 @@ export function addModularHull(
     }
   }
 
-  if (options.multiCellHydro !== false && loft.displacementCells.length > 0) {
-    loft.displacementCells.forEach((cell) => assembly.displacement(cell));
-  } else {
-    const single =
-      loft.displacement ??
-      computeConvexDisplacement(
-        `${loft.id}-displacement`,
-        loft.stations.flatMap((st) => stationSection(st)),
-      );
-    assembly.displacement(single);
+  // The hold fills the shell to its inner skin. The skin moves inward along the stock drawing's
+  // offsets, which keeps every hold point a smooth function of the dimensions.
+  const offsets = computeSurfaceOffsets(positions.map(p => [...p] as [number, number, number]), triangles);
+  const sections = loft.stations.map(stationSection);
+  const inward = stockChoice(sections.map(section => section.map(p => {
+    const i = index.get(p.map(v => v.toFixed(7)).join(","));
+    if (i === undefined) throw new Error(`Hull section point [${p.join(", ")}] is not on the hull surface`);
+    return offsets[i]!;
+  })));
+  const inner = (s: number) => sections[s]!.map((p, k): Vec3 => {
+    const d = inward[s]![k]!;
+    return [p[0] + d[0] * loft.thickness, p[1] + d[1] * loft.thickness, p[2] + d[2] * loft.thickness];
+  });
+  const cells = options.multiCellHydro === false ? 1 : Math.min(4, Math.max(1, sections.length - 1));
+  for (let c = 0; c < cells; c += 1) {
+    const i0 = Math.floor((c * (sections.length - 1)) / cells);
+    const i1 = Math.max(i0 + 1, Math.floor(((c + 1) * (sections.length - 1)) / cells));
+    const rings = Array.from({ length: i1 - i0 + 1 }, (_, k) => inner(i0 + k)) as SolidVec3[][];
+    assembly.volume(`${loft.id}-hold-${c}`, SolidGeometry.of({ kind: "loft", rings }), "displacement");
   }
 }

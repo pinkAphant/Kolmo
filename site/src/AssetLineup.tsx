@@ -18,10 +18,16 @@ const tidy = (name:string) => name.replace(/\.(json|ya?ml|glb|vrm)$/i,"").replac
 const stock = [
     ...recipes.map(r=>({key:r.key,name:r.name,domain:r.schema.domain,thumbnail:r.thumbnail})),
     ...ARCHETYPE_CATALOG.flatMap(a=>a.kind==="cad" && a.key!=="parametric_car" ? [{key:a.key,
-        name:a.key.includes("/") ? a.document.name : a.key.replace(/^\d+_/,"").replaceAll("_"," "),
-        domain:"CAD · "+a.group,thumbnail:cadPreview("stock/"+a.key,a.document)}] : []),
+        name:a.key.includes("/") ? a.label : a.key.replace(/^\d+_/,"").replaceAll("_"," "),
+        domain:"CAD · "+a.group,thumbnail:cadPreview("stock/"+a.key,() => a.document)}] : []),
 ];
 const groups = [...new Set(stock.map(s=>s.domain))];
+
+function revisionPreview(revision: Revision) {
+    const key = "lineup/"+JSON.stringify(revision.document);
+    if (revision.kind === "cad") { const { document } = revision; return cadPreview(key, () => document); }
+    return generatedPreview(key, () => compileAssetRevision(revision).bundle);
+}
 
 /** Recipe limits arrive as a list of schema issues. */
 function explain(error:unknown) {
@@ -162,9 +168,7 @@ export function AssetLineup({line,edit,nav}:{line:Lineup;edit:(row:Entry)=>void;
             <div className="strip">{items.map(i=><div key={i.id} data-entry={i.id} data-decision={i.decision} className={i.id===current?.id?"is-current":""}
                 ref={i.id===current?.id ? showCard : undefined}>
                 <button title={i.name} onClick={()=>{ if (!compared.includes(i.id)) line.setCompared([]); choose(i.id); }}>
-                    <AssetThumb alt="" source={i.revision?.kind === "cad" ? cadPreview("lineup/"+JSON.stringify(i.revision.document),i.revision.document)
-                        : i.revision ? generatedPreview("lineup/"+JSON.stringify(i.revision.document),()=>compileAssetRevision(i.revision!).bundle)
-                        : rawPreview("lineup/"+i.digest,()=>i.original.arrayBuffer())}/><span>{tidy(i.name)}</span>
+                    <AssetThumb alt="" source={i.revision ? revisionPreview(i.revision) : rawPreview("lineup/"+i.digest,()=>i.original.arrayBuffer())}/><span>{tidy(i.name)}</span>
                     <small>{i.decision==="keep"?"Accepted":i.decision==="reject"?"Rejected":"Unreviewed"}{i.rank?" · "+i.rank+"★":""}</small></button>
                 <label><input type="checkbox" checked={compared.includes(i.id)} onChange={()=>{
                     const base = compared.length ? compared : current ? [current.id] : [];

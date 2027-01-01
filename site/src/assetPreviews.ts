@@ -24,9 +24,10 @@ export function rawPreview(key: string, fetch: (signal: AbortSignal) => Promise<
 }
 
 /** A CAD asset's picture is the scene its schema compiles to, the same scene <KhrCad> draws. */
-export function cadPreview(key: string, document: KhrCadDocument): Thumbnail {
+/** `document` is read only when the thumbnail is drawn. */
+export function cadPreview(key: string, document: () => KhrCadDocument): Thumbnail {
     return { key, build: () => {
-        const { scene } = compileKolmoCad(document);
+        const { scene } = compileKolmoCad(document());
         return { scene, dispose: () => disposeCompiled(scene) };
     } };
 }

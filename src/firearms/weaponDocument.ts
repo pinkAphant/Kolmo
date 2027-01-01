@@ -11,7 +11,8 @@
  */
 import * as THREE from "three";
 import type { KhrCadBodySpec, KhrCadDocument, KhrCadParam, KhrCadSocketSpec, KhrCadSolid } from "@khr3/cad";
-import { decompose, fix, recordSolids, type BaseSolid, type RecordedSolid, type SolidStyle, type Vec2, type Vec3 } from "../cad/solidRecorder.ts";
+import { corners, fix, recordSolids, type BaseSolid, type RecordedSolid, type Vec3 } from "../cad/solidRecorder.ts";
+import { v3, writeSolid } from "../cad/solidDocument.ts";
 import { createArmoryMaterials } from "./materials.ts";
 import type { ModularLoadout, WeaponArchetypeId, WeaponJointSpec } from "./physicsSchema.ts";
 import { buildWeaponRig, type BuiltWeaponRig } from "./proceduralGeometry.ts";
@@ -74,59 +75,7 @@ const near = (a: THREE.Matrix4, b: THREE.Matrix4) => a.elements.every((v, i) => 
 // ---------------------------------------------------------------------------------------------
 // Solids
 
-const v3 = (v: readonly number[]): Vec3 => [fix(v[0]!), fix(v[1]!), fix(v[2]!)];
-
-function loop(points: readonly Vec2[]): Vec2[] {
-    const out: Vec2[] = [];
-    for (const p of points) {
-        const last = out.at(-1);
-        if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-9) out.push([fix(p[0]), fix(p[1])]);
-    }
-    while (out.length > 2 && Math.hypot(out[0]![0] - out.at(-1)![0], out[0]![1] - out.at(-1)![1]) <= 1e-9) out.pop();
-    let area = 0;
-    out.forEach(([x, y], i) => { const [u, w] = out[(i + 1) % out.length]!; area += x * w - u * y; });
-    return area >= 0 ? out : out.reverse();
-}
-
-function styled(style: SolidStyle, name: string) {
-    return { name, color: style.color,
-        ...(style.roughness !== undefined && { roughness: style.roughness }),
-        ...(style.metalness !== undefined && { metalness: style.metalness }),
-        ...(style.opacity !== undefined && { opacity: style.opacity }) };
-}
-
-/** One recorded solid, placed by `matrix` in its parent frame. */
-function solid(base: BaseSolid, matrix: THREE.Matrix4, style: SolidStyle, name: string): KhrCadSolid {
-    const look = styled(style, name);
-    if (base.kind === "loft") {
-        const rings = base.rings.map(ring => ring.map(p => v3(new THREE.Vector3(...p).applyMatrix4(matrix).toArray())));
-        return { kind: "loft", rings, ...look };
-    }
-    if (base.kind === "sweep") {
-        const controlPoints = base.points.map(p => v3(new THREE.Vector3(...p).applyMatrix4(matrix).toArray()));
-        return { kind: "sweep", section: { kind: "circle", radius: fix(base.radius), segments: base.segments },
-            path: { kind: "spline", controlPoints, segments: base.points.length - 1 }, ...look };
-    }
-    const { position, quaternion } = decompose(matrix);
-    const pose = { at: v3(position), ...(Math.abs(quaternion[3] - 1) > 1e-9 && { quat: quaternion.map(fix) as [number, number, number, number] }) };
-    switch (base.kind) {
-        case "box":
-            return { kind: "box", size: v3(base.size), ...(base.borderRadius && { borderRadius: fix(base.borderRadius) }), ...pose, ...look };
-        case "cylinder":
-            return { kind: "cylinder", height: fix(base.height), radiusBottom: fix(base.radiusBottom), radiusTop: fix(base.radiusTop),
-                segments: base.segments, ...pose, ...look };
-        case "sphere":
-            return { kind: "sphere", radius: fix(base.radius), segments: base.segments, ...pose, ...look };
-        case "revolve":
-            return { kind: "revolve", profile: base.profile.map(([r, y]) => [fix(r), fix(y)] as Vec2), segments: base.segments, ...pose, ...look };
-        case "profile": {
-            const outline = loop(base.outline);
-            const holes = base.holes.map(h => loop(h).reverse());
-            return { kind: "profile", depth: fix(base.depth), ...pose, ...look,
-                profile: holes.length ? { kind: "perforated", outline, holes } : { kind: "polygon", outline } };
-        }
-    }
-}
+const solid = writeSolid;
 
 // ---------------------------------------------------------------------------------------------
 // The rake
@@ -159,26 +108,6 @@ type ExprVec = [Expr, Expr, Expr];
 interface Stretch { readonly split: number; readonly ride: number; readonly delta: string }
 
 const plus = (n: number, delta: string, k = 1): string => `${fix(n)}+(${delta})*${k}`;
-
-/** The solid's corners in its own frame, for its extent along the bore. */
-function corners(base: BaseSolid): Vec3[] {
-    const box = (min: Vec3, max: Vec3) => [0, 1, 2, 3, 4, 5, 6, 7].map(i => [i & 1 ? max[0] : min[0], i & 2 ? max[1] : min[1], i & 4 ? max[2] : min[2]] as Vec3);
-    switch (base.kind) {
-        case "box": return box(base.size.map(v => -v / 2) as Vec3, base.size.map(v => v / 2) as Vec3);
-        case "cylinder": { const r = Math.max(base.radiusTop, base.radiusBottom); return box([-r, -base.height / 2, -r], [r, base.height / 2, r]); }
-        case "sphere": return box([-base.radius, -base.radius, -base.radius], [base.radius, base.radius, base.radius]);
-        case "revolve": {
-            const r = Math.max(...base.profile.map(p => p[0])), ys = base.profile.map(p => p[1]);
-            return box([-r, Math.min(...ys), -r], [r, Math.max(...ys), r]);
-        }
-        case "profile": {
-            const xs = base.outline.map(p => p[0]), ys = base.outline.map(p => p[1]);
-            return box([Math.min(...xs), Math.min(...ys), -base.depth / 2], [Math.max(...xs), Math.max(...ys), base.depth / 2]);
-        }
-        case "loft": return base.rings.flat();
-        case "sweep": return base.points;
-    }
-}
 
 function extentZ(base: BaseSolid, world: THREE.Matrix4) {
     const zs = corners(base).map(p => new THREE.Vector3(...p).applyMatrix4(world).z);

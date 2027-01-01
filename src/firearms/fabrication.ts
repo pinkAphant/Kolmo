@@ -110,5 +110,5 @@ export function buildHelicalSpringZ(coilRadius: number, wireRadius: number, leng
         const u = i / steps, angle = u * safeTurns * Math.PI * 2;
         return [Math.cos(angle) * mean, Math.sin(angle) * mean, u * lengthZ];
     });
-    return SolidGeometry.of({ kind: "sweep", radius: wire, points, segments: 5 });
+    return SolidGeometry.of({ kind: "sweep", radius: wire, points, segments: steps, radial: 5, collider: "convexHull" });
 }

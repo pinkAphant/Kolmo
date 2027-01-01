@@ -164,7 +164,6 @@ function weapon(k: KolmoParams, d: Dims): Weapon {
     const gripLook = grip(k.kind === "bright_saber" ? "#252c35" : "#503527"), wrap = grip(k.kind === "bright_saber" ? "#111820" : "#2f2019");
     const engine = accent(k.kind === "chainsaw" ? "#d59a27" : "#8291a2");
     const sides = Q.call("round", Math.round, [qmin(20, qmax(5, d.gripSides))]);
-    const shaftSides = Q.call("round", Math.round, [qmax(6, d.gripSides)]);
     const R = d.gripRadius, L = d.gripLength, halfL = L.mul(0.5);
 
     // Grip

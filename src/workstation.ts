@@ -37,7 +37,6 @@ function domain(id: keyof typeof DOMAIN_NAMES, groups: string[], initial?: strin
 const stations = Object.fromEntries([
     ...domain("garage", ["chassis"], "chassis/car-4door-trunk"),
     ...domain("aviation", ["aircraft", "space"]),
-    ...domain("marine", ["watercraft"], "watercraft/tug"),
     ...domain("people", ["people"]),
 ]);
 
@@ -70,8 +69,7 @@ const editableWheel = wheelExtras
     .partial()
     .strict();
 function choicesFor(key: string) {
-    const {group,id} = getWorkshopArchetype(key);
-    return choiceSchema(group, id);
+    return choiceSchema(getWorkshopArchetype(key).group);
 }
 export function workshopOptions(key: string) {
     const { properties } = z.toJSONSchema(choicesFor(key));

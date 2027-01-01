@@ -1,7 +1,8 @@
 import * as THREE from "three";
-import { extrudeProfileGeometry as extrudeProfile, makeChamferBox, type Vec2, type Vec3 } from "@khr3/cad/mesh";
+import { type Vec2, type Vec3 } from "@khr3/cad/mesh";
 import type { VesselAssembly } from "./assembly.ts";
 import type { WalkSurface } from "./types.ts";
+import { extrudeProfileGeometry as extrudeProfile, makeChamferBox } from "../../cad/meshSolids.ts";
 
 export function rectangle(width: number, height: number, center: Vec2 = [0, 0]): Vec2[] {
   const [x, y] = center;
@@ -151,15 +152,8 @@ export function addStairFlight(
     "YZ",
     start[0],
   );
-  const positions = ramp.getAttribute("position");
-  const unique = new Map<string, Vec3>();
-  for (let index = 0; index < positions.count; index += 1) {
-    const point: Vec3 = [positions.getX(index), positions.getY(index), positions.getZ(index)];
-    unique.set(point.join(","), point);
-  }
-  ramp.dispose();
   const rampId = `${id}-walking-ramp`;
-  assembly.collision({ id: rampId, vertices: [...unique.values()], walkable: true });
+  assembly.volume(rampId, ramp, "collision");
   assembly.walk(`${rampId}-surface`, rampId, options.upperLevel ?? "main", [
     [start[0] - width / 2, start[1], z0],
     [start[0] + width / 2, start[1], z0],

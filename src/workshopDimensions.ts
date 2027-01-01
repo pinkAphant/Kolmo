@@ -1,5 +1,4 @@
 import { airframeDrawings } from "./aircraft/drawings.ts";
-import { vesselDimensions } from "./watercraft/vessels/drawings.ts";
 import { additionalSettings } from "./workshopSettings.ts";
 import { cadValue, convertCadValue } from "@khr3/cad";
 import { type CadParamDescriptor, type CadRecipeSchema, type Landmark } from "./cad/workshopSchema.ts";
@@ -34,7 +33,7 @@ function field(
 /** These drawings move stations relative to a fixed datum. The ratios are
  * construction coefficients, never scene transforms. */
 export function drawingAxes(group: string, id: string) {
-    return ["watercraft", "space", "aircraft"].includes(group) ? dimensions({ group, id }) : [];
+    return ["space", "aircraft"].includes(group) ? dimensions({ group, id }) : [];
 }
 
 export function drawingInputs(axes: Dimension[], values: Record<string, number>) {
@@ -50,16 +49,6 @@ export function drawingInputs(axes: Dimension[], values: Record<string, number>)
 
 export function dimensions({ group, id }: { group: string; id: string }): Dimension[] {
     switch (group) {
-        case "watercraft": {
-            const [length, beam, depth] = vesselDimensions(id);
-            const tube = id === "tube";
-            return [
-                field("lengthM", tube ? "Ring length (centerline)" : "Length", length, "lengthScale"),
-                field("beamM", tube ? "Ring beam (centerline)" : "Beam", beam, "beamScale"),
-                field(tube ? "tubeRadiusM" : id.endsWith("board") ? "thicknessM" : "hullDepthM",
-                    tube ? "Tube radius" : id.endsWith("board") ? "Thickness" : "Hull depth", depth, "heightScale"),
-            ];
-        }
         case "space":
         case "aircraft": {
             const plan = airframeDrawings[id as keyof typeof airframeDrawings];

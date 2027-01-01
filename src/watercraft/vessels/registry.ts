@@ -1,5 +1,3 @@
-import { recipeMassKg } from "@khr3/cad/mass";
-import { vesselMass } from "./assembly.ts";
 import type { HullDimensions } from "@khr3/cad/hull";
 import { buildClassicShip } from "./classicShip.ts";
 import { getAllocatedVesselMaterials } from "./materials.ts";
@@ -74,26 +72,11 @@ export function createVesselRig(id: VesselId, loadout: Partial<VesselLoadout> = 
   if (id !== "pwc" && Object.keys(cleanLoadout).length > 0) {
     throw new Error(`${id} has no configurable part sockets`);
   }
-  const rig = build(cleanLoadout, dims);
-  if (dims && Object.values(dims).some(value => value !== undefined && value !== 1)) {
-    const reference = build(cleanLoadout);
-    try {
-      const parts = new Map(reference.parts.map(part => [part.id, part]));
-      for (const part of rig.parts) {
-        const stock = parts.get(part.id);
-        if (stock) part.massKg = recipeMassKg(stock.massKg, stock.mesh, part.mesh);
-      }
-      rig.mass = vesselMass(rig.parts);
-    } finally {
-      disposeVesselRig(reference);
-    }
-  }
-  return rig;
+  return build(cleanLoadout, dims);
 }
 
 export function disposeVesselRig(rig: VesselRig): void {
   const geometries = new Set(rig.parts.map((part) => part.mesh.geometry));
-  if (rig.waterMaskGeometry) geometries.add(rig.waterMaskGeometry);
   const materials = new Set(
     rig.parts.flatMap((part) => {
       const active = Array.isArray(part.mesh.material) ? part.mesh.material : [part.mesh.material];

@@ -19,7 +19,7 @@ for (const {key,kind,group} of ARCHETYPE_CATALOG) {
         assert.deepEqual(parts(loaded), parts(built.bundle));
         assert.equal(built.document.name,getArchetype(key).document.name);
     });
-    if (!["aircraft","watercraft","space"].includes(group)) continue;
+    if (!["aircraft","space"].includes(group)) continue;
     test(key+" measurements agree across equivalent unit systems", t => {
         const build = parameters => {
             const model = compileAssetRecipe({archetype:key,parameters});

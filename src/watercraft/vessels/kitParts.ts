@@ -1,19 +1,9 @@
 import * as THREE from "three";
-import { buildCadHelmControls, buildCadPropellerGeometry, buildCadSeat } from "@khr3/cad/fittings";
-import {
-    buildLoftedSolid,
-    extrudeProfileGeometry as extrudeProfile,
-    makeChamferBox,
-    makeLathe,
-    makeNacaFoil,
-    makeRing,
-    makeSweptTube,
-    makeTaperedStrut,
-    snapMacroVec3,
-    type Vec3,
-} from "@khr3/cad/mesh";
+
+import { type Vec3 } from "@khr3/cad/mesh";
 import type { VesselAssembly } from "./assembly.ts";
 import type { VesselMaterials } from "./materials.ts";
+import { buildCadHelmControls, buildCadPropellerGeometry, buildCadSeat, buildLoftedSolid, makeChamferBox, makeLathe, makeNacaFoil, makeRing, makeSweptTube, makeTaperedStrut } from "../../cad/meshSolids.ts";
 
 function addCadGroupMeshes(
   a: VesselAssembly,
@@ -88,7 +78,7 @@ export function addKitBucketSeat(
 ): void {
   const s = opts.scale ?? 1;
   const pedH = opts.pedestalHeightM ?? 0;
-  const [bx, by, bz] = snapMacroVec3(basePosition);
+  const [bx, by, bz] = basePosition;
   const seatBaseY = by + pedH;
   const collider = opts.collider ?? true;
   const totalMass = opts.massKg ?? 14 * s;
@@ -152,7 +142,7 @@ export function addKitBenchSeat(
     massKg?: number;
   } = {},
 ): void {
-  const [cx, cy, cz] = snapMacroVec3(baseCenter);
+  const [cx, cy, cz] = baseCenter;
   const h = opts.heightM ?? 0.34;
   const backH = opts.backrestHeightM ?? 0.32;
   const facing = opts.facing ?? "forward";
@@ -289,7 +279,7 @@ export function addKitHandlebar(
     idPrefix?: string;
   } = {},
 ): void {
-  const barPivot = snapMacroVec3(pivot);
+  const barPivot = pivot;
   const halfSpan = (opts.spanM ?? 0.92) * 0.5;
   const gain = opts.gainRad ?? 0.36;
   const prefix = opts.idPrefix ? `${opts.idPrefix}-` : "";
@@ -334,7 +324,7 @@ export function addKitHelmStation(
     massKg?: number;
   } = {},
 ): void {
-  const [cx, baseY, cz] = snapMacroVec3(deckBaseCenter);
+  const [cx, baseY, cz] = deckBaseCenter;
   const w = opts.widthM ?? 1.45;
   const h = opts.heightM ?? 0.82;
   const d = opts.depthM ?? 0.54;
@@ -443,7 +433,7 @@ export function addKitHydroRudder(
     explodeOffset?: Vec3;
   },
 ): void {
-  const pivot = snapMacroVec3(stockTopPivot);
+  const pivot = stockTopPivot;
   const maxDeflect = opts.maxDeflectionRad ?? 0.44;
   const visualYawGain = -maxDeflect;
 
@@ -536,7 +526,7 @@ export function addKitOutboardMotor(
 ): void {
   const perf = power === "performance";
   const s = perf ? 1.24 : 0.92;
-  const pivot = snapMacroVec3([0, y, z]);
+  const pivot: Vec3 = [0, y, z];
   const screwRadius = 0.175 * s;
   // Align the plate with the keel and leave one plate thickness over the blade tips.
   const plateThickness = 0.018;
@@ -737,7 +727,7 @@ export function addKitHBitt(
   m: VesselMaterials,
   scale = 1,
 ): void {
-  const [cx, dy, cz] = snapMacroVec3(deckPos);
+  const [cx, dy, cz] = deckPos;
   const halfX = 0.24 * scale;
   const h = 0.48 * scale;
   const postR = 0.058 * scale;
@@ -789,7 +779,7 @@ export function addKitTowingWinch(
   m: VesselMaterials,
   scale = 1,
 ): void {
-  const [cx, dy, cz] = snapMacroVec3(deckPos);
+  const [cx, dy, cz] = deckPos;
   const cheekX = 0.46 * scale;
   const cheekH = 0.72 * scale;
   for (const side of [-1, 1] as const) {
@@ -833,7 +823,7 @@ export function addKitPortlight(
   m: VesselMaterials,
   radiusM = 0.16,
 ): void {
-  const [px, py, pz] = snapMacroVec3(pos);
+  const [px, py, pz] = pos;
   const ring = makeRing(radiusM, radiusM * 0.72, 0.042, 14);
   ring.rotateY(Math.PI / 2);
   a.add(`${idPrefix}-frame`, ring, m.metal, "hardware", 1.3, {

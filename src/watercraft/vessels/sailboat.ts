@@ -1,13 +1,14 @@
 import { hullDrawings } from "./drawings.ts";
 import { deckPlan } from "./hullLoft.ts";
 import { type HullDimensions } from "@khr3/cad/hull";
-import { buildCamberedSailGeometry, buildLoftedSolid, makeLathe, type Vec3 } from "@khr3/cad/mesh";
+import { type Vec3 } from "@khr3/cad/mesh";
 import { VesselAssembly } from "./assembly.ts";
 import { addModularHull } from "./hullLoft.ts";
-import { buildHullLoft } from "@khr3/cad/hull";
+import { buildHullLoft } from "./hullSurface.ts";
 import { addKitHydroRudder, makeKitPropellerGeometry } from "./kitParts.ts";
 import { DEFAULT_PALETTE, vesselMaterials } from "./materials.ts";
 import type { VesselRig, VesselSpec } from "./types.ts";
+import { buildCamberedSailGeometry, buildLoftedSolid, makeLathe } from "../../cad/meshSolids.ts";
 
 export function buildSailboat(_loadout?: unknown, dims: HullDimensions = {}): VesselRig {
   const spec: VesselSpec = {

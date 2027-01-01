@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { createCadMaterial, type CadMaterialConfig } from "../../cad/presentation.ts";
-import type { PartRole, VesselFinishMode, VesselRig, VesselSpec } from "./types.ts";
+import type { PartRole, VesselSpec } from "./types.ts";
 
 export type VesselMaterialSlot =
   | "hull"
@@ -178,13 +178,6 @@ export function createHarlequinMaterialCache(
   };
 }
 
-export function applyVesselFinishMode(rig: VesselRig, mode: VesselFinishMode): void {
-  const harlequin = mode === "harlequin";
-  for (let i = 0; i < rig.parts.length; i += 1) {
-    const part = rig.parts[i]!;
-    part.mesh.material = harlequin ? part.harlequinMaterial : part.marineMaterial;
-  }
-}
 
 function shiftHexColor(hex: string, hShift: number, sDelta: number, lDelta: number): string {
   const c = new THREE.Color(hex);
