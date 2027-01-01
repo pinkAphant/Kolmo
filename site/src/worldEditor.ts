@@ -1,11 +1,11 @@
 // World editor model: c12 Street pads joined by @khr3/roads splines through their edge sockets.
 // Pure and React-free so the editor UI and the tests share one source of truth.
 import {
-  c12ToMeters, createPlacementIndex, edgeSpan, latticePose, MODULE_STEPS, placePiece,
+  c12ToMeters, canPlaceWithIndex, createPlacementIndex, edgeSpan, latticePose, MODULE_STEPS,
   poseFromJSON, poseToJSON, SIDE_METERS, worldSockets, YAW_STEPS,
-  type PiecePose, type PiecePoseJSON, type Socket,
+  type PiecePose, type PiecePoseJSON, type PlacementIndex, type Socket,
 } from "@khr3/c12";
-import { buildRoadNetwork, connectRoad, type RoutedRoad, type XZ } from "@khr3/roads";
+import { buildRoadNetwork, ConstraintError, connectRoad, type RoutedRoad, type XZ } from "@khr3/roads";
 
 /** One edge socket of one Street pad. Street pads have four, at local yaws 0, 3, 6 and 9. */
 export interface SocketRef { readonly pad: string; readonly socket: number }
@@ -51,15 +51,18 @@ export function padPolygon(pose: PiecePose, inset = 0): XZ[] {
 }
 
 export const usedSockets = (doc: WorldDoc): SocketRef[] => doc.roads.flatMap(r => [r.from, r.to]);
-const isUsed = (doc: WorldDoc, ref: SocketRef) => usedSockets(doc).some(u => sameSocket(u, ref));
+const socketKey = (ref: SocketRef) => `${ref.pad}:${ref.socket}`;
+/** Keys of every socket that already has a road, built once per query. */
+const usedKeys = (doc: WorldDoc) => new Set(usedSockets(doc).map(socketKey));
 
 /** The free socket closest to (x, z) within `reach` meters. */
 export function nearestFreeSocket(doc: WorldDoc, x: number, z: number, reach = 2): SocketRef | null {
+  const used = usedKeys(doc);
   let best: SocketRef | null = null, bestD = reach;
   for (const pad of doc.pads) {
     for (let socket = 0; socket < 4; socket++) {
       const ref = { pad: pad.id, socket };
-      if (isUsed(doc, ref)) continue;
+      if (used.has(socketKey(ref))) continue;
       const [sx, , sz] = socketPoint(doc, ref);
       const d = Math.hypot(sx - x, sz - z);
       if (d < bestD) { best = ref; bestD = d; }
@@ -110,14 +113,18 @@ export function roadOf(doc: WorldDoc, road: WorldRoad): RoutedRoad {
   return routed;
 }
 
-export function worldNetwork(doc: WorldDoc) {
-  return buildRoadNetwork(doc.roads.map(r => roadOf(doc, r)));
+type RoadNetwork = ReturnType<typeof buildRoadNetwork>;
+// Road records are immutable, so a roads array always merges into the same network.
+const networkCache = new WeakMap<readonly WorldRoad[], RoadNetwork>();
+
+export function worldNetwork(doc: WorldDoc): RoadNetwork {
+  let network = networkCache.get(doc.roads);
+  if (!network) { network = buildRoadNetwork(doc.roads.map(r => roadOf(doc, r))); networkCache.set(doc.roads, network); }
+  return network;
 }
 
-/** Pavement outline between the trimmed ends, for overlap checks against other roads. */
-function roadPolygon(road: RoutedRoad): XZ[] | null {
-  const a = END_TRIM, b = road.length - END_TRIM;
-  if (b <= a) return null;
+/** Pavement outline between stations `a` and `b`, for overlap checks against other roads. */
+function roadPolygon(road: RoutedRoad, a: number, b: number): XZ[] {
   const inner = road.samples.filter(s => s.s > a && s.s < b);
   const sections = [road.at(a), ...inner, road.at(b)];
   const right = sections.map(s => [s.edges[0][0], s.edges[0][2]] as const);
@@ -125,11 +132,38 @@ function roadPolygon(road: RoutedRoad): XZ[] | null {
   return [...right, ...left];
 }
 
+/** Whether a new road's pavement runs into any existing road. */
+function crossesRoads(doc: WorldDoc, road: RoutedRoad, from: SocketRef, to: SocketRef): boolean {
+  if (!doc.roads.length) return false;
+  // Skip the ends, where the road legitimately meets roads on its own pads.
+  if (road.length > 2 * END_TRIM) return worldNetwork(doc).intersects(roadPolygon(road, END_TRIM, road.length - END_TRIM));
+  // Too short to trim: check the whole outline, but only against roads on other pads.
+  const outline = roadPolygon(road, 0, road.length), own = new Set([from.pad, to.pad]);
+  return doc.roads.some(r => !own.has(r.from.pad) && !own.has(r.to.pad) && roadOf(doc, r).intersects(outline));
+}
+
+/** A plain reason for a route that @khr3/roads could not build. */
+function routeFailure(error: unknown): string {
+  if (error instanceof RangeError && error.message.startsWith("Coincident span centers")) return "the ends are too close";
+  if ((error instanceof RangeError && error.message.startsWith("No viable route")) || error instanceof ConstraintError)
+    return "the turn is too tight, move the end further away";
+  return "the road can't be routed between those ends";
+}
+
+// Placement indexes are queried, never mutated, so one per pads array serves every preview.
+const placementCache = new WeakMap<readonly WorldPad[], PlacementIndex>();
+function placementIndex(doc: WorldDoc): PlacementIndex {
+  let index = placementCache.get(doc.pads);
+  if (!index) {
+    index = createPlacementIndex(doc.pads.map(pad => ({ id: pad.id, kind: "Street", pose: padPose(pad) })));
+    placementCache.set(doc.pads, index);
+  }
+  return index;
+}
+
 function plantPad(doc: WorldDoc, pose: PiecePose): Edit & { id?: string } {
   const id = `pad${doc.next}`;
-  const index = createPlacementIndex();
-  for (const pad of doc.pads) placePiece(index, { id: pad.id, kind: "Street", pose: padPose(pad) });
-  const placed = placePiece(index, { id, kind: "Street", pose });
+  const placed = canPlaceWithIndex(placementIndex(doc), "Street", pose);
   if (!placed.ok) return { ok: false, reason: placed.reason };
   if (doc.roads.length && worldNetwork(doc).intersects(padPolygon(pose, PAD_INSET)))
     return { ok: false, reason: "a road already runs there" };
@@ -143,13 +177,12 @@ export function addPad(doc: WorldDoc, pose: PiecePose): Edit {
 
 export function addRoad(doc: WorldDoc, from: SocketRef, to: SocketRef): Edit {
   if (sameSocket(from, to)) return { ok: false, reason: "pick a different socket to end the road" };
-  if (isUsed(doc, from) || isUsed(doc, to)) return { ok: false, reason: "that socket already has a road" };
+  const used = usedKeys(doc);
+  if (used.has(socketKey(from)) || used.has(socketKey(to))) return { ok: false, reason: "that socket already has a road" };
   let road: RoutedRoad;
   try { road = routeBetween(doc, from, to); }
-  catch (error) { return { ok: false, reason: error instanceof Error ? error.message : String(error) }; }
-  const outline = roadPolygon(road);
-  if (outline && doc.roads.length && worldNetwork(doc).intersects(outline))
-    return { ok: false, reason: "it crosses another road" };
+  catch (error) { return { ok: false, reason: routeFailure(error) }; }
+  if (crossesRoads(doc, road, from, to)) return { ok: false, reason: "it crosses another road" };
   const own = buildRoadNetwork([road]);
   for (const pad of doc.pads)
     if (pad.id !== from.pad && pad.id !== to.pad && own.intersects(padPolygon(padPose(pad), PAD_INSET)))

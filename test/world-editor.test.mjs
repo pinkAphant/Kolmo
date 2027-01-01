@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { worldSockets, edgeSpan, poseFromJSON } from "@khr3/c12";
+import { worldSockets, edgeSpan, latticePose, poseFromJSON, poseToJSON } from "@khr3/c12";
 import {
     EMPTY_WORLD, ROADWAY_SOCKET, addPad, addRoad, bulldoze, commit, drawRoad, groundPose, nearestFreeSocket, padAt,
     parseWorld, redo, roadAt, roadOf, snapToModule, socketPoint, startHistory, undo, worldNetwork,
 } from "../site/src/worldEditor.ts";
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);
+/** A Street pad record at (x, z) meters on the 0.25 m lattice. */
+const padRecord = (id, x, z, yaw = 0) => ({ id, pose: poseToJSON(latticePose(x * 4, z * 4, yaw)) });
 
 test("a road drawn on open ground plants two Street pads and joins their facing sockets", () => {
     const edit = drawRoad(EMPTY_WORLD, { ground: [0, 0] }, { ground: [0, 30] });
@@ -44,7 +46,7 @@ test("roads and pads refuse to overlap", () => {
     const { doc } = drawRoad(EMPTY_WORLD, { ground: [0, 0] }, { ground: [0, 30] });
     assert.equal(drawRoad(doc, { ground: [30, 15] }, { ground: [-30, 15] }).reason, "it crosses another road");
     assert.equal(addPad(doc, groundPose(0, 15)).reason, "a road already runs there");
-    assert.equal(addPad(doc, groundPose(0, 0)).ok, false);
+    assert.equal(addPad(doc, groundPose(0, 0)).reason, "a Street already stands there");
     const used = { pad: "pad1", socket: ROADWAY_SOCKET };
     assert.equal(addRoad(doc, used, { pad: "pad2", socket: 2 }).reason, "that socket already has a road");
 });
@@ -103,4 +105,32 @@ test("parseWorld rejects documents that are only shaped like a world", () => {
         [broken(d => { d.next = 4.5; }), /safe integer/],
     ];
     for (const [json, message] of cases) assert.throws(() => parseWorld(json), { name: "TypeError", message });
+});
+
+test("routing failures read as plain reasons", () => {
+    const pads = (x, z) => ({ pads: [padRecord("pad1", 0, 0), padRecord("pad2", x, z)], roads: [], next: 3 });
+    // Two pads sharing an edge: the socket centers coincide.
+    assert.equal(addRoad(pads(3, 0), { pad: "pad1", socket: 1 }, { pad: "pad2", socket: 3 }).reason, "the ends are too close");
+    // @khr3/roads finds no viable route for a U-turn into the far side of a pad 1 m away.
+    assert.equal(addRoad(pads(4, 0), { pad: "pad1", socket: 1 }, { pad: "pad2", socket: 1 }).reason,
+        "the turn is too tight, move the end further away");
+    assert.ok(addRoad(pads(4, 0), { pad: "pad1", socket: 1 }, { pad: "pad2", socket: 3 }).ok);
+});
+
+test("a road too short to trim still refuses to cross roads on other pads", () => {
+    const { doc } = drawRoad(EMPTY_WORLD, { ground: [2, 12] }, { ground: [2, -12] });
+    const across = { ...doc, pads: [...doc.pads, padRecord("pad9", 0, 0), padRecord("pad10", 4, 0)], next: 11 };
+    assert.equal(addRoad(across, { pad: "pad9", socket: 1 }, { pad: "pad10", socket: 3 }).reason, "it crosses another road");
+    // A 1 m road beside a road on its own pad is fine.
+    const base = drawRoad(EMPTY_WORLD, { ground: [0, 0] }, { ground: [0, 30] }).doc;
+    const beside = { ...base, pads: [...base.pads, padRecord("pad4", 0, -4, 9)], next: 5 };
+    const edit = addRoad(beside, { pad: "pad1", socket: 3 }, { pad: "pad4", socket: 1 });
+    assert.ok(edit.ok, edit.reason);
+    near(roadOf(edit.doc, edit.doc.roads[1]).length, 1);
+});
+
+test("the merged network is cached per roads array", () => {
+    const { doc } = drawRoad(EMPTY_WORLD, { ground: [0, 0] }, { ground: [0, 30] });
+    assert.equal(worldNetwork(doc), worldNetwork({ ...doc, pads: [...doc.pads] }));
+    assert.notEqual(worldNetwork(doc), worldNetwork({ ...doc, roads: [...doc.roads] }));
 });
