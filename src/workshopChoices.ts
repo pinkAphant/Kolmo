@@ -14,8 +14,6 @@ export const carChoices = z.object({
     dualExhaust: z.boolean(),
     addThrusters: z.boolean(),
 }).partial().strict();
-const stockChoices = z.object({ skinTheme: z.enum(["rambler", "marine", "shoji", "diner", "industrial"]) }).partial().strict();
-export const buildingChoices = stockChoices.extend({ interiorStyle: z.enum(["auto","none","living","marine","diner","workshop"]).optional() });
 
 const color = z.string().regex(/^#[a-f0-9]{6}$/i);
 export const personChoices = z.object({
@@ -54,7 +52,7 @@ const pwcChoices = z.object(Object.fromEntries(VESSEL_PART_CATALOG.pwc.map(socke
     [socket.id, z.enum(socket.variants.map(option => option.id)).optional()]))).strict();
 
 const families: Record<string, z.ZodObject> = {
-    aircraft: aircraftChoices, screens: screenChoices, chassis: carChoices, buildings: buildingChoices,
+    aircraft: aircraftChoices, screens: screenChoices, chassis: carChoices,
     people: personChoices, firearms: equipmentChoices,
 };
 const empty = z.object({}).strict();
@@ -62,5 +60,5 @@ export function choiceSchema(group: string, id: string) {
     if (group === "watercraft" && id === "pwc") return pwcChoices;
     return families[group] ?? empty;
 }
-export type WorkshopChoices = z.infer<typeof screenChoices> | z.infer<typeof aircraftChoices> | z.infer<typeof pwcChoices> | z.infer<typeof carChoices> | z.infer<typeof buildingChoices>
+export type WorkshopChoices = z.infer<typeof screenChoices> | z.infer<typeof aircraftChoices> | z.infer<typeof pwcChoices> | z.infer<typeof carChoices>
     | z.infer<typeof personChoices> | z.input<typeof equipmentChoices>;

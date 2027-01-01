@@ -17,4 +17,4 @@ export {
     type VehicleArchetypeId,
     type VehicleLoadout,
 } from "./cars/index.ts";
-export { compileKolmoCad, initRapier } from "./cad/compile.ts";
+export { bakeKolmoCad, compileKolmoCad, initRapier } from "./cad/compile.ts";

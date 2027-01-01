@@ -5,7 +5,7 @@ import { readKolmoBundle } from "./cad/vehicleGlb.ts";
 import { personStock } from "./people/bodyArchetypes.ts";
 import { DEFAULT_LOADOUT as aircraftDefaults } from "./aircraft/vehicleSpecs.ts";
 import { DEFAULT_CAD_ARCHETYPES } from "./cad/schemaAgnostic.ts";
-import { aircraftChoices, screenChoices, carChoices, buildingChoices, personChoices, equipmentChoices, choiceSchema, type WorkshopChoices } from "./workshopChoices.ts";
+import { aircraftChoices, screenChoices, carChoices, personChoices, equipmentChoices, choiceSchema, type WorkshopChoices } from "./workshopChoices.ts";
 import { WEAPON_CATALOG } from "./firearms/weaponSpecs.ts";
 import type { ModularLoadout } from "./firearms/physicsSchema.ts";
 import type { CarRecipe } from "./cars/index.ts";
@@ -18,7 +18,6 @@ import { compileKolmogorovRecipeBundle as car, compileKolmogorovSpacecraftBundle
 import { ARCHETYPE_SPECS, compileAircraftBundle } from "./aircraft/index.ts";
 import { VESSEL_IDS, compileVesselBundle } from "./watercraft/index.ts";
 import { WEAPON_ARCHETYPES, compileArmoryWeaponBundle } from "./firearms/index.ts";
-import { HOUSE_PRESET_RECIPES, compileBuildingBundle } from "./buildings/index.ts";
 import { SCREEN_ARCHETYPE_IDS, compileScreenBundle } from "./screens/index.ts";
 import { BODY_ARCHETYPE_IDS, compilePersonBundle } from "./people/index.ts";
 import { ARCHETYPE_SPECS as chassis } from "./cars/garage/vehicleSpecs.ts";
@@ -112,11 +111,6 @@ export const ARCHETYPE_CATALOG = [
         bundle.constructionPoints = { gripRakeDeg: { position: end.toArray(), tangent: tangent.toArray() } };
         return { bundle };
     }),
-    ...defineFamily(
-        "buildings",
-        HOUSE_PRESET_RECIPES.map((p) => p.id),
-        (id, p, choices) => ({ bundle: compileBuildingBundle(id, { dimensions: p, ...buildingChoices.parse(choices ?? {}) }) }),
-    ),
     ...defineFamily("screens", SCREEN_ARCHETYPE_IDS, (id, {massKg, ...dimensions}, choices) =>
         ({ bundle: compileScreenBundle(id, { dimensions, massKg, ...screenChoices.parse(choices ?? {}) }) })),
     ...defineFamily("people", ["person", ...BODY_ARCHETYPE_IDS], (id, shape, choices) => {

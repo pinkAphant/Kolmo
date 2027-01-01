@@ -10,7 +10,6 @@ import { applyCarRecipe, type CarRecipe } from "./cars/garage/vehicleBlueprint.t
 import { resolveArchetypeSpec } from "./cars/garage/vehicleBuilder.ts";
 import { DEFAULT_HULL_SHAPE, HULL_SHAPE_RANGES, type IndexedHull } from "./cars/garage/indexedHull.ts";
 import type { KolmoAssetBundle } from "./cad/bundle.ts";
-import { defaultBuildingDimensions } from "./buildings/c12Geometries.ts";
 import { personStock } from "./people/bodyArchetypes.ts";
 import { DEFAULT_LOADOUT } from "./firearms/weaponSpecs.ts";
 
@@ -53,16 +52,6 @@ export function drawingInputs(axes: Dimension[], values: Record<string, number>)
 
 export function dimensions({ group, id }: { group: string; id: string }): Dimension[] {
     switch (group) {
-        case "buildings": {
-            const d = defaultBuildingDimensions;
-            return [
-                field("bayWidthM", "Bay (m)", d.bayWidthM, "widthScale"),
-                field("foundationDepthM", "Foundation (m)", d.foundationDepthM, "depthScale"),
-                id === "starter-pad"
-                    ? field("rimWidthM", "Rim (m)", d.rimWidthM, "heightScale")
-                    : field("storyHeightM", "Story (m)", d.storyHeightM, "heightScale"),
-            ];
-        }
         case "watercraft": {
             const [length, beam, depth] = vesselDimensions(id);
             const tube = id === "tube";

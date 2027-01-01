@@ -21,8 +21,6 @@ export {
 export * from './c12Geometries.ts';
 export {
   INTERIOR_STYLE_LIST,
-  buildInteriorDynamicChildGeo,
-  buildInteriorModuleStaticGeo,
   planC12Interiors,
   type InteriorArticulatedChild,
   type InteriorModuleKind,
@@ -34,6 +32,7 @@ export * from './recipeFiles.ts';
 export * from './glbCatalog.ts';
 export * from './furnitureDocument.ts';
 export * from './c12Document.ts';
+export * from './houseDocument.ts';
 export * from './autoFurnishEngine.ts';
 export * from './houseValidation.ts';
 export * from './importValidation.ts';

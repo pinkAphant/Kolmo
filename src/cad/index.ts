@@ -180,4 +180,4 @@ export {
     type ManifoldMetrics,
     type RasterField,
 } from "@khr3/cad/ascii";
-export { compileKolmoCad, initRapier } from "./compile.ts";
+export { bakeKolmoCad, compileKolmoCad, initRapier } from "./compile.ts";

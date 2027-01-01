@@ -9,7 +9,7 @@ import { Q, qmax, qmin, v2, v3, when } from "../cad/quantity.ts";
 import { C12_SKIN_THEMES, type C12SkinPalette } from "./c12Themes.ts";
 import { CONSTRUCTION_STOCK } from "./glbCatalog.ts";
 import { paperWorldSockets } from "./houseRecipes.ts";
-import type { C12SkinThemeId, WallOpeningSpec } from "./houseSchema.ts";
+import type { C12SkinThemeId, RoofStyle, WallOpeningSpec } from "./houseSchema.ts";
 import { hosts, stockOpening, wallHeight } from "./pieceDrawings.ts";
 
 type N = number | Q;
@@ -43,12 +43,53 @@ function finish(pal: C12SkinPalette, kind: PieceKind) {
     return { roughness: Math.min(0.95, Math.max(0.32, pal.roughness + r)), metalness: Math.min(0.65, Math.max(0.02, pal.metalness + m)) };
 }
 
+/** Where a piece stands: its lattice position in metres (expressions of bay and story) and its yaw. */
+export interface Pose { readonly at: readonly [Q, Q, Q]; readonly yaw: number }
+const exact = (v: number) => Math.abs(v) < 1e-12 ? 0 : Math.abs(Math.abs(v) - 1) < 1e-12 ? Math.sign(v) : v;
+/** `a * u + b * w`, leaving out the zero terms. */
+function mix(a: number, u: Q, b: number, w: Q): Q {
+    const terms = [[a, u], [b, w]].filter(([c]) => c !== 0) as [number, Q][];
+    if (!terms.length) return q(0);
+    return terms.map(([c, t]) => c === 1 ? t : c === -1 ? t.neg() : t.mul(c)).reduce((x, y) => x.add(y));
+}
+/** Turns a vector by the pose's yaw, as three.js turns about +Y. */
+export function turn([x, y, z]: readonly (N | KhrCadVec3Expr[number])[], yaw: number): [Q, Q, Q] {
+    const c = exact(Math.cos(yaw)), sn = exact(Math.sin(yaw));
+    const X = x instanceof Q ? x : Q.raw(x as number), Y = y instanceof Q ? y : Q.raw(y as number), Z = z instanceof Q ? z : Q.raw(z as number);
+    return [mix(c, X, sn, Z), Y, mix(-sn, X, c, Z)];
+}
+export function place(v: readonly (N | KhrCadVec3Expr[number])[], pose: Pose): [Q, Q, Q] {
+    const [x, y, z] = turn(v, pose.yaw);
+    return [x.add(pose.at[0]), y.add(pose.at[1]), z.add(pose.at[2])];
+}
+export const yawQuat = (yaw: number, local: Quat = [0, 0, 0, 1]): Quat => {
+    const r = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), yaw).multiply(new Quaternion(...local));
+    return [r.x, r.y, r.z, r.w];
+};
+/** A solid drawn in a piece's own frame, moved to where the piece stands. */
+export function move(solid: KhrCadSolid, pose: Pose): KhrCadSolid {
+    const at = (v?: KhrCadVec3Expr) => v3(...place(v ?? [0, 0, 0], pose));
+    switch (solid.kind) {
+        case "repeat":
+            if (solid.mode !== "linear") throw new RangeError("Only linear repeats move between frames");
+            return { ...solid, solid: move(solid.solid, pose), ...(solid.step && { step: v3(...turn(solid.step, pose.yaw)) }),
+                ...(solid.start && { start: v3(...turn(solid.start, pose.yaw)) }) };
+        case "mirror": throw new RangeError("Mirrors do not move between frames");
+        case "panel": return solid;
+        case "loft": {
+            if (solid.at || solid.quat) throw new RangeError("A moved loft carries its pose in its rings");
+            return { ...solid, rings: solid.rings.map(ring => ring.map(p => at(p))) };
+        }
+        default: return { ...solid, at: at(solid.at), quat: yawQuat(pose.yaw, solid.quat) };
+    }
+}
+
 /** The solids of one body. Pieces drawn inside `when` exist only while its condition holds. */
-class Sketch {
-    readonly solids: KhrCadSolid[] = [];
+export class Sketch {
     private guard?: Q;
     private ornament = false;
-    constructor(readonly pal: C12SkinPalette, private readonly look: { roughness: number; metalness: number }) {}
+    constructor(readonly pal: C12SkinPalette, private readonly look: { roughness: number; metalness: number },
+        readonly pose?: Pose, readonly solids: KhrCadSolid[] = []) {}
     when(condition: Q, draw: () => void) {
         if (condition.literal) { if (condition.value) draw(); return; }
         const outer = this.guard;
@@ -64,7 +105,7 @@ class Sketch {
     private get collides() { return this.ornament ? { collider: false } : {}; }
     push(solid: KhrCadSolid) {
         const placed = this.guard ? when(this.guard, solid) : solid;
-        if (placed) this.solids.push(placed);
+        if (placed) this.solids.push(this.pose ? move(placed, this.pose) : placed);
     }
     style(color: string) { return { color, ...this.look }; }
     box(w: N, h: N, d: N, x: N, y: N, z: N, color: string, quat?: Quat) {
@@ -107,7 +148,7 @@ function ccw<T extends readonly [N, N]>(points: readonly T[]): T[] {
 }
 
 /** One piece's parameters, as khr3 expressions where the piece has the parameter. */
-interface Metrics { S: Q; H: Q; depth: Q; rim: Q; floor: Q; curb: Q }
+export interface Metrics { S: Q; H: Q; depth: Q; rim: Q; floor: Q; curb: Q }
 
 /** Unit corners of the C12 triangle for a 3 m side, in XZ. */
 const UNIT_TRIANGLE = [[0, Math.sqrt(3)], [1.5, -Math.sqrt(3) / 2], [-1.5, -Math.sqrt(3) / 2]] as const;
@@ -255,8 +296,8 @@ function clampOpening(S: Q, H: Q, o: Opening): Opening {
 /** Whether an opening with this stock sill is a window. The sill's range never crosses 250 mm. */
 const high = (o: Opening) => o.sillM.value > 0.25;
 
-/** `openingDrawing`: the jamb and stile faces shared by the wall and its leaf, in edge coordinates. */
-function openingDrawing(spec: Opening) {
+/** `drawOpening`: the jamb and stile faces shared by the wall and its leaf, in edge coordinates. */
+function drawOpening(spec: Opening) {
     const sash = spec.panelMode === "sash", overhead = spec.panelMode === "overhead", casement = spec.panelMode === "casement";
     const window = sash || (!overhead && high(spec));
     const jamb = 0.028;
@@ -278,7 +319,7 @@ function openingDrawing(spec: Opening) {
     } as const;
     return { spec, positions, faces, pivot, leafW, leafH, depth, bottom, top };
 }
-type OpeningDrawing = ReturnType<typeof openingDrawing>;
+type OpeningDrawing = ReturnType<typeof drawOpening>;
 
 /** A control surface of a drawing's faces, offset by `origin`, for a body placed at `origin`. */
 function drawingSurface(d: OpeningDrawing, tag: keyof OpeningDrawing["faces"], shift: P3 = [0, 0, 0]): KhrCadSurfaceSpec {
@@ -535,40 +576,63 @@ function street(k: Sketch, S: Q, curbW: Q) {
     });
 }
 
-/** The square gable roof: two pitched decks with standing seams, a ridge cap and two gable ends. */
-function gableRoof(k: Sketch, S: Q, H: Q) {
+/** The square roof: a flat deck inside parapets, or pitched decks with standing seams and end walls. */
+function roof(k: Sketch, S: Q, H: Q, style: RoofStyle) {
     const { pal } = k;
-    const half = S.mul(0.5), rise = H.mul(0.5), run = half;
+    const half = S.mul(0.5);
+    if (style === "flat") {
+        const pW = mm(120), pH = mm(150), pCy = mm(86) + pH / 2;
+        k.box(S, mm(84), S, 0, mm(44), 0, pal.roofFascia);
+        k.box(S, pH, pW, 0, pCy, half.sub(pW / 2), pal.roofFascia);
+        k.box(S, pH, pW, 0, pCy, half.neg().add(pW / 2), pal.roofFascia);
+        k.box(pW, pH, S.sub(pW * 2), half.neg().add(pW / 2), pCy, 0, pal.roofFascia);
+        k.box(pW, pH, S.sub(pW * 2), half.sub(pW / 2), pCy, 0, pal.roofFascia);
+        k.box(S.sub(pW * 2), mm(22), S.sub(pW * 2), 0, mm(97), 0, pal.roofPrimary);
+        return;
+    }
+    const gable = style === "gable";
+    const ridge = gable ? q(0) : half.neg();
+    const rise = H.mul(0.5), run = half.sub(ridge);
     const slope = Q.call("hypot", Math.hypot, [run, rise]);
-    const thickness = mm(84), overhang = mm(60), extension = overhang / 2;
-    for (const side of [1, -1]) {
+    const thickness = gable ? mm(84) : mm(88), overhang = mm(60), extension = gable ? overhang / 2 : 0;
+    for (const side of gable ? [1, -1] : [1]) {
         // The deck's normal (ny, nz) and its run down the slope (dy, dz).
         const ny = run.div(slope), nz = rise.div(slope).mul(side);
-        const length = slope.add(overhang);
+        const length = slope.add(gable ? overhang : 2 * overhang);
         const y = rise.mul(0.5).add(ny.mul(L(thickness / 2))).sub(rise.div(slope).mul(L(extension)));
-        const z = half.mul(0.5).add(ny.mul(L(extension))).mul(side).add(nz.mul(L(thickness / 2)));
+        const z = ridge.add(half).mul(0.5).add(ny.mul(L(extension))).mul(side).add(nz.mul(L(thickness / 2)));
         const dy = nz.neg(), dz = ny;
         beam(k, S.add(mm(80)), thickness, length, 0, y, z, dy, dz, pal.roofPrimary);
-        const offset = (thickness + mm(30)) / 2;
+        const ribHeight = gable ? mm(30) : mm(32), offset = (thickness + ribHeight) / 2;
         for (let i = 0; i < 7; i++) {
-            beam(k, mm(28), mm(30), length.sub(mm(16)), S.mul(0.88 * (i / 6 - 0.5)), y.add(ny.mul(L(offset))), z.add(nz.mul(L(offset))), dy, dz, pal.roofSeam);
+            beam(k, gable ? mm(28) : mm(30), ribHeight, length.sub(mm(16)), S.mul(0.88 * (i / 6 - 0.5)),
+                y.add(ny.mul(L(offset))), z.add(nz.mul(L(offset))), dy, dz, pal.roofSeam);
         }
     }
-    k.box(S.add(mm(96)), mm(96), mm(136), 0, rise.add(mm(74)), 0, pal.roofSeam);
-    const endDepth = mm(72);
+    if (gable) k.box(S.add(mm(96)), mm(96), mm(136), 0, rise.add(mm(74)), 0, pal.roofSeam);
     for (const side of [-1, 1]) {
-        const wallX = half.sub(mm(56)).mul(side);
-        k.prism([[half.neg(), 0], [half, 0], [0, rise]], endDepth, [wallX, 0, 0], END, pal.wallExterior);
-        k.box(mm(24), mm(320), mm(260), wallX.add(side * mm(48)), rise.mul(0.44), 0, pal.roofFascia);
+        const wallX = half.sub(gable ? mm(56) : mm(54)).mul(side);
+        k.prism([[half.neg(), 0], [half, 0], [ridge, rise]], mm(72), [wallX, 0, 0], END, pal.wallExterior);
+        if (gable) k.box(mm(24), mm(320), mm(260), wallX.add(side * mm(48)), rise.mul(0.44), 0, pal.roofFascia);
     }
 }
 
-function triangleGableRoof(k: Sketch, S: Q, H: Q) {
+function triangleRoof(k: Sketch, S: Q, H: Q, style: RoofStyle) {
     const { pal } = k;
     const ridge = H.mul(0.5);
-    triFrustum(k, S, mm(2), mm(88), -mm(18), 0, pal.roofFascia);
-    triFrustum(k, S, mm(88), ridge, S.div(Math.sqrt(12)).sub(mm(36)), -mm(10), pal.roofPrimary);
-    k.cylinder(mm(44), mm(112), mm(180), 6, 0, ridge.add(mm(90)), 0, pal.roofSeam);
+    if (style === "flat") {
+        triFrustum(k, S, mm(2), mm(76), 0, 0, pal.roofFascia);
+        triRing(k, S, mm(76), mm(156), 0, mm(104), pal.roofFascia);
+        triFrustum(k, S, mm(76), mm(104), mm(104), mm(104), pal.roofPrimary);
+    } else if (style === "shed") {
+        triFrustum(k, S, mm(2), mm(86), -mm(16), 0, pal.roofFascia);
+        triFrustum(k, S, mm(86), ridge.mul(0.62), mm(340), mm(6), pal.roofPrimary);
+        triFrustum(k, S, ridge.mul(0.62), ridge.mul(0.72), mm(390), mm(340), pal.roofSeam);
+    } else {
+        triFrustum(k, S, mm(2), mm(88), -mm(18), 0, pal.roofFascia);
+        triFrustum(k, S, mm(88), ridge, S.div(Math.sqrt(12)).sub(mm(36)), -mm(10), pal.roofPrimary);
+        k.cylinder(mm(44), mm(112), mm(180), 6, 0, ridge.add(mm(90)), 0, pal.roofSeam);
+    }
 }
 
 /** `slopedDeck`: a deck rising `story` across the bay toward +Z, or the vertical gable end of a pair. */
@@ -643,6 +707,119 @@ function foldingLadder(k: Sketch, plan: ReturnType<typeof hatchPlan>) {
     return `kg(2700)*2*${volume(rail, 0.032, length)} + kg(680)*(${rungs.expr})*${volume(span.sub(rail), 0.018, 0.036)}`;
 }
 
+/** What the drawn pieces of one asset add up to: the static structure's solids, the jointed bodies and their panels. */
+export interface PieceOut {
+    readonly pal: C12SkinPalette;
+    readonly metrics: Metrics;
+    readonly structure: KhrCadSolid[];
+    readonly bodies: KhrCadBodySpec[];
+    readonly surfaces: Record<string, KhrCadSurfaceSpec>;
+}
+export type { Opening, OpeningDrawing };
+export { clampOpening, drawOpening };
+
+/** A surface's control points moved to where the piece stands. */
+function placedSurface(surface: KhrCadSurfaceSpec, pose?: Pose): KhrCadSurfaceSpec {
+    return pose ? { ...surface, positions: surface.positions.map(p => v3(...place(p, pose))) } : surface;
+}
+
+/** Draws a static piece into the structure. A framed wall takes the drawing it shares with its leaf, if it has one. */
+export function drawStatic(out: PieceOut, kind: PieceKind, index: number, pose: Pose | undefined,
+    { opening, drawing, roofStyle = "flat" }: { opening?: Opening; drawing?: OpeningDrawing; roofStyle?: RoofStyle }) {
+    const { S, H, floor, curb } = out.metrics;
+    const k = new Sketch(out.pal, finish(out.pal, kind), pose, out.structure);
+    const jambs = drawing && `Jambs_${index}`;
+    if (drawing) out.surfaces[jambs!] = placedSurface(drawingSurface(drawing, "jambs"), pose);
+    switch (kind) {
+        case "FoundationSquare": foundationSquare(k, out.metrics); break;
+        case "FoundationTriangle": foundationTriangle(k, out.metrics); break;
+        case "Street": street(k, S, curb); break;
+        case "Wall": case "HalfWall": case "LowWall": solidWall(k, S, H, H.mul(wallHeight(kind, 1))); break;
+        case "Doorway": case "WindowWall": case "WallFrame": cutoutWall(k, S, H, opening!, jambs); break;
+        case "Floor": squareFloor(k, S, floor); break;
+        case "FloorTriangle": triangleFloor(k, S, floor); break;
+        case "FloorFrame": case "FloorTriangleFrame": floorFrame(k, S, kind === "FloorTriangleFrame", floor); break;
+        case "Roof": roof(k, S, H, roofStyle); break;
+        case "RoofTriangle": triangleRoof(k, S, H, roofStyle); break;
+        case "RoofSlope": case "RoofGable": case "RoofTriangleSlope": slopedDeck(k, kind, S, H); break;
+        case "Stairs": stairs(k, S, H); break;
+        default: throw new RangeError("C12 piece without a static drawing: " + kind);
+    }
+}
+
+const DRIVE = (stiffness: number, damping: number) => ({ mode: "force" as const, stiffness, damping, positionTarget: 0, velocityTarget: 0 });
+const axisTurned = (axis: [number, number, number], yaw: number): [number, number, number] =>
+    new Vector3(...axis).applyAxisAngle(new Vector3(0, 1, 0), yaw).toArray().map(exact) as [number, number, number];
+
+/** Draws a leaf piece's jointed bodies: a door, sash, garage door or pair of doors, or a hatch lid and its ladder. */
+export function drawLeaf(out: PieceOut, kind: PieceKind, index: number, pose: Pose | undefined, opening?: Opening, drawing?: OpeningDrawing) {
+    const { pal, metrics: { S, H }, bodies, surfaces } = out;
+    const yaw = pose?.yaw ?? 0;
+    const at = (v: readonly [N, N, N]) => pose ? v3(...place(v, pose)) : v3(...v);
+    const turned = (extra = 0) => yaw + extra ? { quat: yawQuat(yaw + extra) } : {};
+    if (kind === "LadderHatch" || kind === "LadderHatchTriangle") {
+        const plan = hatchPlan(S, kind === "LadderHatchTriangle");
+        const lid = new Sketch(pal, finish(pal, kind)), ladder = new Sketch(pal, finish(pal, kind));
+        hatchPanel(lid, plan);
+        const ladderMass = foldingLadder(ladder, plan);
+        const hatch = `Hatch_${index}`, hinge = at([0, 0, plan.hingeZ]), axis = axisTurned([1, 0, 0], yaw);
+        bodies.push({ id: hatch, at: hinge, ...turned(), colliderMaterial: SURFACE, solids: lid.solids, extras: { role: "hatch" },
+            motion: { mass: `kg(24)*(${plan.leafWidth.expr})/m(1)*(${plan.leafLength.expr})/m(1)` },
+            joint: { parent: "Structure_Static", kind: "revolute", anchor: { worldPivot: hinge, worldAxis: axis },
+                range: [-Math.PI * 0.48, 0], drive: DRIVE(85, 16) } });
+        const fold = at([0, -plan.thickness - 0.018, plan.hingeZ.add(0.04)]);
+        bodies.push({ id: `Ladder_${index}`, at: fold, ...turned(), colliderMaterial: SURFACE, solids: ladder.solids, extras: { role: "ladder" },
+            motion: { mass: ladderMass },
+            joint: { parent: hatch, kind: "revolute", anchor: { worldPivot: fold, worldAxis: axis }, range: [0, Math.PI * 0.96], drive: DRIVE(120, 18) } });
+        return;
+    }
+    const spec = opening!;
+    if (spec.panelMode === "open") return;
+    const double = kind === "DoubleDoor";
+    const d = double ? drawOpening({ ...spec, widthM: spec.widthM.mul(0.5), panelMode: "hinged" }) : drawing;
+    const mode = (d?.spec ?? spec).panelMode;
+    const sash = mode === "sash", overhead = mode === "overhead", casement = mode === "casement";
+    // Without a drawing shared with its wall, a leaf hangs 15 mm inside the opening.
+    const leafW = d?.leafW ?? qmax(0.24, spec.widthM.sub(0.03)), leafH = d?.leafH ?? qmax(0.24, spec.heightM.sub(0.03));
+    for (const right of double ? [false, true] : [false]) {
+        const id = `PanelLeaf_${index}` + (right ? "_R" : "");
+        // The leaf's frame: its hinge, turned a half turn for the right leaf of a pair.
+        let pivot: [Q, Q, Q];
+        if (d) {
+            const px = double ? d.pivot[0].sub(spec.widthM.mul(0.25)) : d.pivot[0];
+            pivot = [right ? px.neg() : px, d.pivot[1], q(0)];
+        } else if (sash) pivot = [q(0), spec.sillM.add(0.015).add(leafH.mul(0.5)), q(0)];
+        else if (overhead) pivot = [q(0), spec.sillM.add(spec.heightM).sub(0.015), q(0)];
+        else pivot = [casement ? spec.widthM.mul(0.5).sub(0.015) : spec.widthM.mul(-0.5).add(0.015), spec.sillM.add(0.015), q(0)];
+        const bodyAt = at(pivot);
+        let stiles: string | undefined;
+        if (d) {
+            stiles = `Stiles_${index}` + (right ? "_R" : "");
+            // A panel's control points are in the body's own axes, offset by the body's position.
+            const origin = bodyAt.map(Q.raw);
+            surfaces[stiles] = drawingSurface(d, "stiles", [origin[0]!.sub(d.pivot[0]), origin[1]!.sub(d.pivot[1]), origin[2]!.sub(d.pivot[2])]);
+        }
+        const k = new Sketch(pal, finish(pal, kind));
+        const zero = q(0), leafSpec = d?.spec ?? spec;
+        if (sash) framedLeaf(k, leafW.mul(-0.5), leafW.mul(0.5), leafH.mul(-0.5), leafH.mul(0.5), leafSpec, stiles, d?.depth);
+        else if (overhead) framedLeaf(k, leafW.mul(-0.5), leafW.mul(0.5), leafH.neg(), zero, leafSpec, stiles, d?.depth);
+        else if (casement) framedLeaf(k, leafW.neg(), zero, zero, leafH, leafSpec, stiles, d?.depth);
+        else framedLeaf(k, zero, leafW, zero, leafH, leafSpec, stiles, d?.depth);
+        const effH = sash ? leafH.mul(0.56) : leafH;
+        const headroom = qmax(0.08, H.sub(spec.sillM.add(spec.heightM.mul(0.56))).sub(0.06));
+        const travel = sash ? qmin(leafH.mul(0.44), headroom) : q(Number((Math.PI * 0.48).toFixed(4)));
+        const range: [Q, Q] = casement || right ? [travel.neg(), q(0)] : [q(0), travel];
+        bodies.push({
+            id, at: bodyAt, ...turned(right ? Math.PI : 0), colliderMaterial: SURFACE, solids: k.solids,
+            motion: { mass: `max(kg(4), kg(12)*(${leafW.expr})/m(1)*(${effH.expr})/m(1))`, gravityFactor: sash || overhead ? 0 : 1 },
+            joint: { parent: "Structure_Static", kind: sash ? "prismatic" : "revolute",
+                anchor: { worldPivot: bodyAt, worldAxis: axisTurned(overhead ? [1, 0, 0] : [0, 1, 0], yaw) }, range: [range[0].x, range[1].x],
+                drive: DRIVE(sash ? 220 : overhead ? 260 : 160, sash ? 24 : overhead ? 28 : 18) },
+            extras: { role: high(spec) ? "window" : "door" },
+        });
+    }
+}
+
 export const C12_SLUGS = PIECE_KINDS.map(kind => {
     const skin = [...CONSTRUCTION_STOCK.values()].find(item => item.skinPieceKind === kind);
     return { kind, slug: skin?.slug ?? kind.replace(/([a-z])([A-Z])/g, "$1-$2").toLowerCase(), item: skin };
@@ -696,89 +873,19 @@ export function c12Document(kind: PieceKind, theme: C12SkinThemeId = "rambler"):
         if (spec.sillM) use("sillM", "Sill", spec.sillM, { position: [0, sillM.x, 0], tangent: [0, 1, 0] });
     }
 
-    const structure = new Sketch(pal, finish(pal, frame));
-    const bodies: KhrCadBodySpec[] = [];
-    const surfaces: Record<string, KhrCadSurfaceSpec> = {};
+    const out: PieceOut = { pal, metrics, structure: [], bodies: [], surfaces: {} };
     const leaf = host && opening && kind !== "LadderHatch" && kind !== "LadderHatchTriangle";
-    const drawn = leaf ? openingDrawing(opening!) : undefined;
-    if (drawn) surfaces.Jambs = drawingSurface(drawn, "jambs");
-
-    switch (frame) {
-        case "FoundationSquare": foundationSquare(structure, metrics); break;
-        case "FoundationTriangle": foundationTriangle(structure, metrics); break;
-        case "Street": street(structure, S, curb); break;
-        case "Wall": case "HalfWall": case "LowWall": solidWall(structure, S, H, H.mul(wallHeight(frame, 1))); break;
-        case "Doorway": case "WindowWall": case "WallFrame": cutoutWall(structure, S, H, opening!, drawn && "Jambs"); break;
-        case "Floor": squareFloor(structure, S, floor); break;
-        case "FloorTriangle": triangleFloor(structure, S, floor); break;
-        case "FloorFrame": case "FloorTriangleFrame": floorFrame(structure, S, frame === "FloorTriangleFrame", floor); break;
-        case "Roof": gableRoof(structure, S, H); break;
-        case "RoofTriangle": triangleGableRoof(structure, S, H); break;
-        case "RoofSlope": case "RoofGable": case "RoofTriangleSlope": slopedDeck(structure, frame, S, H); break;
-        case "Stairs": stairs(structure, S, H); break;
-        default: throw new RangeError("C12 piece without a drawing: " + frame);
-    }
-
+    const drawing = leaf ? drawOpening(opening!) : undefined;
+    drawStatic(out, frame, 0, undefined, { opening, drawing, roofStyle: "gable" });
     const sockets = paperWorldSockets(frame, latticePose(0, 0, 0)).map((socket, i) => ({
         id: `Socket_${socket.kind}_${i}`,
         at: v3(S.mul(toFloat(socket.mid.x) / SIDE_METERS), H.mul(toFloat(socket.mid.y) / STORY_METERS), S.mul(toFloat(socket.mid.z) / SIDE_METERS)),
         ...(yawToFloat(socket.yaw) && { quat: RY(yawToFloat(socket.yaw)) }),
     }));
-    bodies.push({ id: "Structure_Static", motion: "kinematic", colliderMaterial: SURFACE, solids: structure.solids, sockets,
+    out.bodies.unshift({ id: "Structure_Static", motion: "kinematic", colliderMaterial: SURFACE, solids: out.structure, sockets,
         extras: { role: "structure" } });
-
-    if (kind === "LadderHatch" || kind === "LadderHatchTriangle") {
-        const plan = hatchPlan(S, kind === "LadderHatchTriangle");
-        const lid = new Sketch(pal, finish(pal, kind)), ladder = new Sketch(pal, finish(pal, kind));
-        hatchPanel(lid, plan);
-        const ladderMass = foldingLadder(ladder, plan);
-        const hinge = v3(0, 0, plan.hingeZ);
-        bodies.push({ id: "Hatch_1", at: hinge, colliderMaterial: SURFACE, solids: lid.solids, extras: { role: "hatch" },
-            motion: { mass: `kg(24)*(${plan.leafWidth.expr})/m(1)*(${plan.leafLength.expr})/m(1)` },
-            joint: { parent: "Structure_Static", kind: "revolute", anchor: { worldPivot: hinge, worldAxis: [1, 0, 0] },
-                range: [-Math.PI * 0.48, 0], drive: { mode: "force", stiffness: 85, damping: 16, positionTarget: 0, velocityTarget: 0 } } });
-        const fold = v3(0, -plan.thickness - 0.018, plan.hingeZ.add(0.04));
-        bodies.push({ id: "Ladder_1", at: fold, colliderMaterial: SURFACE, solids: ladder.solids, extras: { role: "ladder" },
-            motion: { mass: ladderMass },
-            joint: { parent: "Hatch_1", kind: "revolute", anchor: { worldPivot: fold, worldAxis: [1, 0, 0] },
-                range: [0, Math.PI * 0.96], drive: { mode: "force", stiffness: 120, damping: 18, positionTarget: 0, velocityTarget: 0 } } });
-    } else if (leaf) {
-        const double = kind === "DoubleDoor";
-        const spec = opening!;
-        const d = double ? openingDrawing({ ...spec, widthM: spec.widthM.mul(0.5), panelMode: "hinged" }) : drawn!;
-        const mode = d.spec.panelMode;
-        const sash = mode === "sash", overhead = mode === "overhead", casement = mode === "casement";
-        const { leafW, leafH } = d;
-        for (const right of double ? [false, true] : [false]) {
-            const id = "PanelLeaf_1" + (right ? "_R" : "");
-            // The leaf's frame: its hinge (pivot), turned a half turn for the right leaf of a pair.
-            const px = double ? d.pivot[0].sub(spec.widthM.mul(0.25)) : d.pivot[0];
-            const pivot: [Q, Q, Q] = [right ? px.neg() : px, d.pivot[1], q(0)];
-            const stiles = "Stiles" + (right ? "_R" : "");
-            // A panel's control points are written in the body's axes, offset to its origin.
-            surfaces[stiles] = drawingSurface(d, "stiles", [d.pivot[0].neg().add(pivot[0]), d.pivot[1].neg().add(pivot[1]), 0]);
-            const k = new Sketch(pal, finish(pal, kind));
-            const zero = q(0);
-            if (sash) framedLeaf(k, leafW.mul(-0.5), leafW.mul(0.5), leafH.mul(-0.5), leafH.mul(0.5), d.spec, stiles, d.depth);
-            else if (overhead) framedLeaf(k, leafW.mul(-0.5), leafW.mul(0.5), leafH.neg(), zero, d.spec, stiles, d.depth);
-            else if (casement) framedLeaf(k, leafW.neg(), zero, zero, leafH, d.spec, stiles, d.depth);
-            else framedLeaf(k, zero, leafW, zero, leafH, d.spec, stiles, d.depth);
-            const effH = sash ? leafH.mul(0.56) : leafH;
-            const headroom = qmax(0.08, H.sub(spec.sillM.add(spec.heightM.mul(0.56))).sub(0.06));
-            const travel = sash ? qmin(leafH.mul(0.44), headroom) : q(Number((Math.PI * 0.48).toFixed(4)));
-            const range: [Q, Q] = casement || right ? [travel.neg(), q(0)] : [q(0), travel];
-            const at = v3(...pivot);
-            bodies.push({
-                id, at, ...(right && { quat: RY(Math.PI) }), colliderMaterial: SURFACE, solids: k.solids,
-                motion: { mass: `max(kg(4), kg(12)*(${leafW.expr})/m(1)*(${effH.expr})/m(1))`, gravityFactor: sash || overhead ? 0 : 1 },
-                joint: { parent: "Structure_Static", kind: sash ? "prismatic" : "revolute",
-                    anchor: { worldPivot: at, worldAxis: overhead ? [1, 0, 0] : [0, 1, 0] }, range: [range[0].x, range[1].x],
-                    drive: { mode: "force", stiffness: sash ? 220 : overhead ? 260 : 160, damping: sash ? 24 : overhead ? 28 : 18,
-                        positionTarget: 0, velocityTarget: 0 } },
-                extras: { role: high(spec) ? "window" : "door" },
-            });
-        }
-    }
+    if (host) drawLeaf(out, kind, 1, undefined, opening, drawing);
+    const { bodies, surfaces } = out;
 
     const catalog = item ? { file: item.file, category: item.category, slot: item.slot, kind: item.skinPieceKind } : { category: "c12", slot: "c12", kind };
     return { name: item?.label ?? slug, units: "m", params, ...(Object.keys(surfaces).length && { surfaces }), bodies, extras: { catalog } };

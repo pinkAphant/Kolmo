@@ -41,6 +41,12 @@ export class Q {
     }
     /** A length literal that stays a length where it divides another, as in a count of courses. */
     static m(n: number) { return new Q(`m(${n})`, n, false); }
+    /** A drawn expression read back, as when a solid is moved into another frame. Its stock value is unknown. */
+    static raw(e: KhrCadExpr): Q {
+        if (typeof e === "number") return Q.of(e);
+        if (typeof e !== "string") throw new TypeError("Only number and formula expressions can be moved");
+        return new Q(e, NaN, false);
+    }
 }
 
 export const qmin = (...args: (number | Q)[]) => Q.call("min", Math.min, args);
