@@ -49,8 +49,8 @@ const LocalWorkshop = lazy(() => import("./WorkshopStation.tsx").then(m => ({ de
 /** Kolmo's asset vault: the R2 bucket the Worker serves at /assets, or VITE_KOLMO_VAULT_URL. */
 const vault = createAssetVault();
 const readVault = vaultIndex(vault);
-/** A vault model's group: its authored family, else the folder it sits in. */
-const vaultGroup = (a: CatalogFile) => a.piece?.family ?? a.key.split("/").slice(0, -1).join("/");
+/** A vault model's group is the folder it sits in. */
+const vaultGroup = (a: CatalogFile) => a.key.split("/").slice(0, -1).join("/");
 const assemblies = ARCHETYPE_CATALOG.filter(entry => entry.kind === "workshop");
 
 
@@ -603,8 +603,7 @@ export function CadStudio({initial}:{initial?:Session}) {
       .filter((a) => {
         if (vaultCategory !== "all" && vaultGroup(a) !== vaultCategory) return false;
         return !q || a.key.toLowerCase().includes(q);
-      })
-      .slice(0, 60);
+      });
   }, [vaultAssets, vaultCategory, vaultQuery]);
 
   const jointCount = useMemo(() => doc.bodies.filter((b) => Boolean(b.joint)).length, [doc]);
