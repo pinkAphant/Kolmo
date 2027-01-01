@@ -1,10 +1,11 @@
 // Kolmo world editor: SimCity-style road drawing where every road is a @khr3/roads spline
 // joined to c12 Street pads at their edge sockets. Event-driven only: the canvas renders on demand
 // and nothing here runs per frame.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { MapControls } from "@pinkaphant/drei/core/MapControls.js";
+import { Container, Fullscreen, Text } from "@pinkaphant/uikit";
 import { instanceBatches, poseFromJSON, type PiecePose } from "@khr3/c12";
 import * as THREE from "three";
 import { createC12SinglePieceGeometry, createC12SinglePieceMaterial } from "../../src/buildings/c12Geometries.ts";
@@ -170,9 +171,14 @@ export function WorldEditor() {
     || (previewLength !== null ? `${previewLength.toFixed(1)} m of road` : "")
     || (tool === "road" && start ? "Click where the road ends. Right click or Esc cancels." : step.hint);
 
+  const undoStep = useCallback(() => { cancel(); setHistory(undo); }, [cancel]);
+  const redoStep = useCallback(() => { cancel(); setHistory(redo); }, [cancel]);
+  const pickTool = useCallback((next: Tool) => { cancel(); setTool(next); }, [cancel]);
+
   return (
-    <div style={{ position: "fixed", inset: 0 }} onContextMenu={e => e.preventDefault()}>
-      <Canvas frameloop="demand" dpr={[1, 2]} renderer={{ antialias: true }}
+    <div style={{ width: "100%", height: "100%" }} onContextMenu={e => e.preventDefault()}>
+      {/* uikit's R3F guide asks for touchAction none so touch gestures reach the canvas. */}
+      <Canvas frameloop="demand" dpr={[1, 2]} renderer={{ antialias: true }} style={{ touchAction: "none" }}
         camera={{ position: [0, 60, 45], fov: 40, near: 0.5, far: 2000 }}>
         <color attach="background" args={["#101714"]} />
         <hemisphereLight args={["#ffffff", "#5b6b60", 1.4]} />
@@ -189,21 +195,65 @@ export function WorldEditor() {
         {ghost && <StreetPads doc={ghost.pads} geometry={streetGeometry} ghost />}
         {tool === "road" && <SocketMarks doc={doc} hover={hover} start={start} />}
         <MapRig />
+        <Hud tool={tool} onTool={pickTool} canUndo={history.past.length > 0} canRedo={history.future.length > 0}
+          onUndo={undoStep} onRedo={redoStep} summary={`${doc.pads.length} pads · ${doc.roads.length} roads`}
+          status={status} saveFailed={saveFailed} />
       </Canvas>
-      <div style={hud}>
-        {TOOLS.map(t => (
-          <button key={t.id} style={{ ...button, ...(t.id === tool ? active : null) }}
-            onClick={() => { cancel(); setTool(t.id); }}>{t.key} · {t.label}</button>
-        ))}
-        <button style={button} disabled={!history.past.length} onClick={() => { cancel(); setHistory(undo); }}>Undo</button>
-        <button style={button} disabled={!history.future.length} onClick={() => { cancel(); setHistory(redo); }}>Redo</button>
-        <span style={{ opacity: 0.8 }}>{doc.pads.length} pads · {doc.roads.length} roads</span>
-        {saveFailed && <span style={{ color: "#ffb4a2" }}>Couldn't save this world in the browser</span>}
-      </div>
-      <div style={{ ...hud, top: "auto", bottom: 12 }}>{status}</div>
     </div>
   );
 }
+
+/**
+ * The editor's screen overlay in @pinkaphant/uikit, the way Kolmo's station HUDs draw theirs.
+ * R3F delivers a pointer event to every object under the cursor, nearest first, so the panels stop
+ * propagation and the ground plane behind them never sees a press meant for a button.
+ */
+function Hud({ tool, onTool, canUndo, canRedo, onUndo, onRedo, summary, status, saveFailed }: {
+  tool: Tool; onTool: (tool: Tool) => void; canUndo: boolean; canRedo: boolean;
+  onUndo: () => void; onRedo: () => void; summary: string; status: string; saveFailed: boolean;
+}) {
+  return (
+    <Fullscreen flexDirection="column" justifyContent="space-between" alignItems="flex-start" padding={12}
+      color={HUD.text} fontSize={13}>
+      <Container {...panel} flexDirection="row" alignItems="center" gap={8}>
+        {TOOLS.map(t => (
+          <HudButton key={t.id} label={`${t.key} · ${t.label}`} active={t.id === tool} onPress={() => onTool(t.id)} />
+        ))}
+        <HudButton label="Undo" disabled={!canUndo} onPress={onUndo} />
+        <HudButton label="Redo" disabled={!canRedo} onPress={onRedo} />
+        <Text color={HUD.muted}>{summary}</Text>
+        {saveFailed && <Text color={HUD.warning}>Couldn't save this world in the browser</Text>}
+      </Container>
+      <Container {...panel}>
+        <Text>{status}</Text>
+      </Container>
+    </Fullscreen>
+  );
+}
+
+function HudButton({ label, active = false, disabled = false, onPress }: {
+  label: string; active?: boolean; disabled?: boolean; onPress: () => void;
+}) {
+  return (
+    <Container paddingX={10} paddingY={6} borderRadius={6} borderWidth={1}
+      borderColor={active ? HUD.activeBorder : HUD.border} backgroundColor={active ? HUD.active : HUD.button}
+      opacity={disabled ? 0.45 : 1} cursor={disabled ? undefined : "pointer"}
+      hover={disabled || active ? undefined : { backgroundColor: HUD.hover }}
+      onClick={e => { e.stopPropagation(); if (!disabled) onPress(); }}>
+      <Text>{label}</Text>
+    </Container>
+  );
+}
+
+const HUD = {
+  text: "#edf3ec", muted: "#edf3ecc0", warning: "#ffb4a2", panel: "#101714db", border: "#304038",
+  button: "#1c2923", hover: "#33543b", active: "#2f5a45", activeBorder: "#5fa47f",
+} as const;
+const stop = (e: { stopPropagation: () => void }) => e.stopPropagation();
+const panel = {
+  backgroundColor: HUD.panel, borderColor: HUD.border, borderWidth: 1, borderRadius: 8, padding: 8,
+  onPointerDown: stop, onPointerUp: stop, onPointerMove: stop,
+} as const;
 
 /** r3f skips objects whose raycast finds nothing; the ground plane owns pointer input. */
 const noRaycast = () => null;
@@ -299,15 +349,6 @@ function SocketMarks({ doc, hover, start }: { doc: WorldDoc; hover: RoadEnd | nu
     </>
   );
 }
-
-const hud: CSSProperties = {
-  position: "fixed", left: 12, top: 12, display: "flex", gap: 8, alignItems: "center", padding: "8px 10px",
-  background: "rgba(16, 23, 20, 0.86)", border: "1px solid #304038", borderRadius: 8, fontSize: 13, userSelect: "none",
-};
-const button: CSSProperties = {
-  background: "#1c2923", color: "inherit", border: "1px solid #304038", borderRadius: 6, padding: "6px 10px", cursor: "pointer", font: "inherit",
-};
-const active: CSSProperties = { background: "#2f5a45", borderColor: "#5fa47f" };
 
 const mount = document.getElementById("root");
 if (mount) createRoot(mount).render(<WorldEditor />);
