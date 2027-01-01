@@ -24,40 +24,10 @@ const workerThreeUrlGuard: import("vite").Plugin = {
   },
 };
 
-const cadRoutePlugin: import("vite").Plugin = {
-  name: "kolmo:cad-route",
-  configureServer(server) {
-    server.middlewares.use((req, _res, next) => {
-      if (req.url) {
-        const [pathname, query] = req.url.split("?");
-        if (pathname === "/cad" || pathname === "/cad/") {
-          req.url = `/cad.html${query ? `?${query}` : ""}`;
-        } else if (pathname === "/world" || pathname === "/world/") {
-          req.url = `/world.html${query ? `?${query}` : ""}`;
-        }
-      }
-      next();
-    });
-  },
-  configurePreviewServer(server) {
-    server.middlewares.use((req, _res, next) => {
-      if (req.url) {
-        const [pathname, query] = req.url.split("?");
-        if (pathname === "/cad" || pathname === "/cad/") {
-          req.url = `/cad.html${query ? `?${query}` : ""}`;
-        } else if (pathname === "/world" || pathname === "/world/") {
-          req.url = `/world.html${query ? `?${query}` : ""}`;
-        }
-      }
-      next();
-    });
-  },
-};
-
 export default defineConfig({
   base: "/",
   publicDir: existsSync(sitePublic) ? sitePublic : false,
-  plugins: [workerThreeUrlGuard, cadRoutePlugin, react(), tailwindcss(), ...(hasCloudflareConfig ? [cloudflare()] : [])],
+  plugins: [workerThreeUrlGuard, react(), tailwindcss(), ...(hasCloudflareConfig ? [cloudflare()] : [])],
   resolve: {
     alias: {
       "@pinkaphant/kolmo/aircraft": resolve(rootDir, "src/aircraft/index.ts"),
@@ -86,11 +56,7 @@ export default defineConfig({
         target: "es2022",
         assetsDir: "static",
         rolldownOptions: {
-          input: {
-            index: resolve(rootDir, "index.html"),
-            cad: resolve(rootDir, "cad.html"),
-            world: resolve(rootDir, "world.html"),
-          },
+          input: resolve(rootDir, "index.html"),
           output: {
             // UI Kit registers R3F elements by constructor name in the station HUDs.
             keepNames: true,

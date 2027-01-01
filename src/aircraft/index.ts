@@ -4,7 +4,6 @@ export {
   HARLEQUIN_PALETTE,
   resolvePanelColor,
   type ArchetypeSpec,
-  type ChassisColliderBox,
   type EcctrlPropellerMeta,
   type EcctrlWheelMeta,
   type ExportForwardAxis,

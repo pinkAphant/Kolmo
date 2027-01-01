@@ -162,7 +162,7 @@ export function WorkshopStation(props:StationProps) {
     },[props.schema, props.initialKey, props.showAssets]);
     if(!project)return <div className="kolmo-modal-overlay"><div className="kolmo-dialog">
         <p>{error || "Opening Workshop…"}</p>
-        <button onClick={props.onClose}>Back to CAD Studio</button>
+        <button onClick={props.onClose}>Back to CAD</button>
         {error && <button onClick={()=>location.reload()}>Retry</button>}
     </div></div>;
     const schema = Object.values(WORKSTATIONS).find(station => station.archetypes.includes(project.doc.key)) ?? props.schema;
@@ -179,7 +179,7 @@ export function LocalWorkshop({ document, ...props }: Pick<StationProps,
         doc: document, token: "", session: "", revision: 0, selection: "", undo: 0, redo: 0,
     }));
     const schema = Object.values(WORKSTATIONS).find(s => s.archetypes.includes(document.key))!;
-    return <ProjectEditor project={project} schema={schema} returnLabel="CAD Studio" {...props} showAssets={false} />;
+    return <ProjectEditor project={project} schema={schema} returnLabel="CAD" {...props} showAssets={false} />;
 }
 
 type ProjectEditorProps = StationProps & { project: OpenProject };
@@ -426,7 +426,7 @@ function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localRefer
         const data = await f.arrayBuffer();
         if (!asReference) {
             const revision = readAssetInput(data);
-            if (revision.kind === "cad") throw Error("Open this drawing in CAD Studio");
+            if (revision.kind === "cad") throw Error("Open this drawing in the CAD editor");
             if (revision.kind === "workshop") {
                 if (active() && commit(revision.document)) {
                     setLink(null);

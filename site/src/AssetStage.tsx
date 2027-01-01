@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { Canvas, useThree } from "@react-three/fiber";
+import { useThree } from "@react-three/fiber";
 import { OrbitControls } from "@pinkaphant/drei/core/OrbitControls.js";
+import { PerspectiveCamera } from "@pinkaphant/drei/core/PerspectiveCamera.js";
 import { Box3, Euler, Group, MathUtils, Mesh, Object3D, Vector3 } from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
-import { configureSharedKtx2Renderer, disposeKhrBundle } from "@khr3/core/bundle";
+import { disposeKhrBundle } from "@khr3/core/bundle";
 import { compileAssetRevision, type AssetRevision } from "../../src/assetRecipe.ts";
 import { loadRawGatePreview } from "../../src/gate.ts";
 import { disposeObjectTree } from "../../src/cad/presentation.ts";
+import { Stage } from "./stage.tsx";
 
 type Source = Blob | AssetRevision;
 export async function previewSource(source: Source) {
@@ -99,9 +101,8 @@ export function AssetStage({subject, beside, spread, forward=false}:{
     }, [subject.scene,subject.rotation,subject.scale,beside?.scene,beside?.scale,beside?.rotation,spread]);
     if (!Number.isFinite(pair.extent) || !pair.extent) return <p role="alert">No measurable geometry</p>;
     const e = pair.extent;
-    return <Canvas frameloop="demand" dpr={[1,1.5]} renderer={{antialias:true,alpha:true}}
-        onCreated={({renderer})=>configureSharedKtx2Renderer(renderer)}
-        camera={{position:[.58*e,pair.height/2+.46*e,1.38*e], fov:43, near:e/1000,far:e*100}}>
+    return <Stage>
+        <PerspectiveCamera makeDefault position={[.58*e,pair.height/2+.46*e,1.38*e]} fov={43} near={e/1000} far={e*100}/>
         <hemisphereLight args={["#fffdf8","#c8d5e0",1.75]}/>
         <directionalLight position={[4,7,6]} intensity={2.3}/>
         <directionalLight position={[-4,4,-5]} intensity={1.1}/>
@@ -109,5 +110,5 @@ export function AssetStage({subject, beside, spread, forward=false}:{
         {forward && <arrowHelper args={[new Vector3(0,0,1),new Vector3(0,.002*e,0),.65*e,0xc4f2ad,.075*e,.055*e]}/>}
         <primitive object={pair.world} dispose={null}/>
         <Frame extent={e} height={pair.height} paired={!!beside}/>
-    </Canvas>;
+    </Stage>;
 }

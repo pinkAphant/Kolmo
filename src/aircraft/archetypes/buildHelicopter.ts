@@ -15,6 +15,7 @@ import {
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
+  markSolid,
 } from '../craftHull.ts';
 import { buildChamferBox, qMm, revolveProfile, sweepTube } from '@khr3/cad/mesh';
 
@@ -37,7 +38,6 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     boostMult,
     chassisGroup,
     joints,
-    chassisColliders,
     vacantSockets,
     registerPart,
     addSocket,
@@ -346,7 +346,6 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
       damping: 12,
       massKg: 18,
       breakawayImpulseNs: 2200,
-      colliderSize: [0.12, 0.82, qMm(0.78 * fS)],
     });
   }
 
@@ -478,7 +477,6 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     damping: 0,
     massKg: 28,
     breakawayImpulseNs: 3400,
-    colliderSize: [0.46, 0.86, boomLen],
   });
 
   // 8. Tubular Landing Skids + 4 Contact Caster Wheels
@@ -492,6 +490,8 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
       mats,
     });
     skid.position.set(qMm(s * 0.82 * wS), 0.04, qMm(0.06 * fS));
+    // The skid tubes are solid like the hull panels: hard landings meet the gear, not the cabin.
+    markSolid(skid);
     chassisGroup.add(skid);
   }
   const skidWheelScale = 0.36;
@@ -560,7 +560,6 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
         damping: 0,
         massKg: 16,
         breakawayImpulseNs: 1500,
-        colliderSize: [0.28, 0.3, 0.72],
       });
     } else {
       vacantSockets.push({ name: sockName, position: sockPos, size: [0.28, 0.3, 0.72] });
@@ -637,14 +636,8 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     tailBoom
   );
 
-  // Keep HeliCabin_Col cleanly inboard of hinged door_fl/door_fr & pylon_pod_l/r and forward of tail_boom
   const chassisBoxSize: [number, number, number] = [1.14, 1.32, qMm(3.2 * fS)];
   const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.68), qMm(0.02 * fS)];
-  chassisColliders.push(
-    { name: 'HeliCabin_Col', size: chassisBoxSize, center: chassisBoxCenter },
-    { name: 'HeliSkid_L_Col', size: [0.16, 0.16, qMm(2.5 * fS)], center: [qMm(0.82 * wS), qMm(skidWheelY + 0.08), qMm(0.06 * fS)] },
-    { name: 'HeliSkid_R_Col', size: [0.16, 0.16, qMm(2.5 * fS)], center: [qMm(-0.82 * wS), qMm(skidWheelY + 0.08), qMm(0.06 * fS)] }
-  );
 
   return {
     spanPoint: [drawing.halfSpan * wS, mastYTop, mainRotorPos[2]],

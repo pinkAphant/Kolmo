@@ -15,6 +15,7 @@ import {
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
+  markSolid,
 } from '../craftHull.ts';
 import { buildChamferBox, qMm, revolveProfile, sweepTube } from '@khr3/cad/mesh';
 
@@ -40,7 +41,6 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     boostMult,
     chassisGroup,
     joints,
-    chassisColliders,
     vacantSockets,
     registerPart,
     addSocket,
@@ -297,7 +297,6 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
       damping: 12,
       massKg: 19,
       breakawayImpulseNs: 2400,
-      colliderSize: [0.12, 0.92, qMm(0.98 * fS)],
     });
   }
 
@@ -325,6 +324,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
       mats,
     });
 
+    markSolid(builtWing.wingGroup);
     chassisGroup.add(builtWing.wingGroup, builtWing.flapGroup);
     registerPart(builtWing.wingGroup, 62, [qMm(s * halfSpan * 0.48), qMm(wingRootY + 0.06), wingRootZ]);
     registerPart(builtWing.flapGroup, 14, builtWing.flapPivotWorld, true);
@@ -340,7 +340,6 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
       damping: 16,
       massKg: 14,
       breakawayImpulseNs: 2800,
-      colliderSize: builtWing.flapApproxSize,
     });
 
     // Twin V-braced streamline wing lift struts anchored at forward station-4 lower chine clevis (clearing open doors)
@@ -399,7 +398,6 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
         damping: 0,
         massKg: 24,
         breakawayImpulseNs: 1600,
-        colliderSize: [0.32, 0.34, 1.18],
       });
     } else {
       vacantSockets.push({ name: pylonSocket, position: pylonPos, size: [0.32, 0.34, 1.18] });
@@ -418,6 +416,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     tipMat: mats.wingTip,
   });
   vFin.position.set(0, qMm(baseY + 0.72), qMm(-2.72 * fS));
+  markSolid(vFin);
   chassisGroup.add(vFin);
 
   for (const s of [1, -1] as const) {
@@ -432,6 +431,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
       tipMat: mats.wingTip,
     });
     hStab.position.set(qMm(s * 0.08), qMm(baseY + 0.68), qMm(-2.76 * fS));
+    markSolid(hStab);
     chassisGroup.add(hStab);
   }
 
@@ -531,10 +531,6 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
   // and BushWing_Col forward of trailing-edge flap_l/flap_r (zMax = 0.114*fS) & above under-wing pods (yMax = wingRootY - 0.023)
   const chassisBoxSize: [number, number, number] = [0.98, 1.32, qMm(5.3 * fS)];
   const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.68), qMm(-0.35 * fS)];
-  chassisColliders.push(
-    { name: 'BushFuselage_Col', size: chassisBoxSize, center: chassisBoxCenter },
-    { name: 'BushWing_Col', size: [qMm(halfSpan * 1.9), 0.14, qMm(0.82 * fS)], center: [0, qMm(wingRootY + 0.1), qMm(0.61 * fS)] }
-  );
   const aeroCenter: [number, number, number] = [0, qMm(wingRootY), qMm(0.06 * fS)];
 
   return {

@@ -1,8 +1,8 @@
 import type { FlightConfig } from '../cad/bundle.ts';
 import { DEFAULT_WHEEL_PUCK, type WheelPresetId, type WheelPuckSpec } from '../cars/garage/wheelStyles.ts';
-import { type ChassisColliderBox, type MassSummary } from '@khr3/cad/mechanics';
+import { type MassSummary } from '@khr3/cad/mechanics';
 
-export type { ChassisColliderBox, MassSummary, WheelPresetId, WheelPuckSpec };
+export type { MassSummary, WheelPresetId, WheelPuckSpec };
 
 export type VehicleArchetypeId =
   | 'helicopter'
@@ -75,7 +75,6 @@ export interface KhrJointSpec {
   driveMode?: 'force' | 'acceleration';
   massKg: number;
   breakawayImpulseNs: number;
-  colliderSize?: [number, number, number];
 }
 
 export interface EcctrlWheelMeta {

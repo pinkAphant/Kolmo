@@ -8,6 +8,7 @@ import {
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
+  markSolid,
 } from '../craftHull.ts';
 import { buildChamferBox, qMm, revolveProfile, sweepTube } from '@khr3/cad/mesh';
 
@@ -29,7 +30,6 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
     boostMult,
     chassisGroup,
     joints,
-    chassisColliders,
     registerPart,
     addSocket,
     addThrusterNode,
@@ -167,6 +167,7 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
       mats.tank,
       { pos: [tx, baseY + 0.54, tz] }
     );
+    markSolid(tankMesh);
     chassisGroup.add(tankMesh);
 
     for (const cy of [baseY + 0.74, baseY + 0.34]) {
@@ -209,11 +210,12 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
       })
     );
     // Compact ventral thermal bumper pad tucked cleanly beneath each propellant cylinder (no wheels or stand)
-    chassisGroup.add(
-      buildChamferBox(`tank_bumper_pad_${sideTag}`, [0.14 * wS, 0.05, 0.18], 0.012, mats.chassis, {
-        pos: [tx, qMm(baseY + 0.05), tz],
-      })
-    );
+    // The pads are what the pack rests on.
+    const bumper = buildChamferBox(`tank_bumper_pad_${sideTag}`, [0.14 * wS, 0.05, 0.18], 0.012, mats.chassis, {
+      pos: [tx, qMm(baseY + 0.05), tz],
+    });
+    markSolid(bumper);
+    chassisGroup.add(bumper);
   }
 
   const pump = revolveProfile(
@@ -291,7 +293,6 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
       damping: 12,
       massKg: 6,
       breakawayImpulseNs: 1200,
-      colliderSize: [0.1, 0.14, 0.46],
     });
     addSocket(s > 0 ? 'IK_Hand_Yoke_L' : 'IK_Hand_Yoke_R', [qMm(s * 0.31 * wS), qMm(baseY + 0.7), qMm(0.58 * fS)], 0x38bdf8);
   }
@@ -362,7 +363,6 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
   // Keep Jetpack_Col cleanly aft of hinged pilot control arms door_fl/door_fr (zMin = 0.142 * fS)
   const chassisBoxSize: [number, number, number] = [qMm(0.82 * wS), 0.96, qMm(0.4 * fS)];
   const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.5), qMm(-0.1 * fS)];
-  chassisColliders.push({ name: 'Jetpack_Col', size: chassisBoxSize, center: chassisBoxCenter });
 
   return {
     spanPoint: [drawing.halfSpan * wS, baseY + 0.5, -0.14 * fS],

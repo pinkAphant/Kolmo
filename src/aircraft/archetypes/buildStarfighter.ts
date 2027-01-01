@@ -13,6 +13,7 @@ import {
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
+  markSolid,
 } from '../craftHull.ts';
 import { buildChamferBox, qMm, revolveProfile, sweepTube } from '@khr3/cad/mesh';
 
@@ -36,7 +37,6 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
     boostMult,
     chassisGroup,
     joints,
-    chassisColliders,
     registerPart,
     addSocket,
     addGearWheel,
@@ -242,7 +242,6 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
     damping: 14,
     massKg: 32,
     breakawayImpulseNs: 3600,
-    colliderSize: [0.74, 0.26, qMm(1.68 * fS)],
   });
 
   // 4. Four Cruciform Split-Dihedral Strike Wings (Upper Fixed Pair + Lower Articulated Pair `flap_l`, `flap_r`)
@@ -333,6 +332,7 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
       wingCant.add(emitterPod, tipFlash);
     }
 
+    markSolid(wingHolder);
     chassisGroup.add(wingHolder);
     registerPart(wingHolder, 42, [qMm(rootX + fc.side * foilSpan * 0.56), rootY, rootZ], Boolean(fc.hingedRole));
 
@@ -348,7 +348,6 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
         damping: 18,
         massKg: 42,
         breakawayImpulseNs: 3400,
-        colliderSize: [qMm(foilSpan * 0.82), 0.14, qMm(1.05 * fS)],
       });
     }
   }
@@ -492,11 +491,6 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
   // Keep StarfighterCore_Col cleanly below hinged canopy (yMin = baseY + 0.563) and inboard of lower articulated wings (x = ±0.962)
   const chassisBoxSize: [number, number, number] = [1.44, 0.48, qMm(6.1 * fS)];
   const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.28), qMm(0.18 * fS)];
-  chassisColliders.push(
-    { name: 'StarfighterCore_Col', size: chassisBoxSize, center: chassisBoxCenter },
-    { name: 'StarfighterSpine_Col', size: [0.86, 0.66, qMm(2.42 * fS)], center: [0, qMm(baseY + 0.85), qMm(-1.69 * fS)] },
-    { name: 'CruciformWingSpan_Col', size: [qMm(foilSpan * 2.05), 0.18, qMm(1.25 * fS)], center: [0, qMm(baseY + 0.86), qMm(-1.58 * fS)] }
-  );
   const aeroCenter: [number, number, number] = [0, qMm(baseY + 0.44), qMm(-0.68 * fS)];
 
   return {

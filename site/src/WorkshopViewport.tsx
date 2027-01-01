@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, type ComponentRef, type RefObject } from "react";
-import { Canvas, events, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
+import { useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { OrbitControls } from "@pinkaphant/drei/core/OrbitControls.js";
+import { OrthographicCamera } from "@pinkaphant/drei/core/OrthographicCamera.js";
+import { Stage } from "./stage.tsx";
 import { orientation } from "./referenceDistance.ts";
 import { Line2 } from "three/addons/lines/webgpu/Line2.js";
 import { LineGeometry } from "three/addons/lines/LineGeometry.js";
@@ -12,7 +14,6 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import { Line2NodeMaterial } from "three/webgpu";
 import { clone as cloneRig } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { type CadParamDescriptor } from "../../src/cad/workshopSchema.ts";
-import { configureSharedKtx2Renderer } from "@khr3/core/bundle";
 import { carFitPoints, buildWorkshop, type FitPoint, type FitView, type WorkshopDocument } from "../../src/workstation.ts";
 import { disposeRigBundle } from "../../src/cars/index.ts";
 
@@ -301,6 +302,33 @@ function Ghost({ ghost, doc, opacity }: Props) {
         </group>
     );
 }
+/** The Workshop's pointer rules, set on the shared Canvas while the Workshop owns it. */
+function WorkshopEvents({ edits, depth }: Pick<Props, "edits"> & { depth: RefObject<boolean> }) {
+    const setEvents = useThree(state => state.setEvents);
+    const get = useThree(state => state.get);
+    useLayoutEffect(() => {
+        const { compute, filter } = get().events;
+        setEvents({
+            // R3F's default offset coordinates are relative to each nested Html button.
+            compute(event, state) {
+                if (event.type === "pointerdown") depth.current = event.altKey;
+                const { left, top, width, height } = state.gl.domElement.getBoundingClientRect();
+                state.pointer.set(2 * (event.clientX - left) / width - 1, 1 - 2 * (event.clientY - top) / height);
+                state.raycaster.setFromCamera(state.pointer, state.camera);
+            },
+            // Captured pointers are additive in Fiber. Do not let a crossing pin take the drag.
+            filter(hits) {
+                const drag = edits.read()?.drag;
+                if (drag) return hits.filter(hit => hit.object.userData.workshopPin === drag.id);
+                const pin = hits.find(hit => hit.object.userData.workshopPin);
+                return pin ? [pin] : hits;
+            },
+        });
+        return () => setEvents({ compute, filter });
+    }, [edits, depth, get, setEvents]);
+    return null;
+}
+
 export function WorkshopViewport(props: Props) {
     const { indexedHull, recipe, landmarks } = props.model;
     const handles: (FitPoint | CadParamDescriptor)[] = indexedHull && recipe
@@ -308,30 +336,9 @@ export function WorkshopViewport(props: Props) {
     const depth = useRef(false);
     const hubPoint = useRef<T.Vector3 | null>(null);
     return (
-        <Canvas
-            events={store => ({
-                ...events(store),
-                // R3F's default offset coordinates are relative to each nested Html button.
-                compute(event, state) {
-                    if (event.type === "pointerdown") depth.current = event.altKey;
-                    const { left, top, width, height } = state.gl.domElement.getBoundingClientRect();
-                    state.pointer.set(2 * (event.clientX - left) / width - 1, 1 - 2 * (event.clientY - top) / height);
-                    state.raycaster.setFromCamera(state.pointer, state.camera);
-                },
-                // Captured pointers are additive in Fiber. Do not let a crossing pin take the drag.
-                filter(hits) {
-                    const drag = props.edits.read()?.drag;
-                    if (drag) return hits.filter(hit => hit.object.userData.workshopPin === drag.id);
-                    const pin = hits.find(hit => hit.object.userData.workshopPin);
-                    return pin ? [pin] : hits;
-                },
-            })}
-            orthographic
-            frameloop="demand"
-            dpr={[1, 2]}
-            onCreated={({ gl }) => configureSharedKtx2Renderer(gl)}
-            renderer={{ antialias: true, alpha: true }}
-        >
+        <Stage>
+            <OrthographicCamera makeDefault />
+            <WorkshopEvents edits={props.edits} depth={depth} />
             <Camera {...props} />
             <hemisphereLight args={["#ffffff", "#becad3", 1.55]} />
             <directionalLight position={[5, 8, 3]} intensity={2.2} />
@@ -380,6 +387,6 @@ export function WorkshopViewport(props: Props) {
                 handles.map((h) => (
                     <WorkshopPin key={h.id} h={h} depth={depth} {...props} />
                 ))}
-        </Canvas>
+        </Stage>
     );
 }
