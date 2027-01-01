@@ -16,6 +16,7 @@ export default defineConfig({
     },
     exports: {
       WorkshopProject: exports.durableObject({ storage: "sqlite" }),
+      KolmoRoom: { type: "durable-object", state: "deleted" },
     },
     env: {
       WorkshopProject: bindings.durableObject({ worker: "kolmo", exportName: "WorkshopProject" }),
