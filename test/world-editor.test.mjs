@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { worldSockets, edgeSpan, latticePose, poseFromJSON, poseToJSON } from "@khr3/c12";
 import {
-    EMPTY_WORLD, ROADWAY_SOCKET, addPad, addRoad, bulldoze, commit, drawRoad, groundPose, nearestFreeSocket, padAt,
+    EMPTY_WORLD, ROADWAY_SOCKET, addPad, addProp, addRoad, bulldoze, propAt, commit, drawRoad, groundPose, nearestFreeSocket, padAt,
     parseWorld, redo, roadAt, roadOf, snapToModule, socketPoint, startHistory, undo, worldNetwork,
 } from "../site/src/worldEditor.ts";
 import { initRapier } from "@pinkaphant/kolmo";
@@ -137,4 +137,20 @@ test("the merged network is cached per roads array", () => {
     const { doc } = drawRoad(EMPTY_WORLD, { ground: [0, 0] }, { ground: [0, 30] });
     assert.equal(worldNetwork(doc), worldNetwork({ ...doc, pads: [...doc.pads] }));
     assert.notEqual(worldNetwork(doc), worldNetwork({ ...doc, roads: [...doc.roads] }));
+});
+
+test("a vault prop is placed, found under the cursor, saved and bulldozed", () => {
+    const doc = addProp(EMPTY_WORLD, "assets/glb/crate.glb", [4, -2], 3);
+    assert.deepEqual(doc.props, [{ id: "prop1", key: "assets/glb/crate.glb", at: [4, -2], turn: 3 }]);
+    assert.equal(doc.next, 2);
+    assert.equal(propAt(doc, 4.5, -2), "prop1");
+    assert.equal(propAt(doc, 10, 10), null);
+    assert.deepEqual(parseWorld(JSON.stringify(doc)), doc);
+    assert.deepEqual(bulldoze(doc, { prop: "prop1" }).props, []);
+});
+
+test("a world saved before props existed opens with none, and a bad prop is rejected", () => {
+    assert.deepEqual(parseWorld(JSON.stringify({ pads: [], roads: [], next: 1 })).props, []);
+    assert.throws(() => parseWorld(JSON.stringify({ pads: [], roads: [], props: [{ id: "prop1", key: "", at: [0, 0], turn: 0 }], next: 2 })), TypeError);
+    assert.throws(() => parseWorld(JSON.stringify({ pads: [], roads: [], props: [{ id: "prop1", key: "a.glb", at: [0], turn: 0 }], next: 2 })), TypeError);
 });

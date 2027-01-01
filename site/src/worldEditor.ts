@@ -12,12 +12,16 @@ export interface SocketRef { readonly pad: string; readonly socket: number }
 export interface WorldPad { readonly id: string; readonly pose: PiecePoseJSON }
 /** A road leaves `from` and enters `to`. Both ends are pad sockets, so every road joins c12. */
 export interface WorldRoad { readonly id: string; readonly from: SocketRef; readonly to: SocketRef }
-export interface WorldDoc { readonly pads: readonly WorldPad[]; readonly roads: readonly WorldRoad[]; readonly next: number }
+/** A vault GLB placed on the ground: its vault key, where it stands and its turn in 30° steps. */
+export interface WorldProp { readonly id: string; readonly key: string; readonly at: XZ; readonly turn: number }
+export interface WorldDoc {
+  readonly pads: readonly WorldPad[]; readonly roads: readonly WorldRoad[]; readonly props: readonly WorldProp[]; readonly next: number;
+}
 /** Where a road end lands: an existing socket, or open ground where a new pad is planted. */
 export type RoadEnd = { readonly socket: SocketRef } | { readonly ground: XZ };
 export type Edit = { readonly ok: true; readonly doc: WorldDoc } | { readonly ok: false; readonly reason: string };
 
-export const EMPTY_WORLD: WorldDoc = Object.freeze({ pads: [], roads: [], next: 1 });
+export const EMPTY_WORLD: WorldDoc = Object.freeze({ pads: [], roads: [], props: [], next: 1 });
 const TURN = (2 * Math.PI) / YAW_STEPS;
 const PAD_INSET = 0.05; // pads may touch pavement at their sockets, never overlap it
 const END_TRIM = 0.75;   // ignore the last meters of a road where it legitimately meets its pads
@@ -218,8 +222,26 @@ export function drawRoad(doc: WorldDoc, start: RoadEnd, end: RoadEnd): Edit {
 }
 
 /** Bulldoze a road, or a pad together with every road that ends on it. */
-export function bulldoze(doc: WorldDoc, target: { readonly road: string } | { readonly pad: string }): WorldDoc {
+/** Place a vault GLB at (x, z). */
+export function addProp(doc: WorldDoc, key: string, at: XZ, turn: number): WorldDoc {
+  return { ...doc, props: [...doc.props, { id: `prop${doc.next}`, key, at, turn }], next: doc.next + 1 };
+}
+
+/** The placed prop nearest (x, z), within `reach` meters. */
+export function propAt(doc: WorldDoc, x: number, z: number, reach = 1.5): string | null {
+  let best: string | null = null, bestD = reach;
+  for (const p of doc.props) {
+    const d = Math.hypot(p.at[0] - x, p.at[1] - z);
+    if (d <= bestD) { best = p.id; bestD = d; }
+  }
+  return best;
+}
+
+export function bulldoze(
+  doc: WorldDoc, target: { readonly road: string } | { readonly pad: string } | { readonly prop: string },
+): WorldDoc {
   if ("road" in target) return { ...doc, roads: doc.roads.filter(r => r.id !== target.road) };
+  if ("prop" in target) return { ...doc, props: doc.props.filter(p => p.id !== target.prop) };
   return {
     ...doc,
     pads: doc.pads.filter(p => p.id !== target.pad),
@@ -240,8 +262,8 @@ export function parseWorld(json: string): WorldDoc {
   let raw: unknown;
   try { raw = JSON.parse(json); } catch { bad("not JSON"); }
   if (typeof raw !== "object" || raw === null) bad("expected an object");
-  const { pads, roads, next } = raw as Record<string, unknown>;
-  if (!Array.isArray(pads) || !Array.isArray(roads)) bad("expected pads and roads arrays");
+  const { pads, roads, props = [], next } = raw as Record<string, unknown>;
+  if (!Array.isArray(pads) || !Array.isArray(roads) || !Array.isArray(props)) bad("expected pads, roads and props arrays");
   if (typeof next !== "number" || !Number.isSafeInteger(next)) bad("next must be a safe integer");
   let highest = 0;
   const numbered = (id: string) => { const n = /(\d+)$/.exec(id); if (n) highest = Math.max(highest, Number(n[1])); };
@@ -252,7 +274,7 @@ export function parseWorld(json: string): WorldDoc {
     ids.add(id); numbered(id);
     return id;
   };
-  const doc: { pads: WorldPad[]; roads: WorldRoad[]; next: number } = { pads: [], roads: [], next };
+  const doc: { pads: WorldPad[]; roads: WorldRoad[]; props: WorldProp[]; next: number } = { pads: [], roads: [], props: [], next };
   for (const pad of pads as unknown[]) {
     const id = uniqueId((pad as WorldPad | null)?.id, "a pad");
     let pose: PiecePose;
@@ -276,6 +298,14 @@ export function parseWorld(json: string): WorldDoc {
     try { routeCache.set(record, routeBetween(doc, record.from, record.to)); }
     catch { bad(`road ${id} can't be routed`); }
     doc.roads.push(record);
+  }
+  for (const prop of props as unknown[]) {
+    const id = uniqueId((prop as WorldProp | null)?.id, "a prop");
+    const { key, at, turn } = prop as Partial<WorldProp>;
+    if (typeof key !== "string" || !key) bad(`prop ${id} needs a vault key`);
+    if (!Array.isArray(at) || at.length !== 2 || !at.every(Number.isFinite)) bad(`prop ${id} needs a ground point`);
+    if (typeof turn !== "number" || !Number.isInteger(turn)) bad(`prop ${id} needs a whole turn`);
+    doc.props.push({ id, key, at: [at[0]!, at[1]!], turn });
   }
   if (next <= highest) bad(`next must be greater than ${highest}`);
   return doc;

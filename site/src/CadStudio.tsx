@@ -40,15 +40,12 @@ import {
 import { ARCHETYPE_CATALOG } from "../../src/archetypes.ts";
 import { type WorkshopDocument } from "../../src/workstation.ts";
 import { Stage } from "./stage.tsx";
-import { createAssetVault } from "../../src/vault/client.ts";
-import { vaultBytes, vaultIndex, type CatalogFile } from "../../src/vault/catalog.ts";
+import { vaultBytes, type CatalogFile } from "../../src/vault/catalog.ts";
+import { readVault, vault } from "./vault.ts";
 import { WorldEditor } from "./WorldEditor.tsx";
 import "./workshop.css";
 
 const LocalWorkshop = lazy(() => import("./WorkshopStation.tsx").then(m => ({ default: m.LocalWorkshop })));
-/** Kolmo's asset vault: the R2 bucket the Worker serves at /assets, or VITE_KOLMO_VAULT_URL. */
-const vault = createAssetVault();
-const readVault = vaultIndex(vault);
 /** A vault model's group is the folder it sits in. */
 const vaultGroup = (a: CatalogFile) => a.key.split("/").slice(0, -1).join("/");
 const assemblies = ARCHETYPE_CATALOG.filter(entry => entry.kind === "workshop");
