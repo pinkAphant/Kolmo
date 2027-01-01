@@ -1,7 +1,7 @@
 // Kolmo world editor: SimCity-style road drawing where every road is a @khr3/roads spline
 // joined to c12 Street pads at their edge sockets. Event-driven only: the canvas renders on demand
 // and nothing here runs per frame.
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { MapControls } from "@pinkaphant/drei/core/MapControls.js";
@@ -205,6 +205,8 @@ export function WorldEditor() {
   );
 }
 
+/** r3f skips objects whose raycast finds nothing; the ground plane owns pointer input. */
+const noRaycast = () => null;
 const GROUND_Y = -0.03;
 const GRID_Y = -0.02;
 
@@ -223,26 +225,30 @@ function MapRig() {
 
 /** c12 Street pads as one instanced mesh from c12's own instance matrices and Kolmo's Street geometry. */
 function StreetPads({ doc, geometry, ghost = false }: { doc: WorldDoc; geometry: THREE.BufferGeometry; ghost?: boolean }) {
+  const invalidate = useThree(state => state.invalidate);
+  const ref = useRef<THREE.InstancedMesh>(null);
   const material = useMemo(() => {
     const m = createC12SinglePieceMaterial("Street");
     if (ghost) { m.transparent = true; m.opacity = 0.45; m.depthWrite = false; }
     return m;
   }, [ghost]);
+  // Passed by prop, so r3f leaves the material to its owner.
   useEffect(() => () => material.dispose(), [material]);
-  const mesh = useMemo(() => {
+  const batch = useMemo(() => {
     const pieces = doc.pads.map(p => ({ id: p.id, kind: "Street" as const, pose: poseFromJSON(p.pose) }));
-    const batch = instanceBatches(pieces).find(b => b.kind === "Street");
-    if (!batch?.count) return null;
-    const instanced = new THREE.InstancedMesh(geometry, material, batch.count);
-    instanced.instanceMatrix.array.set(batch.matrices);
-    instanced.instanceMatrix.needsUpdate = true;
-    instanced.computeBoundingSphere();
-    instanced.raycast = () => {}; // the ground plane owns pointer input
-    return instanced;
-  }, [doc.pads, geometry, material]);
-  // InstancedMesh.dispose frees only its instance buffers; the shared geometry stays with the editor.
-  useEffect(() => () => mesh?.dispose(), [mesh]);
-  return mesh ? <primitive object={mesh} /> : null;
+    return instanceBatches(pieces).find(b => b.kind === "Street") ?? null;
+  }, [doc.pads]);
+  // New args rebuild the InstancedMesh, so the matrices are written after every rebuild.
+  useLayoutEffect(() => {
+    const mesh = ref.current;
+    if (!mesh || !batch) return;
+    mesh.instanceMatrix.array.set(batch.matrices);
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingSphere();
+    invalidate();
+  }, [batch, geometry, material, invalidate]);
+  if (!batch?.count) return null;
+  return <instancedMesh ref={ref} args={[geometry, material, batch.count]} raycast={noRaycast} />;
 }
 
 /** Every road spline merged by @khr3/roads into one indexed pavement mesh. */
@@ -260,7 +266,7 @@ function Pavement({ doc, ghost = false }: { doc: WorldDoc; ghost?: boolean }) {
   if (!geometry) return null;
   // The pavement meets the pad roadway at y = 0; the polygon offset wins any sliver where they touch.
   return (
-    <mesh geometry={geometry} raycast={() => {}}>
+    <mesh geometry={geometry} raycast={noRaycast}>
       <meshStandardMaterial color={ghost ? "#7fb2ff" : PAVEMENT} transparent={ghost} opacity={ghost ? 0.55 : 1}
         depthWrite={!ghost} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />
     </mesh>
@@ -285,7 +291,7 @@ function SocketMarks({ doc, hover, start }: { doc: WorldDoc; hover: RoadEnd | nu
         const started = is(start, m.pad, m.socket), hovered = is(hover, m.pad, m.socket);
         return (
           <mesh key={`${m.pad}:${m.socket}`} geometry={circle} scale={started || hovered ? 0.55 : 0.35}
-            position={[m.at[0], 0.06, m.at[2]]} rotation-x={-Math.PI / 2} raycast={() => {}}>
+            position={[m.at[0], 0.06, m.at[2]]} rotation-x={-Math.PI / 2} raycast={noRaycast}>
             <meshBasicMaterial color={started ? "#ffd166" : hovered ? "#7fb2ff" : "#cfe8d8"} />
           </mesh>
         );
