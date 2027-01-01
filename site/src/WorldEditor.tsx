@@ -1,10 +1,10 @@
 // Kolmo world editor: SimCity-style road drawing where every road is a @khr3/roads spline
 // joined to c12 Street pads at their edge sockets. Event-driven only: the canvas renders on demand
 // and nothing here runs per frame.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { createRoot } from "react-dom/client";
-import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { MapControls } from "@pinkaphant/drei/core/MapControls.js";
+import { PerspectiveCamera } from "@pinkaphant/drei/core/PerspectiveCamera.js";
 import { Container, Fullscreen, Text } from "@pinkaphant/uikit";
 import { instanceBatches, poseFromJSON, type PiecePose } from "@khr3/c12";
 import * as THREE from "three";
@@ -15,6 +15,7 @@ import {
   roadAt, roadOf, snapToModule, socketPoint, startHistory, undo, usedSockets, worldNetwork,
   type History, type RoadEnd, type WorldDoc,
 } from "./worldEditor.ts";
+import { Stage } from "./stage.tsx";
 
 type Tool = "road" | "pad" | "bulldoze";
 const TOOLS: readonly { id: Tool; label: string; key: string; hint: string }[] = [
@@ -39,7 +40,7 @@ const endKey = (end: RoadEnd) => "socket" in end
   ? `s:${end.socket.pad}:${end.socket.socket}`
   : `g:${Math.round(end.ground[0])}:${Math.round(end.ground[1])}`;
 
-export function WorldEditor() {
+export function WorldEditor({ nav }: { nav: ReactNode }) {
   const [history, setHistory] = useState<History>(() => startHistory(readSaved()));
   const [tool, setTool] = useState<Tool>("road");
   const [turn, setTurn] = useState(0);
@@ -176,10 +177,11 @@ export function WorldEditor() {
   const pickTool = useCallback((next: Tool) => { cancel(); setTool(next); }, [cancel]);
 
   return (
-    <div style={{ width: "100%", height: "100%" }} onContextMenu={e => e.preventDefault()}>
-      {/* uikit's R3F guide asks for touchAction none so touch gestures reach the canvas. */}
-      <Canvas frameloop="demand" dpr={[1, 2]} renderer={{ antialias: true }} style={{ touchAction: "none" }}
-        camera={{ position: [0, 60, 45], fov: 40, near: 0.5, far: 2000 }}>
+    <div className="cad world" onContextMenu={e => e.preventDefault()}>
+      <header>{nav}</header>
+      <main>
+      <Stage>
+        <PerspectiveCamera makeDefault position={[0, 60, 45]} fov={40} near={0.5} far={2000} />
         <color attach="background" args={["#101714"]} />
         <hemisphereLight args={["#ffffff", "#5b6b60", 1.4]} />
         <directionalLight position={[40, 80, 20]} intensity={2} />
@@ -198,7 +200,8 @@ export function WorldEditor() {
         <Hud tool={tool} onTool={pickTool} canUndo={history.past.length > 0} canRedo={history.future.length > 0}
           onUndo={undoStep} onRedo={redoStep} summary={`${doc.pads.length} pads · ${doc.roads.length} roads`}
           status={status} saveFailed={saveFailed} />
-      </Canvas>
+      </Stage>
+      </main>
     </div>
   );
 }
@@ -349,6 +352,3 @@ function SocketMarks({ doc, hover, start }: { doc: WorldDoc; hover: RoadEnd | nu
     </>
   );
 }
-
-const mount = document.getElementById("root");
-if (mount) createRoot(mount).render(<WorldEditor />);

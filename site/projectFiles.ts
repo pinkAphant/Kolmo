@@ -101,7 +101,7 @@ export class ProjectFiles {
         const bytes = await this.read(row);
         const source = readAssetInput(bytes);
         if (source.kind !== "workshop") throw Error(source.kind === "cad"
-            ? "Open this drawing in CAD Studio" : "Use Fit reference or admit the original through Gate");
+            ? "Open this drawing in the CAD editor" : "Use Fit reference or admit the original through Gate");
         return source.document;
     }
     async admit(id:string, target?:Parameters<typeof gateUpload>[1]) {

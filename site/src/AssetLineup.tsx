@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Box, Download, Eye, EyeOff, GitBranch, Lock, Redo2, Undo2, Unlock, Upload } from "lucide-react";
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { Box, Download, Eye, EyeOff, GitBranch, Redo2, Undo2, Upload } from "lucide-react";
 import { disposeKhrBundle } from "@khr3/core/bundle";
 import { ARCHETYPE_CATALOG } from "../../src/archetypes.ts";
 import { compileAssetRevision, exportAssetRevision } from "../../src/assetRecipe.ts";
@@ -9,14 +9,13 @@ import { AssetThumb } from "./AssetThumb.tsx";
 import { generatedPreview, rawPreview } from "./assetPreviews.ts";
 import { AssetGateForm } from "./AssetGateForm.tsx";
 import { recipes } from "./catalog.ts";
-import { COMPILER, batch, derive, digest, measures, portable, readAssets, withMeasures, type Entry, type Measure, type Revision } from "./carLineup.ts";
-import type { Lineup, Tool } from "./useLineup.ts";
+import { COMPILER, batch, derive, digest, measures, portable, readAssets, withMeasures, type Entry, type Revision } from "./carLineup.ts";
+import type { Lineup } from "./useLineup.ts";
 import { WorkstationStage, load, useLoaded, type Row } from "./WorkstationStage.tsx";
 import { fitExtents, readIntent, silhouette, type Extents } from "./intent.ts";
 import { Box3, Vector3 } from "three";
 import "./gate.css";
 
-const TOOLS:Tool[] = ["Generate","Edit","Explode"];
 const tidy = (name:string) => name.replace(/\.(json|ya?ml|glb|vrm)$/i,"").replace(/[-_]/g," ");
 const stock = [
     ...recipes.map(r=>({key:r.key,name:r.name,domain:r.schema.domain,thumbnail:r.thumbnail})),
@@ -39,28 +38,6 @@ function save(name:string,blob:Blob) {
     a.click();
     setTimeout(()=>URL.revokeObjectURL(a.href),30000);
 }
-function parse(text:string):unknown {
-    const value = text.trim(), found = /^(-?[\d.]+(?:e-?\d+)?)\s*([a-z°"'µ/³²]*)$/i.exec(value);
-    if (!found) return value;
-    return found[2] ? {value:+found[1],unit:found[2]==="°"?"deg":found[2]} : +found[1];
-}
-
-function Dimension({field,locked,lock,preview,commit}:{field:Measure;locked:boolean;lock:()=>void;preview:(v:unknown)=>void;commit:(v:unknown)=>void}) {
-    const shown = field.expression ?? Number(field.value.toFixed(4))+(field.unit && field.unit !== "count" ? " "+field.unit : "");
-    const slider = useRef<HTMLInputElement>(null);
-    return <div className="dimension" data-field={field.id}>
-        <label>{field.label}<input type="text" key={shown} defaultValue={shown} aria-label={field.label}
-            title={field.expression ? "= "+Number(field.value.toFixed(4))+" "+field.unit : "A number, a measurement such as 35 cm, or an expression"}
-            onKeyDown={e=>{ if (e.key==="Enter") e.currentTarget.blur(); if (e.key==="Escape") { e.currentTarget.value=shown; e.currentTarget.blur(); } }}
-            onBlur={e=>{ if (e.target.value.trim() && e.target.value !== shown) commit(parse(e.target.value)); }}/></label>
-        <button type="button" aria-label={(locked?"Unlock ":"Lock ")+field.label} aria-pressed={locked} disabled={!!field.expression} onClick={lock}>
-            {locked || field.expression ? <Lock/> : <Unlock/>}</button>
-        <input ref={slider} disabled={field.expression !== undefined} type="range" aria-label={field.label+" slider"} key={"s"+field.value} defaultValue={field.value} min={field.min} max={field.max} step={field.step}
-            onInput={e=>preview(e.currentTarget.valueAsNumber)}
-            onPointerUp={e=>commit(e.currentTarget.valueAsNumber)} onKeyUp={e=>commit(e.currentTarget.valueAsNumber)}/>
-    </div>;
-}
-
 function Tree({bundle,part,off,toggle,pick}:{bundle:KolmoAssetBundle;part:string;off:ReadonlySet<string>;toggle:(id:string)=>void;pick:(id:string)=>void}) {
     const children = new Map<string,string[]>();
     const names = new Set(bundle.bodies.map(b=>b.nodeName));
@@ -83,13 +60,13 @@ function Tree({bundle,part,off,toggle,pick}:{bundle:KolmoAssetBundle;part:string
     return <div className="tree">{branch("")}</div>;
 }
 
-export function AssetLineup({line,edit}:{line:Lineup;edit:(row:Entry)=>void}) {
+/** The Workstation. Its assets are edited in the one editor: the CAD editor or the Workshop, whichever owns the recipe. */
+export function AssetLineup({line,edit,nav}:{line:Lineup;edit:(row:Entry)=>void;nav:ReactNode}) {
     const {current,items,tool,setTool,compared} = line;
     const [panel,setPanel] = useState<"Assets"|"Properties"|"History">("Assets");
     const [part,setPart] = useState("");
     const [off,setOff] = useState<ReadonlySet<string>>(new Set());
     const [spread,setSpread] = useState(0);
-    const [draft,setDraft] = useState<{id:string;revision:Revision}>();
     const [peek,setPeek] = useState("");
     const [error,warn] = useState("");
     const [busy,setBusy] = useState("");
@@ -102,18 +79,19 @@ export function AssetLineup({line,edit}:{line:Lineup;edit:(row:Entry)=>void}) {
     const files = useRef<HTMLInputElement>(null);
 
     const snapshot = peek ? current?.log.find(s=>s.id===peek) : undefined;
-    const shown = draft && draft.id===current?.id ? draft.revision : snapshot?.revision ?? current?.revision;
+    const shown = snapshot?.revision ?? current?.revision;
     const rows = useMemo<Row[]>(()=>{
         const list = compared.length > 1 && current && compared.includes(current.id) ? items.filter(i=>compared.includes(i.id)) : current ? [current] : [];
         return list.map(i=>({id:i.id,name:tidy(i.name),source:i.id===current?.id && shown ? shown : i.revision ?? i.original}));
     },[items,compared,current,shown]);
     const slots = useLoaded(rows);
     const slot = current && slots.get(current.id), loaded = slot?.loaded, bundle = loaded?.bundle;
-    const fields = useMemo(()=>{ try { return shown ? measures(shown) : []; } catch { return []; } },[shown]);
     const committed = useMemo(()=>{ try { return current?.revision ? measures(current.revision) : []; } catch { return []; } },[current?.revision]);
     const locks = current?.locks ?? committed.filter(f=>f.authored).map(f=>f.id);
     const showGate = current?.glb && !current.revision && !current.bodies && gateOff !== current.id && compared.length < 2;
     const body = bundle?.bodies.find(b=>b.nodeName===part), wheel = bundle?.wheels.find(w=>w.nodeName===part);
+    // A recipe opens in its editor. A mesh without one is oriented and sized through the gate.
+    const editable = !!current && (!!current.revision || (!!current.glb && !current.bodies));
 
 
     async function run(label:string, action:()=>unknown) {
@@ -121,21 +99,8 @@ export function AssetLineup({line,edit}:{line:Lineup;edit:(row:Entry)=>void}) {
         try { await action(); } catch (e) { warn(explain(e)); } finally { setBusy(""); }
     }
     function choose(id:string) {
-        if (id !== current?.id) { setOff(new Set()); setPart(""); setPeek(""); setDraft(undefined); setSpread(0); }
+        if (id !== current?.id) { setOff(new Set()); setPart(""); setPeek(""); setSpread(0); }
         line.select(id); warn("");
-    }
-    function change(id:string, value:unknown, commit:boolean) {
-        if (!current?.revision) return;
-        try {
-            const revision = withMeasures(current.revision,{[id]:value});
-            if (!commit) { setDraft({id:current.id,revision}); return; }
-            compileCheck(revision);
-            const label = committed.find(f=>f.id===id)?.label ?? id;
-            const after = measures(revision).find(f=>f.id===id);
-            line.edit(current.id,revision,label+" → "+(after?.expression ?? Number(after?.value.toFixed(4))+" "+after?.unit));
-            if (!locks.includes(id)) line.update(current.id,{locks:[...locks,id]});
-            setDraft(undefined); setPeek(""); warn("");
-        } catch (e) { setDraft(undefined); warn(explain(e)); }
     }
     function compileCheck(revision:Revision) { disposeKhrBundle(compileAssetRevision(revision).bundle); }
     function tune(section:"joints"|"materials", patch:Record<string,number>, label:string) {
@@ -226,8 +191,15 @@ export function AssetLineup({line,edit}:{line:Lineup;edit:(row:Entry)=>void}) {
 
     return <div className="cad lineup" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void line.ingest([...e.dataTransfer.files]);}}>
         <header>
-            <nav className="tools" aria-label="Tools">{TOOLS.map(t=><button key={t} aria-pressed={tool===t}
-                disabled={!current} onClick={()=>{ setTool(t); if (t!=="Explode") setSpread(0); }}>{t}</button>)}</nav>
+            {nav}
+            <nav className="tools" aria-label="Tools">
+                <button aria-pressed={tool==="Generate"} disabled={!current} onClick={()=>{ setTool("Generate"); setSpread(0); }}>Generate</button>
+                <button disabled={!editable} onClick={()=>{
+                    if (current?.revision) edit(current);
+                    else { setGateOff(""); line.setCompared([]); }
+                }}>Edit</button>
+                <button aria-pressed={tool==="Explode"} disabled={!current} onClick={()=>setTool("Explode")}>Explode</button>
+            </nav>
             <span className="cad-spacer"/>
             <button aria-label="Undo" disabled={!head?.parent} onClick={()=>line.goto(current!.id,head!.parent!)}><Undo2/></button>
             <button aria-label="Redo" disabled={!redo} onClick={()=>line.goto(current!.id,redo!.id)}><Redo2/></button>
@@ -238,6 +210,7 @@ export function AssetLineup({line,edit}:{line:Lineup;edit:(row:Entry)=>void}) {
         <div className="controls">
             {!current ? <p>Pick an asset from the catalog.</p> : tool==="Generate" ? <>
                 <h2>Generate</h2>
+                {!current.revision && <p>{editable ? "This mesh has no recipe. Edit orients and sizes it into a derived copy." : "This mesh has no editable recipe."}</p>}
                 <div className="cad-views four">{(["Seeds","Text","Image","Mesh"] as const).map(k=><button key={k} aria-pressed={intent===k}
                     onClick={()=>{setIntent(k);setReference(undefined);warn("");}}>{k}</button>)}</div>
                 <form className="intent" onSubmit={e=>{e.preventDefault(); if (intent==="Seeds") void generate(); else void fromIntent(new FormData(e.currentTarget));}}>
@@ -258,14 +231,6 @@ export function AssetLineup({line,edit}:{line:Lineup;edit:(row:Entry)=>void}) {
                 <div className="locks">{committed.filter(f=>f.unit!=="count").map(f=><label key={f.id}><input type="checkbox" disabled={!!f.expression}
                     checked={!!f.expression || locks.includes(f.id)} onChange={()=>line.update(current.id,{locks:locks.includes(f.id)?locks.filter(l=>l!==f.id):[...locks,f.id]})}/>
                     {f.label}<output>{f.expression ?? Number(f.value.toFixed(3))+" "+f.unit}</output></label>)}</div>
-            </> : tool==="Edit" ? <>
-                <h2>Dimensions</h2>
-                {current.revision ? <button className="primary" onClick={()=>edit(current)}>Open detailed editor</button> : <><p>This mesh has no editable recipe.</p>
-                    {current.glb && !current.bodies && !showGate && <button className="primary" onClick={()=>{setGateOff("");line.setCompared([]);}}>Orient and size mesh</button>}
-                    {showGate && <button onClick={()=>setGateOff(current.id)}>View on stage</button>}</>}
-                {fields.map(f=><Dimension key={current.id+f.id} field={f} locked={locks.includes(f.id)}
-                    lock={()=>line.update(current.id,{locks:locks.includes(f.id)?locks.filter(l=>l!==f.id):[...locks,f.id]})}
-                    preview={v=>change(f.id,v,false)} commit={v=>{ if (v!==committed.find(c=>c.id===f.id)?.value) change(f.id,v,true); else setDraft(undefined); }}/>)}
             </> : tool==="Explode" ? <>
                 <h2>Explode</h2>
                 <button className="primary" onClick={()=>setSpread(spread?0:1)}>{spread?"Restore assembly":"Explode"}</button>
@@ -285,6 +250,7 @@ export function AssetLineup({line,edit}:{line:Lineup;edit:(row:Entry)=>void}) {
             })}/> : <WorkstationStage rows={rows} slots={slots} active={current?.id ?? ""} part={part} off={off} spread={spread} camera={line.camera}
                 pick={(id,name)=>{ if (id!==current?.id) choose(id); setPart(name); if (name) setPanel("Properties"); }}/>}
             {current && <div className="stage-title"><strong>{tidy(current.name)}</strong>{snapshot ? "Previewing "+snapshot.label : head?.label}
+                {showGate && <button onClick={()=>setGateOff(current.id)}>View on stage</button>}
                 {snapshot && <button onClick={()=>setPeek("")}>Back to current</button>}</div>}
             <div className="strip">{items.map(i=><div key={i.id} data-entry={i.id} data-decision={i.decision} className={i.id===current?.id?"is-current":""}
                 ref={i.id===current?.id ? showCard : undefined}>

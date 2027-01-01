@@ -16,10 +16,6 @@
 .lineup .controls label:not(.cad-range):not(.locks label){display:grid;gap:4px;min-width:0}
 .lineup input[type=number]{width:84px}
 .cad.lineup input[type=search]{padding:9px 11px;border-radius:8px;border:1px solid var(--line);background:#1c2923;color:inherit;font:inherit}
-.dimension{display:grid;grid-template-columns:minmax(0,1fr) 35px;gap:5px;align-items:end}
-.dimension input[type=text]{width:100%;justify-content:start}
-.dimension input[type=range]{grid-column:1/-1;width:100%;margin:0;accent-color:var(--accent)}
-.dimension button[aria-pressed=true]{color:#ffca61}
 .locks{display:grid;gap:5px}
 .locks label{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:6px;align-items:center;font-size:12px}
 .locks output,.lineup .meter{font:12px ui-monospace,monospace;color:var(--accent)}

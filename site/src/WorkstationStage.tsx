@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
+import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { OrbitControls } from "@pinkaphant/drei/core/OrbitControls.js";
+import { PerspectiveCamera } from "@pinkaphant/drei/core/PerspectiveCamera.js";
 import { Html } from "@pinkaphant/drei/web/Html.js";
-import { configureSharedKtx2Renderer, disposeKhrBundle } from "@khr3/core/bundle";
+import { disposeKhrBundle } from "@khr3/core/bundle";
+import { Stage } from "./stage.tsx";
 import * as T from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 import { compileAssetRevision, type AssetRevision } from "../../src/assetRecipe.ts";
@@ -221,8 +223,8 @@ export function WorkstationStage({rows,slots,active,part,off,pick,spread,camera}
     const height = Math.max(0,...models.map(m=>m.copy.size.y)), depth = Math.max(0,...models.map(m=>m.copy.size.z));
     const extent = Math.hypot(width,height,depth) || 1;
     const ready = models.length === rows.length ? rows.map(r=>r.id).join() : "";
-    return <Canvas frameloop="demand" dpr={[1,2]} renderer={{antialias:true,alpha:true}} camera={{fov:FOV}}
-        onCreated={({renderer})=>configureSharedKtx2Renderer(renderer)} onPointerMissed={()=>pick(active,"")}>
+    return <Stage missed={()=>pick(active,"")}>
+        <PerspectiveCamera makeDefault fov={FOV}/>
         <hemisphereLight args={["#fffdf8","#c8d5e0",1.75]}/>
         <directionalLight position={[4,7,6]} intensity={2.3}/>
         <directionalLight position={[-4,4,-5]} intensity={1.1}/>
@@ -232,5 +234,5 @@ export function WorkstationStage({rows,slots,active,part,off,pick,spread,camera}
         {placed.length > 1 && placed.map(({row,copy,x})=><Html key={row.id} center position={[x,copy.size.y+extent*.04,0]} zIndexRange={[5,1]}>
             <button className="stage-label" aria-pressed={row.id===active} onClick={()=>pick(row.id,"")}>{row.name}</button></Html>)}
         <Frame ids={ready} {...{width,height,depth}} saved={camera}/>
-    </Canvas>;
+    </Stage>;
 }

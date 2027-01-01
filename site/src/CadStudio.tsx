@@ -1,9 +1,9 @@
 import { DrawingBrowser } from "./DrawingBrowser.tsx";
 import {editStep, snapEdits} from "./cadEdits.ts";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentRef, type RefObject } from "react";
-import { createRoot } from "react-dom/client";
-import { Canvas, useThree } from "@react-three/fiber";
+import { useThree } from "@react-three/fiber";
 import { OrbitControls } from "@pinkaphant/drei/core/OrbitControls.js";
+import { PerspectiveCamera } from "@pinkaphant/drei/core/PerspectiveCamera.js";
 import { Html } from "@pinkaphant/drei/web/Html.js";
 import { KhrCad } from "@khr3/r3f";
 import { applyCadRecipeParams } from "@khr3/cad/declarative";
@@ -24,11 +24,10 @@ import {
 } from "lucide-react";
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { configureSharedKtx2Renderer } from "@khr3/core/bundle";
 import { useLineup } from "./useLineup.ts";
 import { AssetLineup } from "./AssetLineup.tsx";
-import { readAssets, type Entry } from "./carLineup.ts";
-import { readSession, type Session } from "./lineupStorage.ts";
+import { type Entry } from "./carLineup.ts";
+import { type Session } from "./lineupStorage.ts";
 import { cadSourceInfo, exportAssetRevision } from "../../src/assetRecipe.ts";
 import {
   CAR_YAML_RECIPE, lowerKolmoRecipe, parseKolmoRecipe,
@@ -39,13 +38,12 @@ import {
   parseCadData,
 } from "../../src/cad/schemaAgnostic.ts";
 import { ARCHETYPE_CATALOG } from "../../src/archetypes.ts";
-import { parseWorkshop, workshopRecipe, type WorkshopDocument } from "../../src/workstation.ts";
-import { WORKSTATIONS } from "../../src/workstation.ts";
-import { linkProject, projectLink } from "./workshopCloud.ts";
+import { workshopRecipe, type WorkshopDocument } from "../../src/workstation.ts";
+import { Stage } from "./stage.tsx";
+import { WorldEditor } from "./WorldEditor.tsx";
 import "./workshop.css";
 
 const LocalWorkshop = lazy(() => import("./WorkshopStation.tsx").then(m => ({ default: m.LocalWorkshop })));
-const LinkedWorkshop = lazy(() => import("./WorkshopStation.tsx").then(m => ({ default: m.WorkshopStation })));
 const assemblies = ARCHETYPE_CATALOG.filter(entry => entry.kind === "workshop");
 
 const HF_VAULT_BASE = "https://huggingface.co/datasets/pifreak/cubicwave-clean-glbs/resolve/main";
@@ -222,10 +220,21 @@ type SideTab = "params" | "schema" | "yaml" | "json" | "vault";
 
 const DEFAULT_KIT = STARTER_DECLARATIVE_SCHEMAS[1] ?? STARTER_DECLARATIVE_SCHEMAS[0]!;
 
+type View = "lineup" | "cad" | "world";
+const VIEWS: readonly (readonly [View, string])[] = [["lineup", "Workstation"], ["cad", "CAD"], ["world", "World"]];
+
+/** The same three views in every header. An assembly opens in the Workshop and returns with its own button. */
+function ViewNav({ view, go }: { view: View; go: (view: View) => void }) {
+  return <nav className="views" aria-label="Views">{VIEWS.map(([id, label]) =>
+    <button key={id} type="button" aria-pressed={view === id} onClick={() => { if (id !== view) go(id); }}>{label}</button>)}</nav>;
+}
+
+/** Kolmo: the Workstation lineup, the CAD editor, the Workshop and the world editor, in one page on one Canvas. */
 export function CadStudio({initial}:{initial?:Session}) {
   const [assembly, setAssembly] = useState<WorkshopDocument>();
   const drafts = useRef(new Map<string, WorkshopDocument>());
   const line=useLineup(initial);
+  const [world,setWorld]=useState(false);
   const [editing,setEditing]=useState("");
   const active=line.items.find(row=>row.id===editing);
   const saveDraft = useCallback((doc: WorkshopDocument, history:Entry["history"]) => {
@@ -461,6 +470,7 @@ export function CadStudio({initial}:{initial?:Session}) {
     const source=row.revision;
     if (!source) return;
     setEditing(row.id);
+    setWorld(false);
     line.show(false);
     setSideTab("params");
     setError("");
@@ -488,7 +498,7 @@ export function CadStudio({initial}:{initial?:Session}) {
       document:{...doc,params:doc.params && applyCadRecipeParams(doc.params,values,doc.units)}};
   }
   function retainDrawing() {
-    if (editing && active?.revision?.kind==="cad") line.edit(editing,drawing(),"Detailed edit");
+    if (editing && active?.revision?.kind==="cad") line.edit(editing,drawing(),"Edit");
     setEditing("");
   }
   function importFiles(files:File[]) {
@@ -616,12 +626,19 @@ export function CadStudio({initial}:{initial?:Session}) {
 
   const jointCount = useMemo(() => doc.bodies.filter((b) => Boolean(b.joint)).length, [doc]);
 
-  if (line.visible) return <AssetLineup line={line} edit={editEntry}/>;
+  const closeAssembly = () => {setAssembly(undefined);if(editing){line.commit(editing,"Edit");line.show(true);}setEditing("");};
+  const go = (next: View) => {
+    if (assembly) closeAssembly(); else retainDrawing();
+    setWorld(next === "world");
+    line.show(next === "lineup");
+  };
+  const nav = <ViewNav view={world ? "world" : line.visible ? "lineup" : "cad"} go={go} />;
+  if (world) return <WorldEditor nav={nav}/>;
+  if (line.visible) return <AssetLineup line={line} edit={editEntry} nav={nav}/>;
   if (assembly) return (
     <Suspense fallback={<div className="kolmo-modal-overlay">Opening assembly…</div>}>
       <LocalWorkshop viewFrom={editing ? line.viewFrom() : undefined} document={assembly} onDraft={saveDraft} initialHistory={active?.history}
-        onReference={line.attach} returnLabel={editing?"Workstation":"CAD Studio"}
-        onClose={() => {setAssembly(undefined);if(editing){line.commit(editing,"Detailed edit");line.show(true);}setEditing("");}} />
+        onReference={line.attach} returnLabel={editing?"Workstation":"CAD"} onClose={closeAssembly} />
     </Suspense>
   );
 
@@ -640,8 +657,8 @@ export function CadStudio({initial}:{initial?:Session}) {
       }}
     >
       <header>
+        {nav}
         <DrawingBrowser onPick={selectPreset} />
-        <button onClick={()=>{retainDrawing();line.show(true);}}>Workstation</button>
         <select aria-label="CAD Preset" value={presetSlug} onChange={(e) => selectPreset(e.target.value)}>
           {PRESETS.map((p) => (
             <option key={p.slug} value={p.slug}>
@@ -765,13 +782,8 @@ export function CadStudio({initial}:{initial?:Session}) {
       </header>
 
       <main>
-        <Canvas
-          renderer={{ shadows: true, antialias: true, alpha: true }}
-          frameloop="demand"
-          dpr={[1, 2]}
-          camera={{ position: [4.5, 2.8, 5.2], fov: 42 }}
-          onCreated={({ renderer }) => configureSharedKtx2Renderer(renderer)}
-        >
+        <Stage>
+          <PerspectiveCamera makeDefault position={[4.5, 2.8, 5.2]} fov={42} />
           <hemisphereLight args={["#ffffff", "#becad3", 1.55]} />
           <directionalLight position={[5, 8, 3]} intensity={2.2} castShadow />
           <directionalLight position={[-4, 3, -5]} intensity={1.1} />
@@ -813,7 +825,7 @@ export function CadStudio({initial}:{initial?:Session}) {
             />
           )}
           <StudioOrbitRig frameKey={frameKey} compiledRef={compiledRef} controlsRef={controlsRef} />
-        </Canvas>
+        </Stage>
 
         {!ready && (
           <div className="cad-selection" style={{ top: "50%", transform: "translate(-50%, -50%)" }}>
@@ -1131,24 +1143,4 @@ export function CadStudio({initial}:{initial?:Session}) {
       )}
     </div>
   );
-}
-
-const mount = document.getElementById("root");
-if (mount) {
-  const root=createRoot(mount);
-  const start=(initial?:Session)=>root.render(<CadStudio initial={initial}/>);
-  if (projectLink()) {
-    const showAssets = new URLSearchParams(location.hash.slice(1)).has("assets");
-    root.render(<Suspense fallback={<div className="kolmo-modal-overlay">Opening Workshop…</div>}>
-      <LinkedWorkshop schema={WORKSTATIONS.garage!} showAssets={showAssets} returnLabel="CAD Studio"
-        onClose={() => { linkProject(""); location.reload(); }}/>
-    </Suspense>);
-  } else {
-    // Reopen the author's session. A fresh browser starts on a real catalog assembly.
-    void readSession().catch(error=>{console.error(error);return undefined;}).then(async session=>{
-      if (session?.items.length) return start(session);
-      const [row]=await readAssets(new File([JSON.stringify({archetype:"screens/flat-monitor"})],"flat-monitor.json"));
-      start({items:[row],selected:row.id,compared:[],tool:"Edit"});
-    });
-  }
 }

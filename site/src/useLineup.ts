@@ -3,13 +3,14 @@ import { branch, checkout, readAssets, record, type Entry, type Revision } from 
 import { writeSession, type Session } from "./lineupStorage.ts";
 
 type Failure = {id: string; name: string; message: string};
-export type Tool = "Generate" | "Edit" | "Explode";
+/** Lineup modes. Editing is not a mode: it opens the asset in its editor. */
+export type Tool = "Generate" | "Explode";
 
 export function useLineup(initial?:Session) {
     const [items, setItems] = useState<Entry[]>(initial?.items ?? []);
     const [selected, select] = useState(initial?.selected ?? "");
     const [compared, setCompared] = useState<string[]>(initial?.compared ?? []);
-    const [tool, setTool] = useState<Tool>(initial?.tool === "Generate" || initial?.tool === "Explode" ? initial.tool : "Edit");
+    const [tool, setTool] = useState<Tool>(initial?.tool === "Explode" ? "Explode" : "Generate");
     const [failures, setFailures] = useState<Failure[]>([]);
     const [visible, show] = useState(true);
     const [saved, setSaved] = useState(initial ? "Opened from this browser" : "");
@@ -34,7 +35,7 @@ export function useLineup(initial?:Session) {
         setItems(all => all.map(item => item.id === id ? action(item) : item));
     }, []);
     const edit = useCallback((id:string, revision:Revision, label:string) => change(id,e=>record(e,revision,label)), [change]);
-    /** Turn whatever a detailed editor left on the asset into one named revision. */
+    /** Turn whatever the editor left on the asset into one named revision. */
     const commit = useCallback((id:string, label:string) => change(id,e=>e.revision ? record(e,e.revision,label) : e), [change]);
     const goto = useCallback((id:string, snapshot:string) => change(id,e=>checkout(e,snapshot)), [change]);
     const add = useCallback((entries:Entry[], compare = entries.length > 1) => {
@@ -76,7 +77,7 @@ export function useLineup(initial?:Session) {
         return importing.current;
     }
     const current = items.find(row => row.id === selected) ?? items[0];
-    /** Shared with the detailed editor so opening it keeps the viewing angle. */
+    /** Shared with the editor so opening it keeps the viewing angle. */
     const viewFrom = () => camera.current?.position.map((n,i)=>n-camera.current!.target[i]);
     const dismiss = (id:string) => setFailures(old=>old.filter(f=>f.id!==id));
     return {items,current,compared,setCompared,select,tool,setTool,failures,dismiss,visible,show,ingest,add,update,edit,commit,goto,fork,attach,camera,viewFrom,flush,saved};
