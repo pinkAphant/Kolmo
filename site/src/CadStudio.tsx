@@ -40,13 +40,19 @@ import {
 import { ARCHETYPE_CATALOG } from "../../src/archetypes.ts";
 import { type WorkshopDocument } from "../../src/workstation.ts";
 import { Stage } from "./stage.tsx";
+import { createAssetVault } from "../../src/vault/client.ts";
+import { vaultBytes, vaultIndex, type CatalogFile } from "../../src/vault/catalog.ts";
 import { WorldEditor } from "./WorldEditor.tsx";
 import "./workshop.css";
 
 const LocalWorkshop = lazy(() => import("./WorkshopStation.tsx").then(m => ({ default: m.LocalWorkshop })));
+/** Kolmo's asset vault: the R2 bucket the Worker serves at /assets, or VITE_KOLMO_VAULT_URL. */
+const vault = createAssetVault();
+const readVault = vaultIndex(vault);
+/** A vault model's group: its authored family, else the folder it sits in. */
+const vaultGroup = (a: CatalogFile) => a.piece?.family ?? a.key.split("/").slice(0, -1).join("/");
 const assemblies = ARCHETYPE_CATALOG.filter(entry => entry.kind === "workshop");
 
-const HF_VAULT_BASE = "https://huggingface.co/datasets/pifreak/cubicwave-clean-glbs/resolve/main";
 
 type PresetEntry = {
   slug: string;
@@ -55,16 +61,6 @@ type PresetEntry = {
   document: KhrCadDocument;
 };
 
-/** One built, validated GLB in pifreak/cubicwave-clean-glbs (its manifest.json `assets`). */
-type HfVaultAsset = {
-  id: string;
-  vault_path: string;
-  domain: string;
-  category: string;
-  sha256: string;
-  joints: number;
-  has_physics: boolean;
-};
 
 const PRESETS: PresetEntry[] = ARCHETYPE_CATALOG.filter(entry => entry.kind === "cad").filter(entry=>entry.slug!=="parametric_car").map((entry) => {
   if (entry.slug.startsWith("c12_")) {
@@ -293,7 +289,7 @@ export function CadStudio({initial}:{initial?:Session}) {
   const [ghostYawDeg, setGhostYawDeg] = useState(0);
   const [ghostYOffset, setGhostYOffset] = useState(0);
 
-  const [vaultAssets, setVaultAssets] = useState<HfVaultAsset[]>([]);
+  const [vaultAssets, setVaultAssets] = useState<CatalogFile[]>([]);
   const [vaultLoading, setVaultLoading] = useState(false);
   const [vaultQuery, setVaultQuery] = useState("");
   const [vaultCategory, setVaultCategory] = useState("all");
@@ -564,11 +560,9 @@ export function CadStudio({initial}:{initial?:Session}) {
     if (vaultAssets.length > 0 || vaultLoading) return;
     setVaultLoading(true);
     try {
-      const res = await fetch(`${HF_VAULT_BASE}/manifest.json`);
-      if (!res.ok) throw new Error(`HF manifest fetch failed (${res.status})`);
-      const data = (await res.json()) as { assets: HfVaultAsset[] };
-      setVaultAssets(data.assets);
-      setError("");
+      const { entries, warning } = await readVault();
+      setVaultAssets(entries);
+      setError(warning ?? "");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -577,11 +571,9 @@ export function CadStudio({initial}:{initial?:Session}) {
   };
 
   /** Open a vault GLB as a lineup asset: the built file, with its own KHR physics, joints and materials. */
-  const openVaultAsset = async (asset: HfVaultAsset) => {
+  const openVaultAsset = async (asset: CatalogFile) => {
     try {
-      const res = await fetch(`${HF_VAULT_BASE}/${asset.vault_path.split("/").map(encodeURIComponent).join("/")}`);
-      if (!res.ok) throw new Error(`Failed to fetch ${asset.vault_path} (${res.status})`);
-      importFiles([new File([await res.arrayBuffer()], `${asset.id}.glb`, { type: "model/gltf-binary" })]);
+      importFiles([new File([await vaultBytes(vault, asset)], asset.key.split("/").pop()!, { type: "model/gltf-binary" })]);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -601,7 +593,7 @@ export function CadStudio({initial}:{initial?:Session}) {
 
   const vaultCategories = useMemo(() => {
     const set = new Set<string>();
-    for (const a of vaultAssets) set.add(a.category || a.domain);
+    for (const a of vaultAssets) set.add(vaultGroup(a));
     return ["all", ...Array.from(set).sort()];
   }, [vaultAssets]);
 
@@ -609,8 +601,8 @@ export function CadStudio({initial}:{initial?:Session}) {
     const q = vaultQuery.trim().toLowerCase();
     return vaultAssets
       .filter((a) => {
-        if (vaultCategory !== "all" && (a.category || a.domain) !== vaultCategory) return false;
-        return !q || a.id.toLowerCase().includes(q);
+        if (vaultCategory !== "all" && vaultGroup(a) !== vaultCategory) return false;
+        return !q || a.key.toLowerCase().includes(q);
       })
       .slice(0, 60);
   }, [vaultAssets, vaultCategory, vaultQuery]);
@@ -1065,8 +1057,8 @@ export function CadStudio({initial}:{initial?:Session}) {
             </section>
           ) : sideTab === "vault" ? (
             <section>
-              <h2>HF Vault ({vaultAssets.length.toLocaleString()})</h2>
-              <p>Built and validated GLBs from pifreak/cubicwave-clean-glbs. Picking one opens it as an asset.</p>
+              <h2>Vault ({vaultAssets.length.toLocaleString()})</h2>
+              <p>GLBs in Kolmo's R2 vault. Picking one opens it as an asset.</p>
               <input
                 type="text"
                 placeholder="Filter by name…"
@@ -1085,13 +1077,13 @@ export function CadStudio({initial}:{initial?:Session}) {
                 <div style={{ display: "grid", gap: 6 }}>
                   {filteredVault.map((a) => (
                     <button
-                      key={a.sha256}
+                      key={a.key}
                       type="button"
                       onClick={() => void openVaultAsset(a)}
                       style={{ justifyContent: "flex-start", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                      title={a.vault_path}
+                      title={a.key}
                     >
-                      {a.id} {a.joints ? `(${a.joints}j)` : ""}
+                      {a.key.split("/").pop()}
                     </button>
                   ))}
                 </div>
