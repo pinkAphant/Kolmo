@@ -1,3 +1,4 @@
+import * as THREE from "three";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { buildWorkshop, workshopRecipe, workshopControls, KOLMO_ARCHETYPES, ARCHETYPE_CATALOG, getArchetype, readAssetSource } from "@pinkaphant/kolmo";
@@ -10,12 +11,6 @@ import { initRapier } from "@pinkaphant/kolmo";
 
 // Bodies that mix materials take their mass from Rapier.
 await initRapier();
-
-function build(t, archetype, parameters = {}, choices = {}) {
-    const model = buildWorkshop(workshopRecipe({archetype, parameters, choices}));
-    t.after(() => disposeKhrBundle(model.bundle));
-    return model.bundle;
-}
 
 test("every construction stock item, equipment variant and body type has a working recipe", () => {
     const keys = new Set(ARCHETYPE_CATALOG.map(e => e.key));
@@ -60,14 +55,55 @@ test("cabinet dimensions move sockets, mass, geometry and both hinge anchors tog
     assert.ok(second);
 });
 
-test("socket loadouts and electronics use their family settings", t => {
-    const jet = build(t,"watercraft/pwc",{},{"rider-seat":"sport-saddle",waterjet:"high-flow-nozzle"});
-    assert.equal(jet.propellers[0].maxThrust,8400);
+test("electronics use their family settings", t => {
     const monitor = getArchetype("screens/flat-monitor");
     const stock = monitor.compile(), wide = monitor.compile({widthM:{value:74,unit:"cm"}});
     t.after(() => { disposeKhrBundle(stock.bundle); disposeKhrBundle(wide.bundle); });
     const [w0] = monitor.document.params.filter(p => p.id === "widthM").map(p => p.default);
     assert.ok(Math.abs(wide.bundle.bodies[0].mass / stock.bundle.bodies[0].mass - .74 / w0) < 1e-9);
-    assert.throws(() => workshopRecipe({archetype:"watercraft/tug",choices:{waterjet:"high-flow-nozzle"}}));
+    assert.throws(() => workshopRecipe({archetype:"people/person",choices:{waterjet:"high-flow-nozzle"}}));
     assert.throws(() => getArchetype("blades/dagger").compile({bladeLengthM:{value:2,unit:"kg"}}));
+});
+
+test("firearm grips turn with the rake and barrels stretch to the muzzle", t => {
+    const pistol = getArchetype("firearms/pistol");
+    assert.equal(pistol.kind, "cad");
+    const stock = pistol.compile(), raked = pistol.compile({gripRakeDeg: 16}), long = pistol.compile({barrelLengthM: {value: 17, unit: "cm"}});
+    t.after(() => [stock, raked, long].forEach(m => disposeKhrBundle(m.bundle)));
+    const hand = m => m.bundle.socketPoses.Socket_Hand_R.position, muzzle = m => m.bundle.socketPoses.Socket_Muzzle.position;
+    const grip = m => { const box = new THREE.Box3(); m.bundle.scene.traverse(o => { if (o.isMesh && o.name.startsWith("Ergonomic_HollowPolymerGrip")) box.expandByObject(o); }); return box; };
+    assert.ok(grip(raked).min.z < grip(stock).min.z - 0.003);
+    assert.deepEqual(muzzle(raked), muzzle(stock));
+    const length = pistol.document.params.find(p => p.id === "barrelLengthM").default;
+    assert.ok(Math.abs(muzzle(long)[2] - muzzle(stock)[2] - (0.17 - length)) < 1e-9);
+    assert.deepEqual(hand(long), hand(stock));
+    const slide = m => m.bundle.bodies.find(b => b.nodeName === "Slide");
+    assert.equal(slide(long).joint.kind, "prismatic");
+    assert.equal(slide(long).mass, slide(stock).mass);
+});
+
+test("vessel hulls, holds and thrusters follow length, beam and depth", t => {
+    const tug = getArchetype("watercraft/tug");
+    assert.equal(tug.kind, "cad");
+    const p = id => tug.document.params.find(q => q.id === id);
+    const stock = tug.compile(), long = tug.compile({lengthM: p("lengthM").max}), wide = tug.compile({beamM: p("beamM").max});
+    t.after(() => [stock, long, wide].forEach(m => disposeKhrBundle(m.bundle)));
+    const hull = m => { const box = new THREE.Box3(); m.bundle.scene.traverse(o => { if (o.isMesh && /^tug-(keel-bottom|port-topside|stbd-topside)/.test(o.name)) box.expandByObject(o); }); return box; };
+    const ratio = id => p(id).max / p(id).default;
+    const span = (box, axis) => box.max[axis] - box.min[axis];
+    assert.ok(Math.abs(span(hull(long), "z") / span(hull(stock), "z") - ratio("lengthM")) < 0.01);
+    assert.ok(Math.abs(span(hull(wide), "x") / span(hull(stock), "x") - ratio("beamM")) < 0.01);
+    // Buoyancy reads the hold inside the hull, which only the physics sees.
+    const holds = m => { const out = []; m.bundle.scene.traverse(o => { if (o.isMesh && o.name.startsWith("tug-hold-")) out.push(o); }); return out; };
+    assert.ok(holds(stock).length >= 1);
+    for (const hold of holds(stock)) assert.equal(hold.material.opacity, 0);
+    // Thrusters ride the stern as the hull lengthens, and keep their thrust.
+    assert.ok(stock.bundle.propellers.length >= 2);
+    for (const prop of stock.bundle.propellers) {
+        const moved = long.bundle.propellers.find(q => q.nodeName === prop.nodeName);
+        assert.ok(moved.position[2] < prop.position[2] - 0.5, prop.nodeName);
+        assert.equal(moved.maxThrust, prop.maxThrust);
+    }
+    assert.deepEqual(stock.bundle.scene.userData.ecctrl.water, {});
+    assert.ok(Object.keys(stock.bundle.scene.userData.ecctrl.diskRadiiM).length >= 2);
 });

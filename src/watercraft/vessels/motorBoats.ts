@@ -1,18 +1,14 @@
 import { hullDrawings } from "./drawings.ts";
 import { deckPlan } from "./hullLoft.ts";
 import { type HullDimensions } from "@khr3/cad/hull";
-import {
-    buildLatticeQuadShellGeometry as buildQuadShellGeometry,
-    extrudeProfileGeometry as extrudeProfile,
-    type ShellFace,
-    type Vec3,
-} from "@khr3/cad/mesh";
+import { type ShellFace, type Vec3 } from "@khr3/cad/mesh";
 import { VesselAssembly } from "./assembly.ts";
 import { addModularHull } from "./hullLoft.ts";
-import { buildHullLoft } from "@khr3/cad/hull";
+import { buildHullLoft } from "./hullSurface.ts";
 import { addKitBenchSeat, addKitBucketSeat, addKitOutboardMotor } from "./kitParts.ts";
 import { DEFAULT_PALETTE, vesselMaterials } from "./materials.ts";
 import type { VesselRig, VesselSpec } from "./types.ts";
+import { buildQuadShellGeometry, extrudeProfileGeometry as extrudeProfile } from "../../cad/meshSolids.ts";
 
 export function buildFishingBoat(_loadout?: unknown, dims: HullDimensions = {}): VesselRig {
   const spec: VesselSpec = {

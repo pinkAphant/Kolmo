@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { buildCadHelmControls, buildCadSeat } from "@khr3/cad/fittings";
-import { filletedPlate, finalizeGeometry, loftSections } from '@khr3/cad/mesh';
+import { buildCadHelmControls, buildCadSeat, filletedPlate, loftSections } from '../../../cad/meshSolids.ts';
+import { SolidGeometry, cylinderSolid, stockMax, stockMin } from '../../../cad/solidRecorder.ts';
 import { VEHICLE_GAUGE } from '../vehicleSpecs.ts';
 import { makeChamferBoxPart, type VehicleBuildContext } from './buildContext.ts';
 
@@ -61,7 +61,7 @@ export function buildInteriorAssembly(ctx: VehicleBuildContext): void {
   const rvHousingH = 0.048;
   const rvStemBot = rvHousingH * 0.45;
   const rvStemTop = rvDrop - wallT;
-  const rvStemH = Math.max(0.02, rvStemTop - rvStemBot);
+  const rvStemH = stockMax(0.02, rvStemTop - rvStemBot);
   rv.add(
     filletedPlate('mirror_rearview_body', [0.195, rvHousingH, 0.020], [0, 0, 0], mats.trim, 0.34, flatShading),
     filletedPlate('mirror_rearview_plane', [0.180, rvHousingH * 0.80, 0.005], [0, 0, -0.011], mats.mirror, 0.32, false),
@@ -72,7 +72,7 @@ export function buildInteriorAssembly(ctx: VehicleBuildContext): void {
   registerPart('mirror_rearview', rv, 0.3, [0, roofY - rvDrop, zRoofFront - 0.045]);
 
   // Steering Wheel + Column + Hand IK
-  const driverX = Math.min(W * 0.21, Math.max(0.16, xWellIn - 0.16));
+  const driverX = stockMin(W * 0.21, stockMax(0.16, xWellIn - 0.16));
   const steerZ = dashZ - 0.2;
   const steerY = beltY - 0.04;
   const steerTiltX = 0.38;
@@ -103,7 +103,7 @@ export function buildInteriorAssembly(ctx: VehicleBuildContext): void {
   // Driver Pedals + Foot IK
   const pedalZ = dashZ - 0.04;
   const pedalY = floorInnerTopY + 0.08;
-  const pedalMountY = Math.max(pedalY + 0.12, dashY - dashHeight * 0.45);
+  const pedalMountY = stockMax(pedalY + 0.12, dashY - dashHeight * 0.45);
   const pedalMountZ = firewallCabFaceZ - 0.03;
   const pedals = new THREE.Group();
   pedals.name = 'pedals';
@@ -139,13 +139,13 @@ export function buildInteriorAssembly(ctx: VehicleBuildContext): void {
   shifterPivot.position.set(0, shifterBaseY, shifterZ);
   const shifterBoot = makeChamferBoxPart('shifter_boot', [0.11, 0.06, 0.14], [0, 0.03, 0], dashMat, flatShading, 0.006);
   const stick = new THREE.Mesh(
-    finalizeGeometry(new THREE.CylinderGeometry(0.011, 0.014, 0.32, 6), { flatShading, forceBoxUVs: true }),
+    cylinderSolid(0.011, 0.014, 0.32, 6),
     mats.trim,
   );
   stick.name = 'shifter_stick';
   stick.position.y = 0.20;
   const knob = new THREE.Mesh(
-    finalizeGeometry(new THREE.OctahedronGeometry(0.03, 0), { flatShading, forceBoxUVs: true }),
+    SolidGeometry.of({ kind: 'sphere', radius: 0.03, segments: 4 }),
     steerMat,
   );
   knob.name = 'shifter_knob';
@@ -156,8 +156,8 @@ export function buildInteriorAssembly(ctx: VehicleBuildContext): void {
   ikDots.push({ name: 'IK_Hand_Shifter', position: [0, shifterBaseY + 0.38, shifterZ], color: 0xf59e0b });
 
   // Front & Optional Rear Seats + Hip IK
-  const seatZ = Math.min(dashZ - 0.4, Math.max(zCabBack + 0.28, dashZ - 0.6));
-  const seatSpanW = Math.min(W - 0.4, xWellIn * 1.92);
+  const seatZ = stockMin(dashZ - 0.4, stockMax(zCabBack + 0.28, dashZ - 0.6));
+  const seatSpanW = stockMin(W - 0.4, xWellIn * 1.92);
   const seatY = floorY + 0.18;
   const cushionH = VEHICLE_GAUGE.seatCushionThicknessM;
   const cushionD = VEHICLE_GAUGE.seatCushionDepthM;
@@ -166,8 +166,8 @@ export function buildInteriorAssembly(ctx: VehicleBuildContext): void {
   const pedestalH = pedestalTopY - pedestalFloorY;
   const pedestalCenterY = pedestalFloorY + pedestalH * 0.5;
   const pedestalD = cushionD * VEHICLE_GAUGE.seatPedestalDepthFraction;
-  const maxHeadRoom = Math.max(0.34, roofY - 0.09 - seatY);
-  const backH = Math.min(0.46, maxHeadRoom * 0.74);
+  const maxHeadRoom = stockMax(0.34, roofY - 0.09 - seatY);
+  const backH = stockMin(0.46, maxHeadRoom * 0.74);
 
   const seatBaseLocalY = seatY - cushionH * 0.5 - 0.01;
 
@@ -193,8 +193,8 @@ export function buildInteriorAssembly(ctx: VehicleBuildContext): void {
     chassisGroup.add(bench);
     registerPart('seat_bench', bench, 32, [0, seatY + 0.2, seatZ]);
   } else {
-    const bucketW = Math.min(0.42, seatSpanW * 0.45);
-    const sxAbs = Math.min(driverX, seatSpanW * 0.5 - bucketW * 0.5);
+    const bucketW = stockMin(0.42, seatSpanW * 0.45);
+    const sxAbs = stockMin(driverX, seatSpanW * 0.5 - bucketW * 0.5);
     for (const s of [-1, 1] as const) {
       const sName = s > 0 ? 'seat_fl' : 'seat_fr';
       const sx = s * sxAbs;

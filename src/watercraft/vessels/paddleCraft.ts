@@ -2,13 +2,14 @@ import { hullDrawings } from "./drawings.ts";
 import { deckPlan } from "./hullLoft.ts";
 import { type HullDimensions } from "@khr3/cad/hull";
 import * as THREE from "three";
-import { ellipseProfile, extrudeProfileGeometry as extrudeProfile, type Vec2, type Vec3 } from "@khr3/cad/mesh";
+import { ellipseProfile, type Vec2, type Vec3 } from "@khr3/cad/mesh";
 import { VesselAssembly } from "./assembly.ts";
 import { addModularHull } from "./hullLoft.ts";
-import { buildHullLoft, stationOutline } from "@khr3/cad/hull";
+import { buildHullLoft, stationOutline } from "./hullSurface.ts";
 import { addKitHydroRudder } from "./kitParts.ts";
 import { DEFAULT_PALETTE, vesselMaterials } from "./materials.ts";
 import type { VesselRig, VesselSpec } from "./types.ts";
+import { extrudeProfileGeometry as extrudeProfile } from "../../cad/meshSolids.ts";
 
 function addCanoePaddle(a: VesselAssembly, woodMat: THREE.Material, accentMat: THREE.Material, center: Vec3): void {
   const [x, y, z] = center;

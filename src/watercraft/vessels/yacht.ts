@@ -4,7 +4,7 @@ import { type HullDimensions } from "@khr3/cad/hull";
 import { type Vec3 } from "@khr3/cad/mesh";
 import { VesselAssembly } from "./assembly.ts";
 import { addModularHull } from "./hullLoft.ts";
-import { buildHullLoft, stationOutline } from "@khr3/cad/hull";
+import { buildHullLoft, stationOutline } from "./hullSurface.ts";
 import { addOpenDoor, addStairFlight, deckWithHoles, rectangle, wallXY, wallYZ } from "./interiors.ts";
 import {
   addKitBenchSeat,

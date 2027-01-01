@@ -1,7 +1,7 @@
 import { airframeDrawings } from "../drawings.ts";
 import * as THREE from 'three';
 import type { ArchetypeGeometryResult, VehicleBuildContext } from '../buildContext.ts';
-import { buildDeLavalBellNozzle } from "@khr3/cad/aero";
+import { buildDeLavalBellNozzle } from "../../cad/aeroSolids.ts";
 import {
   buildHullStationBulkhead,
   buildIndexedCraftHull,
@@ -10,7 +10,7 @@ import {
   type HullStationSpec,
   markSolid,
 } from '../craftHull.ts';
-import { buildChamferBox, qMm, revolveProfile, sweepTube } from '@khr3/cad/mesh';
+import { buildChamferBox, revolveProfile, sweepTube } from '../../cad/aeroSolids.ts';
 
 /**
  * Twin-Bell Vector Jetpack — 4-station interlocking dorsal carapace & avionics hood +
@@ -35,7 +35,7 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
     addThrusterNode,
   } = ctx;
 
-  const baseY = qMm(0.16 + liftY);
+  const baseY = 0.16 + liftY;
   const wallT = 0.014;
 
   const stations: HullStationSpec[] = [
@@ -110,7 +110,7 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
   chassisGroup.add(backplate);
   chassisGroup.add(buildHullStationBulkhead(hull, 'jetpack_aft_plate', 0, false, 0.012, mats.spine));
   chassisGroup.add(buildHullStationBulkhead(hull, 'jetpack_harness_pad', 3, true, 0.014, mats.bolster));
-  registerPart(backplate, 52, [0, qMm(baseY + 0.52), qMm(-0.04 * fS)]);
+  registerPart(backplate, 52, [0, baseY + 0.52, -0.04 * fS]);
 
   const cowl = extractHullPanel(
     hull,
@@ -120,7 +120,7 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
     mats.nose
   );
   chassisGroup.add(cowl);
-  registerPart(cowl, 16, [0, qMm(baseY + 0.96), qMm(-0.04 * fS)]);
+  registerPart(cowl, 16, [0, baseY + 0.96, -0.04 * fS]);
 
   for (const s of [1, -1] as const) {
     chassisGroup.add(
@@ -212,7 +212,7 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
     // Compact ventral thermal bumper pad tucked cleanly beneath each propellant cylinder (no wheels or stand)
     // The pads are what the pack rests on.
     const bumper = buildChamferBox(`tank_bumper_pad_${sideTag}`, [0.14 * wS, 0.05, 0.18], 0.012, mats.chassis, {
-      pos: [tx, qMm(baseY + 0.05), tz],
+      pos: [tx, baseY + 0.05, tz],
     });
     markSolid(bumper);
     chassisGroup.add(bumper);
@@ -238,7 +238,7 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
     const aName = s > 0 ? 'door_fl' : 'door_fr';
     const arm = new THREE.Group();
     arm.name = aName;
-    arm.position.set(qMm(s * 0.31 * wS), qMm(baseY + 0.62), qMm(0.14 * fS));
+    arm.position.set(s * 0.31 * wS, baseY + 0.62, 0.14 * fS);
 
     arm.add(
       sweepTube(
@@ -281,7 +281,7 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
     );
 
     chassisGroup.add(arm);
-    registerPart(arm, 6, [arm.position.x, arm.position.y, qMm(arm.position.z + 0.22)], true);
+    registerPart(arm, 6, [arm.position.x, arm.position.y, arm.position.z + 0.22], true);
     joints.push({
       nodeName: aName,
       connectedNodeName: 'Chassis',
@@ -294,12 +294,12 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
       massKg: 6,
       breakawayImpulseNs: 1200,
     });
-    addSocket(s > 0 ? 'IK_Hand_Yoke_L' : 'IK_Hand_Yoke_R', [qMm(s * 0.31 * wS), qMm(baseY + 0.7), qMm(0.58 * fS)], 0x38bdf8);
+    addSocket(s > 0 ? 'IK_Hand_Yoke_L' : 'IK_Hand_Yoke_R', [s * 0.31 * wS, baseY + 0.7, 0.58 * fS], 0x38bdf8);
   }
 
-  addSocket('Socket_Seat', [0, qMm(baseY + 0.48), qMm(0.24 * fS)], 0xe879f9);
-  addSocket('IK_Hips_Pilot', [0, qMm(baseY + 0.48), qMm(0.24 * fS)], 0xe879f9);
-  addSocket('Socket_Exit', [0.85, qMm(baseY + 0.3), qMm(0.24 * fS)], 0x4ade80);
+  addSocket('Socket_Seat', [0, baseY + 0.48, 0.24 * fS], 0xe879f9);
+  addSocket('IK_Hips_Pilot', [0, baseY + 0.48, 0.24 * fS], 0xe879f9);
+  addSocket('Socket_Exit', [0.85, baseY + 0.3, 0.24 * fS], 0x4ade80);
 
   // 4. Twin De Laval Main Lift/Cruise Rocket Bells + 6 Attitude RCS Bells
   for (const s of [1, -1] as const) {
@@ -313,7 +313,7 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
     addThrusterNode(
       {
         name: bName,
-        position: [qMm(s * drawing.halfSpan * wS), qMm(baseY + 0.36), qMm(-0.14 * fS)],
+        position: [s * drawing.halfSpan * wS, baseY + 0.36, -0.14 * fS],
         rotation: [0.12, 0, -s * 0.08],
         maxThrust: Math.round(1400 * tScale),
         torqueRatio: 0,
@@ -346,7 +346,7 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
     addThrusterNode(
       {
         name: rName,
-        position: [qMm(rPos[0]), qMm(rPos[1]), qMm(rPos[2])],
+        position: [rPos[0], rPos[1], rPos[2]],
         rotation: rRot,
         maxThrust: Math.round(520 * tScale),
         torqueRatio: 0,
@@ -361,8 +361,8 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
   }
 
   // Keep Jetpack_Col cleanly aft of hinged pilot control arms door_fl/door_fr (zMin = 0.142 * fS)
-  const chassisBoxSize: [number, number, number] = [qMm(0.82 * wS), 0.96, qMm(0.4 * fS)];
-  const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.5), qMm(-0.1 * fS)];
+  const chassisBoxSize: [number, number, number] = [0.82 * wS, 0.96, 0.4 * fS];
+  const chassisBoxCenter: [number, number, number] = [0, baseY + 0.5, -0.1 * fS];
 
   return {
     spanPoint: [drawing.halfSpan * wS, baseY + 0.5, -0.14 * fS],

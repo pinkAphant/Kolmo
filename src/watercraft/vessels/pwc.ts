@@ -1,20 +1,15 @@
 import { hullDrawings } from "./drawings.ts";
 import { deckPlan } from "./hullLoft.ts";
 import { type HullDimensions } from "@khr3/cad/hull";
-import {
-    buildLoftedSolid,
-    extrudeProfileGeometry as extrudeProfile,
-    makeLathe,
-    makeRing,
-    type Vec2,
-} from "@khr3/cad/mesh";
+import { type Vec2 } from "@khr3/cad/mesh";
 import { VesselAssembly } from "./assembly.ts";
 import { addModularHull } from "./hullLoft.ts";
-import { buildHullLoft } from "@khr3/cad/hull";
+import { buildHullLoft } from "./hullSurface.ts";
 import { addKitHandlebar, addKitPwcSaddle } from "./kitParts.ts";
 import { DEFAULT_PALETTE, vesselMaterials } from "./materials.ts";
 import { VESSEL_PART_CATALOG } from "./partCatalog.ts";
 import type { VesselLoadout, VesselRig, VesselSpec } from "./types.ts";
+import { buildLoftedSolid, extrudeProfileGeometry as extrudeProfile, makeLathe, makeRing } from "../../cad/meshSolids.ts";
 
 const STATIONS = hullDrawings.pwc;
 

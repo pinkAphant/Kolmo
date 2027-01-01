@@ -18,7 +18,6 @@ const q = Q.of;
 /** A length that stays a length where a ratio scales it (a bare literal there reads as a plain number). */
 const L = (n: N) => n instanceof Q ? n : Q.m(n);
 const mm = (n: number) => n / 1000;
-const sum = (...xs: N[]) => xs.slice(1).reduce<Q>((a, b) => a.add(b), q(xs[0]!));
 const quatOf = (e: Euler): Quat => { const r = new Quaternion().setFromEuler(e); return [r.x, r.y, r.z, r.w]; };
 const RX = (a: number) => quatOf(new Euler(a, 0, 0));
 const RY = (a: number) => quatOf(new Euler(0, a, 0));

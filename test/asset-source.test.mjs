@@ -78,7 +78,7 @@ test("Gate preserves ecctrl config, SI wheel dimensions, slip curves and all ori
 test("content selects the adapter and legacy GLB snapshots retain free overrides and live dependencies", async t => {
     const {readAssetInput, compileAssetRevision, exportAssetRevision} = await import("@pinkaphant/kolmo");
     const encode = text => new TextEncoder().encode(text).buffer;
-    const workshop = readAssetInput(encode("archetype: watercraft/tug\nparameters: {lengthM: 18}"), ROVER_KIT_SCHEMA_YAML);
+    const workshop = readAssetInput(encode("archetype: people/person\nparameters: {heightM: 1.8}"), ROVER_KIT_SCHEMA_YAML);
     assert.equal(workshop.kind, "workshop");
     const catalog = readAssetInput(encode("archetype: screens/flat-monitor\nparameters: {widthM: 0.74}"), ROVER_KIT_SCHEMA_YAML);
     assert.equal(catalog.kind, "cad");

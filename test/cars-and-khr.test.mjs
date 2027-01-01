@@ -8,7 +8,6 @@ import {
     carRecipeDefault,
     compileKolmogorovCarBundle,
     compileKolmogorovRecipeBundle,
-    compileKolmogorovSpacecraftBundle,
     editCarDimensions,
     exportKhrBundleToGlb,
     exportKolmogorovCarGlb,
@@ -19,7 +18,7 @@ import {
     trainCarStencil,
     unpackKolmogorovGene,
 } from "@pinkaphant/kolmo/cars";
-import { initRapier } from "@pinkaphant/kolmo";
+import { getArchetype, initRapier } from "@pinkaphant/kolmo";
 
 // Bodies that mix materials take their mass from Rapier.
 await initRapier();
@@ -34,7 +33,7 @@ const ALL_ARCHETYPES = [
 ];
 
 describe("@pinkaphant/kolmo/cars — procedural CAD compiler, KHR GLB invariants & CarStencil", () => {
-    it("compiles and exports all 6 vehicle archetypes with 0 global collisionFilters and pure extras.ecctrl visual wheels", async () => {
+    it("compiles and exports all 6 vehicle archetypes with no collider-separating filters and pure extras.ecctrl visual wheels", async () => {
         const baseDefault = { ...unpackKolmogorovGene(0), shape: undefined };
         for (const archetype of ALL_ARCHETYPES) {
             const loadout = {
@@ -45,18 +44,16 @@ describe("@pinkaphant/kolmo/cars — procedural CAD compiler, KHR GLB invariants
             const gene = packKolmogorovGene(loadout);
             const bundle = compileKolmogorovCarBundle(loadout);
 
-            assert.equal(
-                bundle.collisionFilters,
-                undefined,
-                `${archetype} bundle must not carry global KHR collisionFilters`,
-            );
+            // The only filter is the one for drawn trim that collides with nothing. No filter keeps
+            // real colliders apart, so the chassis still hits the world and every panel.
+            const inert = filter => filter.collideWithSystems?.length === 0 && !filter.notCollideWithSystems;
+            for (const filter of bundle.collisionFilters ?? []) {
+                assert.ok(inert(filter), `${archetype} bundle carries a collision filter that separates colliders`);
+            }
             for (const body of bundle.bodies) {
                 for (const col of body.colliders) {
-                    assert.equal(
-                        col.collisionFilter,
-                        undefined,
-                        `${archetype} collider on ${body.nodeName} must not set global collisionFilter`,
-                    );
+                    if (col.collisionFilter === undefined) continue;
+                    assert.ok(inert(bundle.collisionFilters[col.collisionFilter]), `${archetype} collider on ${body.nodeName} separates colliders`);
                 }
             }
 
@@ -84,11 +81,9 @@ describe("@pinkaphant/kolmo/cars — procedural CAD compiler, KHR GLB invariants
             const json = parseGlbJson(glb);
             const rootKhr = json.extensions?.KHR_physics_rigid_bodies ?? {};
 
-            assert.equal(
-                rootKhr.collisionFilters,
-                undefined,
-                `${archetype} GLB root KHR_physics_rigid_bodies must not contain collisionFilters`,
-            );
+            for (const filter of rootKhr.collisionFilters ?? []) {
+                assert.ok(inert(filter), `${archetype} GLB root carries a collision filter that separates colliders`);
+            }
             const rawJsonText = JSON.stringify(json);
             assert.equal(
                 rawJsonText.includes("notCollideWithSystems"),
@@ -239,7 +234,7 @@ describe("@pinkaphant/kolmo/cars — procedural CAD compiler, KHR GLB invariants
             }
         }
 
-        const ship = compileKolmogorovSpacecraftBundle(0x59ace01, 1.1, 1.05);
+        const ship = getArchetype("space/spacecraft").build({ spanM: 3.48 * 1.1, lengthM: 3.7 * 1.05 });
         assert.equal(ship.wheels.length, 0);
         assert.equal(ship.propellers.length, 2);
         assert.equal(ship.flightTune?.controlMode, "6DOF");
@@ -271,6 +266,5 @@ describe("@pinkaphant/kolmo/cars — procedural CAD compiler, KHR GLB invariants
 
         const bundle = compileKolmogorovRecipeBundle(edited);
         assert.equal(bundle.wheels.length, 4);
-        assert.equal(bundle.collisionFilters, undefined);
     });
 });

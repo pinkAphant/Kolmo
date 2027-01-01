@@ -14,7 +14,7 @@ import { LineSegmentsGeometry } from "three/examples/jsm/lines/LineSegmentsGeome
 import { Line2NodeMaterial } from "three/webgpu";
 import { clone as cloneRig } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { type CadParamDescriptor } from "../../src/cad/workshopSchema.ts";
-import { carFitPoints, buildWorkshop, type FitPoint, type FitView, type WorkshopDocument } from "../../src/workstation.ts";
+import { buildWorkshop, type FitView, type WorkshopDocument } from "../../src/workstation.ts";
 import { disposeRigBundle } from "../../src/cars/index.ts";
 
 export type LiveDragRef = RefObject<{
@@ -330,9 +330,7 @@ function WorkshopEvents({ edits, depth }: Pick<Props, "edits"> & { depth: RefObj
 }
 
 export function WorkshopViewport(props: Props) {
-    const { indexedHull, recipe, landmarks } = props.model;
-    const handles: (FitPoint | CadParamDescriptor)[] = indexedHull && recipe
-        ? carFitPoints(indexedHull, recipe, props.view) : landmarks;
+    const handles: CadParamDescriptor[] = props.model.landmarks;
     const depth = useRef(false);
     const hubPoint = useRef<T.Vector3 | null>(null);
     return (
@@ -373,7 +371,6 @@ export function WorkshopViewport(props: Props) {
                 </mesh>
             )}
             {!props.mark && handles.map(h => {
-                if (!("tangent" in h)) return null;
                 const dir = new T.Vector3(...h.tangent).normalize();
                 const center = new T.Vector3(...h.position);
                 const reach = Math.hypot(...h.tangent)*(h.max-h.min)*.14;
@@ -381,8 +378,6 @@ export function WorkshopViewport(props: Props) {
                     points={[-1,1].map(d => center.clone().addScaledVector(dir, d*reach))}
                     color={props.selectedPin === h.id ? "#ffae53" : "#84ffde"} />;
             })}
-            {!props.mark && handles.map(h => "guide" in h && h.guide &&
-                <Guide key={"guide-"+h.id} points={h.guide} color={h.id === "crownSlope" ? "#ffad55" : "#57f4db"} />)}
             {!props.mark &&
                 handles.map((h) => (
                     <WorkshopPin key={h.id} h={h} depth={depth} {...props} />

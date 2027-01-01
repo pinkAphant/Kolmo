@@ -1,24 +1,8 @@
 import * as THREE from "three";
 import { computeCompositeMass } from "@khr3/cad/mechanics";
-import {
-    finalizeCadGeometry,
-    makeChamferBox,
-    makeLathe,
-    makeNacaFoil,
-    makeSweptTube,
-    makeTaperedStrut,
-    snapMacroScalar,
-    snapMacroVec3,
-    type NacaFoilOptions,
-    type SharedCadOptions,
-    type Vec2,
-    type Vec3,
-} from "@khr3/cad/mesh";
-import { makeCleatGeometry, makeHelmWheelGeometry } from "@khr3/cad/fittings";
+import { type NacaFoilOptions, type SharedCadOptions, type Vec2, type Vec3 } from "@khr3/cad/mesh";
 import { createHarlequinMaterialCache, type VesselMaterials } from "./materials.ts";
 import type {
-  CollisionCell,
-  DisplacementCell,
   HydroRudderSpec,
   PartActuation,
   PartRole,
@@ -30,10 +14,9 @@ import type {
   VesselSpec,
   WalkSurface,
 } from "./types.ts";
+import { makeChamferBox, makeCleatGeometry, makeHelmWheelGeometry, makeLathe, makeNacaFoil, makeSweptTube, makeTaperedStrut } from "../../cad/meshSolids.ts";
+import { SolidGeometry, type Vec3 as SolidVec3 } from "../../cad/solidRecorder.ts";
 
-export function flatGeometry(geometry: THREE.BufferGeometry, options?: SharedCadOptions): THREE.BufferGeometry {
-  return finalizeCadGeometry(geometry, { flatShading: true, ...options });
-}
 
 export interface AddPartOptions {
   kitTag?: string;
@@ -80,17 +63,6 @@ function defaultExplodeVector(role: PartRole, localCom: Vec3, index: number): Ve
   }
 }
 
-function snapAnchors(anchors: VesselAnchors): VesselAnchors {
-  const out: VesselAnchors = {};
-  if (anchors.board) out.board = snapMacroVec3(anchors.board);
-  if (anchors.helm) out.helm = snapMacroVec3(anchors.helm);
-  if (anchors.helmStanding) out.helmStanding = snapMacroVec3(anchors.helmStanding);
-  if (anchors.exit) out.exit = snapMacroVec3(anchors.exit);
-  if (anchors.rider) out.rider = snapMacroVec3(anchors.rider);
-  if (anchors.camera) out.camera = snapMacroVec3(anchors.camera);
-  return out;
-}
-
 export function vesselMass(parts: VesselPart[]): VesselRig["mass"] {
   const summary = computeCompositeMass(
     parts.map(part => ({ name: part.id, massKg: part.massKg, center: [...part.centerOfMass] })),
@@ -103,8 +75,10 @@ export class VesselAssembly {
   readonly root = new THREE.Group();
   readonly parts: VesselPart[] = [];
   readonly sockets: Socket[] = [];
-  readonly displacementCells: DisplacementCell[] = [];
-  readonly collisionCells: CollisionCell[] = [];
+  /** Shared control surfaces that hull panels thicken, in asset coordinates. */
+  readonly surfaces = new Map<string, { positions: SolidVec3[]; triangles: [number, number, number][]; faceTags: string[] }>();
+  /** Volumes only the physics sees: buoyancy cells and walking ramps. */
+  readonly volumes: { id: string; geometry: SolidGeometry; kind: "displacement" | "collision" }[] = [];
   readonly walkSurfaces: WalkSurface[] = [];
   readonly thrusters: ThrusterSpec[] = [];
   readonly rudders: HydroRudderSpec[] = [];
@@ -137,7 +111,8 @@ export class VesselAssembly {
     options: AddPartOptions = {},
   ): VesselPart {
     if (this.parts.some((part) => part.id === id)) throw new Error(`Duplicate part: ${id}`);
-    const finalized = geometry.getAttribute("_cadBary") ? geometry : finalizeCadGeometry(geometry);
+    if (!(geometry instanceof SolidGeometry)) throw new TypeError(`Part "${id}" was not drawn from CAD solids`);
+    const finalized = geometry;
     finalized.computeBoundingBox();
     const bounds = finalized.boundingBox ?? new THREE.Box3();
     const center = bounds.getCenter(new THREE.Vector3());
@@ -152,7 +127,7 @@ export class VesselAssembly {
     mesh.renderOrder = isTransparentGlazing ? 4 : 1;
     mesh.castShadow = !isTransparentGlazing;
     mesh.receiveShadow = !isTransparentGlazing;
-    const homePosition: Vec3 = options.position ? snapMacroVec3(options.position) : [0, 0, 0];
+    const homePosition: Vec3 = options.position ? (options.position) : [0, 0, 0];
     mesh.position.set(homePosition[0], homePosition[1], homePosition[2]);
     if (options.rotation) {
       mesh.rotation.set(options.rotation[0], options.rotation[1], options.rotation[2]);
@@ -216,7 +191,7 @@ export class VesselAssembly {
   ): VesselPart {
     return this.add(
       id,
-      makeTaperedStrut(snapMacroVec3(start), snapMacroVec3(end), radius, endRadius, sides),
+      makeTaperedStrut(start, end, radius, endRadius, sides),
       material,
       role,
       massKg,
@@ -236,7 +211,7 @@ export class VesselAssembly {
     massKg: number,
     options: AddPartOptions & { tubularSegments?: number; radialSegments?: number; closed?: boolean } = {},
   ): VesselPart {
-    const geo = makeSweptTube(points.map(snapMacroVec3), radius, {
+    const geo = makeSweptTube(points, radius, {
       tubularSegments: options.tubularSegments,
       radialSegments: options.radialSegments,
       closed: options.closed,
@@ -330,55 +305,36 @@ export class VesselAssembly {
 
   socket(socket: Socket): void {
     if (this.sockets.some((entry) => entry.id === socket.id)) throw new Error(`Duplicate socket: ${socket.id}`);
-    this.sockets.push({
-      ...socket,
-      position: snapMacroVec3(socket.position),
-      clearanceM: snapMacroScalar(socket.clearanceM),
-    });
+    this.sockets.push({ ...socket });
   }
 
-  displacement(cell: DisplacementCell): void {
-    this.displacementCells.push({
-      ...cell,
-      vertices: cell.vertices.map(snapMacroVec3),
-    });
-  }
-
-  collision(cell: CollisionCell): void {
-    if (this.collisionCells.some((entry) => entry.id === cell.id)) {
-      throw new Error(`Duplicate collision cell: ${cell.id}`);
-    }
-    this.collisionCells.push({
-      ...cell,
-      vertices: cell.vertices.map(snapMacroVec3),
-    });
+  /**
+   * A volume that only the physics sees: a buoyancy cell or a walking ramp. khr3 CAD has no solid
+   * without a mesh, so these are drawn fully transparent.
+   */
+  volume(id: string, geometry: SolidGeometry, kind: "displacement" | "collision"): void {
+    if (this.volumes.some((entry) => entry.id === id)) throw new Error(`Duplicate volume: ${id}`);
+    this.volumes.push({ id, geometry, kind });
   }
 
   walk(id: string, partId: string, level: WalkSurface["level"], vertices: Vec3[]): void {
-    this.walkSurfaces.push({ id, partId, level, vertices: vertices.map(snapMacroVec3) });
+    this.walkSurfaces.push({ id, partId, level, vertices });
   }
 
   thruster(thruster: ThrusterSpec): void {
-    this.thrusters.push({
-      ...thruster,
-      position: snapMacroVec3(thruster.position),
-    });
+    this.thrusters.push({ ...thruster });
   }
 
   thrusterPair(forwardId: string, reverseId: string, position: Vec3, diskRadiusM: number, maxThrust: number, boostMultiplier: number): void {
-    const snappedPos = snapMacroVec3(position);
     this.thrusters.push(
-      { id: forwardId, position: snappedPos, diskRadiusM, rotation: [Math.PI / 2, 0, 0], maxThrust, boostMultiplier },
-      { id: reverseId, position: snappedPos, diskRadiusM, rotation: [-Math.PI / 2, 0, 0], maxThrust, reverse: true },
+      { id: forwardId, position, diskRadiusM, rotation: [Math.PI / 2, 0, 0], maxThrust, boostMultiplier },
+      { id: reverseId, position, diskRadiusM, rotation: [-Math.PI / 2, 0, 0], maxThrust, reverse: true },
     );
   }
 
   rudder(rudder: HydroRudderSpec): void {
     if (this.rudders.some((entry) => entry.id === rudder.id)) throw new Error(`Duplicate rudder: ${rudder.id}`);
-    this.rudders.push({
-      ...rudder,
-      position: snapMacroVec3(rudder.position),
-    });
+    this.rudders.push({ ...rudder });
   }
 
   finish(): VesselRig {
@@ -397,10 +353,10 @@ export class VesselAssembly {
       root: this.root,
       parts: this.parts,
       sockets: this.sockets,
-      displacementCells: this.displacementCells,
-      collisionCells: this.collisionCells,
+      surfaces: this.surfaces,
+      volumes: this.volumes,
       walkSurfaces: this.walkSurfaces,
-      anchors: snapAnchors(this.anchors),
+      anchors: { ...this.anchors },
       mass: vesselMass(this.parts),
       loadout,
       loadoutKey: JSON.stringify(loadout),
@@ -413,17 +369,3 @@ export class VesselAssembly {
 }
 
 /** Smoothly applies normalized exploded-view separation `factor` (`[0..1]`) to render meshes only. */
-export function applyAssemblyExplodeFactor(rig: VesselRig, factor: number): void {
-  const t = THREE.MathUtils.clamp(factor, 0, 1);
-  for (let i = 0; i < rig.parts.length; i += 1) {
-    const part = rig.parts[i]!;
-    const [hx, hy, hz] = part.homePosition;
-    const [ox, oy, oz] = part.explodeOffset;
-    part.mesh.position.set(hx + ox * t, hy + oy * t, hz + oz * t);
-  }
-}
-
-/** Immediate convenience setter for exploded state. Collider, socket, mass, and thrust coordinates stay assembled. */
-export function setAssemblyExploded(rig: VesselRig, exploded: boolean, spacing = 1): void {
-  applyAssemblyExplodeFactor(rig, exploded ? Math.max(0, spacing) : 0);
-}

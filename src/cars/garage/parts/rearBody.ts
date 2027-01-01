@@ -1,7 +1,9 @@
 import * as THREE from 'three';
-import { computeUnitFaceNormal, filletedPlate, quadShellPart, type ShellFace, type Vec3 } from '@khr3/cad/mesh';
+import { stockChoice, stockClamp, stockMax, stockMin } from '../../../cad/solidRecorder.ts';
+import { computeUnitFaceNormal, type ShellFace, type Vec3 } from '@khr3/cad/mesh';
+import { filletedPlate, quadShellPart } from '../../../cad/meshSolids.ts';
 import type { IndexedHull } from '../indexedHull.ts';
-import { computePickupBedEnvelope, makeChamferBoxPart, r3, U, type VehicleBuildContext } from './buildContext.ts';
+import { computePickupBedEnvelope, makeChamferBoxPart, U, type VehicleBuildContext } from './buildContext.ts';
 import { buildRearHeaderChmsl } from './cab.ts';
 
 function buildIndexedBedTubMesh(
@@ -10,7 +12,6 @@ function buildIndexedBedTubMesh(
   mat: THREE.Material,
   flatShading: boolean,
 ): THREE.Group {
-  const q = (v: number): number => Math.round(v * 1000) / 1000;
   const env = computePickupBedEnvelope(hull, surface);
   const { tubT, yFloor, z0, z5, xWall, xIn, stops, railLipYAt, tgInnerMaxZAt } = env;
 
@@ -131,7 +132,7 @@ function buildIndexedBedTubMesh(
 
     // 4. Side walls share the crown's outboard edge so thickness is one lip, not two shells.
     const yRearLipEst = railLipYAt(a.z);
-    const zTopA = i === 0 ? q(Math.min(b.z - 0.018, Math.max(a.z, tgInnerMaxZAt(yRearLipEst) + 0.0035))) : a.z;
+    const zTopA = i === 0 ? (stockMin(b.z - 0.018, stockMax(a.z, tgInnerMaxZAt(yRearLipEst) + 0.0035))) : a.z;
     const yTopA = railLipYAt(zTopA);
     const yTopB = railLipYAt(b.z);
     faces.push(
@@ -181,12 +182,12 @@ function buildIndexedBedTubMesh(
   tubGroup.name = 'bed_tub';
   tubGroup.add(quadShellPart('bed_tub_shell', faces, tubT, mat, 'static_part', flatShading));
 
-  const ribLen = Math.max(0.2, z5 - z0 - 0.10);
+  const ribLen = stockMax(0.2, z5 - z0 - 0.10);
   const ribZ = (z5 + z0) * 0.5;
   const ribCount = 5;
   for (let i = 0; i < ribCount; i++) {
     const u = ribCount > 1 ? (i / (ribCount - 1)) * 2 - 1 : 0;
-    const rx = u * Math.max(0.08, xIn - 0.06);
+    const rx = u * stockMax(0.08, xIn - 0.06);
     tubGroup.add(makeChamferBoxPart(`bed_rib_${i}`, [0.028, 0.014, ribLen], [rx, yFloor + 0.007, ribZ], mat, flatShading, 0.002));
   }
   return tubGroup;
@@ -220,7 +221,7 @@ export function buildRearBodyAssembly(ctx: VehicleBuildContext): void {
       }
     }
     chassisGroup.add(truckbed);
-    registerPart('truckbed', truckbed, r3(spec.baseMassKg * 0.02), [0, (ySill + beltY) * 0.5, rearMidZ]);
+    registerPart('truckbed', truckbed, (spec.baseMassKg * 0.02), [0, (ySill + beltY) * 0.5, rearMidZ]);
 
     const cornerMat = mats.panel('grille');
     for (const s of [1, -1] as const) {
@@ -244,7 +245,7 @@ export function buildRearBodyAssembly(ctx: VehicleBuildContext): void {
     const tgMesh = buildHullPanelMesh('tailgate_panel', 'tailgate', mats.panel('tailgate'), tgPiv);
     if (tgMesh) tgGroup.add(tgMesh);
     const tgLatchY = yRearBelt - 0.072;
-    const tgLatchFrac = THREE.MathUtils.clamp((tgLatchY - ySill) / Math.max(0.05, yRearBelt - ySill), 0, 1);
+    const tgLatchFrac = stockClamp((tgLatchY - ySill) / stockMax(0.05, yRearBelt - ySill), 0, 1);
     const tgSkinZ = planes.zRear + (zRearTop - planes.zRear) * tgLatchFrac - 0.022;
     tgGroup.add(
       filletedPlate(
@@ -292,7 +293,7 @@ export function buildRearBodyAssembly(ctx: VehicleBuildContext): void {
       }
     }
     chassisGroup.add(uShell);
-    registerPart('rear_quarters', uShell, r3(spec.baseMassKg * 0.02), [0, (ySill + beltY) * 0.5, rearMidZ]);
+    registerPart('rear_quarters', uShell, (spec.baseMassKg * 0.02), [0, (ySill + beltY) * 0.5, rearMidZ]);
 
     if (!hasLiftgate) {
       const cornerMat = mats.panel('bed_quarter');
@@ -378,12 +379,12 @@ export function buildRearBodyAssembly(ctx: VehicleBuildContext): void {
     buildHullPanelMesh('bumper_rear_beam', 'bumper_rear', mats.panel('bumper_rear'), rearBumpPivot)!,
     makeSocket('Socket_TowHitch', [0, floorY + 0.04 - rearBumpPivot[1], -0.12]),
   );
-  const rearBumpMassKg = r3(16 * THREE.MathUtils.clamp(bumpWidthScale, 0.78, 1.35));
-  const rearBumpBreakNs = Math.round(THREE.MathUtils.clamp(1980 * bumpImpulseScale, 1800, 2350));
+  const rearBumpMassKg = (16 * stockClamp(bumpWidthScale, 0.78, 1.35));
+  const rearBumpBreakNs = Math.round(stockClamp(1980 * bumpImpulseScale, 1800, 2350));
   const rearBumpColSize: [number, number, number] = [
-    r3(W + flareExtraW),
-    r3(Math.max(0.12, yRearBumpTop - floorY)),
-    r3(bumperDepthM),
+    (W + flareExtraW),
+    (stockMax(0.12, yRearBumpTop - floorY)),
+    (bumperDepthM),
   ];
   chassisGroup.add(bumperRear);
   chassisGroup.add(makeSocket('Socket_Bumper_Rear', rearBumpPivot));
@@ -403,21 +404,21 @@ export function buildRearBodyAssembly(ctx: VehicleBuildContext): void {
   });
 
   // Recessed 3-segment corner taillights seated strictly inside `tail_corner` outer pillars (never overlapping tailgate!)
-  const tlH = Math.min(0.20, Math.max(0.09, (yRearBelt - yRearBumpTop) * 0.58));
+  const tlH = stockMin(0.20, stockMax(0.09, (yRearBelt - yRearBumpTop) * 0.58));
   const tlMidY = yRearBelt - tlH * 0.5 - 0.036;
   const xInCorner = Math.abs(surface.xSeamAt(zRear));
-  const xOutCorner = Math.min(
+  const xOutCorner = stockMin(
     surface.wallXAt(zRear, tlMidY - tlH * 0.5),
     surface.wallXAt(zRear, tlMidY + tlH * 0.5),
   );
-  const pillarSpanX = Math.max(0.055, xOutCorner - xInCorner);
-  const tlW = Math.min(0.086, Math.max(0.038, pillarSpanX * 0.64));
+  const pillarSpanX = stockMax(0.055, xOutCorner - xInCorner);
+  const tlW = stockMin(0.086, stockMax(0.038, pillarSpanX * 0.64));
   const tlX = xInCorner + pillarSpanX * 0.52;
   const tlDepth = 0.010;
-  const tlFrac = THREE.MathUtils.clamp((tlMidY - ySill) / Math.max(0.05, yRearBelt - ySill), 0, 1);
-  const tlRakeRad = Math.atan2(zRearTop - zRear, Math.max(0.1, yRearBelt - ySill));
-  const xRearBeltRef = Math.max(0.2, surface.wallXAt(zRear, yRearBelt));
-  const tlUInner = THREE.MathUtils.clamp((tlX - tlW * 0.5) / xRearBeltRef, 0, 1);
+  const tlFrac = stockClamp((tlMidY - ySill) / stockMax(0.05, yRearBelt - ySill), 0, 1);
+  const tlRakeRad = Math.atan2(zRearTop - zRear, stockMax(0.1, yRearBelt - ySill));
+  const xRearBeltRef = stockMax(0.2, surface.wallXAt(zRear, yRearBelt));
+  const tlUInner = stockClamp((tlX - tlW * 0.5) / xRearBeltRef, 0, 1);
   const tlZ = zRear + (zRearTop - zRear) * tlFrac - 0.022 * (1 - tlUInner * tlUInner) - 0.002;
   const lensW = tlW * 0.82;
   const lensT = 0.005;
@@ -429,7 +430,8 @@ export function buildRearBodyAssembly(ctx: VehicleBuildContext): void {
     const tl = new THREE.Group();
     tl.name = `taillight_${side}`;
     tl.position.set(s * tlX, tlMidY, tlZ);
-    tl.rotation.x = tlRakeRad;
+    // A khr3 CAD rotation is fixed: the lamps keep the stock tail's rake.
+    tl.rotation.x = stockChoice(tlRakeRad);
     tl.add(
       filletedPlate(`taillight_${side}_bezel`, [tlW, tlH, tlDepth], [0, 0, -tlDepth * 0.35], mats.trim, 0.28, flatShading),
       filletedPlate(`taillight_${side}_brake`, [lensW, brakeH, lensT], [0, tlH * 0.23, -tlDepth * 0.72], mats.taillight, 0.24, flatShading),

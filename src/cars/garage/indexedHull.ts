@@ -1,6 +1,7 @@
 import { taggedPanel as panelSolid } from '@khr3/cad';
 import * as THREE from 'three';
-import { computeUnitFaceNormal, computeUnitThicknessOffset, finalizeGeometry, qMm } from '@khr3/cad/mesh';
+import { computeUnitFaceNormal, computeUnitThicknessOffset, finalizeGeometry } from '@khr3/cad/mesh';
+import { stockChoice, stockClamp, stockMax, stockMin } from '../../cad/solidRecorder.ts';
 import {
   computeCabHeaderMetrics,
   computeTruckSlicePlanes,
@@ -49,12 +50,12 @@ export function resolveFrame(spec: TruckSpec, options: MasterHullOptions): Maste
   const floorY = options.floorY ?? contactY + spec.chassisBottomY;
   const ySill = options.ySill ?? floorY + 3 * spec.panelThicknessM;
   const archCrownY = hubY + wheelRadius + 0.02;
-  const beltY = options.beltY ?? Math.max(
+  const beltY = options.beltY ?? stockMax(
     contactY + spec.beltlineY,
     archCrownY + 2 * spec.panelThicknessM,
     ySill + 13 * spec.panelThicknessM,
   );
-  const roofY = options.roofY ?? Math.max(contactY + spec.roofY, beltY + 13 * spec.panelThicknessM);
+  const roofY = options.roofY ?? stockMax(contactY + spec.roofY, beltY + 13 * spec.panelThicknessM);
   const shapeCtx: SlicePlaneShapeContext = {
     roofCrownM: options.roofCrownM,
     shoulderRadiusM: options.shoulderRadiusM,
@@ -66,51 +67,51 @@ export function resolveFrame(spec: TruckSpec, options: MasterHullOptions): Maste
   };
   const planes = computeTruckSlicePlanes(spec, shapeCtx);
   const hoodRun = planes.zFront - planes.zCowl;
-  const yNoseBelt = options.yNoseBelt ?? Math.max(
+  const yNoseBelt = options.yNoseBelt ?? stockMax(
     ySill + 8 * spec.panelThicknessM,
     archCrownY + 2 * spec.panelThicknessM,
     beltY - hoodRun * Math.tan(THREE.MathUtils.degToRad(spec.hoodSlopeDeg)),
   );
   const yRearBelt = options.yRearBelt ?? beltY;
   const greenhouseH = roofY - beltY;
-  const windshieldRun = clamp(
-    greenhouseH / Math.tan(THREE.MathUtils.degToRad(clamp(spec.windshieldDeg, 22, 82))),
+  const windshieldRun = stockClamp(
+    greenhouseH / Math.tan(THREE.MathUtils.degToRad(stockClamp(spec.windshieldDeg, 22, 82))),
     0.12,
-    Math.max(0.12, Math.min(spec.cabLenM * 0.46, (planes.zCowl - planes.zDoorRear) - 0.12)),
+    stockMax(0.12, stockMin(spec.cabLenM * 0.46, (planes.zCowl - planes.zDoorRear) - 0.12)),
   );
-  const backlightRun = spec.backlightDeg >= 89.999 ? 0 : clamp(
-    greenhouseH / Math.tan(THREE.MathUtils.degToRad(clamp(spec.backlightDeg, 20, 90))),
+  const backlightRun = spec.backlightDeg >= 89.999 ? 0 : stockClamp(
+    greenhouseH / Math.tan(THREE.MathUtils.degToRad(stockClamp(spec.backlightDeg, 20, 90))),
     0.06,
     spec.cabLenM * 0.42,
   );
   // Windshield pillar must stay ahead of the front door's rear edge (positive door-frame width).
-  const zRoofFront = clamp(
+  const zRoofFront = stockClamp(
     options.zRoofFront ?? planes.zCowl - windshieldRun,
-    Math.min(planes.zDoorRear + 0.22, planes.zCowl - 0.12),
+    stockMin(planes.zDoorRear + 0.22, planes.zCowl - 0.12),
     planes.zCowl - 0.12,
   );
   // The roof must always reach back past the last door's rear edge (positive C-pillar width),
   // otherwise shallow backlight angles fold the door corner / cab side into a bow-tie.
   const zLastDoorRear = planes.zRearDoorRear ?? planes.zDoorRear;
   const minCPillarZ = spec.id === 'pickup-2door' && !spec.rearDoors
-    ? Math.min(0.05, computeCabHeaderMetrics(spec, shapeCtx).cabHeaderHeightM)
+    ? stockMin(0.05, computeCabHeaderMetrics(spec, shapeCtx).cabHeaderHeightM)
     : 0.05;
-  const zRoofRear = Math.min(
-    options.zRoofRear ?? Math.min(zRoofFront - 0.24, planes.zCabBack + backlightRun),
+  const zRoofRear = stockMin(
+    options.zRoofRear ?? stockMin(zRoofFront - 0.24, planes.zCabBack + backlightRun),
     zLastDoorRear - minCPillarZ,
   );
   const halfW = spec.widthM * 0.5;
-  const xRoofOut = options.xRoofOut ?? Math.max(
+  const xRoofOut = options.xRoofOut ?? stockMax(
     0.28,
     halfW - greenhouseH * Math.tan(THREE.MathUtils.degToRad(spec.tumblehomeDeg)),
   );
-  const tireInboardLimit = Math.max(0.14, (spec.trackM === undefined ? halfW - wheelWidth * 0.92 : (spec.trackM - wheelWidth) / 2) - 0.012);
-  const xWellIn = options.xWellIn ?? Math.min(
+  const tireInboardLimit = stockMax(0.14, (spec.trackM === undefined ? halfW - wheelWidth * 0.92 : (spec.trackM - wheelWidth) / 2) - 0.012);
+  const xWellIn = options.xWellIn ?? stockMin(
     tireInboardLimit,
-    Math.max(0.16, Math.min(planes.xSeam - 0.02, halfW - wheelWidth - 0.03)),
+    stockMax(0.16, stockMin(planes.xSeam - 0.02, halfW - wheelWidth - 0.03)),
   );
-  const maxTailRun = Math.max(0, planes.zCabBack - planes.zRear - 0.12);
-  const tailRun = clamp(
+  const maxTailRun = stockMax(0, planes.zCabBack - planes.zRear - 0.12);
+  const tailRun = stockClamp(
     (yRearBelt - ySill) * Math.tan(THREE.MathUtils.degToRad(spec.tailgateRakeDeg)),
     0,
     maxTailRun,
@@ -124,7 +125,7 @@ export function resolveFrame(spec: TruckSpec, options: MasterHullOptions): Maste
     ySill,
     beltY,
     roofY,
-    yNoseBelt: Math.min(yNoseBelt, beltY),
+    yNoseBelt: stockMin(yNoseBelt, beltY),
     yRearBelt,
     zRearTop: options.zRearTop ?? planes.zRear + tailRun,
     zRoofFront,
@@ -157,6 +158,9 @@ export type HullPanelId =
 export const HULL_GLASS_IDS: ReadonlySet<HullPanelId> = new Set<HullPanelId>([
   'windshield', 'backlight', 'glass_door_fl', 'glass_door_fr', 'glass_door_rl', 'glass_door_rr', 'glass_quarter_l', 'glass_quarter_r',
 ]);
+
+/** The document surface that holds a car's hull faces. */
+export const HULL_SURFACE = 'hull';
 
 export interface IndexedHull {
   spec: TruckSpec;
@@ -254,7 +258,7 @@ export function resolveHullShape(over: Partial<HullShapeSpec> = {}): HullShapeSp
   const out = { ...DEFAULT_HULL_SHAPE };
   for (const k of Object.keys(HULL_SHAPE_RANGES) as (keyof HullShapeSpec)[]) {
     const [lo, hi] = HULL_SHAPE_RANGES[k];
-    out[k] = THREE.MathUtils.clamp(over[k] ?? out[k], lo, hi);
+    out[k] = stockClamp(over[k] ?? out[k], lo, hi);
   }
   return out;
 }
@@ -267,7 +271,7 @@ export interface IndexedHullOptions extends MasterHullOptions {
 
 /** Monotonic LOD 1..4 tessellation density (LOD 1 stays < 3k tris while preserving smooth section curvature). */
 export function lodResolution(lod = 1) {
-  const level = Math.max(1, Math.min(4, Math.round(lod)));
+  const level = stockMax(1, stockMin(4, Math.round(lod)));
   if (level === 1) return { NS: 3, NW: 1, NG: 3, NA1: 2, NA2: 2, maxStepM: 0.50, archSegs: 6 };
   if (level === 2) return { NS: 5, NW: 2, NG: 4, NA1: 3, NA2: 3, maxStepM: 0.28, archSegs: 12 };
   if (level === 3) return { NS: 8, NW: 3, NG: 5, NA1: 4, NA2: 5, maxStepM: 0.16, archSegs: 16 };
@@ -280,8 +284,6 @@ const NORMAL_MERGE_COS = Math.cos(THREE.MathUtils.degToRad(2));
 const STATION_MERGE_FRACTION = 1 / 25;
 /** Dense samples per profile curve before arc-length resampling. */
 const DENSE = 48;
-
-const clamp = THREE.MathUtils.clamp;
 const lerp = THREE.MathUtils.lerp;
 
 type P2 = [number, number];
@@ -290,18 +292,28 @@ type P2 = [number, number];
  * Resample a polyline into `n` segments. Spacing measure = arc length + turning angle × (length/π),
  * so bends (shoulder, crease) attract rows instead of relying on hand-placed spacings.
  */
+/** min(a, b), rounded over a band of width `k` so it has no corner. */
+function smoothMin(a: number, b: number, k: number): number {
+  return (a + b - Math.hypot(a - b, k)) / 2;
+}
+
 function resample(poly: P2[], n: number): P2[] {
   let len = 0;
   for (let i = 1; i < poly.length; i++) len += Math.hypot(poly[i][0] - poly[i - 1][0], poly[i][1] - poly[i - 1][1]);
   const bendScale = len / Math.PI;
   const w = [0];
+  // A segment that shrinks to nothing has no direction, so its turns fade out with its length.
+  const settled = (d: number) => d / (d + 1e-6);
   for (let i = 1; i < poly.length; i++) {
     const ds = Math.hypot(poly[i][0] - poly[i - 1][0], poly[i][1] - poly[i - 1][1]);
     let dth = 0;
     if (i >= 2) {
+      const dsPrev = Math.hypot(poly[i - 1][0] - poly[i - 2][0], poly[i - 1][1] - poly[i - 2][1]);
       const a1 = Math.atan2(poly[i - 1][1] - poly[i - 2][1], poly[i - 1][0] - poly[i - 2][0]);
       const a2 = Math.atan2(poly[i][1] - poly[i - 1][1], poly[i][0] - poly[i - 1][0]);
-      dth = Math.abs(Math.atan2(Math.sin(a2 - a1), Math.cos(a2 - a1)));
+      // A smooth absolute value, so rows don't jump where the curve changes which way it bends.
+      const turn = Math.atan2(Math.sin(a2 - a1), Math.cos(a2 - a1));
+      dth = (Math.hypot(turn, 1e-3) - 1e-3) * settled(ds) * settled(dsPrev);
     }
     w.push(w[i - 1] + ds + dth * bendScale);
   }
@@ -311,9 +323,11 @@ function resample(poly: P2[], n: number): P2[] {
   for (let k = 1; k < n; k++) {
     const target = (total * k) / n;
     while (j < w.length - 1 && w[j] < target) j++;
-    const span = w[j] - w[j - 1];
-    const f = span > 0 ? (target - w[j - 1]) / span : 0;
-    out.push([lerp(poly[j - 1][0], poly[j][0], f), lerp(poly[j - 1][1], poly[j][1], f)]);
+    // A row stays on the segment the stock drawing put it on, so it moves smoothly with the dimensions.
+    const seg = stockChoice(j);
+    const span = w[seg] - w[seg - 1];
+    const f = span > 0 ? (target - w[seg - 1]) / span : 0;
+    out.push([lerp(poly[seg - 1][0], poly[seg][0], f), lerp(poly[seg - 1][1], poly[seg][1], f)]);
   }
   out.push(poly[poly.length - 1]);
   return out;
@@ -321,6 +335,10 @@ function resample(poly: P2[], n: number): P2[] {
 
 interface Station { z: number; prio: number }
 
+/**
+ * The grid's stations. Which requirements survive merging, in what order, and how many stations
+ * subdivide each gap come from the stock drawing, so the grid keeps its topology as dimensions move.
+ */
 function buildStations(
   required: Station[],
   zRear: number,
@@ -329,29 +347,36 @@ function buildStations(
   maxStep: number,
   minGap: number,
 ): number[] {
-  const inRange = required
-    .filter((s) => s.z > zRearTop + minGap && s.z <= zFront)
-    .sort((a, b) => a.z - b.z);
+  const order = required.map((s, i) => ({ s, i }))
+    .filter(({ s }) => s.z > zRearTop + minGap && s.z <= zFront)
+    .sort((a, b) => a.s.z - b.s.z);
   // Merge near-coincident requirements, keeping the higher-priority (seam) station.
   // Never drop a seam station (prio >= 2) if the previous one is also a seam.
-  const merged: Station[] = [];
-  for (const s of inRange) {
+  const merged: { s: Station; i: number }[] = [];
+  for (const entry of order) {
     const last = merged[merged.length - 1];
-    if (last && s.z - last.z < minGap && !(s.prio >= 2 && last.prio >= 2)) {
-      if (s.prio > last.prio) merged[merged.length - 1] = s;
+    if (last && entry.s.z - last.s.z < minGap && !(entry.s.prio >= 2 && last.s.prio >= 2)) {
+      if (entry.s.prio > last.s.prio) merged[merged.length - 1] = entry;
       continue;
     }
-    merged.push(s);
+    merged.push(entry);
   }
-  if (merged.length === 0 || merged[merged.length - 1].z < zFront) merged.push({ z: zFront, prio: 3 });
-  const out = [zRear];
+  if (merged.length === 0 || merged[merged.length - 1].s.z < zFront) merged.push({ s: { z: zFront, prio: 3 }, i: -1 });
   let prev = zRearTop;
-  for (const s of merged) {
-    const n = Math.max(1, Math.ceil((s.z - prev) / maxStep));
-    for (let k = 1; k < n; k++) out.push(lerp(prev, s.z, k / n));
-    out.push(s.z);
-    prev = s.z;
-  }
+  // The plan is the stock drawing's, so this count only runs plain arithmetic.
+  const counts = merged.map(({ s }) => { const n = Math.max(1, Math.ceil((s.z - prev) / maxStep)); prev = s.z; return n; });
+  const plan = stockChoice({ kept: merged.map(m => m.i), counts });
+  const out = [zRear];
+  prev = zRearTop;
+  plan.kept.forEach((i, k) => {
+    const z = i < 0 ? zFront : required[i]!.z;
+    const n = plan.counts[k]!;
+    for (let step = 1; step < n; step++) out.push(lerp(prev, z, step / n));
+    out.push(z);
+    prev = z;
+  });
+  // Stations that cross would fold the hull, which the stock plan cannot draw.
+  if (out.some((z, i) => i > 0 && !(z > out[i - 1]!))) throw new RangeError('These dimensions move hull seams across each other');
   return out;
 }
 
@@ -412,7 +437,7 @@ export function archetypeSpecToTruckSpec(
     bedLenM: spec.rearLenM * wb,
     doorLenFractionOfCab,
     ...(rearDoors ? { rearDoors: true, rearDoorLenFractionOfCab } : {}),
-    tailCornerLenM: Math.min(0.22 * wb, Math.max(0.08, spec.rearLenM * wb * 0.4)),
+    tailCornerLenM: stockMin(0.22 * wb, stockMax(0.08, spec.rearLenM * wb * 0.4)),
     hoodSeamInsetM: 0.14,
     bedFloorAboveChassisM: 0.062,
     bedWallThicknessM: 0.06,
@@ -463,51 +488,54 @@ export function createHullSkinEvaluator(
   const minSkinBandM = 2 * spec.panelThicknessM;
   const halfW = spec.widthM * 0.5;
   const mid = (planes.zCowl + planes.zCabBack) / 2;
-  const xNoseOut = Math.max(0.28, halfW * (1 - clamp(spec.noseTaperRatio, 0, 0.35)));
-  const xTailOut = Math.max(0.28, halfW * (1 - clamp(spec.tailTaperRatio, 0, 0.35)));
+  const xNoseOut = stockMax(0.28, halfW * (1 - stockClamp(spec.noseTaperRatio, 0, 0.35)));
+  const xTailOut = stockMax(0.28, halfW * (1 - stockClamp(spec.tailTaperRatio, 0, 0.35)));
   // One longitudinal construction curve. The bow crosses every panel without
   // restarting at a jamb. Both tapers start with zero derivative at the cab
   // and retain the original 1.65 end slope relative to their secants.
   const xBeltAt = (z: number): number => {
-    const front = z >= mid;
+    const front = stockChoice(z >= mid);
     const end = front ? planes.zFront : planes.zRear;
     const join = front ? planes.zCowl : planes.zCabBack;
     const tip = front ? xNoseOut : xTailOut;
-    const t = clamp((z - mid) / (end - mid), 0, 1);
-    const u = clamp((z - join) / (end - join), 0, 1);
+    const t = stockClamp((z - mid) / (end - mid), 0, 1);
+    const u = stockClamp((z - join) / (end - join), 0, 1);
     const bow = shape.waistBowM * Math.cos(t * Math.PI / 2);
     return halfW + bow - crownDrop(halfW - tip + bow, u, 1.65);
   };
-  const xSeamAt = (z: number): number => planes.xSeam * (xBeltAt(z) / Math.max(0.2, halfW));
+  const xSeamAt = (z: number): number => planes.xSeam * (xBeltAt(z) / stockMax(0.2, halfW));
   const beltAt = (z: number): number => {
-    if (z >= planes.zCowl) return lerp(frame.beltY, frame.yNoseBelt, clamp((z - planes.zCowl) / Math.max(0.05, planes.zFront - planes.zCowl), 0, 1));
-    if (z <= planes.zCabBack) return lerp(frame.beltY, frame.yRearBelt, clamp((planes.zCabBack - z) / Math.max(0.05, planes.zCabBack - frame.zRearTop), 0, 1));
+    const zone = stockChoice(z >= planes.zCowl ? 1 : z <= planes.zCabBack ? -1 : 0);
+    if (zone > 0) return lerp(frame.beltY, frame.yNoseBelt, stockClamp((z - planes.zCowl) / stockMax(0.05, planes.zFront - planes.zCowl), 0, 1));
+    if (zone < 0) return lerp(frame.beltY, frame.yRearBelt, stockClamp((planes.zCabBack - z) / stockMax(0.05, planes.zCabBack - frame.zRearTop), 0, 1));
     return frame.beltY;
   };
   const xOutAt = (z: number, y: number): number => {
     const xb = xBeltAt(z);
-    if (y <= frame.beltY) {
-      const tt = clamp((y - frame.ySill) / Math.max(0.05, beltAt(z) - frame.ySill), 0, 1);
+    if (stockChoice(y <= frame.beltY)) {
+      const tt = stockClamp((y - frame.ySill) / stockMax(0.05, beltAt(z) - frame.ySill), 0, 1);
       const belly = 0.014 * Math.sin(Math.PI * tt);
       return xb - spec.rockerTuckM * (1 - tt) * (1 - 0.35 * tt) + belly;
     }
-    const tt = clamp((y - frame.beltY) / Math.max(0.05, frame.roofY - frame.beltY), 0, 1);
+    const tt = stockClamp((y - frame.beltY) / stockMax(0.05, frame.roofY - frame.beltY), 0, 1);
     return xb + (frame.xRoofOut - halfW) * tt;
   };
   const bottomAt = (z: number): number => {
     let y = frame.ySill;
     for (const a of arches) {
       const dz = z - a.cz;
-      if (Math.abs(dz) < a.r) y = Math.max(y, a.cy + Math.sqrt(a.r * a.r - dz * dz));
+      // Past the arch's edge the pinned branch keeps the arch's lowest value, so the bottom stays a number.
+      if (stockChoice(Math.abs(dz) < a.r)) y = stockMax(y, a.cy + Math.sqrt(Math.max(0, a.r * a.r - dz * dz)));
     }
-    return Math.min(y, beltAt(z) - minSkinBandM);
+    return stockMin(y, beltAt(z) - minSkinBandM);
   };
+  // A raised cosine is flat at both ends, so the band edge is smooth and keeps no stock branch.
   const falloff = (d: number, run: number): number =>
     d <= 0 ? 1 : d >= run ? 0 : 0.5 * (1 + Math.cos((Math.PI * d) / run));
   const flareAt = (z: number, y: number): number => {
     let g = 0;
     for (const a of arches) {
-      g = Math.max(g, falloff(Math.abs(z - a.cz) - a.r, shape.flareRunM) * falloff(y - (a.cy + a.r), shape.flareRunM));
+      g = stockMax(g, falloff(Math.abs(z - a.cz) - a.r, shape.flareRunM) * falloff(y - (a.cy + a.r), shape.flareRunM));
     }
     return shape.flareOutM * g;
   };
@@ -520,26 +548,29 @@ export function createHullSkinEvaluator(
   // rocker curvature into a ruled section so the short diagonals stay planar.
   const wallXAt = (z: number, y: number): number => {
     const x = xOutAt(z, y);
-    if (y > frame.beltY) return x + creaseAt(z, y) + flareAt(z, y);
+    if (stockChoice(y > frame.beltY)) return x + creaseAt(z, y) + flareAt(z, y);
     let blend = 0;
-    for (const a of arches) blend = Math.max(blend, falloff(Math.abs(z - a.cz) - a.r, shape.flareRunM));
-    const t = clamp((frame.beltY - y) / Math.max(0.05, frame.beltY - frame.ySill), 0, 1);
+    for (const a of arches) blend = stockMax(blend, falloff(Math.abs(z - a.cz) - a.r, shape.flareRunM));
+    const t = stockClamp((frame.beltY - y) / stockMax(0.05, frame.beltY - frame.ySill), 0, 1);
     const section = xBeltAt(z) - spec.rockerTuckM * 0.5 * t;
     return lerp(x + creaseAt(z, y), section, blend) + flareAt(z, y);
   };
 
   const rearDeckCrown = bodyKind === 'pickup' ? 0 : shape.hoodCrownM * 0.65;
   const crownAt = (z: number): number => {
-    if (z >= planes.zCowl) return shape.hoodCrownM;
-    if (z >= frame.zRoofFront) return lerp(shape.roofCrownM, shape.hoodCrownM, (z - frame.zRoofFront) / Math.max(0.05, planes.zCowl - frame.zRoofFront));
-    if (z >= frame.zRoofRear) return shape.roofCrownM;
-    if (z > planes.zCabBack) return lerp(rearDeckCrown, shape.roofCrownM, (z - planes.zCabBack) / Math.max(0.05, frame.zRoofRear - planes.zCabBack));
+    const zone = stockChoice(z >= planes.zCowl ? 0 : z >= frame.zRoofFront ? 1 : z >= frame.zRoofRear ? 2 : z > planes.zCabBack ? 3 : 4);
+    if (zone === 0) return shape.hoodCrownM;
+    if (zone === 1) return lerp(shape.roofCrownM, shape.hoodCrownM, (z - frame.zRoofFront) / stockMax(0.05, planes.zCowl - frame.zRoofFront));
+    if (zone === 2) return shape.roofCrownM;
+    if (zone === 3) return lerp(rearDeckCrown, shape.roofCrownM, (z - planes.zCabBack) / stockMax(0.05, frame.zRoofRear - planes.zCabBack));
     return rearDeckCrown;
   };
   const topAt = (z: number): number => {
-    if (z >= frame.zRoofRear && z <= frame.zRoofFront) return frame.roofY;
-    if (z > frame.zRoofFront && z < planes.zCowl) return lerp(frame.roofY, frame.beltY, (z - frame.zRoofFront) / Math.max(1e-6, planes.zCowl - frame.zRoofFront));
-    if (z > planes.zCabBack && z < frame.zRoofRear) return lerp(frame.beltY, frame.roofY, (z - planes.zCabBack) / Math.max(1e-6, frame.zRoofRear - planes.zCabBack));
+    const zone = stockChoice(z >= frame.zRoofRear && z <= frame.zRoofFront ? 0 : z > frame.zRoofFront && z < planes.zCowl ? 1
+      : z > planes.zCabBack && z < frame.zRoofRear ? 2 : 3);
+    if (zone === 0) return frame.roofY;
+    if (zone === 1) return lerp(frame.roofY, frame.beltY, (z - frame.zRoofFront) / stockMax(1e-6, planes.zCowl - frame.zRoofFront));
+    if (zone === 2) return lerp(frame.beltY, frame.roofY, (z - planes.zCabBack) / stockMax(1e-6, frame.zRoofRear - planes.zCabBack));
     return beltAt(z);
   };
 
@@ -554,12 +585,12 @@ export function crownDrop(height: number, u: number, slope: number) {
 
 export function crownSection(skin: HullSkinEvaluator, shape: HullShapeSpec, z: number) {
   const bottom = skin.bottomAt(z), top = skin.topAt(z);
-  const height = Math.min(skin.crownAt(z), 0.25 * (top - bottom));
+  const height = stockMin(skin.crownAt(z), 0.25 * (top - bottom));
   const edge = top - height;
-  const radius = Math.min(shape.shoulderRadiusM, 0.5 * (edge - bottom), 0.5 * skin.wallXAt(z, edge));
+  const radius = stockMin(shape.shoulderRadiusM, 0.5 * (edge - bottom), 0.5 * skin.wallXAt(z, edge));
   const wallTop = edge - radius;
   const wallX = skin.wallXAt(z, wallTop);
-  const width = Math.max(0.08, wallX - radius);
+  const width = stockMax(0.08, wallX - radius);
   const at = (x: number) => top - crownDrop(height, x / width, shape.crownSlope);
 
   // Walk up the wall and inward to the crown. Keep the quarter-circle footprint,
@@ -578,10 +609,11 @@ export function crownSection(skin: HullSkinEvaluator, shape: HullShapeSpec, z: n
   // The shoulder is monotone in Y even with a horizontal tangent at the crown.
   // Bulkheads and clearances must follow the same curve as the outer shell.
   const outerHalfWAt = (y: number) => {
-    if (y <= wallTop) return skin.wallXAt(z, y);
-    if (y === edge) return width;
-    if (y > edge) {
-      if (y >= top) return 0;
+    const zone = stockChoice(y <= wallTop ? 0 : y === edge ? 1 : y > edge ? (y >= top ? 2 : 3) : 4);
+    if (zone === 0) return skin.wallXAt(z, y);
+    if (zone === 1) return width;
+    if (zone === 2 || zone === 3) {
+      if (zone === 2) return 0;
       let lo = 0, hi = width;
       for (let i = 0; i < 28; i++) {
         const mid = (lo + hi) / 2;
@@ -625,7 +657,7 @@ export function buildIndexedHull(spec: TruckSpec, options: IndexedHullOptions = 
   const arches = [
     { cz: spec.rearAxleZ, cy: frame.hubY, r: archR },
     { cz: spec.frontAxleZ, cy: frame.hubY, r: archR },
-  ].filter((a) => frame.ySill < a.cy + a.r);
+  ].filter((a) => stockChoice(frame.ySill < a.cy + a.r));
 
   // ---- Shared outer-skin profile evaluator ----
   const skin = createHullSkinEvaluator(
@@ -639,62 +671,62 @@ export function buildIndexedHull(spec: TruckSpec, options: IndexedHullOptions = 
   // Match rear cab CHMSL header height and 2-door pickup B-pillar width to the exact side roof header height above the door.
   const { xBeltAt, xSeamAt, beltAt, bottomAt, wallXAt, topAt } = skin;
   const yWallTopRoof = crownSection(skin, shape, frame.zRoofRear).wallTop;
-  const cabHeaderHeightM = qMm(frame.roofY - yWallTopRoof);
+  const cabHeaderHeightM = (frame.roofY - yWallTopRoof);
 
   const blSpanZ = frame.zRoofRear - basePlanes.zCabBack;
-  const ghSpanFull = Math.max(0.05, frame.roofY - frame.beltY);
+  const ghSpanFull = stockMax(0.05, frame.roofY - frame.beltY);
   const rawBacklightTopZ =
-    blSpanZ > 0.012 && yWallTopRoof > frame.beltY + 0.04
-      ? qMm(lerp(basePlanes.zCabBack, frame.zRoofRear, clamp((yWallTopRoof - frame.beltY) / ghSpanFull, 0.15, 0.995)))
+    stockChoice(blSpanZ > 0.012 && yWallTopRoof > frame.beltY + 0.04)
+      ? (lerp(basePlanes.zCabBack, frame.zRoofRear, stockClamp((yWallTopRoof - frame.beltY) / ghSpanFull, 0.15, 0.995)))
       : frame.zRoofRear;
   const zBacklightTop =
-    frame.zRoofRear - rawBacklightTopZ >= 0.001 && rawBacklightTopZ - basePlanes.zCabBack >= 0.015
+    stockChoice(frame.zRoofRear - rawBacklightTopZ >= 0.001 && rawBacklightTopZ - basePlanes.zCabBack >= 0.015)
       ? rawBacklightTopZ
       : frame.zRoofRear;
 
   const zDoorRearAligned =
     spec.id === 'pickup-2door' && !spec.rearDoors
-      ? qMm(
-          clamp(
+      ? (
+          stockClamp(
             frame.zRoofRear + cabHeaderHeightM,
             basePlanes.zCabBack + cabHeaderHeightM,
             basePlanes.zCowl - 0.36,
-          ),
+          )
         )
       : basePlanes.zDoorRear;
   const planes: TruckSlicePlanes = { ...basePlanes, zDoorRear: zDoorRearAligned };
   const tailRun = frame.zRearTop - planes.zRear;
-  const rearZAt = (y: number): number => planes.zRear + tailRun * clamp((y - frame.ySill) / Math.max(0.1, frame.yRearBelt - frame.ySill), 0, 1);
+  const rearZAt = (y: number): number => planes.zRear + tailRun * stockClamp((y - frame.ySill) / stockMax(0.1, frame.yRearBelt - frame.ySill), 0, 1);
 
   // ---- Stations: every seam plane & window-frame pillar is an exact grid line ----
   const frameW = 0.055;
-  const wsSpanZ = Math.max(0.08, planes.zCowl - frame.zRoofFront);
-  const ghFullH = Math.max(0.12, frame.roofY - frame.beltY);
+  const wsSpanZ = stockMax(0.08, planes.zCowl - frame.zRoofFront);
+  const ghFullH = stockMax(0.12, frame.roofY - frame.beltY);
   // Place front door window corner along the slanted A-pillar where vertical opening clears frame bars,
   // so the door window forms a clean automotive trapezoid parallel to the A-pillar (no solid red wedge).
-  const minAbarDropZ = Math.max(frameW, ((shape.shoulderRadiusM + 0.095) / ghFullH) * wsSpanZ);
+  const minAbarDropZ = stockMax(frameW, ((shape.shoulderRadiusM + 0.095) / ghFullH) * wsSpanZ);
   const zFrontWinRear = planes.zDoorRear + frameW;
   const zFrontWinFront = planes.zCowl - minAbarDropZ;
   const zRearWinFront = planes.zRearDoorRear !== undefined ? planes.zDoorRear - frameW : undefined;
   const zRearWinRear = planes.zRearDoorRear !== undefined ? planes.zRearDoorRear + frameW : undefined;
   const quarterAnchorZ = planes.zRearDoorRear ?? planes.zDoorRear;
-  const zQuarterRear = Math.max(planes.zCabBack + frameW, frame.zRoofRear + 0.02);
+  const zQuarterRear = stockMax(planes.zCabBack + frameW, frame.zRoofRear + 0.02);
   const zQuarterFront = quarterAnchorZ - frameW;
   const hasQuarterGlass =
     (bodyKind === 'coupe' || bodyKind === 'minivan' || bodyKind === 'suv' || (spec.id === 'pickup-ext-cab' && !spec.rearDoors)) &&
-    zQuarterFront - zQuarterRear > 0.10;
+    stockChoice(zQuarterFront - zQuarterRear > 0.10);
+  const hasFrontWindow = stockChoice(zFrontWinFront - zFrontWinRear > 0.14);
+  const hasRearWindow = zRearWinFront !== undefined && zRearWinRear !== undefined && stockChoice(zRearWinFront - zRearWinRear > 0.10);
 
   const seamStations: number[] = [
     planes.zTailCorner, planes.zCabBack, planes.zCowl, frame.zRoofFront, frame.zRoofRear,
-    ...(zBacklightTop < frame.zRoofRear - 1e-4 ? [zBacklightTop] : []),
+    ...(stockChoice(zBacklightTop < frame.zRoofRear - 1e-4) ? [zBacklightTop] : []),
     ...(planes.zRearDoorRear !== undefined ? [planes.zRearDoorRear] : []),
     planes.zDoorRear, // Both jambs use the same station and the same mitered vertex offsets.
   ];
   const frameStations: number[] = [
-    ...(zFrontWinFront - zFrontWinRear > 0.14 ? [zFrontWinRear, zFrontWinFront] : []),
-    ...(zRearWinFront !== undefined && zRearWinRear !== undefined && zRearWinFront - zRearWinRear > 0.10
-      ? [zRearWinRear, zRearWinFront]
-      : []),
+    ...(hasFrontWindow ? [zFrontWinRear, zFrontWinFront] : []),
+    ...(hasRearWindow ? [zRearWinRear!, zRearWinFront!] : []),
     ...(hasQuarterGlass ? [zQuarterRear, zQuarterFront] : []),
   ];
   const required: Station[] = [
@@ -703,6 +735,9 @@ export function buildIndexedHull(spec: TruckSpec, options: IndexedHullOptions = 
   ];
   for (const a of arches) {
     for (let k = 0; k <= archSegs; k++) required.push({ z: a.cz + a.r * Math.cos((Math.PI * k) / archSegs), prio: 1 });
+    // The flare fades out over a fixed run beyond the arch. Stations at its ends keep every
+    // station inside the band at its place in the band as the body grows.
+    for (const sign of [-1, 1]) required.push({ z: a.cz + sign * (a.r + shape.flareRunM), prio: 1 });
   }
   const stations = buildStations(required, planes.zRear, frame.zRearTop, planes.zFront, maxStep, maxStep * STATION_MERGE_FRACTION);
 
@@ -719,23 +754,25 @@ export function buildIndexedHull(spec: TruckSpec, options: IndexedHullOptions = 
     const yBot = bottomAt(zs), yBelt = beltAt(zs), yTop = topAt(zs);
     // Section curve (half, +x): wall → shoulder → crowned top → centerline.
     const { wallTop: yWallTop, width: xInner, at: crownY, shoulder } = crownSection(skin, shape, zs);
-    const hasGreenhouse = yWallTop > yBelt;
+    const hasGreenhouse = stockChoice(yWallTop > yBelt);
     greenhouseStations.push(hasGreenhouse);
     const wallPoly = (y0: number, y1: number): P2[] =>
       Array.from({ length: DENSE + 1 }, (_, i) => { const y = lerp(y0, y1, i / DENSE); return [wallXAt(zs, y), y]; });
-    const xSeamEff = Math.min(xSeamAt(zs), xInner); // seam tapers with nose/tail & stays inside shoulder
+    // The seam tapers with the nose and tail and stays inside the shoulder. A smooth minimum keeps
+    // the crown run between them from closing up or turning back where the two cross.
+    const xSeamEff = smoothMin(xSeamAt(zs), xInner, 0.01);
 
     const crownPoly = (xa: number, xb: number): P2[] =>
       Array.from({ length: DENSE + 1 }, (_, i) => { const x = lerp(xa, xb, i / DENSE); return [x, crownY(x)]; });
     const arcPoly: P2[] = shoulder.getPoints(DENSE).map(p => [p.x, p.y]);
     // Keep lower side rows strictly on [yBot, min(yBelt, yWallTop)] across every station
     // so horizontal panel rows meet at the exact same Y across fender↔door↔cab↔bed seams.
-    const ySideTop = Math.min(yBelt, yWallTop);
+    const ySideTop = stockMin(yBelt, yWallTop);
     const sideRows = resample(wallPoly(yBot, ySideTop), NS);
     const greenRows: P2[] = hasGreenhouse
       ? (() => {
           const ghSpan = yWallTop - yBelt;
-          const barH = Math.min(0.042, ghSpan * 0.2);
+          const barH = stockMin(0.042, ghSpan * 0.2);
           const yWinBot = yBelt + barH;
           const yWinTop = yWallTop - barH;
           const sillRow: P2 = [wallXAt(zs, yWinBot), yWinBot];
@@ -744,23 +781,23 @@ export function buildIndexedHull(spec: TruckSpec, options: IndexedHullOptions = 
           return [sillRow, ...winRows, headRow];
         })()
       : Array.from({ length: NG }, () => [wallXAt(zs, yWallTop), yWallTop] as P2);
-    const outerTop = xSeamEff < xInner ? [...arcPoly, ...crownPoly(xInner, xSeamEff).slice(1)] : arcPoly;
+    const outerTop = stockChoice(xSeamEff < xInner) ? [...arcPoly, ...crownPoly(xInner, xSeamEff).slice(1)] : arcPoly;
     const outerRows = resample(outerTop, NA1).slice(1);
     const innerRows = resample(crownPoly(xSeamEff, 0), NA2).slice(1);
     innerRows[innerRows.length - 1] = [0, yTop];
     const isFrontEnd = s === stations.length - 1;
     for (const [x, y] of [...sideRows, ...greenRows, ...outerRows, ...innerRows]) {
-      const xRef = Math.max(0.2, xBeltAt(zs));
-      const u = clamp(x / xRef, 0, 1);
+      const xRef = stockMax(0.2, xBeltAt(zs));
+      const u = stockClamp(x / xRef, 0, 1);
       const endBow = isRearEnd ? -0.022 * (1 - u * u) : isFrontEnd ? 0.028 * (1 - u * u) : 0;
-      half.push([qMm(x), qMm(y), qMm((isRearEnd ? rearZAt(y) : zs) + endBow)]);
+      half.push([(x), (y), ((isRearEnd ? rearZAt(y) : zs) + endBow)]);
     }
 
     for (let side = 0; side < 2; side++) {
       const row: number[] = [];
       for (let r = 0; r < R; r++) {
         if (!hasGreenhouse && r > NS && r < NS + NG) { row.push(row[NS]); continue; }
-        if (!hasGreenhouse && r === NS + NG && Math.abs(yWallTop - ySideTop) < 1e-4) { row.push(row[NS]); continue; }
+        if (!hasGreenhouse && r === NS + NG && stockChoice(Math.abs(yWallTop - ySideTop) < 1e-4)) { row.push(row[NS]); continue; }
         if (side === 1 && r === R - 1) { row.push(idx[0][s][r]); continue; }
         const [x, y, z] = half[r];
         row.push(positions.push([side === 0 ? x : -x, y, z]) - 1);
@@ -797,13 +834,13 @@ export function buildIndexedHull(spec: TruckSpec, options: IndexedHullOptions = 
       if (inside && zm < frame.zRoofRear) return bodyKind === 'minivan' || bodyKind === 'suv' ? 'liftgate' : 'cab';
       // Door glass is framed on all 4 sides by painted stiles + lower sill bar + upper header bar.
       if (greenBand && zm > planes.zDoorRear) {
-        if (greenGlass && zFrontWinFront - zFrontWinRear > 0.14 && zm > zFrontWinRear && zm < zFrontWinFront) {
+        if (greenGlass && hasFrontWindow && zm > zFrontWinRear && zm < zFrontWinFront) {
           return L ? 'glass_door_fl' : 'glass_door_fr';
         }
         return L ? 'door_fl' : 'door_fr';
       }
       if (greenBand && planes.zRearDoorRear !== undefined && zm > planes.zRearDoorRear) {
-        if (greenGlass && zRearWinFront !== undefined && zRearWinRear !== undefined && zRearWinFront - zRearWinRear > 0.10 && zm > zRearWinRear && zm < zRearWinFront) {
+        if (greenGlass && hasRearWindow && zm > zRearWinRear! && zm < zRearWinFront!) {
           return L ? 'glass_door_rl' : 'glass_door_rr';
         }
         return L ? 'door_rl' : 'door_rr';
@@ -839,17 +876,17 @@ export function buildIndexedHull(spec: TruckSpec, options: IndexedHullOptions = 
     const existing = rockerFeet.get(top);
     if (existing !== undefined) return existing;
     const [x, , z] = positions[top];
-    const foot = positions.push([x, qMm(frame.floorY + 0.0015), z]) - 1;
+    const foot = positions.push([x, (frame.floorY + 0.0015), z]) - 1;
     rockerFeet.set(top, foot);
     return foot;
   };
   for (let s = 0; s + 1 < stations.length; s++) {
     const zm = 0.5 * (stations[s] + stations[s + 1]);
-    const overWheel = bottomAt(zm) > frame.ySill;
+    const overWheel = stockChoice(bottomAt(zm) > frame.ySill);
     for (const side of [0, 1] as const) {
       const a = idx[side][s], b = idx[side][s + 1];
       for (let r = 0; r + 1 < R; r++) {
-        const tag = tagFor(zm, r, side, s);
+        const tag = stockChoice(tagFor(zm, r, side, s));
         if (tag) sideQuad(side, tag, a[r], a[r + 1], b[r + 1], b[r]);
       }
       // The lowest skin edge can rise at the wheel opening. Traverse its two IDs in reverse.
@@ -866,14 +903,14 @@ export function buildIndexedHull(spec: TruckSpec, options: IndexedHullOptions = 
     if (ring.length < 3) return;
     const c: [number, number, number] = [0, 0, 0];
     for (const v of ring) for (let k = 0; k < 3; k++) c[k] += positions[v][k] / ring.length;
-    c[0] = qMm(c[0]);
-    c[1] = qMm(c[1]);
-    c[2] = qMm(c[2]);
+    c[0] = (c[0]);
+    c[1] = (c[1]);
+    c[2] = (c[2]);
     const ci = positions.push(c) - 1;
     for (let i = 0; i < ring.length; i++) {
       const a = ring[i], b = ring[(i + 1) % ring.length];
       const n = computeUnitFaceNormal([positions[ci], positions[a], positions[b]]);
-      if (n && n[2] * outward < 0) pushTri(ci, b, a, tag);
+      if (stockChoice(!!n && n[2] * outward < 0)) pushTri(ci, b, a, tag);
       else pushTri(ci, a, b, tag);
     }
   };
@@ -889,11 +926,11 @@ export function buildIndexedHull(spec: TruckSpec, options: IndexedHullOptions = 
   } else {
     const pBotL = positions[idx[0][0][0]];
     const pSeamTopL = positions[idx[0][0][seamRow]];
-    const xSeamRearBot = qMm(Math.min(Math.abs(pBotL[0]) - 0.02, Math.abs(pSeamTopL[0])));
-    const xRefRear = Math.max(0.2, xBeltAt(stations[0]));
-    const uSeam = clamp(xSeamRearBot / xRefRear, 0, 1);
+    const xSeamRearBot = (stockMin(Math.abs(pBotL[0]) - 0.02, Math.abs(pSeamTopL[0])));
+    const xRefRear = stockMax(0.2, xBeltAt(stations[0]));
+    const uSeam = stockClamp(xSeamRearBot / xRefRear, 0, 1);
     const zBotBase = rearZAt(pBotL[1]);
-    const zBotSeam = qMm(zBotBase - 0.022 * (1 - uSeam * uSeam));
+    const zBotSeam = (zBotBase - 0.022 * (1 - uSeam * uSeam));
     const vBotSeamL = positions.push([xSeamRearBot, pBotL[1], zBotSeam]) - 1;
     const vBotSeamR = positions.push([-xSeamRearBot, pBotL[1], zBotSeam]) - 1;
 
@@ -927,11 +964,11 @@ export function buildIndexedHull(spec: TruckSpec, options: IndexedHullOptions = 
     const [x, y, z] = positions[a];
     const gauge = VEHICLE_GAUGE.bodyPanelThicknessM;
     const baseY = frame.floorY - gauge;
-    const endZ = qMm(front ? planes.zFront : planes.zRear) + sign * BUMPER_DEPTH_M;
+    const endZ = (front ? planes.zFront : planes.zRear) + sign * BUMPER_DEPTH_M;
     const angle = THREE.MathUtils.degToRad(front ? spec.approachDeg : spec.departureDeg);
     const axle = front ? spec.frontAxleZ : spec.rearAxleZ;
     const tangentY = frame.hubY - frame.wheelRadius / Math.cos(angle) + Math.abs(endZ - axle) * Math.tan(angle);
-    const chamferY = clamp(tangentY, baseY, y - 2 * gauge);
+    const chamferY = stockClamp(tangentY, baseY, y - 2 * gauge);
     const pair = (width: number, height: number, depth: number) => [
       positions.push([width, height, depth]) - 1,
       positions.push([-width, height, depth]) - 1,
@@ -981,8 +1018,8 @@ export function buildIndexedHull(spec: TruckSpec, options: IndexedHullOptions = 
   });
   for (const [tag, ids] of openings) {
     const side = tag.endsWith('l') ? 1 : -1;
-    const narrowest = Math.min(...Array.from(ids, i => side * positions[i][0]));
-    const plane = side * qMm(narrowest - spec.panelThicknessM / 2);
+    const narrowest = stockMin(...Array.from(ids, i => side * positions[i][0]));
+    const plane = side * (narrowest - spec.panelThicknessM / 2);
     doorGlassX[tag] = plane;
     for (const i of ids) offsets[i] = [(plane - positions[i][0]) / spec.panelThicknessM, 0, 0];
   }

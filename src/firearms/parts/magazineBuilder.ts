@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { cylinderSolid } from "../../cad/solidRecorder.ts";
 import type { MagazineVariantId } from "../physicsSchema.ts";
 import type { ArmoryMaterials } from "../materials.ts";
 import {
@@ -7,7 +8,7 @@ import {
     extrudeFrontProfile,
     mergeClean,
     projectPrimitive,
-} from "@khr3/cad/fabrication";
+} from "../fabrication.ts";
 
 /**
  * Low-poly modular magazine builder supporting:
@@ -78,14 +79,14 @@ export function buildBoxMagazine(
       0,
     );
 
-    const drumShellGeo = new THREE.CylinderGeometry(drumR, drumR, drumDepthZ, 16)
+    const drumShellGeo = cylinderSolid(drumR, drumR, drumDepthZ, 16)
       .rotateX(Math.PI / 2)
       .translate(0, drumCenterY, 0);
     const hubLen = 0.003;
-    const drumHubFront = new THREE.CylinderGeometry(drumR * 0.38, drumR * 0.38, hubLen, 12)
+    const drumHubFront = cylinderSolid(drumR * 0.38, drumR * 0.38, hubLen, 12)
       .rotateX(Math.PI / 2)
       .translate(0, drumCenterY, drumDepthZ * 0.5 + hubLen * 0.5);
-    const drumHubRear = new THREE.CylinderGeometry(drumR * 0.38, drumR * 0.38, hubLen, 12)
+    const drumHubRear = cylinderSolid(drumR * 0.38, drumR * 0.38, hubLen, 12)
       .rotateX(Math.PI / 2)
       .translate(0, drumCenterY, -drumDepthZ * 0.5 - hubLen * 0.5);
     const winderKeyGeo = buildMachinedBlock(drumR * 0.95, 0.007, 0.005, 0.0005, 3).translate(
@@ -138,7 +139,7 @@ export function buildBoxMagazine(
   }
 
   const casingGeo = projectPrimitive(
-    new THREE.CylinderGeometry(0.0043, 0.0043, 0.018, 10)
+    cylinderSolid(0.0043, 0.0043, 0.018, 10)
       .rotateX(Math.PI / 2)
       .translate(0, 0.0012, -0.002),
     3,
@@ -240,7 +241,7 @@ export function buildRifleBoxMagazine(
   mg.add(magMesh);
 
   const caseGeo = projectPrimitive(
-    new THREE.CylinderGeometry(0.0056, 0.0058, 0.044, 10)
+    cylinderSolid(0.0056, 0.0058, 0.044, 10)
       .rotateX(Math.PI / 2)
       .translate(0, 0.0022, -0.006),
     3,

@@ -1,10 +1,10 @@
 import { hullDrawings } from "./drawings.ts";
 import { deckPlan } from "./hullLoft.ts";
 import { type HullDimensions } from "@khr3/cad/hull";
-import { makeRing, type Vec3 } from "@khr3/cad/mesh";
+import { type Vec3 } from "@khr3/cad/mesh";
 import { VesselAssembly } from "./assembly.ts";
 import { addModularHull } from "./hullLoft.ts";
-import { buildHullLoft, stationOutline } from "@khr3/cad/hull";
+import { buildHullLoft, stationOutline } from "./hullSurface.ts";
 import { addOpenDoor, addStairFlight, deckWithHoles, rectangle, wallXY, wallYZ } from "./interiors.ts";
 import {
   addKitBenchSeat,
@@ -18,6 +18,7 @@ import {
 } from "./kitParts.ts";
 import { DEFAULT_PALETTE, vesselMaterials } from "./materials.ts";
 import type { VesselRig, VesselSpec } from "./types.ts";
+import { makeRing } from "../../cad/meshSolids.ts";
 
 export function buildTugBoat(_loadout?: unknown, dims: HullDimensions = {}): VesselRig {
   const spec: VesselSpec = {

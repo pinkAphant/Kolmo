@@ -7,8 +7,8 @@ import {
     extrudeFrontProfile,
     extrudeSideProfile,
     mergeClean,
-    type UvTrimBand,
-} from "@khr3/cad/fabrication";
+} from "../fabrication.ts";
+import { loftSolid } from "../../cad/solidRecorder.ts";
 
 export const DEFAULT_GRIP_RAKE_DEG = 11;
 export const GRIP_RAKE_RAD = THREE.MathUtils.degToRad(DEFAULT_GRIP_RAKE_DEG);
@@ -36,19 +36,6 @@ interface GripStationSpec {
   rearChamfer: number;
 }
 
-const _p0 = new THREE.Vector3();
-const _p1 = new THREE.Vector3();
-const _p2 = new THREE.Vector3();
-const _eA = new THREE.Vector3();
-const _eB = new THREE.Vector3();
-const _norm = new THREE.Vector3();
-const _tang = new THREE.Vector3();
-
-function pingPong01(val: number): number {
-  const m = ((val % 2) + 2) % 2;
-  return m <= 1 ? m : 2 - m;
-}
-
 function sampleOuterContourXZ(s: GripStationSpec): [number, number][] {
   const w = s.halfW;
   const zf = s.zFront;
@@ -70,26 +57,6 @@ function sampleOuterContourXZ(s: GripStationSpec): [number, number][] {
     [-w, (zf - fc) * 0.42],
     [-w * 0.84, zf - fc],
     [-w * 0.44, zf],
-  ];
-}
-
-function sampleInnerMagwellXZ(): [number, number][] {
-  const ix = 0.0104;
-  const iz = 0.0171;
-  return [
-    [ix * 0.44, iz],
-    [ix * 0.84, iz - 0.0044],
-    [ix, (iz - 0.0044) * 0.42],
-    [ix, 0],
-    [ix, -iz * 0.44],
-    [ix * 0.88, -iz + 0.0054],
-    [0, -iz],
-    [-ix * 0.88, -iz + 0.0054],
-    [-ix, -iz * 0.44],
-    [-ix, 0],
-    [-ix, (iz - 0.0044) * 0.42],
-    [-ix * 0.84, iz - 0.0044],
-    [-ix * 0.44, iz],
   ];
 }
 
@@ -126,149 +93,9 @@ function sampleCheekOuterXAtY(stations: GripStationSpec[], yQuery: number): numb
   return stations[stations.length - 1]!.halfW * 1.03;
 }
 
+/** The grip's outer stations lofted into one solid. The magwell cavity it used to hollow out is filled. */
 function buildSculptedHollowGripShell(stations: GripStationSpec[]): THREE.BufferGeometry {
-  const innerRing = sampleInnerMagwellXZ();
-  const ringCount = innerRing.length;
-  const outerRings = stations.map((st) => sampleOuterContourXZ(st));
-
-  const positions: number[] = [];
-  const normals: number[] = [];
-  const tangents: number[] = [];
-  const uvs: number[] = [];
-
-  const uvScale = 16.0;
-  const uAspect = 0.22;
-
-  const pushVertex = (
-    px: number,
-    py: number,
-    pz: number,
-    nx: number,
-    ny: number,
-    nz: number,
-    band: UvTrimBand,
-  ): void => {
-    if (Math.abs(ny) < 0.9) {
-      _tang.set(0, 1, 0);
-    } else {
-      _tang.set(1, 0, 0);
-    }
-    _norm.set(nx, ny, nz);
-    _tang.addScaledVector(_norm, -_tang.dot(_norm)).normalize();
-
-    const vMin = band * 0.25 + 0.016;
-    const vSpan = 0.218;
-    positions.push(px, py, pz);
-    normals.push(nx, ny, nz);
-    tangents.push(_tang.x, _tang.y, _tang.z, 1.0);
-    const arcU = (Math.abs(nx) >= Math.abs(nz) ? pz : px) * uvScale * uAspect;
-    const mappedV = vMin + pingPong01(py * uvScale) * vSpan;
-    uvs.push(arcU, mappedV);
-  };
-
-  const emitFlatTri = (
-    ax: number,
-    ay: number,
-    az: number,
-    bx: number,
-    by: number,
-    bz: number,
-    cx: number,
-    cy: number,
-    cz: number,
-    band: UvTrimBand,
-  ): void => {
-    _p0.set(ax, ay, az);
-    _p1.set(bx, by, bz);
-    _p2.set(cx, cy, cz);
-    _eA.subVectors(_p1, _p0);
-    _eB.subVectors(_p2, _p0);
-    _norm.crossVectors(_eA, _eB);
-    const len = _norm.length();
-    if (len < 1e-10) return;
-    _norm.divideScalar(len);
-    const nx = _norm.x;
-    const ny = _norm.y;
-    const nz = _norm.z;
-    pushVertex(ax, ay, az, nx, ny, nz, band);
-    pushVertex(bx, by, bz, nx, ny, nz, band);
-    pushVertex(cx, cy, cz, nx, ny, nz, band);
-  };
-
-  const emitFlatQuad = (
-    a: [number, number, number],
-    b: [number, number, number],
-    c: [number, number, number],
-    d: [number, number, number],
-    band: UvTrimBand,
-  ): void => {
-    emitFlatTri(a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2], band);
-    emitFlatTri(a[0], a[1], a[2], c[0], c[1], c[2], d[0], d[1], d[2], band);
-  };
-
-  for (let s = 0; s < stations.length - 1; s++) {
-    const y0 = stations[s]!.y;
-    const y1 = stations[s + 1]!.y;
-    const r0 = outerRings[s]!;
-    const r1 = outerRings[s + 1]!;
-
-    for (let i = 0; i < ringCount; i++) {
-      const j = (i + 1) % ringCount;
-      const isCheekPanel =
-        s >= 2 && s <= 9 && ((i >= 1 && i <= 4) || (i >= 8 && i <= 10));
-      const band: UvTrimBand = isCheekPanel ? 2 : 3;
-
-      emitFlatQuad(
-        [r0[j]![0], y0, r0[j]![1]],
-        [r0[i]![0], y0, r0[i]![1]],
-        [r1[i]![0], y1, r1[i]![1]],
-        [r1[j]![0], y1, r1[j]![1]],
-        band,
-      );
-
-      emitFlatQuad(
-        [innerRing[i]![0], y0, innerRing[i]![1]],
-        [innerRing[j]![0], y0, innerRing[j]![1]],
-        [innerRing[j]![0], y1, innerRing[j]![1]],
-        [innerRing[i]![0], y1, innerRing[i]![1]],
-        3,
-      );
-    }
-  }
-
-  const yTop = stations[0]!.y;
-  const rTop = outerRings[0]!;
-  const lastIdx = stations.length - 1;
-  const yBot = stations[lastIdx]!.y;
-  const rBot = outerRings[lastIdx]!;
-
-  for (let i = 0; i < ringCount; i++) {
-    const j = (i + 1) % ringCount;
-    emitFlatQuad(
-      [innerRing[i]![0], yTop, innerRing[i]![1]],
-      [rTop[i]![0], yTop, rTop[i]![1]],
-      [rTop[j]![0], yTop, rTop[j]![1]],
-      [innerRing[j]![0], yTop, innerRing[j]![1]],
-      3,
-    );
-    emitFlatQuad(
-      [rBot[i]![0], yBot, rBot[i]![1]],
-      [innerRing[i]![0], yBot, innerRing[i]![1]],
-      [innerRing[j]![0], yBot, innerRing[j]![1]],
-      [rBot[j]![0], yBot, rBot[j]![1]],
-      3,
-    );
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
-  geo.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
-  geo.setAttribute("tangent", new THREE.Float32BufferAttribute(tangents, 4));
-  geo.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
-  geo.userData.trimProjected = true;
-  geo.computeBoundingBox();
-  geo.computeBoundingSphere();
-  return geo;
+  return loftSolid(stations.map((st) => sampleOuterContourXZ(st).map(([x, z]): [number, number, number] => [x, st.y, z])));
 }
 
 function buildFlangedSideScrewGeo(

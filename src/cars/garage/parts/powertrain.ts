@@ -1,13 +1,15 @@
 import * as THREE from 'three';
+import { stockClamp, stockMax, stockMin } from '../../../cad/solidRecorder.ts';
 import { createCadMaterial } from '../carSurface.ts';
 import {
   buildWheelMeta,
   type EcctrlPropellerMeta,
   type EcctrlWheelMeta,
 } from '../vehicleSpecs.ts';
-import { buildWheelPuckGroup } from '../wheelStyles.ts';
-import { makeChamferBox, makeLathe, makeRing, makeSweptTube, makeTaperedStrut, type Vec3 } from '@khr3/cad/mesh';
-import { r3, type VehicleBuildContext } from './buildContext.ts';
+import { buildWheelPuckSolids } from '../wheelStyles.ts';
+import type { Vec3 } from '@khr3/cad/mesh';
+import { makeChamferBox, makeLathe, makeRing, makeSweptTube, makeTaperedStrut } from '../../../cad/meshSolids.ts';
+import { type VehicleBuildContext } from './buildContext.ts';
 
 function makeMesh(
   name: string,
@@ -33,10 +35,10 @@ export function buildEngineAndExhaust(ctx: VehicleBuildContext): void {
   const { halfW, floorY, beltY, yNoseBelt, zFront, zCowl, zRear, xWellIn } = grid;
 
   const bayFloorY = floorY + floorT + 0.02;
-  const hoodClearY = Math.max(bayFloorY + 0.16, Math.min(beltY, yNoseBelt) - wallT * 2);
+  const hoodClearY = stockMax(bayFloorY + 0.16, stockMin(beltY, yNoseBelt) - wallT * 2);
   const radZ = zFront - fasciaDepth - 0.065;
-  const radH = Math.max(0.14, Math.min(0.36, hoodClearY - bayFloorY));
-  const radW = Math.max(0.28, Math.min(xWellIn * 1.6, grilleHalfW * 1.85));
+  const radH = stockMax(0.14, stockMin(0.36, hoodClearY - bayFloorY));
+  const radW = stockMax(0.28, stockMin(xWellIn * 1.6, grilleHalfW * 1.85));
   const radY = bayFloorY + radH * 0.5;
   const radPos: Vec3 = [0, radY, radZ];
   chassisGroup.add(makeSocket('Socket_Radiator', radPos));
@@ -44,11 +46,11 @@ export function buildEngineAndExhaust(ctx: VehicleBuildContext): void {
   const radGroup = new THREE.Group();
   radGroup.name = 'radiator';
   radGroup.position.set(radPos[0], radPos[1], radPos[2]);
-  const fanR = Math.max(0.05, Math.min(radW, radH) * 0.34);
+  const fanR = stockMax(0.05, stockMin(radW, radH) * 0.34);
   radGroup.add(
     makeMesh(
       'radiator_core',
-      makeChamferBox([radW, Math.max(0.04, radH - 0.028), 0.04], 0.005, { flatShading }),
+      makeChamferBox([radW, stockMax(0.04, radH - 0.028), 0.04], 0.005, { flatShading }),
       mats.panel('gearbox'),
       [0, -0.014, 0],
     ),
@@ -70,19 +72,19 @@ export function buildEngineAndExhaust(ctx: VehicleBuildContext): void {
 
   const bayFrontZ = radZ - 0.08;
   const bayRearZ = zCowl + 0.06;
-  const engLen = Math.max(0.22, Math.min(0.62, bayFrontZ - bayRearZ));
+  const engLen = stockMax(0.22, stockMin(0.62, bayFrontZ - bayRearZ));
   const engZ = (bayFrontZ + bayRearZ) * 0.5;
-  const engW = Math.max(0.22, Math.min(0.46, xWellIn * 1.12));
-  const engH = Math.max(0.16, Math.min(0.36, hoodClearY - bayFloorY));
+  const engW = stockMax(0.22, stockMin(0.46, xWellIn * 1.12));
+  const engH = stockMax(0.16, stockMin(0.36, hoodClearY - bayFloorY));
   const engY = bayFloorY + engH * 0.5;
   const engPos: Vec3 = [0, engY, engZ];
-  const engMassKg = r3(Math.max(95, spec.engineHp * 0.48));
+  const engMassKg = (stockMax(95, spec.engineHp * 0.48));
   chassisGroup.add(makeSocket('Socket_Engine', engPos));
 
   const engGroup = new THREE.Group();
   engGroup.name = 'engine';
   engGroup.position.set(engPos[0], engPos[1], engPos[2]);
-  const pulleyR = Math.max(0.035, Math.min(engW, engH) * 0.19);
+  const pulleyR = stockMax(0.035, stockMin(engW, engH) * 0.19);
   engGroup.add(
     makeMesh(
       'engine_block',
@@ -112,7 +114,7 @@ export function buildEngineAndExhaust(ctx: VehicleBuildContext): void {
   const exhaustY = floorY - 0.03;
   for (const s of (loadout.dualExhaust ? [-1, 1] : [-1]) as (1 | -1)[]) {
     const eName = s > 0 ? 'exhaust_l' : 'exhaust_r';
-    const exX = s * Math.min(halfW * 0.42, xWellIn - 0.08);
+    const exX = s * stockMin(halfW * 0.42, xWellIn - 0.08);
     const pipeGeo = makeSweptTube(
       [
         [0, 0.012, exhaustStartZ - exhaustMidZ],
@@ -120,7 +122,7 @@ export function buildEngineAndExhaust(ctx: VehicleBuildContext): void {
         [0, -0.004, exhaustEndZ - exhaustMidZ],
       ],
       0.028,
-      { tubularSegments: 8, radialSegments: 8, cad: { flatShading } },
+      { tubularSegments: 8, radialSegments: 8 },
     );
     const pipe = makeMesh(eName, pipeGeo, exhaustMat, [exX, exhaustY, exhaustMidZ]);
     pipe.add(makeSocket(`Socket_Exhaust_${s > 0 ? 'L' : 'R'}`, [0, -0.004, exhaustEndZ - exhaustMidZ]));
@@ -151,7 +153,7 @@ export function buildWheelsAndThrusters(
       const tag = axlesZ.length === 2 ? `${isFront ? 'f' : 'r'}${s > 0 ? 'l' : 'r'}` : `a${a}_${s > 0 ? 'l' : 'r'}`;
       const wName = `wheel_${tag}`;
       const wx = s * (loadout.trackM === undefined ? halfW - wheelW * 0.42 : loadout.trackM / 2);
-      const wheelGroup = buildWheelPuckGroup(loadout.wheelPuck, s, wName, flatShading);
+      const wheelGroup = buildWheelPuckSolids({ ...loadout.wheelPuck, radius: wheelR, width: wheelW }, wName);
       wheelGroup.position.set(wx, hubY, az);
       root.add(wheelGroup);
       partsByName.set(wName, wheelGroup);
@@ -179,9 +181,9 @@ export function buildWheelsAndThrusters(
         ? mats.panel('thruster')
         : createCadMaterial('Mat_thruster', 0x272a30, flatShading, { roughness: 0.34, metalness: 0.68 });
     const dashMat = mats.panel('interior_dash');
-    const boostY = THREE.MathUtils.clamp(
+    const boostY = stockClamp(
       centerOfMassY,
-      Math.max(ySill + 0.05, floorY + 0.17),
+      stockMax(ySill + 0.05, floorY + 0.17),
       beltY - 0.06,
     );
     const propCoords: {
@@ -240,7 +242,7 @@ export function buildWheelsAndThrusters(
       thrusters.push({
         name: tc.name,
         position: tc.pos.slice() as [number, number, number],
-        rotation: tc.rot.map(r3) as [number, number, number],
+        rotation: tc.rot.slice() as [number, number, number],
         maxThrust: tc.thrust,
         torqueRatio: 0,
         invertThrust: false,

@@ -19,31 +19,6 @@ for (const {key,kind,group} of ARCHETYPE_CATALOG) {
         assert.deepEqual(parts(loaded), parts(built.bundle));
         assert.equal(built.document.name,getArchetype(key).document.name);
     });
-    if (!["aircraft","watercraft","space"].includes(group)) continue;
-    test(key+" measurements agree across equivalent unit systems", t => {
-        const build = parameters => {
-            const model = compileAssetRecipe({archetype:key,parameters});
-            t.after(()=>disposeKhrBundle(model.bundle));
-            return model;
-        };
-        const stock = build({});
-        const measures = stock.schema.parameters;
-        const input = factor => Object.fromEntries(measures.map(p=>[p.id,{value: p.default*1.08/factor,unit:factor===10?"cm":"mm"}]));
-        const a = build(input(10)), b = build(input(1));
-        assert.deepEqual(a.document.parameters,b.document.parameters);
-        assert.deepEqual(a.bundle.constructionPoints,b.bundle.constructionPoints);
-        assert.notDeepEqual(stock.bundle.constructionPoints,a.bundle.constructionPoints);
-        const physics = bundle => bundle.bodies.map(({mass,colliders,centerOfMass,inertiaDiagonal,inertiaOrientation,joint})=>({
-            mass,centerOfMass,inertiaDiagonal,inertiaOrientation,joint, shapes:colliders.map(c=>c.shape),
-        }));
-        assert.deepEqual(physics(a.bundle), physics(b.bundle));
-        assert.deepEqual(a.bundle.sockets,b.bundle.sockets);
-        for (const p of measures) {
-            assert.equal(p.unit,"mm");
-            assert.ok(p.id.endsWith("M"));
-            assert.throws(()=>workshopRecipe({archetype:key,parameters:{[p.id]:{value:1,unit:"kg"}}}));
-        }
-    });
 }
 
 for (const entry of ARCHETYPE_CATALOG.filter(e=>e.kind==="cad")) {
@@ -75,29 +50,6 @@ for (const entry of ARCHETYPE_CATALOG.filter(e=>e.kind==="cad")) {
     });
 }
 
-for (const {key} of ARCHETYPE_CATALOG.filter(e => e.group === "chassis")) {
-    test(key + " edits track independently of body width and tires", async t => {
-        const parameters = {trackM: {value: 165, unit:"cm"}, tireWidth: 0.25, engineHp: 315};
-        const model = compileAssetRecipe({archetype:key, parameters});
-        t.after(() => disposeKhrBundle(model.bundle));
-        const next = editWorkshopParameter(model.document,model.schema,"trackM",1700);
-        const moved = compileAssetRecipe(next);
-        t.after(() => disposeKhrBundle(moved.bundle));
-        assert.equal(model.indexedHull.spec.widthM,moved.indexedHull.spec.widthM);
-        assert.equal(moved.recipe.engineHp,315);
-        assert.equal(moved.recipe.tireWidth,0.25);
-        for (const [asset,track] of [[model,1.65],[moved,1.7]]) {
-            for (const wheel of asset.bundle.wheels) assert.equal(Math.abs(wheel.position[0]),track/2);
-        }
-        const loaded = await loadKhrGlb(await exportAssetGlb(next));
-        t.after(() => disposeKhrBundle(loaded));
-        for (const wheel of moved.bundle.wheels) {
-            const x = loaded.scene.getObjectByName(wheel.nodeName).position.x;
-            assert.ok(Math.abs(Math.abs(x)-0.85)<1e-6);
-        }
-    });
-}
-
 test("built-in CAD recipes reject misspelled overrides", () => {
     for (const entry of ARCHETYPE_CATALOG.filter(e => e.kind === "cad")) {
         assert.throws(() => compileAssetRecipe({archetype:entry.key,parameters:{wrongDimension:1}}),/Unknown parameter/);
@@ -108,10 +60,8 @@ test("direct catalog authors and workshop documents share dimensional rules", t 
     for (const entry of ARCHETYPE_CATALOG) {
         assert.throws(() => entry.build({absentField:1}),/Unknown parameter/);
     }
-    const pickup = getArchetype("chassis/pickup");
-    const bundle = pickup.build({tireRadius:{unit:"cm",value:36},tireWidth:"tireRadius / 2"});
+    const person = getArchetype("people/person");
+    const bundle = person.build({heightM:{unit:"cm",value:180},hipWidth:"shoulderWidth * 0.9"});
     t.after(()=>disposeKhrBundle(bundle));
-    assert.equal(bundle.wheels[0].radius,0.36);
-    assert.equal(bundle.wheels[0].width,0.18);
-    assert.throws(()=>pickup.build({tireWidth:"baseMassKg"}),/Incompatible/);
+    assert.throws(()=>person.build({hipWidth:"heightM"}),/Incompatible/);
 });

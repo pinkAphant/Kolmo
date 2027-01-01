@@ -1,42 +1,13 @@
 import { z } from "zod";
 import { resolveCadMeasurements, type CadOverrides, type CadParamUnit, type KhrCadExpr } from "@khr3/cad";
-import { drawingAxes, dimensions, surfaceFields, carFieldUnit } from "./workshopDimensions.ts";
+import { dimensions } from "./workshopDimensions.ts";
 import { additionalSettings } from "./workshopSettings.ts";
-import { RANGES, defaultValue, type CarNumericKey } from "./cars/recipeRanges.ts";
-import type { VehicleArchetypeId } from "./cars/index.ts";
 
 type Drawing = { group: string; id: string; key: string };
 const finite = z.number().finite();
-const carHandles = new Set(["roofY", "beltlineY"]);
-/** Every numeric recipe field, so a car document is complete without any lookup. */
-function carParameters(type: VehicleArchetypeId) {
-    const fields: Record<string, z.ZodOptional<z.ZodNumber>> = {};
-    for (const key of Object.keys(RANGES) as CarNumericKey[]) {
-        if (key === "wheelbaseScale") continue;
-        const [min, max] = RANGES[key];
-        const unit = carFieldUnit(key);
-        fields[key] = (key === "wheelSides" ? finite.int() : finite).min(min).max(max)
-            .meta({ ...(carHandles.has(key) && { handle: key }), unit, default: defaultValue(type, key) }).optional();
-    }
-    for (const {id,unit,min,max,stock,label} of surfaceFields) {
-        fields[id] = (unit === "count" ? finite.int() : finite).min(min).max(max)
-            .meta({unit, default:stock, title:label}).optional();
-    }
-    fields.trackM = finite.min(1).max(3).meta({ unit: "m" }).optional();
-    fields.frontAxleZ = finite.meta({ unit: "m" }).optional();
-    fields.rearAxleZ = finite.meta({ unit: "m" }).optional();
-    fields.bodyScaleZ = finite.min(RANGES.wheelbaseScale[0]).max(RANGES.wheelbaseScale[1]).meta({unit:"ratio"}).optional();
-    fields.wheelbaseMm = finite.int().positive().meta({unit:"mm",handle:"wheelbaseMm"}).optional();
-    if (type === "car-4door-trunk") fields.pillarFromCowlMm = finite.int().positive()
-        .meta({unit:"mm",handle:"pillarFromCowlMm"}).optional();
-    fields.glassDensity = finite.positive().max(30000).meta({ unit: "kg/m³", default: 2500 }).optional();
-    return z.object(fields).strict();
-}
-
 export function inputSchema(entry: Drawing) {
     const key = entry.key;
     const fields = dimensions(entry);
-    if (entry.group === "chassis") return carParameters(entry.id as VehicleArchetypeId);
     const settings = Object.fromEntries(additionalSettings(entry.group, entry.id).map(d => [
         d.id, (d.unit === "count" ? finite.int() : finite).min(d.min).max(d.max)
             .meta({ title: d.label, unit: d.unit, default: d.stock }).optional(),
@@ -45,28 +16,6 @@ export function inputSchema(entry: Drawing) {
         d.id, (d.unit === "mm" ? finite.int() : finite).min(d.min).max(d.max).meta({ title: d.label, unit: d.unit, default: d.stock,
             description: d.unit === "ratio" ? d.label + " relative to stock" : d.label, handle: d.id }).optional(),
     ])) }).strict();
-}
-
-// Preserve dependencies when opening earlier station-ratio documents.
-export function migrateMeasurements({group, id}: Drawing, inputs: CadOverrides) {
-    const axes = drawingAxes(group, id);
-    const fields = new Map(axes.map(d => [d.legacy!, d]));
-    const result: Record<string, KhrCadExpr> = Object.create(null);
-    for (const [name, input] of Object.entries(inputs)) {
-        const axis = fields.get(name);
-        if (axis && Object.hasOwn(inputs, axis.id)) throw new RangeError("Duplicate dimension " + name);
-        if (typeof input === "string") {
-            const expr = input.replace(/\b[a-zA-Z_]\w*\b/g, token => {
-                const d = fields.get(token);
-                return d ? `(${d.id} / m(${d.stock}))` : token;
-            });
-            result[axis?.id ?? name] = axis ? `m(${axis.stock}) * (${expr})` : expr;
-        } else if (axis) {
-            const ratio = resolveCadMeasurements({ ratio: { unit: "ratio", input } }).ratio;
-            result[axis.id] = ratio * axis.stock;
-        } else result[name] = input;
-    }
-    return result;
 }
 
 export function resolveMeasurements(entry: Drawing, parameters: CadOverrides) {

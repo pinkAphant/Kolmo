@@ -2,7 +2,6 @@
 // joined to c12 Street pads at their edge sockets. Event-driven only: the canvas renders on demand
 // and nothing here runs per frame.
 import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Physics } from "@pinkaphant/react-three-rapier";
 import { KhrGlb } from "@khr3/r3f";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { MapControls } from "@pinkaphant/drei/core/MapControls.js";
@@ -229,16 +228,14 @@ export function WorldEditor({ nav }: { nav: ReactNode }) {
           <meshStandardMaterial color="#25352c" polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
         </mesh>
         <StreetPads doc={doc} geometry={streetGeometry} />
-        {/* Placed vault GLBs keep the colliders their own KHR physics declares. The world is paused: it never steps. */}
-        <Physics paused timeStep="vary">
-          {doc.props.map(p => (
-            <PropLoad key={p.id} name={p.key} onFail={setMessage}>
-              <Suspense fallback={null}>
-                <KhrGlb src={vault.url(p.key)} fixed position={[p.at[0], 0, p.at[1]]} rotation-y={(p.turn * Math.PI) / 6} />
-              </Suspense>
-            </PropLoad>
-          ))}
-        </Physics>
+        {/* Placed vault GLBs join Kolmo's one physics world with the colliders their own KHR physics declares. */}
+        {doc.props.map(p => (
+          <PropLoad key={p.id} name={p.key} onFail={setMessage}>
+            <Suspense fallback={null}>
+              <KhrGlb src={vault.url(p.key)} fixed position={[p.at[0], 0, p.at[1]]} rotation-y={(p.turn * Math.PI) / 6} />
+            </Suspense>
+          </PropLoad>
+        ))}
         <Pavement doc={doc} />
         {ghost && <Pavement doc={ghost.roads} ghost />}
         {ghost && <StreetPads doc={ghost.pads} geometry={streetGeometry} ghost />}

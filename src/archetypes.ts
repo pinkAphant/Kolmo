@@ -1,31 +1,16 @@
 import { compileKolmoCad } from "./cad/compile.ts";
-import { inputSchema, migrateMeasurements, resolveMeasurements } from "./workshopParameters.ts";
+import { inputSchema, resolveMeasurements } from "./workshopParameters.ts";
 import { type CadOverrides } from "@khr3/cad";
 import { readKolmoBundle } from "./cad/vehicleGlb.ts";
 import { personStock } from "./people/bodyArchetypes.ts";
-import { DEFAULT_LOADOUT as aircraftDefaults } from "./aircraft/vehicleSpecs.ts";
 import { DEFAULT_CAD_ARCHETYPES } from "./cad/schemaAgnostic.ts";
-import { aircraftChoices, carChoices, personChoices, equipmentChoices, choiceSchema, type WorkshopChoices } from "./workshopChoices.ts";
-import { WEAPON_CATALOG } from "./firearms/weaponSpecs.ts";
-import type { ModularLoadout } from "./firearms/physicsSchema.ts";
-import type { CarRecipe } from "./cars/index.ts";
-import type { IndexedHull } from "./cars/garage/indexedHull.ts";
-import { carInputs, drawingAxes, drawingInputs } from "./workshopDimensions.ts";
-import { Vector3 } from "three";
+import { personChoices, choiceSchema, type WorkshopChoices } from "./workshopChoices.ts";
 import { implicitCollider } from "@khr3/cad";
 import type { KolmoAssetBundle } from "./cad/bundle.ts";
-import { compileKolmogorovRecipeBundle as car, compileKolmogorovSpacecraftBundle } from "./cars/index.ts";
-import { ARCHETYPE_SPECS, compileAircraftBundle } from "./aircraft/index.ts";
-import { VESSEL_IDS, compileVesselBundle } from "./watercraft/index.ts";
-import { WEAPON_ARCHETYPES, compileArmoryWeaponBundle } from "./firearms/index.ts";
 import { BODY_ARCHETYPE_IDS, compilePersonBundle } from "./people/index.ts";
-import { ARCHETYPE_SPECS as chassis } from "./cars/garage/vehicleSpecs.ts";
 
-const keys = <T extends object>(obj: T) => Object.keys(obj) as (keyof T & string)[];
 interface Construction {
     bundle: KolmoAssetBundle;
-    recipe?: CarRecipe;
-    indexedHull?: IndexedHull;
 }
 
 function defineFamily<T extends string>(
@@ -37,19 +22,12 @@ function defineFamily<T extends string>(
         const key = group + "/" + id;
         const drawing = {group,id,key};
         function compile(parameters: CadOverrides = {}, choices?: WorkshopChoices) {
-            const inputs = migrateMeasurements(drawing, parameters);
-            if (group === "chassis" && inputs.wheelbaseScale !== undefined) {
-                if (inputs.bodyScaleZ !== undefined) throw new RangeError("Duplicate body length factor");
-                inputs.bodyScaleZ = inputs.wheelbaseScale;
-                delete inputs.wheelbaseScale;
-            }
-            const values = resolveMeasurements(drawing, inputs);
+            const values = resolveMeasurements(drawing, parameters);
             inputSchema(drawing).parse(values);
             return assemble(values, choices);
         }
         function assemble(parameters: Record<string, number>, choices?: WorkshopChoices) {
-            const axes = drawingAxes(group, id);
-            const result = construct(id, drawingInputs(axes, parameters), choices && choiceSchema(group, id).parse(choices));
+            const result = construct(id, parameters, choices && choiceSchema(group).parse(choices));
             for (const body of result.bundle.bodies) body.colliders = body.colliders.map(collider => implicitCollider(collider));
             return result;
         }
@@ -60,56 +38,8 @@ function defineFamily<T extends string>(
     });
 }
 
-function family<T extends string>(
-    group: string,
-    ids: readonly T[],
-    build: (id: T, params: Record<string, number>) => KolmoAssetBundle,
-) {
-    return defineFamily(group, ids, (id, params) => ({ bundle: build(id, params) }));
-}
-
 /** Descriptors only. Each compilation owns a fresh scene, bodies and sockets. */
 export const ARCHETYPE_CATALOG = [
-    ...defineFamily("chassis", keys(chassis), (archetype, params, choices) => {
-        const recipe = { ...carChoices.parse(choices ?? {}), ...carInputs(archetype, params) };
-        const bundle = car(recipe);
-        return { recipe, bundle, indexedHull: bundle.indexedHull };
-    }),
-    ...defineFamily("aircraft", keys(ARCHETYPE_SPECS), (id, p, choices) => {
-        const { wheelPreset, cullInnerBackface, ...loadout } = aircraftChoices.parse(choices ?? {});
-        const {spanScale = 1, lengthScale = 1, tireRadius, tireWidth, wheelSides, rimRatio, ...tuning} = p;
-        const wheel = aircraftDefaults.wheelPuck;
-        return { bundle: compileAircraftBundle(id, {
-            ...loadout, ...tuning, wingspanScale: spanScale, fuselageScale: lengthScale,
-            wheelPuck: { ...wheel, radius: tireRadius ?? wheel.radius, width: tireWidth ?? wheel.width,
-                sides: wheelSides ?? wheel.sides, rimRatio: rimRatio ?? wheel.rimRatio,
-                preset: wheelPreset ?? wheel.preset, cullInnerBackface: cullInnerBackface ?? wheel.cullInnerBackface },
-        }) };
-    }),
-    ...family("space", ["spacecraft"], (_, p) =>
-        compileKolmogorovSpacecraftBundle(undefined, p.spanScale, p.lengthScale),
-    ),
-    ...defineFamily("watercraft", VESSEL_IDS, (id, p, options) =>
-        ({ bundle: compileVesselBundle(id, options as Record<string,string>, p) })),
-    ...defineFamily("firearms", [...keys(WEAPON_ARCHETYPES), ...WEAPON_CATALOG.map(item => item.id)], (id, params, choices) => {
-        const variant = WEAPON_CATALOG.find(item => item.id === id);
-        const type = variant?.archetypeId ?? id as keyof typeof WEAPON_ARCHETYPES;
-        const { zeroElevationDeg, zeroWindageDeg, ...inputs } = params;
-        const { scopeZoom, zeroDistanceM, ...accessories } = equipmentChoices.parse(choices ?? {});
-        const loadout: Partial<ModularLoadout> = { ...variant?.loadoutPatch, ...accessories, ...inputs };
-        if (scopeZoom) loadout.scopeZoom = Number(scopeZoom) as ModularLoadout["scopeZoom"];
-        if (zeroDistanceM) loadout.zeroDistanceM = Number(zeroDistanceM) as ModularLoadout["zeroDistanceM"];
-        if (zeroElevationDeg !== undefined) loadout.zeroElevationMoa = zeroElevationDeg * 60;
-        if (zeroWindageDeg !== undefined) loadout.zeroWindageMoa = zeroWindageDeg * 60;
-        const bundle = compileArmoryWeaponBundle(type, loadout);
-        const pivot = bundle.scene.getObjectByName("Grip_RakePivot")!;
-        const end = pivot.localToWorld(new Vector3(0, -0.1, 0));
-        const tangent = new Vector3(1, 0, 0)
-            .cross(end.clone().sub(pivot.getWorldPosition(new Vector3())))
-            .multiplyScalar(Math.PI / 180);
-        bundle.constructionPoints = { gripRakeDeg: { position: end.toArray(), tangent: tangent.toArray() } };
-        return { bundle };
-    }),
     ...defineFamily("people", ["person", ...BODY_ARCHETYPE_IDS], (id, shape, choices) => {
         const stock = personStock(id);
         const heightM = shape.heightM ?? stock.heightM;
@@ -133,10 +63,13 @@ export const ARCHETYPE_CATALOG = [
             const bundle = readKolmoBundle(compiled.toBundle());
             return { bundle, compiled };
         }
-        return {
-            ...entry, kind: "cad" as const, key: entry.slug, group: entry.domain, id: entry.slug,
+        // Read the document through the entry, which may draw it only when first asked.
+        return Object.defineProperty({
+            slug: entry.slug, domain: entry.domain, label: entry.label, ...(entry.source && { source: entry.source }),
+            kind: "cad" as const, key: entry.slug, group: entry.domain, id: entry.slug,
             compile, build: (parameters?: CadOverrides) => compile(parameters).bundle,
-        };
+        } as typeof entry & { kind: "cad"; key: string; group: string; id: string; compile: typeof compile; build: (parameters?: CadOverrides) => KolmoAssetBundle },
+        "document", { enumerable: true, get: () => entry.document });
     }),
 ] as const;
 

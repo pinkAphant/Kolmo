@@ -1,18 +1,9 @@
-import { buildSharedShellOffsetMap, computeUnitFaceNormal } from '@khr3/cad/mesh';
+import { computeUnitFaceNormal } from '@khr3/cad/mesh';
 import * as THREE from 'three';
-import {
-    extrudeProfile,
-    filletedPlate,
-    loftSections,
-    makePlaneBasis3D,
-    mirrorFacesX,
-    quadShellPart,
-    type ShellFace,
-    type Vec2,
-    type Vec3,
-} from '@khr3/cad/mesh';
-import { makeHeadlight } from '../../../cad/headlight.ts';
-import { computePickupBedEnvelope, qDown, r3, U, type PieceCollider, type StationGrid, type VehicleBuildContext } from './buildContext.ts';
+import { makePlaneBasis3D, mirrorFacesX, type ShellFace, type Vec2, type Vec3 } from '@khr3/cad/mesh';
+import { extrudeProfile, filletedPlate, loftSections, quadShellPart } from '../../../cad/meshSolids.ts';
+import { stockChoice, stockClamp, stockMax, stockMin } from '../../../cad/solidRecorder.ts';
+import { computePickupBedEnvelope, U, type PieceCollider, type StationGrid, type VehicleBuildContext } from './buildContext.ts';
 
 /** One wheel well: arch crown plus the inner wall down to the sill. Left is mirrored for the right. */
 function pushWheelWell(
@@ -60,32 +51,6 @@ function pushWheelWell(
 
 /** A single convex pan would span the wheel openings. Split at each width
  * discontinuity and concave turn, and use a box for every straight stretch. */
-function floorColliders(spans: [number, number, number, number][], y: number, thickness: number) {
-  const parts: PieceCollider[] = [];
-  for (let i = 0; i < spans.length;) {
-    const [start, w0, end, w1] = spans[i++]!;
-    const profile = [[start, w0], [end, w1]] as [number, number][];
-    let slope = (w1 - w0) / (end - start);
-    while (i < spans.length) {
-      const [a, wa, b, wb] = spans[i]!;
-      const next = (wb - wa) / (b - a);
-      if (wa !== profile.at(-1)![1] || next > slope || (next === 0) !== (slope === 0)) break;
-      profile.push([b, wb]);
-      slope = next;
-      i++;
-    }
-    if (slope === 0) {
-      const stop = profile.at(-1)![0];
-      parts.push({ shape: { type: 'box', size: [2 * w0, thickness, stop - start] },
-        center: [0, y + thickness / 2, (start + stop) / 2] });
-    } else {
-      const vertices = profile.flatMap(([z, w]) => [y, y + thickness].flatMap(h => [-w, h, z, w, h, z]));
-      parts.push({ shape: { type: 'convexHull', vertices: new Float32Array(vertices),
-        meshNodeName: 'pan_taper_' + parts.length }, center: [0, 0, 0] });
-    }
-  }
-  return parts;
-}
 
 function buildUnifiedChassisStructures(
   ctx: VehicleBuildContext,
@@ -100,29 +65,22 @@ function buildUnifiedChassisStructures(
   const { floorY, ySill, xWellIn, wallT } = g;
   const planes = hull.planes;
   const pickupBed = isPickup ? computePickupBedEnvelope(hull, surface) : null;
-  const zStart = pickupBed ? r3(pickupBed.z0 + 0.006) : r3(planes.zRear + 0.006);
-  const zEnd = r3(planes.zFront - 0.006);
-  const xFloorEdge = (z: number): number => r3(Math.max(xWellIn + 0.02, surface.wallXAt(z, ySill) - wallT * 0.6));
+  const zStart = pickupBed ? (pickupBed.z0 + 0.006) : (planes.zRear + 0.006);
+  const zEnd = (planes.zFront - 0.006);
+  const xFloorEdge = (z: number): number => (stockMax(xWellIn + 0.02, surface.wallXAt(z, ySill) - wallT * 0.6));
 
-  const rawStops = [
-    zStart,
-    ...hull.stations.filter((z) => z > zStart + 0.001 && z < zEnd - 0.001),
-    ...(pickupBed ? pickupBed.stops.map((s) => s.z) : []),
-    planes.zCabBack,
-    planes.zCowl,
-    zEnd,
-  ]
-    .filter((z) => z >= zStart - 1e-5 && z <= zEnd + 1e-5)
-    .sort((a, b) => a - b);
-  const zStops: number[] = [];
-  for (const z of rawStops) {
-    const qz = r3(z);
-    if (zStops.length === 0 || qz - zStops[zStops.length - 1]! >= 0.001) {
-      zStops.push(qz);
-    } else if (Math.abs(qz - zEnd) < 1e-5) {
-      zStops[zStops.length - 1] = qz;
-    }
-  }
+  // The stops the stock drawing kept, in its order: the floor keeps its faces as dimensions move.
+  const stations = hull.stations.length;
+  const candidates = [zStart, ...hull.stations, ...(pickupBed ? pickupBed.stops.map((s) => s.z) : []), planes.zCabBack, planes.zCowl, zEnd];
+  const picked: number[] = [];
+  candidates.map((z, i) => ({ z, i }))
+    .filter(({ z, i }) => (i < 1 || i > stations || (z > zStart + 0.001 && z < zEnd - 0.001)) && z >= zStart - 1e-5 && z <= zEnd + 1e-5)
+    .sort((a, b) => a.z - b.z)
+    .forEach(({ z, i }) => {
+      if (picked.length === 0 || z - candidates[picked[picked.length - 1]!]! >= 0.001) picked.push(i);
+      else if (Math.abs(z - zEnd) < 1e-5) picked[picked.length - 1] = i;
+    });
+  const zStops = stockChoice(picked).map(i => candidates[i]!);
 
   const skinPts = zStops.map((z) => ({ z, y: surface.bottomAt(z) }));
   const eps = 1e-4;
@@ -136,7 +94,7 @@ function buildUnifiedChassisStructures(
   for (let i = 0; i + 1 < skinPts.length; i++) {
     const p0 = skinPts[i]!;
     const p1 = skinPts[i + 1]!;
-    if (p1.z - p0.z < eps) continue;
+    if (stockChoice(p1.z - p0.z < eps)) continue;
     floorCenterFaces.push([
       [-xWellIn, floorY, p0.z],
       [xWellIn, floorY, p0.z],
@@ -144,8 +102,8 @@ function buildUnifiedChassisStructures(
       [-xWellIn, floorY, p1.z],
     ]);
 
-    const up0 = lifted(p0.y);
-    const up1 = lifted(p1.y);
+    const up0 = stockChoice(lifted(p0.y));
+    const up1 = stockChoice(lifted(p1.y));
     const xf0 = xFloorEdge(p0.z);
     const xf1 = xFloorEdge(p1.z);
     panSpans.push(!up0 && !up1 ? [p0.z, xf0, p1.z, xf1] : [p0.z, xWellIn, p1.z, xWellIn]);
@@ -161,38 +119,38 @@ function buildUnifiedChassisStructures(
 
     const yEdge0 = up0 ? p0.y : ySill;
     const yEdge1 = up1 ? p1.y : ySill;
-    const underBed = pickupBed != null && (p0.z + p1.z) * 0.5 < planes.zCabBack;
-    const yOpen0 = r3(Math.min(g.beltY - wallT - 0.004, Math.max(ySill, up0 ? yEdge0 + 0.004 : ySill)));
-    const yOpen1 = r3(Math.min(g.beltY - wallT - 0.004, Math.max(ySill, up1 ? yEdge1 + 0.004 : ySill)));
-    const yA0 = underBed && pickupBed ? qDown(Math.min(yOpen0, pickupBed.tubBottomYAt(p0.z)) - 0.004) : yOpen0;
-    const yA1 = underBed && pickupBed ? qDown(Math.min(yOpen1, pickupBed.tubBottomYAt(p1.z)) - 0.004) : yOpen1;
+    const underBed = pickupBed != null && stockChoice((p0.z + p1.z) * 0.5 < planes.zCabBack);
+    const yOpen0 = (stockMin(g.beltY - wallT - 0.004, stockMax(ySill, up0 ? yEdge0 + 0.004 : ySill)));
+    const yOpen1 = (stockMin(g.beltY - wallT - 0.004, stockMax(ySill, up1 ? yEdge1 + 0.004 : ySill)));
+    const yA0 = underBed && pickupBed ? (stockMin(yOpen0, pickupBed.tubBottomYAt(p0.z)) - 0.004) : yOpen0;
+    const yA1 = underBed && pickupBed ? (stockMin(yOpen1, pickupBed.tubBottomYAt(p1.z)) - 0.004) : yOpen1;
     // Rear liner starts outboard of the bed tub. Front liner owns the whole well.
     const xInner = underBed && pickupBed ? pickupBed.xLinerTuck : xWellIn;
     const rearArch = hull.arches.find((a) => a.cz < planes.zCabBack);
     const halfW = hull.spec.widthM * 0.5;
-    const wxAbs = hull.spec.trackM === undefined ? Math.max(0.14, halfW - hull.frame.wheelWidth * 0.42) : hull.spec.trackM / 2;
+    const wxAbs = hull.spec.trackM === undefined ? stockMax(0.14, halfW - hull.frame.wheelWidth * 0.42) : hull.spec.trackM / 2;
     const tireIn = wxAbs - hull.frame.wheelWidth * 0.5;
     const tireOut = wxAbs + hull.frame.wheelWidth * 0.5;
-    const segmentInTire =
+    const segmentInTire = stockChoice(
       underBed &&
       rearArch != null &&
       xInner > tireIn - 0.002 &&
       xInner < tireOut + 0.002 &&
-      Math.min(p0.z, p1.z) < rearArch.cz + rearArch.r &&
-      Math.max(p0.z, p1.z) > rearArch.cz - rearArch.r;
-    const yWallBot = segmentInTire ? Math.max(yA0, yA1) + 1 : r3(ySill - 0.002);
-    const xSkin0 = r3(Math.max(xInner + 0.012, surface.wallXAt(p0.z, yOpen0) - wallT * 0.5));
-    const xSkin1 = r3(Math.max(xInner + 0.012, surface.wallXAt(p1.z, yOpen1) - wallT * 0.5));
+      stockMin(p0.z, p1.z) < rearArch.cz + rearArch.r &&
+      stockMax(p0.z, p1.z) > rearArch.cz - rearArch.r);
+    const yWallBot = segmentInTire ? stockMax(yA0, yA1) + 1 : (ySill - 0.002);
+    const xSkin0 = (stockMax(xInner + 0.012, surface.wallXAt(p0.z, yOpen0) - wallT * 0.5));
+    const xSkin1 = (stockMax(xInner + 0.012, surface.wallXAt(p1.z, yOpen1) - wallT * 0.5));
     if (underBed && pickupBed) {
       const xTub = pickupBed.xWallOuter + 0.002;
-      const xJoin0 = r3(Math.min(xSkin0, xTub));
-      const xJoin1 = r3(Math.min(xSkin1, xTub));
+      const xJoin0 = (stockMin(xSkin0, xTub));
+      const xJoin1 = (stockMin(xSkin1, xTub));
       pushWheelWell(archFacesL, p0.z, p1.z, yA0, yA1, xInner, xInner, xJoin0, xJoin1, yWallBot);
-      if (xSkin0 > xJoin0 + 0.004 && xSkin1 > xJoin1 + 0.004) {
+      if (stockChoice(xSkin0 > xJoin0 + 0.004 && xSkin1 > xJoin1 + 0.004)) {
         pushWheelWell(
           archFacesL, p0.z, p1.z, yOpen0, yOpen1,
           xJoin0, xJoin1, xSkin0, xSkin1,
-          Math.max(yOpen0, yOpen1) + 1,
+          stockMax(yOpen0, yOpen1) + 1,
         );
       }
     } else {
@@ -200,8 +158,8 @@ function buildUnifiedChassisStructures(
     }
   }
 
-  const panThickness = r3(Math.max(0.01, floorT - 0.002));
-  ctx.pieceColliders.set('chassis_pan', floorColliders(panSpans, floorY, panThickness));
+  const panThickness = (stockMax(0.01, floorT - 0.002));
+  ctx.solidMeshes.set('chassis_pan', true);
   const chassisPanMesh = quadShellPart(
     'chassis_pan',
     [...floorCenterFaces, ...floorSideFacesL, ...mirrorFacesX(floorSideFacesL)],
@@ -213,20 +171,9 @@ function buildUnifiedChassisStructures(
   chassisPanMesh.userData.hullPanel = 'chassis_pan';
   const meshes: THREE.Mesh[] = [chassisPanMesh];
   if (archFacesL.length > 0) {
-    const faces = [...archFacesL, ...mirrorFacesX(archFacesL)].filter(face => computeUnitFaceNormal(face));
+    const faces = [...archFacesL, ...mirrorFacesX(archFacesL)].filter(face => stockChoice(!!computeUnitFaceNormal(face)));
     const thickness = wallT * 0.75;
-    const { index, offsets } = buildSharedShellOffsetMap(faces);
-    // Use the same mitered inner corners as the liner, one convex cell per face.
-    ctx.pieceColliders.set('chassis_wheelhouses', faces.map((face, i) => {
-      const vertices = face.flatMap(p => {
-        const offset = offsets[index.intern(p)]!;
-        return [...p, ...p.map((v, axis) => v + offset[axis]! * thickness)];
-      });
-      return {
-        shape: { type: 'convexHull', vertices: new Float32Array(vertices), meshNodeName: 'liner_cell_' + i },
-        center: [0, 0, 0],
-      };
-    }));
+    ctx.solidMeshes.set('chassis_wheelhouses', true);
     meshes.push(
       quadShellPart(
         'chassis_wheelhouses',
@@ -264,7 +211,7 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
   const chassisPan = chassisMeshes[0] ?? underbody;
   // Nominal chassis shell allocation; `buildProceduralVehicle` calibrates this bucket so
   // total vehicle mass (chassis + articulated body panels) matches `spec.baseMassKg`.
-  registerPart('chassis', chassisPan, r3(spec.baseMassKg * 0.55), [0, floorY + floorT * 0.5, 0]);
+  registerPart('chassis', chassisPan, (spec.baseMassKg * 0.55), [0, floorY + floorT * 0.5, 0]);
   if (chassisMeshes[1]) {
     registerPart('chassis_wheelhouses', chassisMeshes[1], 8, [0, (floorY + ySill) * 0.5, 0]);
   }
@@ -279,17 +226,17 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
   bumperGroup.add(buildHullPanelMesh('bumper_front_beam', 'bumper_front', mats.panel('bumper_front'), frontBumpPivot)!);
   for (const s of [-1, 1] as const) {
     const name = `bumper_duct_${s > 0 ? 'l' : 'r'}`;
-    const size: THREE.Vector3Tuple = [0.22, Math.min(0.06, (yBumpTop - floorY) * 0.45), 0.02];
+    const size: THREE.Vector3Tuple = [0.22, stockMin(0.06, (yBumpTop - floorY) * 0.45), 0.02];
     const center: THREE.Vector3Tuple = [s * W * 0.25, 0, 0.105];
     bumperGroup.add(filletedPlate(name, size, center, mats.trim, 0.18, flatShading));
-    ctx.pieceColliders.set(name, [{ shape: { type: 'box', size }, center }]);
+    ctx.solidMeshes.set(name, true);
   }
-  const frontBumpMassKg = r3(18 * THREE.MathUtils.clamp(bumpWidthScale, 0.78, 1.35));
-  const frontBumpBreakNs = Math.round(THREE.MathUtils.clamp(2100 * bumpImpulseScale, 1850, 2400));
+  const frontBumpMassKg = (18 * stockClamp(bumpWidthScale, 0.78, 1.35));
+  const frontBumpBreakNs = Math.round(stockClamp(2100 * bumpImpulseScale, 1850, 2400));
   const frontBumpColSize: [number, number, number] = [
-    r3(W + flareExtraW),
-    r3(Math.max(0.12, yBumpTop - floorY)),
-    r3(bumperDepthM),
+    (W + flareExtraW),
+    (stockMax(0.12, yBumpTop - floorY)),
+    (bumperDepthM),
   ];
   chassisGroup.add(bumperGroup);
   chassisGroup.add(makeSocket('Socket_Bumper_Front', frontBumpPivot));
@@ -311,17 +258,17 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
   // 3. Slotted Grille Bezel + Headlights
   const fasciaTopY = yNoseBelt - wallT;
   const grilleBotY = yBumpTop;
-  const grilleH = Math.max(0.08, fasciaTopY - grilleBotY);
+  const grilleH = stockMax(0.08, fasciaTopY - grilleBotY);
   const grilleMidY = (grilleBotY + fasciaTopY) * 0.5;
-  const fasciaHalfW = Math.max(0.24, Math.min(surface.xSeamAt(zFront), xSeamFront));
+  const fasciaHalfW = stockMax(0.24, stockMin(surface.xSeamAt(zFront), xSeamFront));
   const hlSpanW = fasciaHalfW - grilleHalfW;
   const hlCenterX = grilleHalfW + hlSpanW * 0.5;
   const lensT = U * 0.5;
 
-  const gRim = Math.min(0.026, grilleH * 0.2);
-  const slotHalfW = Math.max(0.06, grilleHalfW - gRim * 1.4);
-  const slotGapY = Math.min(0.016, grilleH * 0.12);
-  const slotH = Math.max(0.014, (grilleH - gRim * 2 - slotGapY) * 0.5);
+  const gRim = stockMin(0.026, grilleH * 0.2);
+  const slotHalfW = stockMax(0.06, grilleHalfW - gRim * 1.4);
+  const slotGapY = stockMin(0.016, grilleH * 0.12);
+  const slotH = stockMax(0.014, (grilleH - gRim * 2 - slotGapY) * 0.5);
   const grilleHoles: Vec2[][] =
     grilleH >= 0.11
       ? [
@@ -348,7 +295,7 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
     ),
     filletedPlate(
       'grille_radiator_screen',
-      [slotHalfW * 2.02, Math.max(0.04, grilleH - gRim * 1.6), lensT],
+      [slotHalfW * 2.02, stockMax(0.04, grilleH - gRim * 1.6), lensT],
       [0, grilleMidY, zFront - fasciaDepth - lensT * 0.5 - 0.002],
       mats.trim,
       0.12,
@@ -363,17 +310,17 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
     const sideShort = s > 0 ? 'L' : 'R';
     const hx = s * hlCenterX;
     const hlHalfW = hlSpanW * 0.5;
-    const rimW = Math.min(0.018, hlSpanW * 0.12);
-    const rimH = Math.min(0.018, grilleH * 0.12);
-    const cavityW = Math.max(0.04, hlSpanW - rimW * 2);
-    const cavityH = Math.max(0.04, grilleH - rimH * 2);
+    const rimW = stockMin(0.018, hlSpanW * 0.12);
+    const rimH = stockMin(0.018, grilleH * 0.12);
+    const cavityW = stockMax(0.04, hlSpanW - rimW * 2);
+    const cavityH = stockMax(0.04, grilleH - rimH * 2);
     const cavityHalfW = cavityW * 0.5;
     const cavityHalfH = cavityH * 0.5;
-    const cavityDepth = Math.max(0.03, fasciaDepth * 0.78);
+    const cavityDepth = stockMax(0.03, fasciaDepth * 0.78);
     const beamY = grilleMidY + cavityH * 0.16;
     const signalY = grilleMidY - cavityH * 0.26;
-    const beamH = Math.max(0.025, cavityH * 0.52);
-    const signalH = Math.max(0.016, cavityH * 0.28);
+    const beamH = stockMax(0.025, cavityH * 0.52);
+    const signalH = stockMax(0.016, cavityH * 0.28);
 
     const pod = new THREE.Group();
     pod.name = `headlight_${side}`;
@@ -432,9 +379,9 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
     reflector.position.x = hx;
 
     // 3. Physical headlamp emitter / projector core inside the reflector bowl (KHR_materials_emissive_strength)
-    const emitterW = Math.max(0.022, cavityW * 0.42);
-    const emitterH = Math.max(0.018, beamH * 0.48);
-    const emitterD = Math.max(0.014, cavityDepth * 0.42);
+    const emitterW = stockMax(0.022, cavityW * 0.42);
+    const emitterH = stockMax(0.018, beamH * 0.48);
+    const emitterD = stockMax(0.014, cavityDepth * 0.42);
     const emitter = filletedPlate(
       `hl_emitter_${side}`,
       [emitterW, emitterH, emitterD],
@@ -449,7 +396,7 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
     // 4. Recessed amber turn-signal emitter in lower chamber
     const amberEmitter = filletedPlate(
       `hl_amber_${side}`,
-      [cavityW * 0.86, signalH, Math.max(0.012, cavityDepth * 0.35)],
+      [cavityW * 0.86, signalH, stockMax(0.012, cavityDepth * 0.35)],
       [hx, signalY, zFront - cavityDepth * 0.38],
       mats.amber,
       0.28,
@@ -467,8 +414,6 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
     );
 
     // 6. KHR_lights_punctual spotlight emitter aligned with the physical projector
-    const spot = makeHeadlight(`Headlight_Spot_${side.toUpperCase()}`);
-    spot.position.set(hx, beamY, zFront + lensT + 0.02);
 
     pod.add(
       bezel,
@@ -477,7 +422,6 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
       emitter,
       amberEmitter,
       coverLens,
-      spot,
       makeSocket(`Socket_Headlight_${side.toUpperCase()}`, [hx, beamY, zFront + lensT]),
       makeSocket(`Socket_Headlight_${sideShort}`, [hx, beamY, zFront + lensT]),
     );
@@ -516,7 +460,7 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
     const name = `fender_${side}` as const;
     // Bolted at the corner where fender, hood and door meet.
     const piv: Vec3 = [s * xOut, beltY, planes.zCowl];
-    const fenderMassKg = r3(spec.baseMassKg * 0.045);
+    const fenderMassKg = (spec.baseMassKg * 0.045);
     chassisGroup.add(makeSocket(`Socket_Fender_${side.toUpperCase()}`, piv));
     const fenderGroup = new THREE.Group();
     fenderGroup.name = name;
@@ -546,7 +490,7 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
     const rocker = buildHullPanelMesh(name, name, rockerMat);
     if (!rocker) continue;
     // The chassis pan supplies the floor colliders. One convex hull here would span both wheel openings.
-    ctx.pieceColliders.set(name, []);
+    ctx.solidMeshes.set(name, false);
     chassisGroup.add(rocker);
     registerPart(name, rocker, 10, [side === 'l' ? xSill : -xSill, (floorY + ySill) * 0.5, 0]);
   }
@@ -567,9 +511,9 @@ export function buildFrontClipAndChassis(ctx: VehicleBuildContext): void {
         const cz = a.cz + a.r * Math.cos(th);
         const cy = a.cy + a.r * Math.sin(th);
         if (cy < ySill - 0.01) continue;
-        const clampedY = Math.min(beltY - U, Math.max(ySill, cy));
+        const clampedY = stockMin(beltY - U, stockMax(ySill, cy));
         const oz = a.cz + (a.r + flareBand) * Math.cos(th);
-        const oy = Math.min(beltY - U * 0.5, Math.max(ySill, a.cy + (a.r + flareBand) * Math.sin(th)));
+        const oy = stockMin(beltY - U * 0.5, stockMax(ySill, a.cy + (a.r + flareBand) * Math.sin(th)));
         innerPts.push([cz, clampedY]);
         outerPts.push([oz, oy]);
       }

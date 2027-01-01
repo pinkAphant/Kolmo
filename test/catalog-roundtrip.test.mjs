@@ -1,4 +1,4 @@
-import { Vector3, Quaternion } from "three";
+import { Box3, Vector3, Quaternion } from "three";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ARCHETYPE_CATALOG, applyWorkshopFit, buildWorkshop, KOLMO_ARCHETYPES, WORKSTATIONS, exportWorkshopGlb, newWorkshop, parseWorkshop, workshopRecipe } from "@pinkaphant/kolmo";
@@ -74,50 +74,48 @@ for (const station of Object.values(WORKSTATIONS)) {
 }
 
 test("mixed workshop measurements resolve against editable fields", () => {
-    const archetype = "chassis/pickup";
+    const archetype = "people/person";
     const from = parameters => workshopRecipe({ archetype, parameters });
     const authored = from({
-        tireRadius: { value: 34, unit: "cm" },
-        tireWidth: "tireRadius * 0.7",
-        baseMassKg: { value: 1800000, unit: "g" },
+        heightM: { value: 180, unit: "cm" },
+        shoulderWidth: 1.2,
+        hipWidth: "shoulderWidth * 0.75",
     });
     assert.deepEqual(authored, {
-        ...from({ tireRadius: 0.34, tireWidth: 0.238, baseMassKg: 1800 }),
-        expressions: { tireWidth: "tireRadius * 0.7" },
-        displayUnits: { tireRadius: "cm", baseMassKg: "g" },
+        ...from({ heightM: 1.8, shoulderWidth: 1.2, hipWidth: 1.2 * 0.75 }),
+        expressions: { hipWidth: "shoulderWidth * 0.75" },
+        displayUnits: { heightM: "cm" },
     });
-    const edited = applyWorkshopFit(authored, { tireRadius: 0.4 });
-    assert.equal(edited.parameters.tireWidth, 0.4 * 0.7);
-    const detached = applyWorkshopFit(edited, { tireWidth: 0.25 });
-    assert.equal(applyWorkshopFit(detached, { tireRadius: 0.38 }).parameters.tireWidth, 0.25);
-    assert.throws(() => from({ tireWidth: "baseMassKg" }), /Incompatible/);
-    assert.throws(() => from({ tireRadius: "missing" }), /missing/);
-    assert.throws(() => from({ tireRadius: "tireWidth", tireWidth: "tireRadius" }));
-    assert.throws(() => from({ tireWidth: { value: 20, unit: "kg" } }));
-    assert.throws(() => from({ tireWidthM: 0.2 }), /Unknown/);
+    const edited = applyWorkshopFit(authored, { shoulderWidth: 1.3 });
+    assert.equal(edited.parameters.hipWidth, 1.3 * 0.75);
+    const detached = applyWorkshopFit(edited, { hipWidth: 0.8 });
+    assert.equal(applyWorkshopFit(detached, { shoulderWidth: 1.1 }).parameters.hipWidth, 0.8);
+    assert.throws(() => from({ hipWidth: "heightM" }), /Incompatible/);
+    assert.throws(() => from({ hipWidth: "missing" }), /missing/);
+    assert.throws(() => from({ hipWidth: "shoulderWidth", shoulderWidth: "hipWidth" }));
+    assert.throws(() => from({ heightM: { value: 20, unit: "kg" } }));
+    assert.throws(() => from({ heightMm: 1.8 }), /Unknown/);
 });
 
-test("GLB restores the source formula, display unit, and editable gameplay choices", async () => {
+test("GLB restores the source formula, display unit, and editable choices", async () => {
     const { workshopInputs, replaceWorkshopInputs } = await import("@pinkaphant/kolmo");
     const inputs = {
-        parameters: { tireRadius: { value: 34, unit: "cm" }, tireWidth: "tireRadius * 0.7" },
-        choices: { bodyColorHex: "#cd5100", drivetrain: "awd" },
+        parameters: { heightM: { value: 180, unit: "cm" }, hipWidth: "shoulderWidth * 0.9" },
+        choices: { top: "vest", topColor: "#cd5100" },
     };
-    const doc = workshopRecipe({ archetype: "chassis/pickup", ...inputs });
+    const doc = workshopRecipe({ archetype: "people/person", ...inputs });
     const loaded = await loadKhrGlb(await exportWorkshopGlb(doc));
     try {
         const restored = parseWorkshop(loaded.scene.userData.kolmoWorkshop);
         assert.deepEqual(workshopInputs(restored), inputs);
-        inputs.parameters.tireRadius.value = 36;
+        inputs.parameters.heightM.value = 176;
         const updated = replaceWorkshopInputs(restored, inputs);
-        assert.equal(updated.parameters.tireWidth, 0.36 * 0.7);
+        assert.equal(updated.parameters.heightM, 1.76);
+        assert.equal(updated.parameters.hipWidth, 0.9);
         const { bundle } = buildWorkshop(updated);
         try {
-            assert.ok(bundle.wheels.length >= 4);
-            for (const wheel of bundle.wheels) {
-                assert.ok(Math.abs(wheel.radius - 0.36) < 1e-6);
-                assert.ok(Math.abs(wheel.width - 0.252) < 1e-6);
-            }
+            const bounds = new Box3().setFromObject(bundle.scene);
+            assert.ok(Math.abs(bounds.max.y - bounds.min.y - 1.76) < 0.1);
         } finally {
             disposeKhrBundle(bundle);
         }

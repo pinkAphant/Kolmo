@@ -3,11 +3,10 @@ import { gateTarget } from "./assetAdmission.ts";
 import { ProjectFiles } from "./projectFiles.ts";
 import { DurableObject } from "cloudflare:workers";
 import {
-    buildWorkshop, workshopFitPoints,
+    buildWorkshop, FIT_VIEWS,
     newWorkshop, parseWorkshop, WORKSTATIONS, type WorkshopDocument, type FitProjection,
 } from "../src/workstation.ts";
 import { disposeRigBundle, exportKhrBundleToGlb } from "../src/cars/index.ts";
-import { FIT_VIEWS } from "../src/cars/fitting.ts";
 import { z } from "zod";
 
 type State = {
@@ -181,12 +180,10 @@ export class WorkshopProject extends DurableObject<Env> {
                             const parts = bundle.bodies.map(b => b.nodeName);
                             const sockets = Object.keys(bundle.socketPoses);
                             const wheels = bundle.wheels.map(w => w.nodeName);
-                            if (action.view) {
-                                if (!workshopFitPoints(model, action.view).some(p => p.id === action.id))
-                                    throw Error("Unknown fit handle");
-                                s.selectionView = action.view;
-                            } else if (schema.parameters.some(p => p.id === action.id)) {
-                                s.selectionView = "3D";
+                            if (schema.parameters.some(p => p.id === action.id)) {
+                                s.selectionView = action.view ?? "3D";
+                            } else if (action.view) {
+                                throw Error("Unknown handle");
                             } else {
                                 if (!parts.includes(action.id) && !sockets.includes(action.id) && !wheels.includes(action.id))
                                     throw Error("Unknown selection");

@@ -1,48 +1,15 @@
 import { personalDrawings } from "./drawings.ts";
 import { type HullDimensions } from "@khr3/cad/hull";
-import { buildLoftedSolid, makeLathe, makeRing, type Vec3 } from "@khr3/cad/mesh";
-import { indexedDrawing, panelGeometry, recordPanel } from "@khr3/cad/drawing";
+import { type Vec3 } from "@khr3/cad/mesh";
 import { VesselAssembly } from "./assembly.ts";
-import { convexCell } from "@khr3/cad/hull";
 import { DEFAULT_PALETTE, vesselMaterials } from "./materials.ts";
 import type { VesselRig, VesselSpec } from "./types.ts";
+import { buildLoftedSolid, makeLathe, makeRing } from "../../cad/meshSolids.ts";
+import { SolidGeometry } from "../../cad/solidRecorder.ts";
 
-/** Register skin strips before passing the same rings to CAD for solid caps. */
+/** Each board skin is a loft through its rings. */
 function boardSkins(parts: Record<string, Vec3[][]>) {
-  const drawing = indexedDrawing([...new Set(Object.values(parts).flat(2))]);
-  for (const [tag, rings] of Object.entries(parts)) {
-    for (let i = 1; i < rings.length; i++) {
-      const a = rings[i-1]!, b = rings[i]!;
-      for (let j = 0; j < a.length; j++) {
-        const next = (j+1) % a.length;
-        drawing.add(tag, [a[j]!, a[next]!, b[next]!, b[j]!]);
-      }
-    }
-  }
-  return (tag: string) => {
-    const geometry = buildLoftedSolid(parts[tag]!, { snapToLattice: false });
-    recordPanel(geometry, drawing.source, tag);
-    return geometry;
-  };
-}
-
-function shapedBoardVertices(length: number, width: number, thickness: number, rocker = 0.03): Vec3[] {
-  const stations = [
-    { z: -length / 2, width: width * 0.12, lift: rocker * 0.45 },
-    { z: -length * 0.36, width: width * 0.45, lift: 0 },
-    { z: 0, width: width * 0.5, lift: -rocker * 0.15 },
-    { z: length * 0.36, width: width * 0.43, lift: rocker * 0.35 },
-    { z: length / 2, width: width * 0.06, lift: rocker },
-  ];
-  return stations.flatMap(
-    (station) =>
-      [
-        [0, station.lift + thickness / 2, station.z],
-        [station.width, station.lift, station.z],
-        [0, station.lift - thickness / 2, station.z],
-        [-station.width, station.lift, station.z],
-      ] as Vec3[],
-  );
+  return (tag: string) => buildLoftedSolid(parts[tag]!);
 }
 
 function surfboardOutlineHalfW(u: number, maxHalfW: number): number {
@@ -158,8 +125,6 @@ export function buildBodyboard(_loadout?: unknown, dims: HullDimensions = {}): V
     explodeOffset: [0.1, 0.48, 0.12],
   });
 
-  const dispVerts = shapedBoardVertices(length, width, thickness * 1.15, 0.035);
-  a.displacement(convexCell("bodyboard-foam-displacement", dispVerts));
   a.constructionPoints = {
     beamScale: { position: [width / 2, 0, 0], tangent: [width / (2 * (dims.beamScale ?? 1)), 0, 0] },
     lengthScale: { position: [0, 0, length / 2], tangent: [0, 0, length / (2 * (dims.lengthScale ?? 1))] },
@@ -342,8 +307,6 @@ export function buildSurfboard(_loadout?: unknown, dims: HullDimensions = {}): V
     steerSign: 1,
   });
 
-  const dispVerts = shapedBoardVertices(length, width, thickness * 1.12, 0.065);
-  a.displacement(convexCell("surfboard-foam-displacement", dispVerts));
   a.constructionPoints = {
     beamScale: { position: [width / 2, 0, 0], tangent: [width / (2 * (dims.beamScale ?? 1)), 0, 0] },
     lengthScale: { position: [0, 0, length / 2], tangent: [0, 0, length / (2 * (dims.lengthScale ?? 1))] },
@@ -385,32 +348,25 @@ export function buildInnerTube(_loadout?: unknown, dims: HullDimensions = {}): V
     lengthScale: { position: [0, 0, rz + minorR], tangent: [0, 0, majorR] },
     heightScale: { position: [-rx, minorR, 0], tangent: [0, 0.15, 0] },
   };
-  // One closed centerline. Every eighth station is shared by two chamber skins.
+  // One closed centerline. Every eighth station is shared by two chambers.
   const segments = 12, strips = 8, sides = 12;
   const rings = Array.from({ length: segments * strips }, (_, i) => {
     const angle = i * 2 * Math.PI / (segments * strips);
     const c = Math.cos(angle), s = Math.sin(angle);
-    const speed = Math.hypot(rx * s, rz * c);
+    // Each section keeps the radial plane it has on the stock round ring.
     return Array.from({ length: sides }, (_, j): Vec3 => {
       const phase = j * 2 * Math.PI / sides, radius = minorR * Math.cos(phase);
-      return [rx * c + radius * rz * c / speed, minorR * Math.sin(phase), rz * s + radius * rx * s / speed];
+      return [(rx + radius) * c, minorR * Math.sin(phase), (rz + radius) * s];
     });
   });
-  const drawing = indexedDrawing(rings.flat());
-  rings.forEach((ring, i) => {
-    const next = rings[(i + 1) % rings.length]!;
-    ring.forEach((p, j) => {
-      const k = (j + 1) % sides;
-      drawing.add(String(Math.floor(i / strips)), [p, ring[k]!, next[k]!, next[j]!]);
-    });
-  });
-
   for (let index = 0; index < segments; index += 1) {
     const start = (index / segments) * Math.PI * 2;
     const end = ((index + 1) / segments) * Math.PI * 2;
     const mid = (start + end) * 0.5;
 
-    const chamberGeo = panelGeometry(drawing.source, String(index));
+    // Each chamber is a closed loft through its strips: its own buoyant volume.
+    const chamberGeo = SolidGeometry.of({ kind: "loft", rings: Array.from({ length: strips + 1 }, (_, k) =>
+      rings[(index * strips + k) % rings.length]!) as [number, number, number][][] });
     const chamberMat = index % 3 === 0 ? m.hull : index % 3 === 1 ? m.hullSecondary : m.accent;
     a.add(`torus-chamber-${index}`, chamberGeo, chamberMat, "fender", 0.42, {
       collider: false,
@@ -418,15 +374,14 @@ export function buildInnerTube(_loadout?: unknown, dims: HullDimensions = {}): V
     });
 
     const collar = makeRing(minorR + 0.008, minorR - 0.014, 0.016, 12);
-    collar.rotateY(Math.atan2(-rx * Math.sin(start), rz * Math.cos(start)));
+    // Each collar keeps the radial plane it has on the stock round ring.
+    collar.rotateY(-start);
     a.add(`seam-collar-${index}`, collar, m.trim, "hardware", 0.05, {
       collider: false,
       position: [Math.cos(start) * rx, 0, Math.sin(start) * rz],
       explodeOffset: [Math.cos(start) * 0.58, 0.18, Math.sin(start) * 0.58],
     });
 
-    const vertices = [...rings[index * strips]!, ...rings[((index + 1) % segments) * strips]!];
-    a.displacement(convexCell(`tube-cell-${index}`, vertices));
   }
 
   for (let h = 0; h < 4; h += 1) {

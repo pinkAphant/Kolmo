@@ -20,7 +20,7 @@ const render = (app: ReactNode) => root.render(<><StageCanvas />{app}</>);
 if (projectLink()) {
     const showAssets = new URLSearchParams(location.hash.slice(1)).has("assets");
     render(<Suspense fallback={<div className="kolmo-modal-overlay">Opening Workshop…</div>}>
-        <WorkshopStation schema={WORKSTATIONS.garage!} showAssets={showAssets} returnLabel="CAD"
+        <WorkshopStation schema={WORKSTATIONS.people!} showAssets={showAssets} returnLabel="CAD"
             onClose={() => { linkProject(""); location.reload(); }} />
     </Suspense>);
 } else {

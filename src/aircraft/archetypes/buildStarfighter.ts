@@ -6,7 +6,7 @@ import {
   buildDeLavalBellNozzle,
   buildDetailedCockpit,
   buildOleoGearStrut,
-} from "@khr3/cad/aero";
+} from "../../cad/aeroSolids.ts";
 import {
   buildHullStationBulkhead,
   buildIndexedCraftHull,
@@ -15,7 +15,7 @@ import {
   type HullStationSpec,
   markSolid,
 } from '../craftHull.ts';
-import { buildChamferBox, qMm, revolveProfile, sweepTube } from '@khr3/cad/mesh';
+import { buildChamferBox, revolveProfile, sweepTube } from '../../cad/aeroSolids.ts';
 
 /**
  * 6DOF Space Interceptor — 8-station hexagonal chined spacecraft hull,
@@ -43,7 +43,7 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
     addThrusterNode,
   } = ctx;
 
-  const baseY = qMm(0.68 + liftY);
+  const baseY = 0.68 + liftY;
   const wallT = 0.018;
 
   const stations: HullStationSpec[] = [
@@ -173,8 +173,8 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
     buildHullStationBulkhead(hull, 'sf_cockpit_aft_firewall', 2, true, 0.018, mats.chassis),
     buildHullStationBulkhead(hull, 'sf_cockpit_fwd_firewall', 4, false, 0.016, mats.chassis)
   );
-  registerPart(coreHull, 340, [0, qMm(baseY + 0.38), qMm(-1.1 * fS)]);
-  registerPart(reactorSpine, 110, [0, qMm(baseY + 0.78), qMm(-1.6 * fS)]);
+  registerPart(coreHull, 340, [0, baseY + 0.38, -1.1 * fS]);
+  registerPart(reactorSpine, 110, [0, baseY + 0.78, -1.6 * fS]);
 
   // Dorsal telemetry / tactical sensor dome behind canopy
   const sensorDome = revolveProfile(
@@ -202,7 +202,7 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
   );
   chassisGroup.add(noseSpear);
   chassisGroup.add(buildHullStationBulkhead(hull, 'starfighter_prow_cap', 6, true, 0.014, mats.radomeTip));
-  registerPart(noseSpear, 125, [0, qMm(baseY + 0.34), qMm(2.45 * fS)]);
+  registerPart(noseSpear, 125, [0, baseY + 0.34, 2.45 * fS]);
 
   // 3. Framed Armored Cockpit Canopy (`canopy`, `s2..s4`, aft-hinged at `s2`!)
   const cHinge = hull.point(2, 0);
@@ -219,9 +219,9 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
     sweepTube(
       'sf_canopy_spine_bar',
       [
-        [qMm(c2[0] - cPivot[0]), qMm(c2[1] - cPivot[1] + 0.015), qMm(c2[2] - cPivot[2] + 0.02)],
-        [qMm(c3[0] - cPivot[0]), qMm(c3[1] - cPivot[1] + 0.015), qMm(c3[2] - cPivot[2])],
-        [qMm(c4[0] - cPivot[0]), qMm(c4[1] - cPivot[1] + 0.015), qMm(c4[2] - cPivot[2] - 0.02)],
+        [c2[0] - cPivot[0], c2[1] - cPivot[1] + 0.015, c2[2] - cPivot[2] + 0.02],
+        [c3[0] - cPivot[0], c3[1] - cPivot[1] + 0.015, c3[2] - cPivot[2]],
+        [c4[0] - cPivot[0], c4[1] - cPivot[1] + 0.015, c4[2] - cPivot[2] - 0.02],
       ],
       0.016,
       4,
@@ -230,7 +230,7 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
     )
   );
   chassisGroup.add(canopyGrp);
-  registerPart(canopyGrp, 32, [0, qMm(cPivot[1] - 0.08), qMm(cPivot[2] + 0.92 * fS)], true);
+  registerPart(canopyGrp, 32, [0, cPivot[1] - 0.08, cPivot[2] + 0.92 * fS], true);
   joints.push({
     nodeName: 'canopy',
     connectedNodeName: 'Chassis',
@@ -246,7 +246,7 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
 
   // 4. Four Cruciform Split-Dihedral Strike Wings (Upper Fixed Pair + Lower Articulated Pair `flap_l`, `flap_r`)
   // Each wing carries an inboard turbine nacelle & an outboard wingtip pulse-emitter barrel!
-  const foilSpan = qMm(drawing.halfSpan * wS);
+  const foilSpan = drawing.halfSpan * wS;
   const foilConfigs: {
     name: string;
     side: 1 | -1;
@@ -261,9 +261,9 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
   ];
 
   for (const fc of foilConfigs) {
-    const rootX = qMm(fc.side * 0.72);
-    const rootY = qMm(baseY + (fc.upper ? 0.62 : 0.28));
-    const rootZ = qMm(-1.58 * fS);
+    const rootX = fc.side * 0.72;
+    const rootY = (baseY + (fc.upper ? 0.62 : 0.28));
+    const rootZ = -1.58 * fS;
 
     const wingHolder = new THREE.Group();
     wingHolder.name = fc.name;
@@ -334,7 +334,7 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
 
     markSolid(wingHolder);
     chassisGroup.add(wingHolder);
-    registerPart(wingHolder, 42, [qMm(rootX + fc.side * foilSpan * 0.56), rootY, rootZ], Boolean(fc.hingedRole));
+    registerPart(wingHolder, 42, [rootX + fc.side * foilSpan * 0.56, rootY, rootZ], Boolean(fc.hingedRole));
 
     if (fc.hingedRole) {
       joints.push({
@@ -354,12 +354,12 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
 
   // 5. Tricycle Oleo Landing Skids/Wheels
   if (loadout.landingGear) {
-    const gearY = Math.max(0.05, qMm(loadout.wheelPuck.radius * 0.85));
+    const gearY = Math.max(0.05, loadout.wheelPuck.radius * 0.85);
     chassisGroup.add(
       buildOleoGearStrut({
         name: 'sf_gear_nose',
-        topWorld: [0, qMm(baseY + 0.16), qMm(1.95 * fS)],
-        axleWorld: [0, gearY, qMm(2.0 * fS)],
+        topWorld: [0, baseY + 0.16, 1.95 * fS],
+        axleWorld: [0, gearY, 2.0 * fS],
         mats,
       })
     );
@@ -367,8 +367,8 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
       chassisGroup.add(
         buildOleoGearStrut({
           name: `sf_gear_${s > 0 ? 'l' : 'r'}`,
-          topWorld: [qMm(s * 0.72), qMm(baseY + 0.12), qMm(-1.35 * fS)],
-          axleWorld: [qMm(s * 1.12 * wS), gearY, qMm(-1.35 * fS)],
+          topWorld: [s * 0.72, baseY + 0.12, -1.35 * fS],
+          axleWorld: [s * 1.12 * wS, gearY, -1.35 * fS],
           mats,
         })
       );
@@ -407,7 +407,7 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
     addThrusterNode(
       {
         name: bName,
-        position: [qMm(bPos[0]), qMm(bPos[1]), qMm(bPos[2])],
+        position: [bPos[0], bPos[1], bPos[2]],
         rotation: [Math.PI / 2, 0, 0],
         maxThrust: Math.round(6400 * tScale),
         torqueRatio: 0,
@@ -433,7 +433,7 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
     addThrusterNode(
       {
         name: retroName,
-        position: [qMm(s * 0.42), qMm(baseY + 0.36), qMm(1.62 * fS)],
+        position: [s * 0.42, baseY + 0.36, 1.62 * fS],
         rotation: [-Math.PI / 2, 0, 0],
         maxThrust: Math.round(3200 * tScale),
         torqueRatio: 0,
@@ -474,7 +474,7 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
     addThrusterNode(
       {
         name: rName,
-        position: [qMm(rPos[0]), qMm(rPos[1]), qMm(rPos[2])],
+        position: [rPos[0], rPos[1], rPos[2]],
         rotation: rRot,
         maxThrust: Math.round(1650 * tScale),
         torqueRatio: 0,
@@ -489,9 +489,9 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
   }
 
   // Keep StarfighterCore_Col cleanly below hinged canopy (yMin = baseY + 0.563) and inboard of lower articulated wings (x = ±0.962)
-  const chassisBoxSize: [number, number, number] = [1.44, 0.48, qMm(6.1 * fS)];
-  const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.28), qMm(0.18 * fS)];
-  const aeroCenter: [number, number, number] = [0, qMm(baseY + 0.44), qMm(-0.68 * fS)];
+  const chassisBoxSize: [number, number, number] = [1.44, 0.48, 6.1 * fS];
+  const chassisBoxCenter: [number, number, number] = [0, baseY + 0.28, 0.18 * fS];
+  const aeroCenter: [number, number, number] = [0, baseY + 0.44, -0.68 * fS];
 
   return {
     spanPoint: [0.72 + foilSpan * Math.cos(0.3), baseY + 0.62 + foilSpan * Math.sin(0.3), -1.96 * fS],
@@ -501,7 +501,7 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
     aeroCenter,
     flightTune: {
       ...spec.flightTune,
-      wingArea: qMm((spec.flightTune?.wingArea ?? 14) * wS * fS),
+      wingArea: ((spec.flightTune?.wingArea ?? 14) * wS * fS),
     },
   };
 }

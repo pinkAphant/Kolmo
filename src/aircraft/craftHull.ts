@@ -1,15 +1,11 @@
-import { indexedDrawing, recordPanel } from "@khr3/cad/drawing";
+/**
+ * An airframe's station hull as CAD: each hull is one document surface, and each panel a drawing
+ * cuts from it is a shell panel of that surface, so neighbouring panels share their offsets.
+ * Nothing snaps to the millimetre grid, so the hull follows the airframe's dimensions smoothly.
+ */
 import * as THREE from 'three';
-import {
-    buildQuadShellMesh,
-    buildSharedShellOffsetMap,
-    finalizeGeometry,
-    qMm,
-    translateFaces,
-    type SharedShellOffsets,
-    type ShellFace,
-    type Vec3,
-} from '@khr3/cad/mesh';
+import { buildSharedShellOffsetMap, type ShellFace, type Vec3 } from '@khr3/cad/mesh';
+import { SolidGeometry, stockChoice, stockMax, type Vec3 as SolidVec3 } from '../cad/solidRecorder.ts';
 
 export type MutableVec3 = [number, number, number];
 
@@ -47,12 +43,15 @@ export interface HullCoverageReport {
 }
 
 export interface IndexedCraftHull {
-  readonly drawing: ReturnType<typeof indexedDrawing>;
   readonly label: string;
   readonly stations: readonly HullStationSpec[];
   readonly rings: readonly (readonly MutableVec3[])[];
   readonly allFaces: readonly ShellFace[];
-  readonly sharedOffsets: SharedShellOffsets;
+  /** Inward offset per ring point, as the stock drawing computed it. */
+  readonly inward: readonly (readonly Vec3[])[];
+  /** The surface's faces cut so far, as ring-point indices, each tagged with its panel. */
+  readonly triangles: [number, number, number][];
+  readonly faceTags: string[];
   readonly extractedBy: ReadonlyMap<string, readonly string[]>;
   point(stationIdx: number, rowIdx: number): Vec3;
   recordExtraction(s: number, strip: number, panelName: string): void;
@@ -78,24 +77,38 @@ export const HULL_STRIPS = {
 
 export function evaluateHullRing(st: HullStationSpec): MutableVec3[] {
   const xc = st.xCenter ?? 0;
-  const z = qMm(st.z);
-  const cDrop = st.crownDrop ?? Math.max(0.01, (st.yCrown - st.yShoulder) * 0.18);
-  const bRise = st.bellyRise ?? Math.max(0.008, (st.yChineLow - st.yBot) * 0.16);
+  const z = st.z;
+  const cDrop = st.crownDrop ?? stockMax(0.01, (st.yCrown - st.yShoulder) * 0.18);
+  const bRise = st.bellyRise ?? stockMax(0.008, (st.yChineLow - st.yBot) * 0.16);
 
   return [
-    [qMm(xc), qMm(st.yCrown), z],
-    [qMm(xc + st.wCrown), qMm(st.yCrown - cDrop), z],
-    [qMm(xc + st.wShoulder), qMm(st.yShoulder), z],
-    [qMm(xc + st.wBelt), qMm(st.yBelt), z],
-    [qMm(xc + st.wChineLow), qMm(st.yChineLow), z],
-    [qMm(xc + st.wBelly), qMm(st.yBot + bRise), z],
-    [qMm(xc), qMm(st.yBot), z],
-    [qMm(xc - st.wBelly), qMm(st.yBot + bRise), z],
-    [qMm(xc - st.wChineLow), qMm(st.yChineLow), z],
-    [qMm(xc - st.wBelt), qMm(st.yBelt), z],
-    [qMm(xc - st.wShoulder), qMm(st.yShoulder), z],
-    [qMm(xc - st.wCrown), qMm(st.yCrown - cDrop), z],
+    [xc, st.yCrown, z],
+    [xc + st.wCrown, st.yCrown - cDrop, z],
+    [xc + st.wShoulder, st.yShoulder, z],
+    [xc + st.wBelt, st.yBelt, z],
+    [xc + st.wChineLow, st.yChineLow, z],
+    [xc + st.wBelly, st.yBot + bRise, z],
+    [xc, st.yBot, z],
+    [xc - st.wBelly, st.yBot + bRise, z],
+    [xc - st.wChineLow, st.yChineLow, z],
+    [xc - st.wBelt, st.yBelt, z],
+    [xc - st.wShoulder, st.yShoulder, z],
+    [xc - st.wCrown, st.yCrown - cDrop, z],
   ];
+}
+
+/** The ring-point indices of one strip between two stations: a quad, a triangle where a row collapses, or nothing. */
+function stripIndices(rings: readonly (readonly MutableVec3[])[], s: number, strip: number): number[] | null {
+  const i0 = ((strip % HULL_ROW_COUNT) + HULL_ROW_COUNT) % HULL_ROW_COUNT;
+  const i1 = (i0 + 1) % HULL_ROW_COUNT;
+  const at = (station: number, row: number) => station * HULL_ROW_COUNT + row;
+  const same = (p: readonly number[], q: readonly number[]) => Math.abs(p[0]! - q[0]!) < 1e-4 && Math.abs(p[1]! - q[1]!) < 1e-4 && Math.abs(p[2]! - q[2]!) < 1e-4;
+  const aftCollapsed = stockChoice(same(rings[s]![i0]!, rings[s]![i1]!));
+  const fwdCollapsed = stockChoice(same(rings[s + 1]![i0]!, rings[s + 1]![i1]!));
+  if (aftCollapsed && fwdCollapsed) return null;
+  if (aftCollapsed) return [at(s, i0), at(s + 1, i0), at(s + 1, i1)];
+  if (fwdCollapsed) return [at(s, i0), at(s + 1, i0), at(s, i1)];
+  return [at(s, i0), at(s + 1, i0), at(s + 1, i1), at(s, i1)];
 }
 
 function emitStripFace(rAft: readonly MutableVec3[], rFwd: readonly MutableVec3[], strip: number): ShellFace | null {
@@ -141,18 +154,26 @@ export function buildIndexedCraftHull(stationsInput: readonly HullStationSpec[],
     }
   }
 
+  // khr3's shared shell offsets move each point along its faces' averaged normal, which turns
+  // abruptly where faces meet at a crease; keep the stock drawing's directions.
   const sharedOffsets = buildSharedShellOffsetMap(allFaces);
+  const inward = stockChoice(rings.map(ring => ring.map((p): Vec3 => {
+    const id = sharedOffsets.index.find(p);
+    const off = id !== undefined ? sharedOffsets.offsets[id] : undefined;
+    return off ? [off[0], off[1], off[2]] : [0, 0, 0];
+  })));
   const extractedMap = new Map<string, string[]>();
   const activeAudit = hullAuditStack[hullAuditStack.length - 1];
   const hullLabel = label ?? `hull_${activeAudit ? activeAudit.length : 0}`;
 
   const hull: IndexedCraftHull = {
     label: hullLabel,
-    drawing: indexedDrawing(rings.flat()),
     stations,
     rings,
     allFaces,
-    sharedOffsets,
+    inward,
+    triangles: [],
+    faceTags: [],
     extractedBy: extractedMap,
     point(stationIdx: number, rowIdx: number): Vec3 {
       const s = Math.max(0, Math.min(rings.length - 1, stationIdx));
@@ -206,30 +227,27 @@ export function extractHullPanel(
   mat: THREE.Material,
   pivotOrigin?: Vec3
 ): THREE.Mesh {
-  const worldFaces: ShellFace[] = [];
+  const points: SolidVec3[] = [];
   for (const patch of patches) {
     const sStart = Math.max(0, Math.min(hull.rings.length - 2, Math.min(patch.s0, patch.s1)));
     const sEnd = Math.max(sStart + 1, Math.min(hull.rings.length - 1, Math.max(patch.s0, patch.s1)));
     for (let s = sStart; s < sEnd; s++) {
       for (const strip of patch.strips) {
-        const f = emitStripFace(hull.rings[s]!, hull.rings[s + 1]!, strip);
-        if (f) {
-          hull.drawing.add(name, [...f]);
-          worldFaces.push(f);
-          hull.recordExtraction(s, strip, name);
+        const face = stripIndices(hull.rings, s, strip);
+        if (!face) continue;
+        for (let k = 1; k + 1 < face.length; k++) {
+          hull.triangles.push([face[0]!, face[k]!, face[k + 1]!]);
+          hull.faceTags.push(name);
         }
+        face.forEach(i => points.push([...hull.rings[Math.floor(i / HULL_ROW_COUNT)]![i % HULL_ROW_COUNT]!] as SolidVec3));
+        hull.recordExtraction(s, strip, name);
       }
     }
   }
-
-  const snappedPivot: Vec3 | undefined = pivotOrigin
-    ? [qMm(pivotOrigin[0]), qMm(pivotOrigin[1]), qMm(pivotOrigin[2])]
-    : undefined;
-  const localFaces = snappedPivot ? translateFaces(worldFaces, snappedPivot) : worldFaces;
-
-  const mesh = buildQuadShellMesh(name, localFaces, thicknessM, mat, undefined, hull.sharedOffsets, snappedPivot);
-  mesh.geometry = finalizeGeometry(mesh.geometry, { flatShading: true, forceBoxUVs: true, creaseDeg: 23 });
-  recordPanel(mesh.geometry, hull.drawing.source, name, snappedPivot && [...snappedPivot]);
+  // A panel is drawn in asset coordinates; a pivot only says which frame holds the mesh.
+  const mesh = new THREE.Mesh(SolidGeometry.of({ kind: "panel", surface: hull.label, tag: name, thickness: thicknessM, points }), mat);
+  mesh.name = name;
+  if (pivotOrigin) mesh.position.set(-pivotOrigin[0], -pivotOrigin[1], -pivotOrigin[2]);
   markSolid(mesh);
   return mesh;
 }
@@ -242,6 +260,7 @@ export function markSolid(root: THREE.Object3D): void {
   root.traverse((o) => { if (o instanceof THREE.Mesh) o.userData.hullPanel = o.name; });
 }
 
+/** A plate across one station, inset to the hull's inner skin: a profile extruded along the hull's axis. */
 export function buildHullStationBulkhead(
   hull: IndexedCraftHull,
   name: string,
@@ -251,38 +270,19 @@ export function buildHullStationBulkhead(
   mat: THREE.Material,
   pivotOrigin?: Vec3
 ): THREE.Mesh {
-  const ring = hull.rings[Math.max(0, Math.min(hull.rings.length - 1, stationIdx))]!;
-  const zRecess = qMm(ring[0]![2] + (facingForward ? -0.004 : 0.004));
-  const insetScale = Math.max(0.008, thicknessM * 0.85);
-  const insetRing: Vec3[] = ring.map((p) => {
-    const sharedId = hull.sharedOffsets.index.find(p);
-    const uOff = sharedId !== undefined ? hull.sharedOffsets.offsets[sharedId] : undefined;
-    if (!uOff) return [p[0], p[1], zRecess];
-    return [qMm(p[0] + uOff[0] * insetScale), qMm(p[1] + uOff[1] * insetScale), zRecess];
-  });
-
-  let cx = 0, cy = 0;
-  for (const p of insetRing) {
-    cx += p[0];
-    cy += p[1];
-  }
-  const center: Vec3 = [qMm(cx / insetRing.length), qMm(cy / insetRing.length), zRecess];
-  const worldFaces: ShellFace[] = [];
-  for (let r = 0; r < HULL_ROW_COUNT; r++) {
-    const p0 = insetRing[r]!;
-    const p1 = insetRing[(r + 1) % HULL_ROW_COUNT]!;
-    if (Math.hypot(p0[0] - p1[0], p0[1] - p1[1]) < 1e-4) continue;
-    if (facingForward) {
-      worldFaces.push([center, p1, p0]);
-    } else {
-      worldFaces.push([center, p0, p1]);
-    }
-  }
-  const snappedPivot: Vec3 | undefined = pivotOrigin
-    ? [qMm(pivotOrigin[0]), qMm(pivotOrigin[1]), qMm(pivotOrigin[2])]
-    : undefined;
-  const localFaces = snappedPivot ? translateFaces(worldFaces, snappedPivot) : worldFaces;
-  const mesh = buildQuadShellMesh(name, localFaces, thicknessM, mat);
-  mesh.geometry = finalizeGeometry(mesh.geometry, { flatShading: true, forceBoxUVs: true, creaseDeg: 23 });
+  const s = Math.max(0, Math.min(hull.rings.length - 1, stationIdx));
+  const ring = hull.rings[s]!;
+  const zRecess = ring[0]![2] + (facingForward ? -0.004 : 0.004);
+  const insetScale = stockMax(0.008, thicknessM * 0.85);
+  const outline = ring.map((p, r): [number, number] => {
+    const d = hull.inward[s]![r]!;
+    return [p[0] + d[0] * insetScale, p[1] + d[1] * insetScale];
+  }).filter((p, r, all) => r === 0 || Math.hypot(p[0] - all[r - 1]![0], p[1] - all[r - 1]![1]) >= 1e-4);
+  // khr3 thickened the fan away from the face it shows, into the hull.
+  const zCenter = zRecess + (facingForward ? -thicknessM / 2 : thicknessM / 2);
+  const geometry = SolidGeometry.of({ kind: "profile", outline, holes: [], depth: thicknessM });
+  geometry.translate(-(pivotOrigin?.[0] ?? 0), -(pivotOrigin?.[1] ?? 0), zCenter - (pivotOrigin?.[2] ?? 0));
+  const mesh = new THREE.Mesh(geometry, mat);
+  mesh.name = name;
   return mesh;
 }

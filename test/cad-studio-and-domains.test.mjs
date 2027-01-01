@@ -17,7 +17,6 @@ import { admitAsset } from "@pinkaphant/kolmo/gate";
 import {
     WORKSTATIONS,
     buildWorkshop,
-    exportWorkshopComponent,
     newWorkshop,
 } from "@pinkaphant/kolmo";
 import { initRapier } from "@pinkaphant/kolmo";
@@ -68,12 +67,12 @@ describe("@khr3/cad Schema CAD Studio, kolmo/v1 YAML & the Workshop domains", ()
         }
     });
 
-    it("compiles and exports valid KHR GLBs across every Workshop domain plus detached car components", async () => {
+    it("compiles and exports valid KHR GLBs across every Workshop domain", async () => {
         const stationIds = Object.keys(WORKSTATIONS);
-        // Props, furniture, C12 stock, houses and screens are CAD schemas, so they have no Workshop station.
+        // Props, furniture, C12 stock, houses, screens, firearms, watercraft, aircraft, the spacecraft and cars are CAD schemas, so they have no Workshop station.
         assert.deepEqual(
             stationIds.sort(),
-            ["aviation", "equipment", "garage", "marine", "people"],
+            ["people"],
         );
 
         for (const [stationId, schema] of Object.entries(WORKSTATIONS)) {
@@ -96,14 +95,6 @@ describe("@khr3/cad Schema CAD Studio, kolmo/v1 YAML & the Workshop domains", ()
             } finally {
                 disposeKhrBundle(built.bundle);
             }
-        }
-
-        // Detached automotive component export (`door_fl` and `wheel_fl`)
-        const garageDoc = newWorkshop(WORKSTATIONS.garage, WORKSTATIONS.garage.archetypes[0]);
-        for (const componentId of ["door_fl", "wheel_fl"]) {
-            const compGlb = await exportWorkshopComponent(garageDoc, componentId);
-            const compCheck = validateKhrGlb(compGlb);
-            assert.equal(compCheck.valid, true, `Detached component "${componentId}" failed validateKhrGlb: ${compCheck.issues.join("; ")}`);
         }
     });
 });
