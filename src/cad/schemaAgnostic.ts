@@ -1,5 +1,6 @@
+import { compileKolmoCad } from "./compile.ts";
 import {
-  compileCadDocument, type KhrCadBodySpec, type KhrCadDocument, type KhrCadParam, type KhrCadSocketSpec,
+  type KhrCadBodySpec, type KhrCadDocument, type KhrCadParam, type KhrCadSocketSpec,
   type KhrCadSolid, type KhrCadSurfaceSpec, type KhrCadTriggerSpec, type KhrCadVisualStyle,
 } from "@khr3/cad";
 import {
@@ -12,6 +13,14 @@ import {
 export * from "@khr3/cad/declarative";
 import { STARTER_CAR_DOCUMENT } from "./carDocument.ts";
 import { CAR_YAML_RECIPE } from "./carRecipe.ts";
+import { PROP_DOCUMENTS } from "./propDocuments.ts";
+import { furnitureDocument } from "../buildings/furnitureDocument.ts";
+import { CONSTRUCTION_STOCK } from "../buildings/glbCatalog.ts";
+import { MELEE_DOCUMENTS } from "../blades/bladeDocument.ts";
+import { C12_DOCUMENTS } from "../buildings/c12Document.ts";
+import { houseDocument } from "../buildings/houseDocument.ts";
+import { SCREEN_DOCUMENTS } from "../screens/screenDocument.ts";
+import { HOUSE_PRESET_RECIPES } from "../buildings/houseRecipes.ts";
 export { CAR_YAML_RECIPE, parseCadData as parseKolmoRecipe };
 import polyglotPresetsRaw from "./polyglotPresets.json";
 import c12PresetsRaw from "./c12Presets.json";
@@ -104,7 +113,7 @@ const recipePresets = [
   {slug: "01_fastback_coupe_car", domain: "car", source: recipeSchema(parseCadData(CAR_YAML_RECIPE))},
 ];
 
-/** Built-in default archetypes available when no custom schema/recipe is supplied (21 presets). */
+/** Built-in default archetypes available when no custom schema/recipe is supplied. Kolmo's props are among them. */
 export const DEFAULT_CAD_ARCHETYPES: readonly ArchetypeEntry[] = [
   { slug: "parametric_car", domain: "car", document: STARTER_CAR_DOCUMENT },
   ...recipePresets.map(({slug, domain, source}) => ({
@@ -120,6 +129,14 @@ export const DEFAULT_CAD_ARCHETYPES: readonly ArchetypeEntry[] = [
     domain: p.domain,
     document: p.document,
   })),
+  ...Object.entries(PROP_DOCUMENTS).map(([id, document]) => ({ slug: "props/" + id, domain: "props", document })),
+  ...[...CONSTRUCTION_STOCK.values()].filter(item => !item.skinPieceKind)
+    .map(item => ({ slug: "furniture/" + item.slug, domain: "furniture", document: furnitureDocument(item) })),
+  ...HOUSE_PRESET_RECIPES.map(p => ({ slug: "buildings/" + p.id, domain: "buildings", document: houseDocument({
+    name: p.name, pieces: p.build(), skinTheme: p.recommendedSkin, interiorStyle: p.recommendedInterior }) })),
+  ...Object.entries(SCREEN_DOCUMENTS).map(([id, document]) => ({ slug: "screens/" + id, domain: "screens", document })),
+  ...Object.entries(C12_DOCUMENTS).map(([slug, document]) => ({ slug: "c12/" + slug, domain: "c12", document })),
+  ...Object.entries(MELEE_DOCUMENTS).map(([id, document]) => ({ slug: "blades/" + id, domain: "blades", document })),
 ];
 
 const SKIP_RECOLOR_SOLID_RE = /(wheel|tire|rim|bumper|glass|window|lamp|axle|exhaust|grille|floor|tub|rubber|blade|rotor)/i;
@@ -327,7 +344,7 @@ export function compileWithSchema<TRecipe = string | Record<string, unknown>>(
   options: CompileWithSchemaOptions<TRecipe> = {},
 ): CompiledSchemaResult {
   const lowered = lowerWithSchema(options);
-  const compiled = compileCadDocument(lowered.document, options.overrides);
+  const compiled = compileKolmoCad(lowered.document, options.overrides);
   return { ...lowered, compiled };
 }
 

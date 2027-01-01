@@ -11,6 +11,10 @@ import {
   solvePoissonInflation2D,
   validateKhrGlb,
 } from "@pinkaphant/kolmo/cad";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 function bruteForceEdt2D(omega, w, h) {
   const out = new Float64Array(w * h);

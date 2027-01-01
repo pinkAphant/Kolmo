@@ -7,9 +7,8 @@ import { buildWorkshop, type WorkshopDocument } from "./workstation.ts";
 export async function exportWorkshopGlb(document: WorkshopDocument): Promise<Uint8Array> {
     const { bundle } = buildWorkshop(document);
     try {
-        const {group, id} = getWorkshopArchetype(document.key);
-        const metadata = group === "people" ? {kolmoPersonVersion:1}
-            : group === "screens" ? {kolmoScreenVersion:2, screenArchetype:id} : {};
+        const {group} = getWorkshopArchetype(document.key);
+        const metadata = group === "people" ? {kolmoPersonVersion:1} : {};
         return new Uint8Array(await exportVehicleAssembly(bundle, [], metadata));
     } finally {
         disposeRigBundle(bundle);

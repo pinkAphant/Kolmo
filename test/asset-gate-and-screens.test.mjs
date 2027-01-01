@@ -11,7 +11,11 @@ import {
     readScreenSocketTech,
     stampScreenApertureAtHit,
 } from "@pinkaphant/kolmo/screens";
-import { disposeKhrBundle, exportSceneToRawGlb, validateKhrGlb } from "@pinkaphant/kolmo/cad";
+import { disposeKhrBundle, exportSceneToRawGlb, loadKhrGlb, validateKhrGlb } from "@pinkaphant/kolmo/cad";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 describe("SI asset validation and screen socket authoring", () => {
     it("normalizes non-unit scale scenes to [1, 1, 1] SI meters, grounds minY = 0, and preserves sockets in gate", () => {
@@ -85,6 +89,16 @@ describe("SI asset validation and screen socket authoring", () => {
         assert.ok(screenBundle.bodies.length >= 1);
         const screenGlb = await exportScreenKhrGlb(archetype);
         assert.equal(validateKhrGlb(screenGlb).valid, true);
+        // The schema's screen socket carries its glass size and follows the width handle.
+        const size = readScreenSocketSizeM(screenBundle.scene);
+        assert.ok(size && size[0] > 0 && size[1] > 0);
+        const loadedScreen = await loadKhrGlb(screenGlb);
+        assert.deepEqual(readScreenSocketSizeM(loadedScreen.scene), size);
+        disposeKhrBundle(loadedScreen);
+        const wide = compileScreenBundle(archetype, { dimensions: { widthScale: 1.2 } });
+        assert.ok(readScreenSocketSizeM(wide.scene)[0] > size[0]);
+        disposeKhrBundle(wide);
+        disposeKhrBundle(screenBundle);
 
         const cabinet = new THREE.Group();
         const bodyMesh = new THREE.Mesh(new THREE.BoxGeometry(0.8, 1.6, 0.6), new THREE.MeshStandardMaterial());

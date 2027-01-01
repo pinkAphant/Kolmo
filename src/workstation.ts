@@ -19,31 +19,31 @@ import {
 import { type CarNumericKey } from "./cars/recipeRanges.ts";
 import { computeAssemblyMassAndCom } from "@khr3/cad/mechanics";
 import { type KolmoAssetBundle } from "./cad/bundle.ts";
+import { DOMAIN_NAMES } from "./assetDomains.ts";
 
 export { workshopEditSchema, workshopPatch, workshopControls, type WorkshopParam, type WorkshopSetting, type WorkshopSchema } from "./workshopDimensions.ts";
 export { carFitPoints, FIT_VIEWS, type FitPoint, type FitView, type FitProjection } from "./cars/fitting.ts";
 
 const keys = KOLMO_ARCHETYPES.map((a) => a.key);
-function domain(name: string, groups: string[], initial?: string) {
+function domain(id: keyof typeof DOMAIN_NAMES, groups: string[], initial?: string) {
     const entries = KOLMO_ARCHETYPES.filter((a) => groups.includes(a.group)).map((a) => a.key);
-    return workstationSchema(
-        { domain: name, archetypes: initial ? [initial, ...entries.filter((k) => k !== initial)] : entries },
+    if (!entries.length) return [];
+    return [[id, workstationSchema(
+        { domain: DOMAIN_NAMES[id], archetypes: initial ? [initial, ...entries.filter((k) => k !== initial)] : entries },
         keys,
-    );
+    )] as const];
 }
-const stations = {
-    garage: domain("Automotive", ["chassis"], "chassis/car-4door-trunk"),
-    aviation: domain("Aerial", ["aircraft", "space"]),
-    marine: domain("Marina", ["watercraft"], "watercraft/tug"),
-    architecture: domain("Architecture", ["buildings", "c12"]),
-    equipment: domain("Equipment", ["firearms", "blades"]),
-    props: domain("Props", ["props", "furniture"]),
-    screens: domain("Screens", ["screens"]),
-    people: domain("People", ["people"]),
-};
+// A domain has a Workshop station while the Workshop still builds some of its assets. CAD schemas open in the CAD editor.
+const stations = Object.fromEntries([
+    ...domain("garage", ["chassis"], "chassis/car-4door-trunk"),
+    ...domain("aviation", ["aircraft", "space"]),
+    ...domain("marine", ["watercraft"], "watercraft/tug"),
+    ...domain("equipment", ["firearms", "blades"]),
+    ...domain("people", ["people"]),
+]);
 
-export type WorkshopId = keyof typeof stations;
-export const WORKSTATIONS: Record<string, WorkstationSchema> = stations;
+export type WorkshopId = keyof typeof DOMAIN_NAMES;
+export const WORKSTATIONS: Partial<Record<WorkshopId, WorkstationSchema>> = stations;
 
 const finite = z.number().finite();
 const unit = finite.min(0).max(1);

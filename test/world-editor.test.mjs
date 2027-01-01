@@ -5,6 +5,10 @@ import {
     EMPTY_WORLD, ROADWAY_SOCKET, addPad, addRoad, bulldoze, commit, drawRoad, groundPose, nearestFreeSocket, padAt,
     parseWorld, redo, roadAt, roadOf, snapToModule, socketPoint, startHistory, undo, worldNetwork,
 } from "../site/src/worldEditor.ts";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);
 /** A Street pad record at (x, z) meters on the 0.25 m lattice. */

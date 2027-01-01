@@ -1,13 +1,11 @@
+import { compileKolmoCad } from "./cad/compile.ts";
 import { inputSchema, migrateMeasurements, resolveMeasurements } from "./workshopParameters.ts";
-import { compileCadDocument, type CadOverrides } from "@khr3/cad";
+import { type CadOverrides } from "@khr3/cad";
 import { readKolmoBundle } from "./cad/vehicleGlb.ts";
 import { personStock } from "./people/bodyArchetypes.ts";
 import { DEFAULT_LOADOUT as aircraftDefaults } from "./aircraft/vehicleSpecs.ts";
-import { buildStock, furniture, structuralSkins } from "./buildings/constructionStock.ts";
-import { compileProfileProp, profileStocks } from "./cad/roundProp.ts";
-import { ISLAND_PROP_IDS, compileIslandProp } from "./cad/islandProps.ts";
 import { DEFAULT_CAD_ARCHETYPES } from "./cad/schemaAgnostic.ts";
-import { aircraftChoices, screenChoices, carChoices, buildingChoices, bladeChoices, personChoices, equipmentChoices, choiceSchema, type WorkshopChoices } from "./workshopChoices.ts";
+import { aircraftChoices, carChoices, personChoices, equipmentChoices, choiceSchema, type WorkshopChoices } from "./workshopChoices.ts";
 import { WEAPON_CATALOG } from "./firearms/weaponSpecs.ts";
 import type { ModularLoadout } from "./firearms/physicsSchema.ts";
 import type { CarRecipe } from "./cars/index.ts";
@@ -20,9 +18,6 @@ import { compileKolmogorovRecipeBundle as car, compileKolmogorovSpacecraftBundle
 import { ARCHETYPE_SPECS, compileAircraftBundle } from "./aircraft/index.ts";
 import { VESSEL_IDS, compileVesselBundle } from "./watercraft/index.ts";
 import { WEAPON_ARCHETYPES, compileArmoryWeaponBundle } from "./firearms/index.ts";
-import { MELEE_PRESETS, compileMeleeBundle } from "./blades/index.ts";
-import { HOUSE_PRESET_RECIPES, compileBuildingBundle } from "./buildings/index.ts";
-import { SCREEN_ARCHETYPE_IDS, compileScreenBundle } from "./screens/index.ts";
 import { BODY_ARCHETYPE_IDS, compilePersonBundle } from "./people/index.ts";
 import { ARCHETYPE_SPECS as chassis } from "./cars/garage/vehicleSpecs.ts";
 
@@ -115,30 +110,6 @@ export const ARCHETYPE_CATALOG = [
         bundle.constructionPoints = { gripRakeDeg: { position: end.toArray(), tangent: tangent.toArray() } };
         return { bundle };
     }),
-    ...defineFamily(
-        "blades",
-        MELEE_PRESETS.map((p) => p.id),
-        (id, { gripLengthM, ...dimensions }, choices) => {
-            const params = MELEE_PRESETS.find((p) => p.id === id)!.params;
-            const gripLength = gripLengthM ?? params.gripLength;
-            const bundle = compileMeleeBundle({ ...params, ...dimensions, ...bladeChoices.parse(choices ?? {}), gripLength });
-            bundle.constructionPoints = { gripLengthM: { position: [0, gripLength / 2, 0], tangent: [0, 0.5, 0] } };
-            return { bundle };
-        },
-    ),
-    ...defineFamily(
-        "buildings",
-        HOUSE_PRESET_RECIPES.map((p) => p.id),
-        (id, p, choices) => ({ bundle: compileBuildingBundle(id, { dimensions: p, ...buildingChoices.parse(choices ?? {}) }) }),
-    ),
-    ...defineFamily("furniture", furniture.map(i => i.slug), (id, p, choices) =>
-        ({ bundle: buildStock(id, p, buildingChoices.parse(choices ?? {}).skinTheme) })),
-    ...defineFamily("c12", structuralSkins.map(i => i.slug), (id, p, choices) =>
-        ({ bundle: buildStock(id, p, buildingChoices.parse(choices ?? {}).skinTheme) })),
-    ...defineFamily("screens", SCREEN_ARCHETYPE_IDS, (id, {massKg, ...dimensions}, choices) =>
-        ({ bundle: compileScreenBundle(id, { dimensions, massKg, ...screenChoices.parse(choices ?? {}) }) })),
-    ...family("props", keys(profileStocks), compileProfileProp),
-    ...family("props", ISLAND_PROP_IDS, compileIslandProp),
     ...defineFamily("people", ["person", ...BODY_ARCHETYPE_IDS], (id, shape, choices) => {
         const stock = personStock(id);
         const heightM = shape.heightM ?? stock.heightM;
@@ -158,7 +129,7 @@ export const ARCHETYPE_CATALOG = [
             for (const id of Object.keys(parameters)) {
                 if (!entry.document.params?.some(p => p.id === id)) throw new RangeError("Unknown parameter " + id);
             }
-            const compiled = compileCadDocument(entry.document, parameters);
+            const compiled = compileKolmoCad(entry.document, parameters);
             const bundle = readKolmoBundle(compiled.toBundle());
             return { bundle, compiled };
         }

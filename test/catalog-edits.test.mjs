@@ -1,10 +1,15 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { buildWorkshop, workshopRecipe, workshopInputs, workshopControls, KOLMO_ARCHETYPES, exportWorkshopGlb } from "@pinkaphant/kolmo";
+import { buildWorkshop, workshopRecipe, workshopControls, KOLMO_ARCHETYPES, ARCHETYPE_CATALOG, getArchetype, readAssetSource } from "@pinkaphant/kolmo";
+import { compileCadDocument } from "@khr3/cad";
 import { disposeKhrBundle, loadKhrGlb } from "@pinkaphant/kolmo/cad";
 import { BODY_ARCHETYPE_RECIPES } from "@pinkaphant/kolmo/people";
 import { BUILTIN_GLB_CATALOG_TUPLES } from "@pinkaphant/kolmo/buildings";
 import { WEAPON_CATALOG } from "@pinkaphant/kolmo/firearms";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 function build(t, archetype, parameters = {}, choices = {}) {
     const model = buildWorkshop(workshopRecipe({archetype, parameters, choices}));
@@ -13,7 +18,7 @@ function build(t, archetype, parameters = {}, choices = {}) {
 }
 
 test("every construction stock item, equipment variant and body type has a working recipe", () => {
-    const keys = new Set(KOLMO_ARCHETYPES.map(e => e.key));
+    const keys = new Set(ARCHETYPE_CATALOG.map(e => e.key));
     for (const [file,,,,,,,,slot] of BUILTIN_GLB_CATALOG_TUPLES) {
         const key = (slot === "c12" ? "c12/" : "furniture/") + file.slice(0, -4);
         assert.ok(keys.has(key), key);
@@ -34,29 +39,35 @@ test("stock workshop controls have finite editable defaults", () => {
 });
 
 test("cabinet dimensions move sockets, mass, geometry and both hinge anchors together", async t => {
-    const key = "furniture/living_credenza_hinged";
+    const entry = getArchetype("furniture/living_credenza_hinged");
+    assert.equal(entry.kind, "cad");
     const parameters = {widthM: {value: 170,unit:"cm"}, heightM: "widthM / 2"};
-    const stock = build(t,key);
-    const edited = build(t,key,parameters,{skinTheme:"marine"});
-    assert.equal(edited.sockets.Socket_Surface[1], .85);
-    assert.equal(edited.bodies[0].colliders[0].shape.size[0], 1.7);
-    assert.ok(edited.bodies[1].mass > stock.bodies[1].mass);
-    assert.notDeepEqual(edited.bodies[1].joint.anchor1, stock.bodies[1].joint.anchor1);
-    assert.notDeepEqual(edited.scene.getObjectByName("Prop_Carcass").geometry.attributes.position.array,
-        stock.scene.getObjectByName("Prop_Carcass").geometry.attributes.position.array);
-    const doc = workshopRecipe({archetype:key, parameters});
-    const imported = await loadKhrGlb(await exportWorkshopGlb(doc));
-    t.after(() => disposeKhrBundle(imported));
-    assert.deepEqual(workshopInputs(imported.scene.userData.kolmoWorkshop).parameters, parameters);
-    assert.deepEqual(imported.bodies[2].joint.anchor1,edited.bodies[2].joint.anchor1);
+    const stock = entry.compile(), edited = entry.compile(parameters);
+    t.after(() => { disposeKhrBundle(stock.bundle); disposeKhrBundle(edited.bundle); });
+    const [body, leaf, second] = ["Structure_Static", "Prop_Leaf_0", "Prop_Leaf_1"].map(id => edited.bundle.bodies.find(b => b.nodeName === id));
+    const stockLeaf = stock.bundle.bodies.find(b => b.nodeName === "Prop_Leaf_0");
+    assert.equal(edited.bundle.sockets.Socket_Surface[1], .85);
+    assert.ok(body.colliders.some(c => c.shape.type === "box" && Math.abs(c.shape.size[0] - 1.7) < 1e-9));
+    assert.ok(leaf.mass > stockLeaf.mass);
+    assert.notDeepEqual(leaf.joint.anchor1, stockLeaf.joint.anchor1);
+    const positions = bundle => { const out = []; bundle.scene.traverse(o => { if (o.isMesh) out.push(...o.geometry.attributes.position.array); }); return out; };
+    assert.notDeepEqual(positions(edited.bundle), positions(stock.bundle));
+    // The schema and its edits travel in the GLB and reopen to the same hinges.
+    const reopened = readAssetSource(await edited.compiled.toGlb(true));
+    assert.equal(reopened.kind, "cad");
+    const again = compileCadDocument(reopened.document);
+    assert.deepEqual(again.joints.map(j => j.worldPivot), edited.compiled.joints.map(j => j.worldPivot));
+    assert.ok(second);
 });
 
 test("socket loadouts and electronics use their family settings", t => {
     const jet = build(t,"watercraft/pwc",{},{"rider-seat":"sport-saddle",waterjet:"high-flow-nozzle"});
     assert.equal(jet.propellers[0].maxThrust,8400);
-    const monitor = build(t,"screens/flat-monitor",{massKg:{value:6500,unit:"g"}},{bodyColor:"#ff2200",isKinematic:false});
-    assert.equal(monitor.bodies[0].mass,6.5);
-    assert.equal(monitor.bodies[0].isKinematic,false);
+    const monitor = getArchetype("screens/flat-monitor");
+    const stock = monitor.compile(), wide = monitor.compile({widthM:{value:74,unit:"cm"}});
+    t.after(() => { disposeKhrBundle(stock.bundle); disposeKhrBundle(wide.bundle); });
+    const [w0] = monitor.document.params.filter(p => p.id === "widthM").map(p => p.default);
+    assert.ok(Math.abs(wide.bundle.bodies[0].mass / stock.bundle.bodies[0].mass - .74 / w0) < 1e-9);
     assert.throws(() => workshopRecipe({archetype:"watercraft/tug",choices:{waterjet:"high-flow-nozzle"}}));
-    assert.throws(() => workshopRecipe({archetype:"blades/dagger",parameters:{bladeLength:{value:2,unit:"kg"}}}));
+    assert.throws(() => getArchetype("blades/dagger").compile({bladeLengthM:{value:2,unit:"kg"}}));
 });

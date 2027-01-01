@@ -14,8 +14,6 @@ export const carChoices = z.object({
     dualExhaust: z.boolean(),
     addThrusters: z.boolean(),
 }).partial().strict();
-const stockChoices = z.object({ skinTheme: z.enum(["rambler", "marine", "shoji", "diner", "industrial"]) }).partial().strict();
-export const buildingChoices = stockChoices.extend({ interiorStyle: z.enum(["auto","none","living","marine","diner","workshop"]).optional() });
 
 const color = z.string().regex(/^#[a-f0-9]{6}$/i);
 export const personChoices = z.object({
@@ -25,12 +23,6 @@ export const personChoices = z.object({
     topColor: color, bottomColor: color,
 }).partial().strict();
 
-export const bladeChoices = z.object({
-    guardStyle: z.enum(["none","slab","cross","disk"]),
-    pommelStyle: z.enum(["none","ring","disk","ball","hook"]),
-    bladeStyle: z.enum(["slab_broadsword","scimitar","dagger","crowbar","hatchet"]),
-    saberColor: color, saberIgnited: z.boolean(),
-}).partial().strict();
 
 export const equipmentChoices = z.object({
     finish: z.enum(["parkerized","stainless","blackout","fde-tan"]),
@@ -55,18 +47,17 @@ export const aircraftChoices = carChoices.pick({ drivetrain:true, wheelPreset:tr
     finish: z.enum(["cad-harlequin","factory-gloss","matte-primer","studio-flat"]),
     landingGear:z.boolean(), wingtipPods:z.boolean(), addRcsPods:z.boolean(), cullInnerBackface:z.boolean(),
 }).partial().strict();
-export const screenChoices = z.object({bodyColor:color, bezelColor:color, isKinematic:z.boolean()}).partial().strict();
 const pwcChoices = z.object(Object.fromEntries(VESSEL_PART_CATALOG.pwc.map(socket =>
     [socket.id, z.enum(socket.variants.map(option => option.id)).optional()]))).strict();
 
 const families: Record<string, z.ZodObject> = {
-    aircraft: aircraftChoices, screens: screenChoices, chassis: carChoices, furniture: stockChoices, c12: stockChoices, buildings: buildingChoices,
-    people: personChoices, blades: bladeChoices, firearms: equipmentChoices,
+    aircraft: aircraftChoices, chassis: carChoices,
+    people: personChoices, firearms: equipmentChoices,
 };
 const empty = z.object({}).strict();
 export function choiceSchema(group: string, id: string) {
     if (group === "watercraft" && id === "pwc") return pwcChoices;
     return families[group] ?? empty;
 }
-export type WorkshopChoices = z.infer<typeof screenChoices> | z.infer<typeof aircraftChoices> | z.infer<typeof pwcChoices> | z.infer<typeof carChoices> | z.infer<typeof buildingChoices>
-    | z.infer<typeof personChoices> | z.input<typeof equipmentChoices> | z.infer<typeof bladeChoices>;
+export type WorkshopChoices = z.infer<typeof aircraftChoices> | z.infer<typeof pwcChoices> | z.infer<typeof carChoices>
+    | z.infer<typeof personChoices> | z.input<typeof equipmentChoices>;

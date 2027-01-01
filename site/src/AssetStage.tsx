@@ -4,22 +4,17 @@ import { OrbitControls } from "@pinkaphant/drei/core/OrbitControls.js";
 import { PerspectiveCamera } from "@pinkaphant/drei/core/PerspectiveCamera.js";
 import { Box3, Euler, Group, MathUtils, Mesh, Object3D, Vector3 } from "three";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
-import { disposeKhrBundle } from "@khr3/core/bundle";
-import { compileAssetRevision, type AssetRevision } from "../../src/assetRecipe.ts";
 import { loadRawGatePreview } from "../../src/gate.ts";
 import { disposeObjectTree } from "../../src/cad/presentation.ts";
 import { Stage } from "./stage.tsx";
 
-type Source = Blob | AssetRevision;
+/** A mesh with no recipe, read for the gate. It stays a mesh. */
+type Source = Blob;
 export async function previewSource(source: Source) {
-    if (source instanceof Blob) {
-        const raw = await loadRawGatePreview(await source.arrayBuffer());
-        const dispose = () => disposeObjectTree(raw.scene, {disposeTextures:true});
-        if (!raw.meshCount) { dispose(); throw Error("No mesh in this model"); }
-        return {scene:raw.scene, dispose, wheels:raw.wheelCount, bones:raw.boneCount};
-    }
-    const {bundle} = compileAssetRevision(source);
-    return {scene:bundle.scene, dispose:()=>disposeKhrBundle(bundle), wheels:bundle.wheels.length, bones:0};
+    const raw = await loadRawGatePreview(await source.arrayBuffer());
+    const dispose = () => disposeObjectTree(raw.scene, {disposeTextures:true});
+    if (!raw.meshCount) { dispose(); throw Error("No mesh in this model"); }
+    return {scene:raw.scene, dispose, wheels:raw.wheelCount, bones:raw.boneCount};
 }
 type Preview = Awaited<ReturnType<typeof previewSource>>;
 export function usePreview(source?: Source) {

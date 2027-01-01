@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import {editStep, snapEdits} from "../site/src/cadEdits.ts";
 import {compileCadDocument} from "@khr3/cad";
 import {Box3} from "three";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 const width={id:"width",label:"Width",unit:"mm",default:1200,min:600,max:2400};
 const doc={name:"Join",units:"mm",params:[width],bodies:[

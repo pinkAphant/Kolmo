@@ -1,5 +1,6 @@
+import { compileKolmoCad } from "./cad/compile.ts";
 import { parseGlbJson, patchGlbJsonChunk } from "@khr3/core/glb";
-import { convertCadValue, type CadParamUnit, compileCadDocument, resolveCadParams, type CadOverrides, type KhrCadDocument } from "@khr3/cad";
+import { convertCadValue, type CadParamUnit, resolveCadParams, type CadOverrides, type KhrCadDocument } from "@khr3/cad";
 import { applyCadRecipeParams } from "@khr3/cad/declarative";
 import { disposeSceneResources } from "@khr3/core/bundle";
 import { ARCHETYPE_CATALOG } from "./archetypes.ts";
@@ -48,6 +49,7 @@ export function resolveAssetRecipe(input: Source, schema?: string, archetype?: s
     const entry = ARCHETYPE_CATALOG.find(e => e.key === recipe.archetype);
     if (entry?.kind === "workshop")
         return { kind: "workshop" as const, document: workshopRecipe(recipe) };
+    if (entry) return { kind: "cad" as const, ...lowerWithSchema({ recipe }) };
     if (!schema?.trim()) {
         if (!archetype && ![recipe.archetype, recipe.template].some(v => typeof v === "string" && v.trim()))
             throw Error("Expected an asset recipe, schema or CAD document");
@@ -64,7 +66,7 @@ export function compileAssetRecipe(input: Source, schema?: string) {
 /** A resolved graph is never lowered a second time. Each consumer gets its own scene. */
 export function compileAssetRevision(source: AssetRevision) {
     if (source.kind === "workshop") return { ...source, ...buildWorkshop(source.document) };
-    const compiled = compileCadDocument(source.document);
+    const compiled = compileKolmoCad(source.document);
     try {
         return { ...source, compiled, bundle: readKolmoBundle(compiled.toBundle()) };
     } catch (error) {
@@ -79,7 +81,7 @@ export async function exportAssetGlb(input: Source, schema?: string) {
 
 export async function exportAssetRevision(source: AssetRevision) {
     if (source.kind === "workshop") return exportWorkshopGlb(source.document);
-    const compiled = compileCadDocument(source.document);
+    const compiled = compileKolmoCad(source.document);
     try {
         const bytes = await compiled.toGlb();
         // KHR3 intentionally strips display preferences from physical interchange.

@@ -19,6 +19,10 @@ import {
     trainCarStencil,
     unpackKolmogorovGene,
 } from "@pinkaphant/kolmo/cars";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 const ALL_ARCHETYPES = [
     "pickup",

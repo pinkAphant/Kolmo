@@ -1,13 +1,7 @@
-import { structuralKinds } from "./buildings/constructionStock.ts";
-import { stockOpening, hosts } from "./buildings/pieceDrawings.ts";
 import { airframeDrawings } from "./aircraft/drawings.ts";
 import { vesselDimensions } from "./watercraft/vessels/drawings.ts";
-import { screenProfiles } from "./screens/profiles.ts";
 import { additionalSettings } from "./workshopSettings.ts";
-import { CONSTRUCTION_STOCK } from "./buildings/glbCatalog.ts";
 import { cadValue, convertCadValue } from "@khr3/cad";
-import { profileStocks, segmentField, type ProfileProp } from "./cad/roundProp.ts";
-import { ISLAND_PROP_SPECS, isIslandPropId } from "./cad/islandProps.ts";
 import { type CadParamDescriptor, type CadRecipeSchema, type Landmark } from "./cad/workshopSchema.ts";
 import { RANGES, defaultValue, type CarNumericKey } from "./cars/recipeRanges.ts";
 import { ARCHETYPE_SPECS, DEFAULT_LOADOUT as carDefaults, type VehicleArchetypeId } from "./cars/garage/vehicleSpecs.ts";
@@ -15,10 +9,8 @@ import { applyCarRecipe, type CarRecipe } from "./cars/garage/vehicleBlueprint.t
 import { resolveArchetypeSpec } from "./cars/garage/vehicleBuilder.ts";
 import { DEFAULT_HULL_SHAPE, HULL_SHAPE_RANGES, type IndexedHull } from "./cars/garage/indexedHull.ts";
 import type { KolmoAssetBundle } from "./cad/bundle.ts";
-import { defaultBuildingDimensions } from "./buildings/c12Geometries.ts";
 import { personStock } from "./people/bodyArchetypes.ts";
 import { DEFAULT_LOADOUT } from "./firearms/weaponSpecs.ts";
-import { MELEE_PRESETS } from "./blades/presets.ts";
 
 type Dimension = {
     id: string;
@@ -43,7 +35,7 @@ function field(
 /** These drawings move stations relative to a fixed datum. The ratios are
  * construction coefficients, never scene transforms. */
 export function drawingAxes(group: string, id: string) {
-    return ["watercraft", "space", "aircraft", "screens"].includes(group) ? dimensions({ group, id }) : [];
+    return ["watercraft", "space", "aircraft"].includes(group) ? dimensions({ group, id }) : [];
 }
 
 export function drawingInputs(axes: Dimension[], values: Record<string, number>) {
@@ -59,40 +51,6 @@ export function drawingInputs(axes: Dimension[], values: Record<string, number>)
 
 export function dimensions({ group, id }: { group: string; id: string }): Dimension[] {
     switch (group) {
-        case "furniture": {
-            const item = CONSTRUCTION_STOCK.get(id)!;
-            return (["widthM", "heightM", "depthM"] as const).map((key, i) => {
-                const min = key === "heightM" ? 0.02 : 0.08;
-                const dim = field(key, ["Width", "Height", "Depth"][i], Math.max(min, item[key]), undefined, "m");
-                return { ...dim, min: Math.max(min, dim.min) };
-            });
-        }
-        case "c12": {
-            const kind = structuralKinds.get(id)!;
-            const d = defaultBuildingDimensions;
-            const fields = [field("bayWidthM", "Bay", d.bayWidthM, undefined, "m")];
-            if (kind.startsWith("Foundation")) fields.push(field("foundationDepthM", "Depth", d.foundationDepthM, undefined, "m"));
-            if (kind === "FoundationSquare") fields.push(field("rimWidthM", "Rim", d.rimWidthM, undefined, "m"));
-            if (["DoorLeaf","Doorway","Stairs","Wall","HalfWall","LowWall","WindowLeaf","WindowWall","WallFrame","DoubleDoor","GarageDoor","RoofGable","RoofSlope","RoofTriangleSlope","Roof","RoofTriangle"].includes(kind))
-                fields.push(field("storyHeightM", "Story", d.storyHeightM, undefined, "m"));
-            if (["Doorway","WindowWall","WallFrame"].includes(hosts[kind] ?? kind)) {
-                const spec = stockOpening(kind);
-                fields.push(field("openingWidthM","Opening width",spec.widthM,undefined,"m"),
-                    field("openingHeightM","Opening height",spec.heightM,undefined,"m"));
-                if (spec.sillM) fields.push(field("sillM","Sill",spec.sillM,undefined,"m"));
-            }
-            return fields;
-        }
-        case "buildings": {
-            const d = defaultBuildingDimensions;
-            return [
-                field("bayWidthM", "Bay (m)", d.bayWidthM, "widthScale"),
-                field("foundationDepthM", "Foundation (m)", d.foundationDepthM, "depthScale"),
-                id === "starter-pad"
-                    ? field("rimWidthM", "Rim (m)", d.rimWidthM, "heightScale")
-                    : field("storyHeightM", "Story (m)", d.storyHeightM, "heightScale"),
-            ];
-        }
         case "watercraft": {
             const [length, beam, depth] = vesselDimensions(id);
             const tube = id === "tube";
@@ -112,50 +70,8 @@ export function dimensions({ group, id }: { group: string; id: string }): Dimens
                 field("lengthM", "Fuselage", Number((plan.nose - plan.tail).toPrecision(15)), "lengthScale"),
             ];
         }
-        case "screens": {
-            const [w,h,d] = screenProfiles[id as keyof typeof screenProfiles];
-            return [field("widthM", "Width", w, "widthScale"), field("heightM", "Height", h, "heightScale"),
-                field("depthM", "Depth", d, "depthScale")];
-        }
-        case "props": {
-            if (isIslandPropId(id)) {
-                return ISLAND_PROP_SPECS[id].dimsMm.map((d) => ({
-                    id: d.id,
-                    label: d.label,
-                    unit: "mm" as const,
-                    stock: d.stockMm,
-                    min: d.minMm,
-                    max: d.maxMm,
-                }));
-            }
-            const stock = profileStocks[id as ProfileProp];
-            const length = (key: string, label: string, value: number) => field(key, label, value, undefined, "m");
-            if ("diameterM" in stock) return [
-                length("diameterM", "Diameter", stock.diameterM),
-                { ...length("boreM", "Bore", stock.boreM), min: id === "arch" ? 0.6 : 0 },
-                length("heightM", "Thickness", stock.heightM),
-            ];
-            const width = length("widthM", "Width", stock.widthM);
-            const height = length("heightM", "Height", stock.heightM);
-            const depth = length("depthM", "Thickness", stock.depthM);
-            if ("openingWidthM" in stock) return [
-                width, { ...height, min: 2.4 },
-                length("openingWidthM", "Opening width", stock.openingWidthM),
-                { ...length("openingHeightM", "Opening height", stock.openingHeightM), max: 2.32 }, depth,
-            ];
-            return [width, height, length("boreM", "Bore", stock.boreM), depth];
-        }
         case "people":
             return [field("heightM", "Stature (m)", personStock(id).heightM, "sizeScale")];
-        case "blades":
-            return [
-                field(
-                    "gripLengthM",
-                    "Grip (m)",
-                    MELEE_PRESETS.find((p) => p.id === id)!.params.gripLength,
-                    "sizeScale",
-                ),
-            ];
         case "firearms":
             return [field("gripRakeDeg", "Rake (°)", DEFAULT_LOADOUT.gripRakeDeg, "sizeScale", "deg")];
         default:
@@ -263,9 +179,6 @@ function recipeSettings(key: string, values: Record<string, number>, hull?: Inde
             settings.push({ ...d, quantity:d.unit === "kg" ? "mass" : "angle", frame:"asset", default:stock, value: values[d.id] ?? stock, inputPerUnit:1 });
         } else add(d.id, d.label, d.unit === "m" ? "mm" : d.unit, d.min, d.max, d.stock, value, d.step);
     }
-    const segments = segmentField(key);
-    if (segments) add("segments", "Segments", "count", segments.min, segments.max, segments.stock,
-        values.segments ?? segments.stock);
     return settings;
 }
 

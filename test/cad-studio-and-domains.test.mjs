@@ -20,11 +20,15 @@ import {
     exportWorkshopComponent,
     newWorkshop,
 } from "@pinkaphant/kolmo";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");
 
-describe("@khr3/cad Schema CAD Studio, kolmo/v1 YAML & All 8 Workshop Domains", () => {
+describe("@khr3/cad Schema CAD Studio, kolmo/v1 YAML & the Workshop domains", () => {
     it("compiles STARTER_CAR_DOCUMENT, CAR_YAML_RECIPE, polyglotPresets, and c12Presets into valid KHR GLBs", async () => {
         const starterCompiled = compileCadDocument(STARTER_CAR_DOCUMENT);
         assert.ok(starterCompiled.landmarks.length >= 15, `Expected >= 15 parametric landmarks, got ${starterCompiled.landmarks.length}`);
@@ -64,11 +68,12 @@ describe("@khr3/cad Schema CAD Studio, kolmo/v1 YAML & All 8 Workshop Domains", 
         }
     });
 
-    it("compiles and exports valid KHR GLBs across all 8 Workshop domains plus detached car components", async () => {
+    it("compiles and exports valid KHR GLBs across every Workshop domain plus detached car components", async () => {
         const stationIds = Object.keys(WORKSTATIONS);
+        // Props, furniture, C12 stock, houses and screens are CAD schemas, so they have no Workshop station.
         assert.deepEqual(
             stationIds.sort(),
-            ["architecture", "aviation", "equipment", "garage", "marine", "people", "props", "screens"],
+            ["aviation", "equipment", "garage", "marine", "people"],
         );
 
         for (const [stationId, schema] of Object.entries(WORKSTATIONS)) {

@@ -8,9 +8,12 @@ import { readSession } from "./lineupStorage.ts";
 import { StageCanvas } from "./stage.tsx";
 import { linkProject, projectLink } from "./workshopCloud.ts";
 import { WORKSTATIONS } from "../../src/workstation.ts";
+import { initRapier } from "../../src/cad/compile.ts";
 
 const WorkshopStation = lazy(() => import("./WorkshopStation.tsx").then(m => ({ default: m.WorkshopStation })));
 
+// Rapier computes the mass of every CAD body that mixes materials, so it loads before any asset compiles.
+await initRapier();
 const root = createRoot(document.getElementById("root")!);
 const render = (app: ReactNode) => root.render(<><StageCanvas />{app}</>);
 

@@ -8,8 +8,9 @@ import { PerspectiveCamera } from "@pinkaphant/drei/core/PerspectiveCamera.js";
 import { Container, Fullscreen, Text } from "@pinkaphant/uikit";
 import { instanceBatches, poseFromJSON, type PiecePose } from "@khr3/c12";
 import * as THREE from "three";
-import { createC12SinglePieceGeometry, createC12SinglePieceMaterial } from "../../src/buildings/c12Geometries.ts";
+import { C12_DOCUMENTS } from "../../src/buildings/c12Document.ts";
 import { C12_SKIN_THEMES } from "../../src/buildings/c12Themes.ts";
+import { bakeKolmoCad } from "../../src/cad/compile.ts";
 import {
   addPad, bulldoze, commit, drawRoad, EMPTY_WORLD, groundPose, nearestFreeSocket, padAt, parseWorld, redo,
   roadAt, roadOf, snapToModule, socketPoint, startHistory, undo, usedSockets, worldNetwork,
@@ -58,8 +59,8 @@ export function WorldEditor({ nav }: { nav: ReactNode }) {
     catch { setSaveFailed(true); }
   }, [doc]);
 
-  // One Street geometry for the built and the ghost pads, so a preview never rebuilds Kolmo's CAD mesh.
-  const streetGeometry = useMemo(() => createC12SinglePieceGeometry("Street"), []);
+  // The Street schema baked once for the built and the ghost pads, so a preview never recompiles it.
+  const streetGeometry = useMemo(() => bakeKolmoCad(C12_DOCUMENTS["c12_street_curb_3x3"]!), []);
   useEffect(() => () => streetGeometry.dispose(), [streetGeometry]);
 
   const forgetHover = useCallback(() => { hoverKey.current = ""; setHover(null); }, []);
@@ -281,7 +282,8 @@ function StreetPads({ doc, geometry, ghost = false }: { doc: WorldDoc; geometry:
   const invalidate = useThree(state => state.invalidate);
   const ref = useRef<THREE.InstancedMesh>(null);
   const material = useMemo(() => {
-    const m = createC12SinglePieceMaterial("Street");
+    const { roughness, metalness } = C12_SKIN_THEMES.rambler;
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, flatShading: true, roughness: Math.min(0.95, roughness + 0.08), metalness });
     if (ghost) { m.transparent = true; m.opacity = 0.45; m.depthWrite = false; }
     return m;
   }, [ghost]);

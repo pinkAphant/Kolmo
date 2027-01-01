@@ -1,6 +1,10 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { mergeSession } from "../site/src/lineupStorage.ts";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 const snap = id => ({ id, label: id, at: 0, compiler: "c", revision: { kind: "cad", document: {} } });
 const entry = (id, ...log) => ({ id, name: id, decision: "unreviewed", rank: 0, log: log.map(snap), head: log.at(-1) });
