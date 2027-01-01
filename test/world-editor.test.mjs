@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { worldSockets, edgeSpan, poseFromJSON } from "@khr3/c12";
 import {
-    EMPTY_WORLD, addPad, addRoad, bulldoze, commit, drawRoad, groundPose, nearestFreeSocket, padAt, parseWorld,
-    redo, roadAt, roadOf, socketPoint, startHistory, undo, worldNetwork,
+    EMPTY_WORLD, ROADWAY_SOCKET, addPad, addRoad, bulldoze, commit, drawRoad, groundPose, nearestFreeSocket, padAt,
+    parseWorld, redo, roadAt, roadOf, snapToModule, socketPoint, startHistory, undo, worldNetwork,
 } from "../site/src/worldEditor.ts";
 
 const near = (a, b, eps = 1e-6) => assert.ok(Math.abs(a - b) < eps, `${a} ≉ ${b}`);
@@ -21,6 +21,10 @@ test("a road drawn on open ground plants two Street pads and joins their facing 
     const [sx, , sz] = socketPoint(doc, road.from), [ex, , ez] = socketPoint(doc, road.to);
     near(spline.at(0).pos[0], sx); near(spline.at(0).pos[2], sz);
     near(spline.at(spline.length).pos[0], ex); near(spline.at(spline.length).pos[2], ez);
+    // Planted pads join through the roadway end (local +X), and the opposite end carries the road on.
+    assert.equal(road.from.socket, ROADWAY_SOCKET);
+    assert.equal(road.to.socket, ROADWAY_SOCKET);
+    near(socketPoint(doc, { pad: road.to.pad, socket: (road.to.socket + 2) % 4 })[2], 31.5);
     // Pavement width matches the c12 module edge it plugs into.
     const span = edgeSpan(worldSockets("Street", poseFromJSON(doc.pads[0].pose))[road.from.socket]);
     near(spline.at(0).halfWidth * 2, Math.hypot(span[1][0] - span[0][0], span[1][2] - span[0][2]));
@@ -29,7 +33,7 @@ test("a road drawn on open ground plants two Street pads and joins their facing 
 test("a road can curve into a side socket of an existing pad", () => {
     const base = drawRoad(EMPTY_WORLD, { ground: [0, 0] }, { ground: [0, 30] });
     const side = nearestFreeSocket(base.doc, 1.5, 0);
-    assert.deepEqual(side, { pad: "pad1", socket: 1 });
+    assert.deepEqual(side, { pad: "pad1", socket: 2 }); // pad1 turned to yaw 9, so its socket 2 faces +X
     const edit = drawRoad(base.doc, { ground: [21, 12] }, { socket: side });
     assert.ok(edit.ok, edit.reason);
     assert.ok(roadOf(edit.doc, edit.doc.roads[1]).length > 15);
@@ -41,7 +45,7 @@ test("roads and pads refuse to overlap", () => {
     assert.equal(drawRoad(doc, { ground: [30, 15] }, { ground: [-30, 15] }).reason, "it crosses another road");
     assert.equal(addPad(doc, groundPose(0, 15)).reason, "a road already runs there");
     assert.equal(addPad(doc, groundPose(0, 0)).ok, false);
-    const used = { pad: "pad1", socket: 0 };
+    const used = { pad: "pad1", socket: ROADWAY_SOCKET };
     assert.equal(addRoad(doc, used, { pad: "pad2", socket: 2 }).reason, "that socket already has a road");
 });
 
@@ -59,7 +63,12 @@ test("hit tests, bulldozing and the merged network", () => {
 
 test("ground pads snap to the 3 m grid and turn in 30° steps to face the other end", () => {
     const pose = groundPose(10.2, -4.4, [10.2 + 10, -4.4 + 10]);
-    assert.equal(pose.yaw, 2); // the pad snaps to (9, -3); its target sits 52.5° off +Z, so it turns 60°
+    // The pad snaps to (9, -3); its target sits 52.5° off +Z, so the roadway socket faces 60° (yaw 2)
+    // and the pad itself turns 3 steps less, to yaw 11.
+    assert.equal(pose.yaw, 11);
+    assert.equal(worldSockets("Street", pose)[ROADWAY_SOCKET].yaw, 2);
+    assert.equal(snapToModule(10.2), 9);
+    assert.equal(snapToModule(-4.4), -3);
 });
 
 test("undo, redo and the saved document round-trip", () => {

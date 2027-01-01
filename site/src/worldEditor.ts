@@ -74,17 +74,26 @@ export function padAt(doc: WorldDoc, x: number, z: number): string | null {
   return null;
 }
 
-/** Snap open ground to the 3 m module grid, with the pad's socket 0 turned toward `facing` in 30° steps. */
+/**
+ * The socket a planted pad joins its road through: local yaw 3 (+X), one end of the Street roadway.
+ * Kolmo's Street geometry runs the roadway along local X with curbs on local ±Z, so socket 3 is the other end.
+ */
+export const ROADWAY_SOCKET = 1;
+const ROADWAY_YAW = 3;
+
+const moduleCell = (v: number) => Math.round(v / SIDE_METERS);
+/** Snap a ground coordinate in meters to the module grid, as groundPose does. */
+export const snapToModule = (v: number) => moduleCell(v) * SIDE_METERS;
+
+/** Snap open ground to the module grid, with the pad's roadway socket turned toward `facing` in 30° steps. */
 export function groundPose(x: number, z: number, facing?: XZ): PiecePose {
-  const cell = (v: number) => Math.round(v / SIDE_METERS) * MODULE_STEPS;
-  const xs = cell(x), zs = cell(z);
   let yaw = 0;
   if (facing) {
-    const cx = (xs / MODULE_STEPS) * SIDE_METERS, cz = (zs / MODULE_STEPS) * SIDE_METERS;
-    // Yaw 0 faces +Z and yaw 3 faces +X.
-    yaw = Math.round(Math.atan2(facing[0] - cx, facing[1] - cz) / TURN);
+    // Yaw 0 faces +Z and yaw 3 faces +X; the roadway socket already sits 3 steps round from the pad's yaw.
+    const facingYaw = Math.round(Math.atan2(facing[0] - snapToModule(x), facing[1] - snapToModule(z)) / TURN);
+    yaw = facingYaw - ROADWAY_YAW;
   }
-  return latticePose(xs, zs, ((yaw % YAW_STEPS) + YAW_STEPS) % YAW_STEPS);
+  return latticePose(moduleCell(x) * MODULE_STEPS, moduleCell(z) * MODULE_STEPS, ((yaw % YAW_STEPS) + YAW_STEPS) % YAW_STEPS);
 }
 
 // Routed roads depend only on their two immutable pads, so they are cached per road record.
@@ -157,7 +166,7 @@ function endPoint(doc: WorldDoc, end: RoadEnd): XZ {
 
 /**
  * Draw a road SimCity-style: each end either snaps to a free socket or plants a new Street pad on open ground,
- * turned so its socket 0 faces the other end. Nothing changes unless the whole road fits.
+ * turned so its roadway socket faces the other end. Nothing changes unless the whole road fits.
  */
 export function drawRoad(doc: WorldDoc, start: RoadEnd, end: RoadEnd): Edit {
   let next = doc;
@@ -166,7 +175,7 @@ export function drawRoad(doc: WorldDoc, start: RoadEnd, end: RoadEnd): Edit {
     const planted = plantPad(next, groundPose(here.ground[0], here.ground[1], endPoint(next, there)));
     if (!planted.ok) return planted.reason;
     next = planted.doc;
-    return { pad: planted.id!, socket: 0 };
+    return { pad: planted.id!, socket: ROADWAY_SOCKET };
   };
   const from = resolve(start, end);
   if (typeof from === "string") return { ok: false, reason: from };

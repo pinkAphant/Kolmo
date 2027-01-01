@@ -11,7 +11,7 @@ import { createC12SinglePieceGeometry, createC12SinglePieceMaterial } from "../.
 import { C12_SKIN_THEMES } from "../../src/buildings/c12Themes.ts";
 import {
   addPad, bulldoze, commit, drawRoad, EMPTY_WORLD, groundPose, nearestFreeSocket, padAt, parseWorld, redo,
-  roadAt, roadOf, socketPoint, startHistory, undo, usedSockets, worldNetwork,
+  roadAt, roadOf, snapToModule, socketPoint, startHistory, undo, usedSockets, worldNetwork,
   type History, type RoadEnd, type WorldDoc,
 } from "./worldEditor.ts";
 
@@ -80,10 +80,10 @@ export function WorldEditor() {
 
   const onMove = (e: ThreeEvent<PointerEvent>) => {
     const end: RoadEnd = tool === "road" ? endAt(doc, e.point.x, e.point.z) : { ground: [e.point.x, e.point.z] };
-    const key = tool === "pad" ? endKey({ ground: [snap(e.point.x), snap(e.point.z)] }) : endKey(end);
+    const key = tool === "pad" ? endKey({ ground: [snapToModule(e.point.x), snapToModule(e.point.z)] }) : endKey(end);
     if (key === hoverKey.current) return;
     hoverKey.current = key;
-    setHover(tool === "pad" ? { ground: [snap(e.point.x), snap(e.point.z)] } : end);
+    setHover(tool === "pad" ? { ground: [snapToModule(e.point.x), snapToModule(e.point.z)] } : end);
   };
 
   const onDown = (e: ThreeEvent<PointerEvent>) => {
@@ -106,7 +106,7 @@ export function WorldEditor() {
       return;
     }
     if (tool === "pad") {
-      const edit = addPad(doc, padPoseAt({ ground: [snap(x), snap(z)] }, turn));
+      const edit = addPad(doc, padPoseAt({ ground: [snapToModule(x), snapToModule(z)] }, turn));
       if (edit.ok) { apply(edit.doc); setMessage(""); } else setMessage(`Can't place a pad here: ${edit.reason}.`);
       return;
     }
@@ -164,7 +164,6 @@ export function WorldEditor() {
   );
 }
 
-const snap = (v: number) => Math.round(v / 3) * 3;
 function padPoseAt(end: { ground: readonly [number, number] }, turn: number): PiecePose {
   const base = groundPose(end.ground[0], end.ground[1]);
   return { ...base, yaw: turn };
