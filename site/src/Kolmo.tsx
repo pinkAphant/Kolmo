@@ -25,6 +25,6 @@ if (projectLink()) {
     void readSession().catch(error => { console.error(error); return undefined; }).then(async session => {
         if (session?.items.length) return render(<CadStudio initial={session} />);
         const [row] = await readAssets(new File([JSON.stringify({ archetype: "screens/flat-monitor" })], "flat-monitor.json"));
-        render(<CadStudio initial={{ items: [row], selected: row.id, compared: [], tool: "Generate" }} />);
+        render(<CadStudio initial={{ items: [row], selected: row.id, compared: [] }} />);
     });
 }
