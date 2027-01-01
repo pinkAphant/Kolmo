@@ -39,7 +39,6 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
     boostMult,
     chassisGroup,
     joints,
-    chassisColliders,
     vacantSockets,
     registerPart,
     addSocket,
@@ -290,7 +289,6 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
     damping: 14,
     massKg: 34,
     breakawayImpulseNs: 3600,
-    colliderSize: [0.86, 0.44, qMm(1.75 * fS)],
   });
 
   // 5. Twin Supersonic Diverterless Shock-Ramp Intake Nacelles (`intake_duct_l`, `intake_duct_r`)
@@ -370,7 +368,6 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
       damping: 18,
       massKg: 20,
       breakawayImpulseNs: 3800,
-      colliderSize: delta.flapApproxSize,
     });
 
     // Twin Outward-Canted Breakaway Vertical Stabilizers (`canted_tail_l`, `canted_tail_r`)
@@ -401,7 +398,6 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
       damping: 0,
       massKg: 24,
       breakawayImpulseNs: 2200,
-      colliderSize: [0.34, 1.12, 1.08],
     });
 
     // Breakaway Wingtip Ordnance/Sensor Rails (`wingtip_rail_l/r` at `Socket_Pylon_L/R`)
@@ -431,7 +427,6 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
         damping: 0,
         massKg: 18,
         breakawayImpulseNs: 1400,
-        colliderSize: [0.16, 0.16, 1.42],
       });
     } else {
       vacantSockets.push({ name: pylonSocket, position: pylonPos, size: [0.16, 0.16, 1.42] });
@@ -545,11 +540,6 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
   // and DeltaWing_Col forward of swept trailing-edge elevons flap_l/flap_r (zMax = -2.205*fS)
   const chassisBoxSize: [number, number, number] = [1.68, 0.42, qMm(6.2 * fS)];
   const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.17), qMm(-0.35 * fS)];
-  chassisColliders.push(
-    { name: 'JetBody_Col', size: chassisBoxSize, center: chassisBoxCenter },
-    { name: 'JetNose_Col', size: [0.56, 0.26, qMm(1.57 * fS)], center: [0, qMm(baseY + 0.26), qMm(3.535 * fS)] },
-    { name: 'DeltaWing_Col', size: [qMm(halfSpan * 1.85), 0.18, qMm(1.64 * fS)], center: [0, qMm(baseY + 0.28), qMm(-1.3 * fS)] }
-  );
   const aeroCenter: [number, number, number] = [0, qMm(baseY + 0.32), qMm(-0.85 * fS)];
 
   return {

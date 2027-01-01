@@ -11,7 +11,6 @@ import { type DroneConfigType } from '@pinkaphant/ecctrl/vehicle';
 import type { CarConfigType } from '@pinkaphant/ecctrl/vehicle';
 import {
   DEFAULT_LOADOUT,
-  type ChassisColliderBox,
   type ExportForwardAxis,
   type GlbValidationReport,
   type VehicleArchetypeId,
@@ -27,8 +26,8 @@ import {
     validateLoadedVehicleContract,
 } from '../cad/index.ts';
 import { exportVehicleAssembly } from '../cad/vehicleExport.ts';
-import { measureJointBounds } from '@khr3/cad/fabrication';
 import { nearScalar, validateRawGlbJointReferences } from '@khr3/core/glb';
+import { pieceColliders } from '../cad/pieceColliders.ts';
 
 export interface FlightSceneTune {
   tune?: Partial<CarConfigType>;
@@ -91,13 +90,9 @@ export async function exportVehicleGlb(
   if (forwardAxis === '-Z') clone.rotation.y = Math.PI;
   const baked = bakeFlatNormalsForExport(clone, { sanitizeMaterials: true, stripProceduralTextures: true });
   try {
-    const colliders: readonly ChassisColliderBox[] =
-      rig.chassisColliders.length > 0
-        ? rig.chassisColliders
-        : [{ name: 'Chassis_Col', size: rig.chassisBoxSize, center: rig.chassisBoxCenter }];
     const sceneTune = buildEcctrlSceneTune(rig);
     const buffer = await exportVehicleAssembly(bundle);
-    return { buffer, validation: await validateFlightKhrBuffer(buffer, rig, colliders, sceneTune) };
+    return { buffer, validation: await validateFlightKhrBuffer(buffer, rig, bundle.bodies[0]!.colliders, sceneTune) };
   } finally {
     for (const g of baked.geometries) g.dispose();
     for (const m of baked.materials) m.dispose();
@@ -109,14 +104,13 @@ export const exportAircraftGlb = exportVehicleGlb;
 
 /**
  * Synchronously compiles a `BuiltVehicleRig` directly into an identity-scaled `[1, 1, 1]` SI
- * `@khr3/core` `KolmoAssetBundle` with exact 15 mm clearance box colliders, revolute/fixed joints,
+ * `@khr3/core` `KolmoAssetBundle` with colliders from each body's own CAD solids, revolute/fixed joints,
  * solved oleo wheel springs, `EcctrlPropellerTag` propulsion metadata, and canonical pilot seat/exit sockets.
  */
 export function aircraftRigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): KolmoAssetBundle {
   const { scene, objByName, chassisTarget } = prepareVehicleRig(rig.root, consumeRigRoot);
   assertSceneIdentityWorldScale(scene);
 
-  const jointBounds = measureJointBounds(scene, rig.joints.map((j) => j.nodeName));
   const sceneTune = buildEcctrlSceneTune(rig);
   const maxSteerAngle = sceneTune.tune?.maxSteerAngle;
 
@@ -124,30 +118,15 @@ export function aircraftRigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = fa
   const wq = new THREE.Quaternion();
   const idQuat: [number, number, number, number] = [0, 0, 0, 1];
 
-  const sourceColliders: readonly ChassisColliderBox[] =
-    rig.chassisColliders.length > 0
-      ? rig.chassisColliders
-      : [{ name: 'Chassis_Col', size: rig.chassisBoxSize, center: rig.chassisBoxCenter }];
-
-  const eulerScratch = new THREE.Euler();
-  const quatScratch = new THREE.Quaternion();
-  const chassisColliders: KhrColliderSpec[] = sourceColliders.map((col) => {
-    if (col.rotation) {
-      eulerScratch.set(col.rotation[0], col.rotation[1], col.rotation[2]);
-      quatScratch.setFromEuler(eulerScratch);
-    } else {
-      quatScratch.identity();
-    }
-    return {
-      shape: { type: 'box', size: [col.size[0], col.size[1], col.size[2]] },
-      localPosition: [col.center[0], col.center[1], col.center[2]],
-      localQuaternion: [quatScratch.x, quatScratch.y, quatScratch.z, quatScratch.w],
-      friction: VEHICLE_COL_PROPS.friction,
-      staticFriction: VEHICLE_COL_PROPS.friction,
-      dynamicFriction: VEHICLE_COL_PROPS.friction,
-      restitution: VEHICLE_COL_PROPS.restitution,
-    };
-  });
+  // Every body collides as its own CAD solids, the way the car garage exports them.
+  const bodyNames = new Set([chassisTarget.name, ...rig.joints.map((j) => j.nodeName), ...rig.wheels.map((w) => w.name), ...rig.thrusters.map((t) => t.name)]);
+  const isOtherBody = (o: THREE.Object3D) => bodyNames.has(o.name);
+  const solids = (body: THREE.Object3D): KhrColliderSpec[] => {
+    const colliders = pieceColliders(body, isOtherBody, VEHICLE_COL_PROPS);
+    if (!colliders.length) throw new Error('Missing collider for ' + body.name);
+    return colliders;
+  };
+  const chassisColliders = solids(chassisTarget);
 
   chassisTarget.getWorldPosition(wp);
   chassisTarget.getWorldQuaternion(wq);
@@ -175,23 +154,8 @@ export function aircraftRigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = fa
   for (const j of rig.joints) {
     const jObj = objByName.get(j.nodeName);
     if (!jObj || claimed.has(j.nodeName)) continue;
-    const bounds = jointBounds.get(j.nodeName);
-    const size = j.colliderSize ?? bounds?.size;
-    if (!size) continue;
     claimed.add(j.nodeName);
-    const center: [number, number, number] = bounds ? [bounds.center[0], bounds.center[1], bounds.center[2]] : [0, 0, 0];
-
-    const colliders: KhrColliderSpec[] = [
-      {
-        shape: { type: 'box', size: [size[0], size[1], size[2]] },
-        localPosition: center,
-        localQuaternion: idQuat,
-        friction: VEHICLE_COL_PROPS.friction,
-        staticFriction: VEHICLE_COL_PROPS.friction,
-        dynamicFriction: VEHICLE_COL_PROPS.friction,
-        restitution: VEHICLE_COL_PROPS.restitution,
-      },
-    ];
+    const colliders = solids(jObj);
 
     const connObj = objByName.get(j.connectedNodeName) ?? chassisTarget;
     const connName = objByName.has(j.connectedNodeName) ? j.connectedNodeName : chassisTarget.name;
@@ -393,7 +357,7 @@ export function compileAircraftBundle(
 export async function validateFlightKhrBuffer(
   buffer: ArrayBuffer,
   rig: BuiltVehicleRig,
-  sourceColliders: readonly ChassisColliderBox[],
+  sourceColliders: readonly KhrColliderSpec[],
   sceneTune: FlightSceneTune,
 ): Promise<GlbValidationReport> {
   const errors: string[] = validateRawGlbJointReferences(buffer);
@@ -414,26 +378,16 @@ export async function validateFlightKhrBuffer(
       if (chassis.colliders.length !== sourceColliders.length) {
         errors.push(`Chassis collider count expected ${sourceColliders.length}, got ${chassis.colliders.length}`);
       }
-      for (let i = 0; i < Math.min(chassis.colliders.length, sourceColliders.length); i++) {
-        const actual = chassis.colliders[i]!;
-        const expected = sourceColliders[i]!;
-        if (actual.shape.type !== 'box') {
-          errors.push(`Chassis collider "${expected.name}" expected box, got ${actual.shape.type}`);
-          continue;
-        }
-        for (let axis = 0; axis < 3; axis++) {
-          if (!nearScalar(actual.shape.size[axis]!, expected.size[axis]!)) {
-            errors.push(`Chassis collider "${expected.name}" size[${axis}] does not match source`);
-          }
-          if (!nearScalar(actual.localPosition[axis]!, expected.center[axis]!)) {
-            errors.push(`Chassis collider "${expected.name}" center[${axis}] does not match source`);
-          }
-        }
-        const expectedQ = new THREE.Quaternion().setFromEuler(new THREE.Euler(...(expected.rotation ?? [0, 0, 0])));
-        const actualQ = new THREE.Quaternion(...actual.localQuaternion);
-        if (Math.abs(actualQ.dot(expectedQ)) < 1 - 1e-5) {
-          errors.push(`Chassis collider "${expected.name}" rotation does not match source`);
-        }
+      // The GLB may list a body's colliders in another order, so each source collider claims its own match.
+      const unmatched = [...chassis.colliders];
+      for (const expected of sourceColliders) {
+        const expectedQ = new THREE.Quaternion(...expected.localQuaternion);
+        const found = unmatched.findIndex((actual) => actual.shape.type === expected.shape.type &&
+          actual.localPosition.every((v, axis) => nearScalar(v, expected.localPosition[axis]!)) &&
+          Math.abs(new THREE.Quaternion(...actual.localQuaternion).dot(expectedQ)) >= 1 - 1e-5);
+        if (found < 0) {
+          errors.push(`Chassis ${expected.shape.type} collider at ${expected.localPosition.map((v) => v.toFixed(3)).join(", ")} does not match source`);
+        } else unmatched.splice(found, 1);
       }
     }
 

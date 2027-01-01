@@ -1,35 +1,17 @@
 import { drivenAxis, normalizeJointAxis } from "@khr3/cad";
 import { boxMassProperties } from '@khr3/cad/mass';
-import { implicitCollider, primitiveCollider } from '@khr3/cad';
 import * as THREE from 'three';
 import { DEFAULT_SI_WHEEL_DENSITY, computeAssemblyMassAndCom, roadSuspension } from "@khr3/cad/mechanics";
 import { assertSceneIdentityWorldScale, type EcctrlPropellerTag, type EcctrlWheelTag, type KolmoAssetBundle, type KolmoBodySpec } from '../../cad/bundle.ts';
 import { decodeMotion } from "@khr3/core/glb";
-import {
-    computeRelativePose,
-    extractMeshColliderShape,
-    disposeKhrBundle,
-    type KhrColliderSpec,
-} from "@khr3/core/bundle";
+import { disposeKhrBundle, type KhrColliderSpec } from "@khr3/core/bundle";
+import { pieceColliders as bodyPieceColliders } from '../../cad/pieceColliders.ts';
 import type { CarConfigType } from '@pinkaphant/ecctrl/vehicle';
 import { buildEcctrlVehicleTune, collectCanonicalSockets, prepareVehicleRig } from '../../cad/index.ts';
 import { clearSharedCachedTextures } from '../../cad/presentation.ts';
 import type { BuiltVehicleRig } from './vehicleBuilder.ts';
 
 const VEHICLE_COL_PROPS = { friction: 0.6, restitution: 0.08 };
-
-/** Meshes a body owns, stopping at nested bodies. Hull panels win, so cab trim stays non-solid. */
-function ownedPieceMeshes(body: THREE.Object3D, isOtherBody: (o: THREE.Object3D) => boolean, pieces: BuiltVehicleRig['pieceColliders']): THREE.Mesh[] {
-  const owned: THREE.Mesh[] = [];
-  const walk = (o: THREE.Object3D) => {
-    if (o !== body && isOtherBody(o)) return;
-    if (o instanceof THREE.Mesh) owned.push(o);
-    o.children.forEach(walk);
-  };
-  walk(body);
-  const panels = owned.filter((m) => m.userData.hullPanel !== undefined || pieces.has(m.name));
-  return panels.length ? panels : owned;
-}
 
 function buildCarTune(rig: BuiltVehicleRig): Partial<CarConfigType> | undefined {
   const base =
@@ -72,22 +54,7 @@ export function rigToKhrBundle(rig: BuiltVehicleRig, consumeRigRoot = false): Ko
   const bodyNames = new Set([chassisTarget.name, ...joints.map((j) => j.nodeName), ...rig.wheels.map((w) => w.name), ...rig.thrusters.map((t) => t.name)]);
   const isOtherBody = (o: THREE.Object3D) => bodyNames.has(o.name);
   const pieceColliders = (body: THREE.Object3D): KhrColliderSpec[] =>
-    ownedPieceMeshes(body, isOtherBody, rig.pieceColliders).flatMap((mesh) => {
-      const primitive = !rig.pieceColliders.has(mesh.name) && primitiveCollider(mesh, body);
-      if (primitive) return [{ ...primitive, ...VEHICLE_COL_PROPS }];
-      const { localPosition, localQuaternion } = computeRelativePose(body, mesh);
-      const pieces = rig.pieceColliders.get(mesh.name) ??
-        [{ shape: extractMeshColliderShape(mesh, mesh === body ? mesh.name + '_solid' : mesh.name, true), center: [0, 0, 0] as const }];
-      return pieces.map(({ shape, center }) => implicitCollider({
-        shape,
-        localPosition: new THREE.Vector3(...center).applyQuaternion(new THREE.Quaternion(...localQuaternion))
-          .add(new THREE.Vector3(...localPosition)).toArray(),
-        localQuaternion,
-        ...VEHICLE_COL_PROPS,
-        staticFriction: VEHICLE_COL_PROPS.friction,
-        dynamicFriction: VEHICLE_COL_PROPS.friction,
-      }));
-    });
+    bodyPieceColliders(body, isOtherBody, VEHICLE_COL_PROPS, rig.pieceColliders);
   const chassisColliders = pieceColliders(chassisTarget);
 
   chassisTarget.getWorldPosition(wp);

@@ -34,7 +34,6 @@ export function buildQuadDroneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     boostMult,
     chassisGroup,
     joints,
-    chassisColliders,
     registerPart,
     addSocket,
     addThrusterNode,
@@ -230,7 +229,6 @@ export function buildQuadDroneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     damping: 10,
     massKg: 14,
     breakawayImpulseNs: 1800,
-    colliderSize: [0.68, 0.08, qMm(0.96 * fS)],
   });
 
   // 3. Four Diagonal Outrigger Booms, Brushless Stator Cans, Annular Duct Shrouds, & 4 Counter-Rotating Rotors
@@ -402,21 +400,16 @@ export function buildQuadDroneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
       mats,
     });
     skid.position.set(qMm(s * 0.58 * wS), 0.02, 0);
+    // With no wheels, the skid tubes are what the drone lands on.
+    skid.traverse(o => { if (o instanceof THREE.Mesh) o.userData.hullPanel = o.name; });
     chassisGroup.add(skid);
   }
 
   addSocket('Socket_Payload_Bay', [0, qMm(baseY + 0.08), 0], 0xf59e0b);
   addSocket('Socket_Seat', [0, qMm(baseY + 0.42), qMm(0.18 * fS)], 0xe879f9);
 
-  // Keep QuadFrame_Col bottom cleanly above hinged ventral cargo_ramp (yMax = baseY + 0.111)
-  // and give the tubular skids dedicated low-profile runway contact colliders
   const chassisBoxSize: [number, number, number] = [qMm(2.15 * wS), 0.56, qMm(2.15 * fS)];
   const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.44), 0];
-  chassisColliders.push(
-    { name: 'QuadFrame_Col', size: chassisBoxSize, center: chassisBoxCenter },
-    { name: 'DroneSkid_L_Col', size: [0.12, 0.08, qMm(1.56 * fS)], center: [qMm(0.58 * wS), 0.06, 0] },
-    { name: 'DroneSkid_R_Col', size: [0.12, 0.08, qMm(1.56 * fS)], center: [qMm(-0.58 * wS), 0.06, 0] }
-  );
 
   return {
     spanPoint: [armX, baseY + 0.32, armZ],

@@ -4,7 +4,6 @@ import type { DroneConfigType } from '@pinkaphant/ecctrl/vehicle';
 import type { FlightConfig } from '../cad/bundle.ts';
 import {
   ARCHETYPE_SPECS,
-  type ChassisColliderBox,
   type EcctrlPropellerMeta,
   type EcctrlWheelMeta,
   type KhrJointSpec,
@@ -46,7 +45,6 @@ export interface BuiltVehicleRig {
   engineHp: number;
   chassisBoxSize: [number, number, number];
   chassisBoxCenter: [number, number, number];
-  chassisColliders: ChassisColliderBox[];
   aeroCenter?: [number, number, number];
   droneTune?: Partial<DroneConfigType>;
   flightTune?: Partial<FlightConfig>;
@@ -74,7 +72,6 @@ export function buildProceduralVehicle(
   const joints: KhrJointSpec[] = [];
   const wheels: EcctrlWheelMeta[] = [];
   const thrusters: EcctrlPropellerMeta[] = [];
-  const chassisColliders: ChassisColliderBox[] = [];
   const ikDots: { name: string; position: [number, number, number]; color: number }[] = [];
   const vacantSockets: VacantSocketPreview[] = [];
   const massItems: PartMassItem[] = [];
@@ -179,7 +176,6 @@ export function buildProceduralVehicle(
     joints,
     wheels,
     thrusters,
-    chassisColliders,
     vacantSockets,
     registerPart,
     addSocket,
@@ -286,7 +282,6 @@ export function buildProceduralVehicle(
     engineHp: spec.engineHp,
     chassisBoxSize: res.chassisBoxSize,
     chassisBoxCenter: res.chassisBoxCenter,
-    chassisColliders,
     ...(res.aeroCenter ? { aeroCenter: res.aeroCenter } : {}),
     ...(res.droneTune ? { droneTune: res.droneTune } : {}),
     ...(flightTune ? { flightTune } : {}),

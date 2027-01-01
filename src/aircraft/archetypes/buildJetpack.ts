@@ -29,7 +29,6 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
     boostMult,
     chassisGroup,
     joints,
-    chassisColliders,
     registerPart,
     addSocket,
     addThrusterNode,
@@ -291,7 +290,6 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
       damping: 12,
       massKg: 6,
       breakawayImpulseNs: 1200,
-      colliderSize: [0.1, 0.14, 0.46],
     });
     addSocket(s > 0 ? 'IK_Hand_Yoke_L' : 'IK_Hand_Yoke_R', [qMm(s * 0.31 * wS), qMm(baseY + 0.7), qMm(0.58 * fS)], 0x38bdf8);
   }
@@ -362,7 +360,6 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
   // Keep Jetpack_Col cleanly aft of hinged pilot control arms door_fl/door_fr (zMin = 0.142 * fS)
   const chassisBoxSize: [number, number, number] = [qMm(0.82 * wS), 0.96, qMm(0.4 * fS)];
   const chassisBoxCenter: [number, number, number] = [0, qMm(baseY + 0.5), qMm(-0.1 * fS)];
-  chassisColliders.push({ name: 'Jetpack_Col', size: chassisBoxSize, center: chassisBoxCenter });
 
   return {
     spanPoint: [drawing.halfSpan * wS, baseY + 0.5, -0.14 * fS],

@@ -3,7 +3,6 @@ import type { DroneConfigType } from '@pinkaphant/ecctrl/vehicle';
 import type { FlightConfig } from '../cad/bundle.ts';
 import type {
   ArchetypeSpec,
-  ChassisColliderBox,
   EcctrlPropellerMeta,
   EcctrlWheelMeta,
   KhrJointSpec,
@@ -27,7 +26,6 @@ export interface VehicleBuildContext {
   joints: KhrJointSpec[];
   wheels: EcctrlWheelMeta[];
   thrusters: EcctrlPropellerMeta[];
-  chassisColliders: ChassisColliderBox[];
   vacantSockets: VacantSocketPreview[];
   registerPart: (
     obj: THREE.Object3D,
