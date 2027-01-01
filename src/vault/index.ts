@@ -18,7 +18,6 @@ import {
     type VaultTreeResponse,
 } from "./client.ts";
 import { type KolmoAssetBundle } from "../cad/bundle.ts";
-import { bakeGateAssetGlb } from "../gate.ts";
 
 export {
     DEFAULT_VAULT_URL,
@@ -50,7 +49,6 @@ export const DEFAULT_R2_VAULT_BASE_URL = DEFAULT_VAULT_URL;
 
 export interface LoadVaultGlbOptions {
     readonly baseUrl?: string;
-    readonly kind?: "auto" | "vehicle" | "prop" | "character";
     /** Request timeout in milliseconds (`default: 8000`). */
     readonly timeoutMs?: number;
     /** Optional `fetch` override for tests or custom runtimes. */
@@ -112,8 +110,8 @@ function resolveVaultGlbTarget(
 
 /**
  * Fetches any `.glb` asset from a live R2 vault (or direct HTTP/relative URL) and
- * returns a validated `[1, 1, 1]` SI `@khr3/core` `KolmoAssetBundle` — with explicit timeout and
- * HTTP error propagation (zero silent fake/procedural 404 fallbacks).
+ * returns a validated `[1, 1, 1]` SI `@khr3/core` `KolmoAssetBundle`. A fetch, timeout or parse failure
+ * throws; nothing is re-baked or substituted.
  */
 export async function loadVaultGlbBundle(
     keyOrUrl: string,
@@ -154,34 +152,10 @@ export async function loadVaultGlbBundle(
         }
     }
 
-    const kind = options.kind ?? "auto";
-    if (kind === "vehicle") {
-        const bundle = readKolmoBundle(await loadKhrGlb(bytes, assetMetadataOptions()));
-        return { key: cleanKey, url, bundle };
-    }
-    if (kind === "character") {
-        const bundle = await loadKhrGlb(bytes, assetMetadataOptions()).then(readKolmoBundle).catch(
-            async () => (await bakeGateAssetGlb(bytes, { kind: "character" })).bundle,
-        );
-        return { key: cleanKey, url, bundle };
-    }
-    if (kind === "prop") {
-        const bundle = await loadKhrGlb(bytes, assetMetadataOptions()).then(readKolmoBundle).catch(
-            async () => (await bakeGateAssetGlb(bytes, { kind: "prop" })).bundle,
-        );
-        return { key: cleanKey, url, bundle };
-    }
-
-    // `"auto"`: try direct KHR load first; fall back to SI prop gate for unrigged static props
     try {
-        const bundle = readKolmoBundle(await loadKhrGlb(bytes, assetMetadataOptions()));
-        return { key: cleanKey, url, bundle };
-    } catch (err) {
-        if (cleanKey.startsWith("cars/")) {
-            throw err;
-        }
-        const gated = await bakeGateAssetGlb(bytes, { kind: "prop" });
-        return { key: cleanKey, url, bundle: gated.bundle };
+        return { key: cleanKey, url, bundle: readKolmoBundle(await loadKhrGlb(bytes, assetMetadataOptions())) };
+    } catch (error) {
+        throw new Error(`Failed to load ${url}: ${error instanceof Error ? error.message : String(error)}`, { cause: error });
     }
 }
 

@@ -1,7 +1,8 @@
 // Kolmo world editor: SimCity-style road drawing where every road is a @khr3/roads spline
 // joined to c12 Street pads at their edge sockets. Event-driven only: the canvas renders on demand
 // and nothing here runs per frame.
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Component, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { KhrGlb } from "@khr3/r3f";
 import { useThree, type ThreeEvent } from "@react-three/fiber";
 import { MapControls } from "@pinkaphant/drei/core/MapControls.js";
 import { PerspectiveCamera } from "@pinkaphant/drei/core/PerspectiveCamera.js";
@@ -11,18 +12,21 @@ import * as THREE from "three";
 import { C12_DOCUMENTS } from "../../src/buildings/c12Document.ts";
 import { C12_SKIN_THEMES } from "../../src/buildings/c12Themes.ts";
 import { bakeKolmoCad } from "../../src/cad/compile.ts";
+import { readVault, vault } from "./vault.ts";
+import type { CatalogFile } from "../../src/vault/catalog.ts";
 import {
-  addPad, bulldoze, commit, drawRoad, EMPTY_WORLD, groundPose, nearestFreeSocket, padAt, parseWorld, redo,
+  addPad, addProp, bulldoze, propAt, commit, drawRoad, EMPTY_WORLD, groundPose, nearestFreeSocket, padAt, parseWorld, redo,
   roadAt, roadOf, snapToModule, socketPoint, startHistory, undo, usedSockets, worldNetwork,
   type History, type RoadEnd, type WorldDoc,
 } from "./worldEditor.ts";
 import { Stage } from "./stage.tsx";
 
-type Tool = "road" | "pad" | "bulldoze";
+type Tool = "road" | "pad" | "prop" | "bulldoze";
 const TOOLS: readonly { id: Tool; label: string; key: string; hint: string }[] = [
   { id: "road", label: "Road", key: "1", hint: "Click a socket or open ground, then click where the road ends." },
   { id: "pad", label: "Street pad", key: "2", hint: "Click to place a Street pad. Q and E turn it by 30°." },
-  { id: "bulldoze", label: "Bulldoze", key: "3", hint: "Click a road or a pad. A pad takes its roads with it." },
+  { id: "prop", label: "Vault prop", key: "3", hint: "Pick a model from the vault above, then click to place it. Q and E turn it by 30°." },
+  { id: "bulldoze", label: "Bulldoze", key: "4", hint: "Click a prop, a road or a pad. A pad takes its roads with it." },
 ];
 const STORAGE_KEY = "kolmo.world";
 const PAVEMENT = C12_SKIN_THEMES.rambler.streetSurface;
@@ -53,6 +57,8 @@ export function WorldEditor({ nav }: { nav: ReactNode }) {
   // Pointers held down on the ground, by pointerId; a release only counts as a click without a drag or a pinch.
   const pointers = useRef(new Map<number, { x: number; y: number; pinch: boolean; dragged: boolean }>());
   const doc = history.doc;
+  const [models, setModels] = useState<readonly CatalogFile[]>([]);
+  const [model, setModel] = useState("");
 
   useEffect(() => {
     try { localStorage.setItem(STORAGE_KEY, JSON.stringify(doc)); setSaveFailed(false); }
@@ -63,13 +69,26 @@ export function WorldEditor({ nav }: { nav: ReactNode }) {
   const streetGeometry = useMemo(() => bakeKolmoCad(C12_DOCUMENTS["c12_street_curb_3x3"]!), []);
   useEffect(() => () => streetGeometry.dispose(), [streetGeometry]);
 
+  // The vault is listed once the prop tool is picked, not on every visit to the world.
+  useEffect(() => {
+    if (tool !== "prop" || models.length) return;
+    let live = true;
+    readVault().then(({ entries, warning }) => {
+      if (!live) return;
+      setModels(entries);
+      setModel(m => m || entries[0]?.key || "");
+      setMessage(warning ?? (entries.length ? "" : "The vault has no models."));
+    }, (e: unknown) => { if (live) setMessage(e instanceof Error ? e.message : String(e)); });
+    return () => { live = false; };
+  }, [tool, models.length]);
+
   const forgetHover = useCallback(() => { hoverKey.current = ""; setHover(null); }, []);
   const apply = useCallback((next: WorldDoc) => { setHistory(h => commit(h, next)); forgetHover(); }, [forgetHover]);
   const cancel = useCallback(() => { setStart(null); setMessage(""); forgetHover(); }, [forgetHover]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); cancel(); setHistory(e.shiftKey ? redo : undo); return; }
       if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); cancel(); setHistory(redo); return; }
@@ -140,8 +159,17 @@ export function WorldEditor({ nav }: { nav: ReactNode }) {
     if (e.button !== 0) return;
     const { x, z } = e.point;
     if (tool === "bulldoze") {
-      const road = roadAt(doc, x, z), pad = road ? null : padAt(doc, x, z);
-      if (road || pad) { apply(bulldoze(doc, road ? { road } : { pad: pad! })); setMessage(""); }
+      const prop = propAt(doc, x, z), road = prop ? null : roadAt(doc, x, z), pad = prop || road ? null : padAt(doc, x, z);
+      if (prop) apply(bulldoze(doc, { prop }));
+      else if (road) apply(bulldoze(doc, { road }));
+      else if (pad) apply(bulldoze(doc, { pad }));
+      setMessage("");
+      return;
+    }
+    if (tool === "prop") {
+      if (!model) { setMessage("Pick a model from the vault first."); return; }
+      apply(addProp(doc, model, [x, z], turn));
+      setMessage("");
       return;
     }
     const end = targetAt(x, z);
@@ -179,7 +207,14 @@ export function WorldEditor({ nav }: { nav: ReactNode }) {
 
   return (
     <div className="cad world" onContextMenu={e => e.preventDefault()}>
-      <header>{nav}</header>
+      <header>
+        {nav}
+        {tool === "prop" && (
+          <select aria-label="Vault model" value={model} onChange={e => setModel(e.target.value)} disabled={!models.length}>
+            {models.map(m => <option key={m.key} value={m.key}>{m.key}</option>)}
+          </select>
+        )}
+      </header>
       <main>
       <Stage>
         <PerspectiveCamera makeDefault position={[0, 60, 45]} fov={40} near={0.5} far={2000} />
@@ -193,18 +228,36 @@ export function WorldEditor({ nav }: { nav: ReactNode }) {
           <meshStandardMaterial color="#25352c" polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
         </mesh>
         <StreetPads doc={doc} geometry={streetGeometry} />
+        {/* Placed vault GLBs join Kolmo's one physics world with the colliders their own KHR physics declares. */}
+        {doc.props.map(p => (
+          <PropLoad key={p.id} name={p.key} onFail={setMessage}>
+            <Suspense fallback={null}>
+              <KhrGlb src={vault.url(p.key)} fixed position={[p.at[0], 0, p.at[1]]} rotation-y={(p.turn * Math.PI) / 6} />
+            </Suspense>
+          </PropLoad>
+        ))}
         <Pavement doc={doc} />
         {ghost && <Pavement doc={ghost.roads} ghost />}
         {ghost && <StreetPads doc={ghost.pads} geometry={streetGeometry} ghost />}
         {tool === "road" && <SocketMarks doc={doc} hover={hover} start={start} />}
         <MapRig />
         <Hud tool={tool} onTool={pickTool} canUndo={history.past.length > 0} canRedo={history.future.length > 0}
-          onUndo={undoStep} onRedo={redoStep} summary={`${doc.pads.length} pads · ${doc.roads.length} roads`}
+          onUndo={undoStep} onRedo={redoStep} summary={`${doc.pads.length} pads · ${doc.roads.length} roads · ${doc.props.length} props`}
           status={status} saveFailed={saveFailed} />
       </Stage>
       </main>
     </div>
   );
+}
+
+/** One placed prop's load. A GLB that fails to fetch or parse is left out and its error shown, not hidden. */
+class PropLoad extends Component<{ name: string; onFail: (message: string) => void; children: ReactNode }, { failed: boolean }> {
+  state = { failed: false };
+  static getDerivedStateFromError() { return { failed: true }; }
+  componentDidCatch(error: unknown) {
+    this.props.onFail(`Couldn't load ${this.props.name}: ${error instanceof Error ? error.message : String(error)}`);
+  }
+  render() { return this.state.failed ? null : this.props.children; }
 }
 
 /**

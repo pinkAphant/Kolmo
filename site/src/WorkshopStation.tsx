@@ -1,6 +1,6 @@
 import { ProjectAssets, originalFile } from "./ProjectAssets.tsx";
 import { projectLink, linkProject, openProject, useWorkshopCloud, type OpenProject } from "./workshopCloud.ts";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { createWorld } from "koota";
 import { useTrait, useWorld, WorldProvider } from "koota/react";
 import { WorkshopEdits, workshopEdits } from "./workshopEdits.ts";
@@ -138,6 +138,8 @@ type StationProps = {
     onReference?: (file: File) => void;
     initialFile?: string;
     returnLabel?: string;
+    /** The app's view switcher, in place of the back button, when the Workshop is a view of the app. */
+    nav?: ReactNode;
     schema: WorkstationSchema;
     showAssets: boolean;
     onClose: () => void;
@@ -172,7 +174,7 @@ export function WorkshopStation(props:StationProps) {
 type LocalHistory = {past: WorkshopDocument[]; future: WorkshopDocument[]};
 
 export function LocalWorkshop({ document, ...props }: Pick<StationProps,
-    "onDraft" | "onClose" | "initialHistory" | "localReference" | "onReference" | "returnLabel" | "viewFrom"
+    "onDraft" | "onClose" | "initialHistory" | "localReference" | "onReference" | "returnLabel" | "viewFrom" | "nav"
 > & {document: WorkshopDocument}) {
     const [project] = useState<OpenProject>(() => ({
         doc: document, token: "", session: "", revision: 0, selection: "", undo: 0, redo: 0,
@@ -188,7 +190,7 @@ function ProjectEditor(props: ProjectEditorProps) {
     return <WorldProvider world={world}><ProjectEditorContent {...props} /></WorldProvider>;
 }
 
-function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localReference,onReference,initialKey,initialFile,returnLabel,onClose,project,showAssets}:ProjectEditorProps) {
+function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localReference,onReference,initialKey,initialFile,returnLabel,nav,onClose,project,showAssets}:ProjectEditorProps) {
     const [state, setState] = useState(() => {
         const doc = parseWorkshop(project.doc);
         return { doc, model: buildWorkshop(doc) };
@@ -613,9 +615,9 @@ function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localRefer
             }}
         >
             <header>
-                <button onClick={()=>run(async()=>{await cloud.flush();onClose();})}>
+                {nav ?? <button onClick={()=>run(async()=>{await cloud.flush();onClose();})}>
                     <ArrowLeft /> {returnLabel ?? "Workshop"}
-                </button>
+                </button>}
                 <select
                     aria-label="Domain"
                     value={station.domain}

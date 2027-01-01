@@ -40,15 +40,18 @@ import {
   parseCadData,
 } from "../../src/cad/schemaAgnostic.ts";
 import { ARCHETYPE_CATALOG } from "../../src/archetypes.ts";
-import { workshopRecipe, type WorkshopDocument } from "../../src/workstation.ts";
+import { type WorkshopDocument } from "../../src/workstation.ts";
 import { Stage, setPlaying, usePlaying } from "./stage.tsx";
+import { vaultBytes, type CatalogFile } from "../../src/vault/catalog.ts";
+import { readVault, vault } from "./vault.ts";
 import { WorldEditor } from "./WorldEditor.tsx";
 import "./workshop.css";
 
 const LocalWorkshop = lazy(() => import("./WorkshopStation.tsx").then(m => ({ default: m.LocalWorkshop })));
+/** A vault model's group is the folder it sits in. */
+const vaultGroup = (a: CatalogFile) => a.key.split("/").slice(0, -1).join("/");
 const assemblies = ARCHETYPE_CATALOG.filter(entry => entry.kind === "workshop");
 
-const HF_VAULT_BASE = "https://huggingface.co/datasets/pifreak/cubicwave-clean-glbs/resolve/main";
 
 type PresetEntry = {
   slug: string;
@@ -57,15 +60,6 @@ type PresetEntry = {
   document: KhrCadDocument;
 };
 
-type HfVaultAsset = {
-  dest_relpath?: string;
-  relpath?: string;
-  path?: string;
-  category?: string;
-  name?: string;
-  id?: string;
-  joints?: number;
-};
 
 // A catalog document is drawn the first time a preset reads it.
 const PRESETS: PresetEntry[] = ARCHETYPE_CATALOG.filter(entry => entry.kind === "cad").filter(entry=>entry.slug!=="parametric_car").map((entry) =>
@@ -214,26 +208,27 @@ type SideTab = "params" | "schema" | "yaml" | "json" | "vault";
 
 const DEFAULT_KIT = STARTER_DECLARATIVE_SCHEMAS[1] ?? STARTER_DECLARATIVE_SCHEMAS[0]!;
 
-type View = "lineup" | "cad" | "world";
-const VIEWS: readonly (readonly [View, string])[] = [["lineup", "Workstation"], ["cad", "CAD"], ["world", "World"]];
+type View = "editor" | "lineup" | "world";
+const VIEWS: readonly (readonly [View, string])[] = [["editor", "Editor"], ["lineup", "Workstation"], ["world", "World"]];
 
-/** The same three views in every header. An assembly opens in the Workshop and returns with its own button. */
+/** The same three views in every header, the Workshop's included. Editor edits the asset selected in the lineup. */
 function ViewNav({ view, go }: { view: View; go: (view: View) => void }) {
   return <nav className="views" aria-label="Views">{VIEWS.map(([id, label]) =>
     <button key={id} type="button" aria-pressed={view === id} onClick={() => { if (id !== view) go(id); }}>{label}</button>)}</nav>;
 }
 
-/** Kolmo: the Workstation lineup, the CAD editor, the Workshop and the world editor, in one page on one Canvas. */
+/**
+ * Kolmo in one page on one Canvas. Every asset is a lineup entry, and the Editor edits the selected one:
+ * a khr3 CAD drawing in the CAD editor, or an assembly the Workshop still builds in the Workshop.
+ */
 export function CadStudio({initial}:{initial?:Session}) {
   const [assembly, setAssembly] = useState<WorkshopDocument>();
-  const drafts = useRef(new Map<string, WorkshopDocument>());
   const line=useLineup(initial);
   const [world,setWorld]=useState(false);
   const [editing,setEditing]=useState("");
   const active=line.items.find(row=>row.id===editing);
   const saveDraft = useCallback((doc: WorkshopDocument, history:Entry["history"]) => {
-    if (editing) line.update(editing,{revision:{kind:"workshop",document:doc},history});
-    else drafts.current.set(doc.key,doc);
+    line.update(editing,{revision:{kind:"workshop",document:doc},history});
   }, [editing,line.update]);
   const [presetSlug, setPresetSlug] = useState(PRESETS[0]!.slug);
   const [doc, setDoc] = useState<KhrCadDocument>(PRESETS[0]!.document);
@@ -288,7 +283,7 @@ export function CadStudio({initial}:{initial?:Session}) {
   const [ghostYawDeg, setGhostYawDeg] = useState(0);
   const [ghostYOffset, setGhostYOffset] = useState(0);
 
-  const [vaultAssets, setVaultAssets] = useState<HfVaultAsset[]>([]);
+  const [vaultAssets, setVaultAssets] = useState<CatalogFile[]>([]);
   const [vaultLoading, setVaultLoading] = useState(false);
   const [vaultQuery, setVaultQuery] = useState("");
   const [vaultCategory, setVaultCategory] = useState("all");
@@ -313,8 +308,9 @@ export function CadStudio({initial}:{initial?:Session}) {
       if (!nextSchema.trim() && nextRecipe.trim()) {
         const input = parseCadData(nextRecipe);
         if (assemblies.some(entry => entry.key === input.archetype)) {
-          setAssembly(workshopRecipe(input));
+          // An assembly recipe becomes a lineup entry, like every other asset, and opens in the Workshop.
           setSchemaError("");
+          importFiles([new File([nextRecipe], "recipe.yaml")]);
           return;
         }
       }
@@ -378,21 +374,11 @@ export function CadStudio({initial}:{initial?:Session}) {
     }
   }, [schemaDraft]);
 
+  /** Every catalog pick, from the library, the preset list or the Workstation, becomes the lineup's selected entry. */
   const selectPreset = (slug: string) => {
+    if (!assemblies.some(entry => entry.key === slug) && !PRESETS.some(p => p.slug === slug)) return;
     retainDrawing();
-    if (assemblies.some(entry => entry.key === slug)) {
-      setAssembly(drafts.current.get(slug) ?? workshopRecipe({ archetype: slug }));
-      return;
-    }
-    const entry = PRESETS.find((p) => p.slug === slug);
-    if (!entry) return;
-    setPresetSlug(slug);
-    setDoc(entry.document);
-    setValues({});
-    setJsonDraft(JSON.stringify(entry.document, null, 2));
-    setActiveSchemaInfo({ schema: "kolmo/v1", archetype: slug });
-    setSchemaError("");
-    setError("");
+    line.open(slug).then(editEntry, (e: unknown) => setError(e instanceof Error ? e.message : String(e)));
   };
 
   const selectStarterKit = (id: string) => {
@@ -473,12 +459,13 @@ export function CadStudio({initial}:{initial?:Session}) {
     setError("");
     setSchemaError("");
     if (source.kind==="workshop") { setAssembly(source.document); return; }
-    setPresetSlug("custom");
+    const info = cadSourceInfo(source) ?? {schema:source.schema, archetype:source.archetype};
+    setPresetSlug(PRESETS.some(p => p.slug === info.archetype) ? info.archetype! : "custom");
     setDoc(source.document);
     setValues({});
     setFrameKey(row.id);
     setJsonDraft(JSON.stringify(source.document,null,2));
-    setActiveSchemaInfo(cadSourceInfo(source) ?? {schema:source.schema, archetype:source.archetype});
+    setActiveSchemaInfo(info);
     setSidebarOpen(true);
     if (source.schemaText) {
       setPresetSlug("schema");
@@ -567,11 +554,9 @@ export function CadStudio({initial}:{initial?:Session}) {
     if (vaultAssets.length > 0 || vaultLoading) return;
     setVaultLoading(true);
     try {
-      const res = await fetch(`${HF_VAULT_BASE}/manifest.json`);
-      if (!res.ok) throw new Error(`HF manifest fetch failed (${res.status})`);
-      const data = (await res.json()) as { assets?: HfVaultAsset[] };
-      setVaultAssets(Array.isArray(data.assets) ? data.assets : []);
-      setError("");
+      const { entries, warning } = await readVault();
+      setVaultAssets(entries);
+      setError(warning ?? "");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -579,13 +564,10 @@ export function CadStudio({initial}:{initial?:Session}) {
     }
   };
 
-  const loadVaultAsset = async (asset: HfVaultAsset) => {
-    const rel = asset.dest_relpath ?? asset.relpath ?? asset.path;
-    if (!rel) return;
+  /** Open a vault GLB as a lineup asset: the built file, with its own KHR physics, joints and materials. */
+  const openVaultAsset = async (asset: CatalogFile) => {
     try {
-      const res = await fetch(`${HF_VAULT_BASE}/${rel.replace(/^\/+/, "")}`);
-      if (!res.ok) throw new Error(`Failed to fetch ${rel} (${res.status})`);
-      await loadGhostBuffer(await res.arrayBuffer(), rel.split("/").pop() ?? rel);
+      importFiles([new File([await vaultBytes(vault, asset)], asset.key.split("/").pop()!, { type: "model/gltf-binary" })]);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -605,7 +587,7 @@ export function CadStudio({initial}:{initial?:Session}) {
 
   const vaultCategories = useMemo(() => {
     const set = new Set<string>();
-    for (const a of vaultAssets) if (a.category) set.add(a.category);
+    for (const a of vaultAssets) set.add(vaultGroup(a));
     return ["all", ...Array.from(set).sort()];
   }, [vaultAssets]);
 
@@ -613,29 +595,30 @@ export function CadStudio({initial}:{initial?:Session}) {
     const q = vaultQuery.trim().toLowerCase();
     return vaultAssets
       .filter((a) => {
-        if (vaultCategory !== "all" && a.category !== vaultCategory) return false;
-        if (!q) return true;
-        const label = (a.dest_relpath ?? a.relpath ?? a.name ?? a.id ?? "").toLowerCase();
-        return label.includes(q);
-      })
-      .slice(0, 60);
+        if (vaultCategory !== "all" && vaultGroup(a) !== vaultCategory) return false;
+        return !q || a.key.toLowerCase().includes(q);
+      });
   }, [vaultAssets, vaultCategory, vaultQuery]);
 
   const jointCount = useMemo(() => doc.bodies.filter((b) => Boolean(b.joint)).length, [doc]);
 
-  const closeAssembly = () => {setAssembly(undefined);if(editing){line.commit(editing,"Edit");line.show(true);}setEditing("");};
+  const closeAssembly = () => {setAssembly(undefined);if(editing)line.commit(editing,"Edit");setEditing("");};
   const go = (next: View) => {
     if (assembly) closeAssembly(); else retainDrawing();
     setWorld(next === "world");
     line.show(next === "lineup");
+    if (next === "editor" && line.current?.revision) editEntry(line.current);
   };
-  const nav = <ViewNav view={world ? "world" : line.visible ? "lineup" : "cad"} go={go} />;
+  // The editor is in front: Kolmo opens on the session's selected asset.
+  const openSelected = useEffectEvent(() => { if (line.current?.revision) editEntry(line.current); });
+  useEffect(() => openSelected(), []);
+  const nav = <ViewNav view={world ? "world" : line.visible ? "lineup" : "editor"} go={go} />;
   if (world) return <WorldEditor nav={nav}/>;
-  if (line.visible) return <AssetLineup line={line} edit={editEntry} nav={nav}/>;
+  if (line.visible) return <AssetLineup line={line} nav={nav}/>;
   if (assembly) return (
     <Suspense fallback={<div className="kolmo-modal-overlay">Opening assembly…</div>}>
-      <LocalWorkshop viewFrom={editing ? line.viewFrom() : undefined} document={assembly} onDraft={saveDraft} initialHistory={active?.history}
-        onReference={line.attach} returnLabel={editing?"Workstation":"CAD"} onClose={closeAssembly} />
+      <LocalWorkshop key={editing} viewFrom={line.viewFrom()} document={assembly} onDraft={saveDraft} initialHistory={active?.history}
+        onReference={line.attach} nav={nav} onClose={closeAssembly} />
     </Suspense>
   );
 
@@ -1070,8 +1053,8 @@ export function CadStudio({initial}:{initial?:Session}) {
             </section>
           ) : sideTab === "vault" ? (
             <section>
-              <h2>HF Vault ({vaultAssets.length.toLocaleString()})</h2>
-              <p>pifreak/cubicwave-clean-glbs reference ghosts.</p>
+              <h2>Vault ({vaultAssets.length.toLocaleString()})</h2>
+              <p>GLBs in Kolmo's R2 vault. Picking one opens it as an asset.</p>
               <input
                 type="text"
                 placeholder="Filter by name…"
@@ -1088,20 +1071,17 @@ export function CadStudio({initial}:{initial?:Session}) {
                 <p>Loading Hugging Face manifest…</p>
               ) : (
                 <div style={{ display: "grid", gap: 6 }}>
-                  {filteredVault.map((a, idx) => {
-                    const rel = a.dest_relpath ?? a.relpath ?? a.path ?? `asset_${idx}`;
-                    return (
-                      <button
-                        key={rel}
-                        type="button"
-                        onClick={() => void loadVaultAsset(a)}
-                        style={{ justifyContent: "flex-start", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                        title={rel}
-                      >
-                        {rel.split("/").pop()} {a.joints ? `(${a.joints}j)` : ""}
-                      </button>
-                    );
-                  })}
+                  {filteredVault.map((a) => (
+                    <button
+                      key={a.key}
+                      type="button"
+                      onClick={() => void openVaultAsset(a)}
+                      style={{ justifyContent: "flex-start", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                      title={a.key}
+                    >
+                      {a.key.split("/").pop()}
+                    </button>
+                  ))}
                 </div>
               )}
             </section>
