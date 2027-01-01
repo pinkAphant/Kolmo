@@ -1,6 +1,5 @@
 import { airframeDrawings } from "./aircraft/drawings.ts";
 import { vesselDimensions } from "./watercraft/vessels/drawings.ts";
-import { screenProfiles } from "./screens/profiles.ts";
 import { additionalSettings } from "./workshopSettings.ts";
 import { cadValue, convertCadValue } from "@khr3/cad";
 import { type CadParamDescriptor, type CadRecipeSchema, type Landmark } from "./cad/workshopSchema.ts";
@@ -36,7 +35,7 @@ function field(
 /** These drawings move stations relative to a fixed datum. The ratios are
  * construction coefficients, never scene transforms. */
 export function drawingAxes(group: string, id: string) {
-    return ["watercraft", "space", "aircraft", "screens"].includes(group) ? dimensions({ group, id }) : [];
+    return ["watercraft", "space", "aircraft"].includes(group) ? dimensions({ group, id }) : [];
 }
 
 export function drawingInputs(axes: Dimension[], values: Record<string, number>) {
@@ -70,11 +69,6 @@ export function dimensions({ group, id }: { group: string; id: string }): Dimens
                     id === "starfighter" ? "Combined foil span" : "Span", 2 * plan.halfSpan, "spanScale"),
                 field("lengthM", "Fuselage", Number((plan.nose - plan.tail).toPrecision(15)), "lengthScale"),
             ];
-        }
-        case "screens": {
-            const [w,h,d] = screenProfiles[id as keyof typeof screenProfiles];
-            return [field("widthM", "Width", w, "widthScale"), field("heightM", "Height", h, "heightScale"),
-                field("depthM", "Depth", d, "depthScale")];
         }
         case "people":
             return [field("heightM", "Stature (m)", personStock(id).heightM, "sizeScale")];

@@ -63,9 +63,11 @@ test("cabinet dimensions move sockets, mass, geometry and both hinge anchors tog
 test("socket loadouts and electronics use their family settings", t => {
     const jet = build(t,"watercraft/pwc",{},{"rider-seat":"sport-saddle",waterjet:"high-flow-nozzle"});
     assert.equal(jet.propellers[0].maxThrust,8400);
-    const monitor = build(t,"screens/flat-monitor",{massKg:{value:6500,unit:"g"}},{bodyColor:"#ff2200",isKinematic:false});
-    assert.equal(monitor.bodies[0].mass,6.5);
-    assert.equal(monitor.bodies[0].isKinematic,false);
+    const monitor = getArchetype("screens/flat-monitor");
+    const stock = monitor.compile(), wide = monitor.compile({widthM:{value:74,unit:"cm"}});
+    t.after(() => { disposeKhrBundle(stock.bundle); disposeKhrBundle(wide.bundle); });
+    const [w0] = monitor.document.params.filter(p => p.id === "widthM").map(p => p.default);
+    assert.ok(Math.abs(wide.bundle.bodies[0].mass / stock.bundle.bodies[0].mass - .74 / w0) < 1e-9);
     assert.throws(() => workshopRecipe({archetype:"watercraft/tug",choices:{waterjet:"high-flow-nozzle"}}));
     assert.throws(() => getArchetype("blades/dagger").compile({bladeLengthM:{value:2,unit:"kg"}}));
 });

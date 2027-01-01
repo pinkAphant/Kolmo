@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { ARCHETYPE_CATALOG, compileAssetRecipe, exportAssetGlb, getArchetype,
-    workshopInputs, workshopRecipe, parseWorkshop, editWorkshopParameter } from "@pinkaphant/kolmo";
+    workshopRecipe, editWorkshopParameter } from "@pinkaphant/kolmo";
 import { disposeKhrBundle, loadKhrGlb } from "@pinkaphant/kolmo/cad";
 import { initRapier } from "@pinkaphant/kolmo";
 
@@ -19,7 +19,7 @@ for (const {key,kind,group} of ARCHETYPE_CATALOG) {
         assert.deepEqual(parts(loaded), parts(built.bundle));
         assert.equal(built.document.name,getArchetype(key).document.name);
     });
-    if (!["aircraft","watercraft","screens","space"].includes(group)) continue;
+    if (!["aircraft","watercraft","space"].includes(group)) continue;
     test(key+" measurements agree across equivalent unit systems", t => {
         const build = parameters => {
             const model = compileAssetRecipe({archetype:key,parameters});
@@ -45,17 +45,6 @@ for (const {key,kind,group} of ARCHETYPE_CATALOG) {
         }
     });
 }
-
-test("legacy screen formulas reopen and follow physical edits", t => {
-    const model = compileAssetRecipe({archetype:"screens/flat-monitor", parameters:{widthScale:1.1,heightScale:"widthScale"}});
-    t.after(()=>disposeKhrBundle(model.bundle));
-    const doc = parseWorkshop(model.document);
-    const edited = editWorkshopParameter(doc, model.schema, "widthM", 626);
-    assert.equal(edited.parameters.widthM, .626);
-    assert.equal(edited.parameters.heightM, .362);
-    assert.match(workshopInputs(edited).parameters.heightM,/widthM/);
-    assert.throws(()=>workshopRecipe({archetype:doc.key,parameters:{widthM:.626,widthScale:1}}));
-});
 
 for (const entry of ARCHETYPE_CATALOG.filter(e=>e.kind==="cad")) {
     test(entry.key+" native CAD handles regenerate physical drawings",()=>{

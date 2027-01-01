@@ -10,6 +10,7 @@ export {
     type ScreenDisplayTech,
     type ScreenSocketMetadata,
 } from "./meta.ts";
+export { SCREEN_DOCUMENTS, screenDocument } from "./screenDocument.ts";
 export {
     SCREEN_ARCHETYPE_IDS,
     compileScreenBundle,

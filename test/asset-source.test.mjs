@@ -30,9 +30,12 @@ test("alias parameters, mixed unit Workshop expressions, and reference GLB stay 
     const alias = resolveAssetRecipe("archetype: car\nparameters:\n  bodyWidth: {value: 185, unit: cm}");
     assert.equal(alias.document.params[0].default, 1.85);
     const doc = resolveAssetRecipe("archetype: screens/flat-monitor\nparameters:\n  widthM: {value: 70, unit: cm}\n  heightM: widthM / 2").document;
-    assert.equal(doc.parameters.heightM, .35);
+    const height = doc.params.find(p => p.id === "heightM");
+    assert.equal(height.default, .35);
+    assert.equal(height.expression, "widthM / 2");
+    assert.equal(doc.params.find(p => p.id === "widthM").displayUnit, "cm");
     const bytes = await exportAssetGlb(doc);
-    assert.deepEqual(JSON.parse(JSON.stringify(readAssetSource(bytes.buffer).document)), doc);
+    assert.deepEqual(JSON.parse(JSON.stringify(readAssetSource(bytes.buffer).document)), JSON.parse(JSON.stringify(doc)));
     assert.equal(readAssetSource(packJsonToGlb({asset:{version:"2.0"}, scenes:[{}]})).kind, "reference");
     assert.throws(()=>resolveAssetRecipe("junk: 3"), /Expected an asset/);
     assert.throws(()=>resolveAssetRecipe({archetype:"car", params:{}, parameters:{}}), /only one/);
@@ -75,8 +78,11 @@ test("Gate preserves ecctrl config, SI wheel dimensions, slip curves and all ori
 test("content selects the adapter and legacy GLB snapshots retain free overrides and live dependencies", async t => {
     const {readAssetInput, compileAssetRevision, exportAssetRevision} = await import("@pinkaphant/kolmo");
     const encode = text => new TextEncoder().encode(text).buffer;
-    const workshop = readAssetInput(encode("archetype: screens/flat-monitor\nparameters: {widthM: 0.74}"), ROVER_KIT_SCHEMA_YAML);
+    const workshop = readAssetInput(encode("archetype: watercraft/tug\nparameters: {lengthM: 18}"), ROVER_KIT_SCHEMA_YAML);
     assert.equal(workshop.kind, "workshop");
+    const catalog = readAssetInput(encode("archetype: screens/flat-monitor\nparameters: {widthM: 0.74}"), ROVER_KIT_SCHEMA_YAML);
+    assert.equal(catalog.kind, "cad");
+    assert.equal(catalog.document.params.find(p => p.id === "widthM").default, .74);
     const kit = readAssetInput(encode("archetype: scout\ntrack: wheelR * 4"), ROVER_KIT_SCHEMA_YAML);
     const legacy = packJsonToGlb({asset:{version:"2.0"}, scenes:[{extras:{khrCad:{
         document: kit.document, values:{wheelR:300,track:999},

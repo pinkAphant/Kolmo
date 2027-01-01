@@ -49,6 +49,7 @@ export function resolveAssetRecipe(input: Source, schema?: string, archetype?: s
     const entry = ARCHETYPE_CATALOG.find(e => e.key === recipe.archetype);
     if (entry?.kind === "workshop")
         return { kind: "workshop" as const, document: workshopRecipe(recipe) };
+    if (entry) return { kind: "cad" as const, ...lowerWithSchema({ recipe }) };
     if (!schema?.trim()) {
         if (!archetype && ![recipe.archetype, recipe.template].some(v => typeof v === "string" && v.trim()))
             throw Error("Expected an asset recipe, schema or CAD document");

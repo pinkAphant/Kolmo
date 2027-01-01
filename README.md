@@ -31,7 +31,8 @@ Bare numbers use the units in the input schema. Controls can display a different
 ## Use the same drawing in code
 
 ```ts
-import { compileAssetRecipe, exportAssetGlb, editWorkshopParameter } from "@pinkaphant/kolmo";
+import { compileAssetRecipe, exportAssetRevision } from "@pinkaphant/kolmo";
+import { applyCadRecipeParams } from "@khr3/cad/declarative";
 import { disposeKhrBundle } from "@khr3/core/bundle";
 
 const asset = compileAssetRecipe({
@@ -39,11 +40,10 @@ const asset = compileAssetRecipe({
     parameters: { widthM: {value: 70, unit: "cm"}, heightM: "widthM / 2" }
 });
 try {
-    if (asset.kind === "workshop") {
-        const edited = editWorkshopParameter(asset.document, asset.schema, "widthM", 740);
-        const glb = await exportAssetGlb(edited);
-        // The width control uses millimeters. The new height is 0.37 m.
-    }
+    // asset.document is the monitor's khr3 CAD schema. The height expression follows the width.
+    const params = applyCadRecipeParams(asset.document.params, { widthM: 0.74 }, asset.document.units);
+    const glb = await exportAssetRevision({ ...asset, document: { ...asset.document, params } });
+    // The new height is 0.37 m, and the GLB carries the schema with both edits.
 } finally {
     disposeKhrBundle(asset.bundle);
 }

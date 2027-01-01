@@ -20,14 +20,14 @@ test("the CLI and minimal recipes resolve the same entire catalog",()=>{
     }
 });
 test("maker edits, authoring units and dependencies survive a compact recipe and exported GLB", async t=>{
-    const source = {archetype:"screens/flat-monitor",parameters:{widthM:{value:70,unit:"cm"},heightM:"widthM / 2"},
+    const source = {archetype:"watercraft/tug",parameters:{lengthM:{value:1800,unit:"cm"},beamM:"lengthM / 3"},
         extras:{artist:"Nat"},reference:{name:"original.glb",scale:1,yaw:0,offset:[0,0,0]}};
     const compact=toWorkshopRecipe(resolveAssetRecipe(source).document);
     assert.deepEqual(compact,source);
     const reopened = readAssetInput((await exportAssetGlb(compact)).buffer);
     assert.deepEqual(toWorkshopRecipe(reopened.document),source);
-    compact.parameters.widthM.value=72;
+    compact.parameters.lengthM.value=2100;
     const built=compileAssetRecipe(compact);
     t.after(()=>disposeKhrBundle(built.bundle));
-    assert.equal(built.document.parameters.heightM,.36);
+    assert.equal(built.document.parameters.beamM,7);
 });

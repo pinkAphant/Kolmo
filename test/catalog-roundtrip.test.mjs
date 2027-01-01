@@ -1,5 +1,4 @@
 import { Vector3, Quaternion } from "three";
-import { readScreenSocketSizeM } from "@pinkaphant/kolmo/screens";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ARCHETYPE_CATALOG, applyWorkshopFit, buildWorkshop, KOLMO_ARCHETYPES, WORKSTATIONS, exportWorkshopGlb, newWorkshop, parseWorkshop, workshopRecipe } from "@pinkaphant/kolmo";
@@ -64,10 +63,6 @@ for (const station of Object.values(WORKSTATIONS)) {
                     })).sort((a, b) => a.name.localeCompare(b.name));
                     assert.deepEqual(physics(loaded), physics(bundle));
                     checkPhysicalState(bundle,loaded);
-                    if (key.startsWith("screens/")) {
-                        assert.ok(readScreenSocketSizeM(bundle.scene));
-                        assert.deepEqual(readScreenSocketSizeM(loaded.scene), readScreenSocketSizeM(bundle.scene));
-                    }
                 } finally {
                     disposeKhrBundle(loaded);
                 }

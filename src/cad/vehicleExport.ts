@@ -78,7 +78,6 @@ export function vehicleAssemblyOptions(
         nodes: exportNodes.map(withControllerExtras),
         sceneExtras: controllerSceneExtras(sceneExtras),
         bodyExtras: body => ({
-            ...(typeof metadata.screenArchetype === "string" && { bodyRole: body.role, screenArchetype: metadata.screenArchetype }),
             role: body.role ?? (body.joint ? undefined : "chassis"),
             ...(body.breakaway ? {breakaway: body.breakaway} : {}),
         }),
