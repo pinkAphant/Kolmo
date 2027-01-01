@@ -15,6 +15,7 @@ import {
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
+  markSolid,
 } from '../craftHull.ts';
 import { buildChamferBox, qMm, revolveProfile, sweepTube } from '@khr3/cad/mesh';
 
@@ -323,6 +324,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
       mats,
     });
 
+    markSolid(builtWing.wingGroup);
     chassisGroup.add(builtWing.wingGroup, builtWing.flapGroup);
     registerPart(builtWing.wingGroup, 62, [qMm(s * halfSpan * 0.48), qMm(wingRootY + 0.06), wingRootZ]);
     registerPart(builtWing.flapGroup, 14, builtWing.flapPivotWorld, true);
@@ -414,6 +416,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     tipMat: mats.wingTip,
   });
   vFin.position.set(0, qMm(baseY + 0.72), qMm(-2.72 * fS));
+  markSolid(vFin);
   chassisGroup.add(vFin);
 
   for (const s of [1, -1] as const) {
@@ -428,6 +431,7 @@ export function buildPropPlaneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
       tipMat: mats.wingTip,
     });
     hStab.position.set(qMm(s * 0.08), qMm(baseY + 0.68), qMm(-2.76 * fS));
+    markSolid(hStab);
     chassisGroup.add(hStab);
   }
 

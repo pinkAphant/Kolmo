@@ -21,6 +21,19 @@ function publish(next: readonly Claim[]) {
 const host = document.createElement("div");
 host.className = "kolmo-canvas";
 
+// React routes an event by its component tree, and the Canvas belongs to StageCanvas, not to the view
+// it sits in. These events go on to the view from its stage element, so the view's own file drop and
+// context-menu handlers still see what lands on the canvas.
+for (const type of ["contextmenu", "dragenter", "dragover", "dragleave", "drop"] as const) {
+    host.addEventListener(type, event => {
+        const slot = host.parentElement;
+        if (!slot) return;
+        event.stopPropagation();
+        const EventType = event.constructor as typeof Event;
+        if (!slot.dispatchEvent(new EventType(event.type, event))) event.preventDefault();
+    });
+}
+
 /** The view's stage element. Its children are the view's r3f scene. */
 export function Stage({ children, missed, ...props }: HTMLAttributes<HTMLDivElement> & {
     children: ReactNode;

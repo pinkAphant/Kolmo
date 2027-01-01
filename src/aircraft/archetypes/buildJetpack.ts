@@ -8,6 +8,7 @@ import {
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
+  markSolid,
 } from '../craftHull.ts';
 import { buildChamferBox, qMm, revolveProfile, sweepTube } from '@khr3/cad/mesh';
 
@@ -166,6 +167,7 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
       mats.tank,
       { pos: [tx, baseY + 0.54, tz] }
     );
+    markSolid(tankMesh);
     chassisGroup.add(tankMesh);
 
     for (const cy of [baseY + 0.74, baseY + 0.34]) {
@@ -208,11 +210,12 @@ export function buildJetpackArchetype(ctx: VehicleBuildContext): ArchetypeGeomet
       })
     );
     // Compact ventral thermal bumper pad tucked cleanly beneath each propellant cylinder (no wheels or stand)
-    chassisGroup.add(
-      buildChamferBox(`tank_bumper_pad_${sideTag}`, [0.14 * wS, 0.05, 0.18], 0.012, mats.chassis, {
-        pos: [tx, qMm(baseY + 0.05), tz],
-      })
-    );
+    // The pads are what the pack rests on.
+    const bumper = buildChamferBox(`tank_bumper_pad_${sideTag}`, [0.14 * wS, 0.05, 0.18], 0.012, mats.chassis, {
+      pos: [tx, qMm(baseY + 0.05), tz],
+    });
+    markSolid(bumper);
+    chassisGroup.add(bumper);
   }
 
   const pump = revolveProfile(

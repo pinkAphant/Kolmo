@@ -230,9 +230,16 @@ export function extractHullPanel(
   const mesh = buildQuadShellMesh(name, localFaces, thicknessM, mat, undefined, hull.sharedOffsets, snappedPivot);
   mesh.geometry = finalizeGeometry(mesh.geometry, { flatShading: true, forceBoxUVs: true, creaseDeg: 23 });
   recordPanel(mesh.geometry, hull.drawing.source, name, snappedPivot && [...snappedPivot]);
-  // Hull panels are the airframe's solids. The exporter builds each body's colliders from them.
-  mesh.userData.hullPanel = name;
+  markSolid(mesh);
   return mesh;
+}
+
+/**
+ * Hull panels, wings, skids and tanks are an airframe's solids. The exporter builds each body's
+ * colliders from the meshes marked here, so interior trim, bulkheads and cockpit parts stay non-solid.
+ */
+export function markSolid(root: THREE.Object3D): void {
+  root.traverse((o) => { if (o instanceof THREE.Mesh) o.userData.hullPanel = o.name; });
 }
 
 export function buildHullStationBulkhead(

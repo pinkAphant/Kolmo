@@ -12,6 +12,7 @@ import {
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
+  markSolid,
 } from '../craftHull.ts';
 import { buildChamferBox, qMm, revolveProfile, sweepTube } from '@khr3/cad/mesh';
 
@@ -330,6 +331,7 @@ export function buildQuadDroneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
       armGrp.add(duct);
     }
 
+    markSolid(armGrp);
     chassisGroup.add(armGrp);
     registerPart(armGrp, 16, [qMm(mx * 0.72), qMm(baseY + 0.44), qMm(mz * 0.72)]);
 
@@ -401,7 +403,7 @@ export function buildQuadDroneArchetype(ctx: VehicleBuildContext): ArchetypeGeom
     });
     skid.position.set(qMm(s * 0.58 * wS), 0.02, 0);
     // With no wheels, the skid tubes are what the drone lands on.
-    skid.traverse(o => { if (o instanceof THREE.Mesh) o.userData.hullPanel = o.name; });
+    markSolid(skid);
     chassisGroup.add(skid);
   }
 

@@ -354,6 +354,38 @@ export function compileAircraftBundle(
 }
 
 /** Reloads exact exported bytes and verifies the complete physical flight contract via shared CAD validator. */
+/** A hull's distinct points. A reloaded mesh hull can list a vertex once per face corner. */
+function hullPoints(vertices: ArrayLike<number>): Set<string> {
+  const points = new Set<string>();
+  for (let i = 0; i < vertices.length; i += 3) {
+    points.add([0, 1, 2].map((axis) => Math.round(vertices[i + axis]! * 1e5)).join());
+  }
+  return points;
+}
+
+/** Same shape type and the same dimensions or hull points. The mesh node a hull names is not geometry. */
+function sameGeometry(a: KhrColliderSpec['shape'], b: KhrColliderSpec['shape']): boolean {
+  if (a.type !== b.type) return false;
+  if (a.type === 'convexHull' && b.type === 'convexHull') {
+    const mine = hullPoints(a.vertices), theirs = hullPoints(b.vertices);
+    return mine.size === theirs.size && [...mine].every((point) => theirs.has(point));
+  }
+  const fields = (shape: KhrColliderSpec['shape']) =>
+    Object.entries(shape).filter(([key]) => key !== 'type' && key !== 'meshNodeName');
+  const other = new Map(fields(b));
+  const own = fields(a);
+  if (own.length !== other.size) return false;
+  return own.every(([key, value]) => {
+    const theirs = other.get(key);
+    if (typeof value === 'number') return typeof theirs === 'number' && nearScalar(value, theirs);
+    if (ArrayBuffer.isView(value) || Array.isArray(value)) {
+      const mine = Array.from(value as ArrayLike<number>), match = Array.from(theirs as ArrayLike<number>);
+      return mine.length === match.length && mine.every((v, i) => nearScalar(v, match[i]!));
+    }
+    return value === theirs;
+  });
+}
+
 export async function validateFlightKhrBuffer(
   buffer: ArrayBuffer,
   rig: BuiltVehicleRig,
@@ -382,7 +414,7 @@ export async function validateFlightKhrBuffer(
       const unmatched = [...chassis.colliders];
       for (const expected of sourceColliders) {
         const expectedQ = new THREE.Quaternion(...expected.localQuaternion);
-        const found = unmatched.findIndex((actual) => actual.shape.type === expected.shape.type &&
+        const found = unmatched.findIndex((actual) => sameGeometry(actual.shape, expected.shape) &&
           actual.localPosition.every((v, axis) => nearScalar(v, expected.localPosition[axis]!)) &&
           Math.abs(new THREE.Quaternion(...actual.localQuaternion).dot(expectedQ)) >= 1 - 1e-5);
         if (found < 0) {

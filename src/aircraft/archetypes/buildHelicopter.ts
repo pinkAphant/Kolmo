@@ -15,6 +15,7 @@ import {
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
+  markSolid,
 } from '../craftHull.ts';
 import { buildChamferBox, qMm, revolveProfile, sweepTube } from '@khr3/cad/mesh';
 
@@ -490,7 +491,7 @@ export function buildHelicopterArchetype(ctx: VehicleBuildContext): ArchetypeGeo
     });
     skid.position.set(qMm(s * 0.82 * wS), 0.04, qMm(0.06 * fS));
     // The skid tubes are solid like the hull panels: hard landings meet the gear, not the cabin.
-    skid.traverse(o => { if (o instanceof THREE.Mesh) o.userData.hullPanel = o.name; });
+    markSolid(skid);
     chassisGroup.add(skid);
   }
   const skidWheelScale = 0.36;

@@ -13,6 +13,7 @@ import {
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
+  markSolid,
 } from '../craftHull.ts';
 import { buildChamferBox, qMm, revolveProfile, sweepTube } from '@khr3/cad/mesh';
 
@@ -331,6 +332,7 @@ export function buildStarfighterArchetype(ctx: VehicleBuildContext): ArchetypeGe
       wingCant.add(emitterPod, tipFlash);
     }
 
+    markSolid(wingHolder);
     chassisGroup.add(wingHolder);
     registerPart(wingHolder, 42, [qMm(rootX + fc.side * foilSpan * 0.56), rootY, rootZ], Boolean(fc.hingedRole));
 

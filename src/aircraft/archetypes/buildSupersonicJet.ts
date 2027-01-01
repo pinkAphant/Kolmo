@@ -15,6 +15,7 @@ import {
   extractHullPanel,
   HULL_STRIPS,
   type HullStationSpec,
+  markSolid,
 } from '../craftHull.ts';
 import { buildChamferBox, loftClosedSectionRings, qMm, sweepTube, type Vec3 } from '@khr3/cad/mesh';
 
@@ -328,6 +329,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
       ],
       mats.intake
     );
+    markSolid(duct);
     chassisGroup.add(duct, lip);
   }
 
@@ -353,6 +355,7 @@ export function buildSupersonicJetArchetype(ctx: VehicleBuildContext): Archetype
       mats,
     });
 
+    markSolid(delta.wingGroup);
     chassisGroup.add(delta.wingGroup, delta.flapGroup);
     registerPart(delta.wingGroup, 115, [qMm(s * halfSpan * 0.48), qMm(baseY + 0.28), qMm(-1.65 * fS)]);
     registerPart(delta.flapGroup, 20, delta.flapPivotWorld, true);

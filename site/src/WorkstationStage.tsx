@@ -166,12 +166,13 @@ function Model({copy,x,spread,part,active,off,pick}:{copy:Copy;x:number;spread:n
 }
 
 function Frame({ids,width,height,depth,saved}:{ids:string;width:number;height:number;depth:number;saved:RefObject<Session["camera"]>}) {
-    const {camera,size,invalidate} = useThree();
+    const {camera,size,invalidate,get} = useThree();
     const controls = useRef<React.ComponentRef<typeof OrbitControls>>(null);
     const framed = useRef("");
     useEffect(()=>{
         const orbit = controls.current;
-        if (!orbit || !ids || framed.current === ids) return;
+        // The view's own camera becomes the default a render after mount. Frame that one, not the one it replaces.
+        if (!orbit || !ids || framed.current === ids || get().camera !== camera) return;
         const first = !framed.current;
         framed.current = ids;
         if (first && saved.current?.ids === ids) {
@@ -198,7 +199,7 @@ function Frame({ids,width,height,depth,saved}:{ids:string;width:number;height:nu
         camera.updateProjectionMatrix();
         orbit.update();
         invalidate();
-    },[ids,width,height,depth,camera,size,saved,invalidate]);
+    },[ids,width,height,depth,camera,size,saved,invalidate,get]);
     return <OrbitControls ref={controls} makeDefault enableDamping={false} onChange={()=>{
         if (framed.current) saved.current = {ids:framed.current,position:camera.position.toArray(),target:controls.current!.target.toArray()};
     }}/>;
