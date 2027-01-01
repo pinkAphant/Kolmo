@@ -147,7 +147,7 @@
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.3",
     "@khr3/roads": "^0.43.0",
-    "@pinkaphant/drei": "^10.7.11",
+    "@pinkaphant/drei": "^10.7.12",
     "@pinkaphant/ecctrl": "2.0.4-beta.30",
     "@pinkaphant/rapier3d-simd-compat": "^0.21.5",
     "@pinkaphant/react-three-rapier": "^2.2.5",
