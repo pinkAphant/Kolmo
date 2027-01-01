@@ -4,8 +4,6 @@ import { readKolmoBundle } from "./cad/vehicleGlb.ts";
 import { personStock } from "./people/bodyArchetypes.ts";
 import { DEFAULT_LOADOUT as aircraftDefaults } from "./aircraft/vehicleSpecs.ts";
 import { buildStock, furniture, structuralSkins } from "./buildings/constructionStock.ts";
-import { compileProfileProp, profileStocks } from "./cad/roundProp.ts";
-import { ISLAND_PROP_IDS, compileIslandProp } from "./cad/islandProps.ts";
 import { DEFAULT_CAD_ARCHETYPES } from "./cad/schemaAgnostic.ts";
 import { aircraftChoices, screenChoices, carChoices, buildingChoices, bladeChoices, personChoices, equipmentChoices, choiceSchema, type WorkshopChoices } from "./workshopChoices.ts";
 import { WEAPON_CATALOG } from "./firearms/weaponSpecs.ts";
@@ -137,8 +135,6 @@ export const ARCHETYPE_CATALOG = [
         ({ bundle: buildStock(id, p, buildingChoices.parse(choices ?? {}).skinTheme) })),
     ...defineFamily("screens", SCREEN_ARCHETYPE_IDS, (id, {massKg, ...dimensions}, choices) =>
         ({ bundle: compileScreenBundle(id, { dimensions, massKg, ...screenChoices.parse(choices ?? {}) }) })),
-    ...family("props", keys(profileStocks), compileProfileProp),
-    ...family("props", ISLAND_PROP_IDS, compileIslandProp),
     ...defineFamily("people", ["person", ...BODY_ARCHETYPE_IDS], (id, shape, choices) => {
         const stock = personStock(id);
         const heightM = shape.heightM ?? stock.heightM;

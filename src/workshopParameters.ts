@@ -2,7 +2,6 @@ import { z } from "zod";
 import { resolveCadMeasurements, type CadOverrides, type CadParamUnit, type KhrCadExpr } from "@khr3/cad";
 import { drawingAxes, dimensions, surfaceFields, carFieldUnit } from "./workshopDimensions.ts";
 import { additionalSettings } from "./workshopSettings.ts";
-import { segmentField } from "./cad/roundProp.ts";
 import { RANGES, defaultValue, type CarNumericKey } from "./cars/recipeRanges.ts";
 import type { VehicleArchetypeId } from "./cars/index.ts";
 
@@ -38,7 +37,6 @@ export function inputSchema(entry: Drawing) {
     const key = entry.key;
     const fields = dimensions(entry);
     if (entry.group === "chassis") return carParameters(entry.id as VehicleArchetypeId);
-    const segments = segmentField(key);
     const settings = Object.fromEntries(additionalSettings(entry.group, entry.id).map(d => [
         d.id, (d.unit === "count" ? finite.int() : finite).min(d.min).max(d.max)
             .meta({ title: d.label, unit: d.unit, default: d.stock }).optional(),
@@ -46,8 +44,7 @@ export function inputSchema(entry: Drawing) {
     return z.object({ ...settings, ...Object.fromEntries(fields.map(d => [
         d.id, (d.unit === "mm" ? finite.int() : finite).min(d.min).max(d.max).meta({ title: d.label, unit: d.unit, default: d.stock,
             description: d.unit === "ratio" ? d.label + " relative to stock" : d.label, handle: d.id }).optional(),
-    ])), ...(segments && { segments: finite.int().min(segments.min).max(segments.max)
-        .meta({ title: "Segments", unit: "count", default: segments.stock }).optional() }) }).strict();
+    ])) }).strict();
 }
 
 // Preserve dependencies when opening earlier station-ratio documents.

@@ -12,6 +12,7 @@ import {
 export * from "@khr3/cad/declarative";
 import { STARTER_CAR_DOCUMENT } from "./carDocument.ts";
 import { CAR_YAML_RECIPE } from "./carRecipe.ts";
+import { PROP_DOCUMENTS } from "./propDocuments.ts";
 export { CAR_YAML_RECIPE, parseCadData as parseKolmoRecipe };
 import polyglotPresetsRaw from "./polyglotPresets.json";
 import c12PresetsRaw from "./c12Presets.json";
@@ -104,7 +105,7 @@ const recipePresets = [
   {slug: "01_fastback_coupe_car", domain: "car", source: recipeSchema(parseCadData(CAR_YAML_RECIPE))},
 ];
 
-/** Built-in default archetypes available when no custom schema/recipe is supplied (21 presets). */
+/** Built-in default archetypes available when no custom schema/recipe is supplied. Kolmo's props are among them. */
 export const DEFAULT_CAD_ARCHETYPES: readonly ArchetypeEntry[] = [
   { slug: "parametric_car", domain: "car", document: STARTER_CAR_DOCUMENT },
   ...recipePresets.map(({slug, domain, source}) => ({
@@ -120,6 +121,7 @@ export const DEFAULT_CAD_ARCHETYPES: readonly ArchetypeEntry[] = [
     domain: p.domain,
     document: p.document,
   })),
+  ...Object.entries(PROP_DOCUMENTS).map(([id, document]) => ({ slug: "props/" + id, domain: "props", document })),
 ];
 
 const SKIP_RECOLOR_SOLID_RE = /(wheel|tire|rim|bumper|glass|window|lamp|axle|exhaust|grille|floor|tub|rubber|blade|rotor)/i;

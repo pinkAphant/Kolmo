@@ -6,8 +6,6 @@ import { screenProfiles } from "./screens/profiles.ts";
 import { additionalSettings } from "./workshopSettings.ts";
 import { CONSTRUCTION_STOCK } from "./buildings/glbCatalog.ts";
 import { cadValue, convertCadValue } from "@khr3/cad";
-import { profileStocks, segmentField, type ProfileProp } from "./cad/roundProp.ts";
-import { ISLAND_PROP_SPECS, isIslandPropId } from "./cad/islandProps.ts";
 import { type CadParamDescriptor, type CadRecipeSchema, type Landmark } from "./cad/workshopSchema.ts";
 import { RANGES, defaultValue, type CarNumericKey } from "./cars/recipeRanges.ts";
 import { ARCHETYPE_SPECS, DEFAULT_LOADOUT as carDefaults, type VehicleArchetypeId } from "./cars/garage/vehicleSpecs.ts";
@@ -116,34 +114,6 @@ export function dimensions({ group, id }: { group: string; id: string }): Dimens
             const [w,h,d] = screenProfiles[id as keyof typeof screenProfiles];
             return [field("widthM", "Width", w, "widthScale"), field("heightM", "Height", h, "heightScale"),
                 field("depthM", "Depth", d, "depthScale")];
-        }
-        case "props": {
-            if (isIslandPropId(id)) {
-                return ISLAND_PROP_SPECS[id].dimsMm.map((d) => ({
-                    id: d.id,
-                    label: d.label,
-                    unit: "mm" as const,
-                    stock: d.stockMm,
-                    min: d.minMm,
-                    max: d.maxMm,
-                }));
-            }
-            const stock = profileStocks[id as ProfileProp];
-            const length = (key: string, label: string, value: number) => field(key, label, value, undefined, "m");
-            if ("diameterM" in stock) return [
-                length("diameterM", "Diameter", stock.diameterM),
-                { ...length("boreM", "Bore", stock.boreM), min: id === "arch" ? 0.6 : 0 },
-                length("heightM", "Thickness", stock.heightM),
-            ];
-            const width = length("widthM", "Width", stock.widthM);
-            const height = length("heightM", "Height", stock.heightM);
-            const depth = length("depthM", "Thickness", stock.depthM);
-            if ("openingWidthM" in stock) return [
-                width, { ...height, min: 2.4 },
-                length("openingWidthM", "Opening width", stock.openingWidthM),
-                { ...length("openingHeightM", "Opening height", stock.openingHeightM), max: 2.32 }, depth,
-            ];
-            return [width, height, length("boreM", "Bore", stock.boreM), depth];
         }
         case "people":
             return [field("heightM", "Stature (m)", personStock(id).heightM, "sizeScale")];
@@ -263,9 +233,6 @@ function recipeSettings(key: string, values: Record<string, number>, hull?: Inde
             settings.push({ ...d, quantity:d.unit === "kg" ? "mass" : "angle", frame:"asset", default:stock, value: values[d.id] ?? stock, inputPerUnit:1 });
         } else add(d.id, d.label, d.unit === "m" ? "mm" : d.unit, d.min, d.max, d.stock, value, d.step);
     }
-    const segments = segmentField(key);
-    if (segments) add("segments", "Segments", "count", segments.min, segments.max, segments.stock,
-        values.segments ?? segments.stock);
     return settings;
 }
 

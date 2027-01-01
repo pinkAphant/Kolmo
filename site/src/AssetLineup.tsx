@@ -6,7 +6,7 @@ import { compileAssetRevision, exportAssetRevision } from "../../src/assetRecipe
 import { admitAsset } from "../../src/gate.ts";
 import type { KolmoAssetBundle } from "../../src/cad/bundle.ts";
 import { AssetThumb } from "./AssetThumb.tsx";
-import { generatedPreview, rawPreview } from "./assetPreviews.ts";
+import { cadPreview, generatedPreview, rawPreview } from "./assetPreviews.ts";
 import { AssetGateForm } from "./AssetGateForm.tsx";
 import { recipes } from "./catalog.ts";
 import { COMPILER, portable, readAssets, type Entry, type Revision } from "./carLineup.ts";
@@ -17,8 +17,9 @@ import "./gate.css";
 const tidy = (name:string) => name.replace(/\.(json|ya?ml|glb|vrm)$/i,"").replace(/[-_]/g," ");
 const stock = [
     ...recipes.map(r=>({key:r.key,name:r.name,domain:r.schema.domain,thumbnail:r.thumbnail})),
-    ...ARCHETYPE_CATALOG.filter(a=>a.kind==="cad" && a.key!=="parametric_car").map(a=>({key:a.key,
-        name:a.key.replace(/^\d+_/,"").replaceAll("_"," "),domain:"CAD · "+a.group,thumbnail:generatedPreview("stock/"+a.key,()=>a.build())})),
+    ...ARCHETYPE_CATALOG.flatMap(a=>a.kind==="cad" && a.key!=="parametric_car" ? [{key:a.key,
+        name:a.key.includes("/") ? a.document.name : a.key.replace(/^\d+_/,"").replaceAll("_"," "),
+        domain:"CAD · "+a.group,thumbnail:cadPreview("stock/"+a.key,a.document)}] : []),
 ];
 const groups = [...new Set(stock.map(s=>s.domain))];
 
@@ -161,7 +162,8 @@ export function AssetLineup({line,edit,nav}:{line:Lineup;edit:(row:Entry)=>void;
             <div className="strip">{items.map(i=><div key={i.id} data-entry={i.id} data-decision={i.decision} className={i.id===current?.id?"is-current":""}
                 ref={i.id===current?.id ? showCard : undefined}>
                 <button title={i.name} onClick={()=>{ if (!compared.includes(i.id)) line.setCompared([]); choose(i.id); }}>
-                    <AssetThumb alt="" source={i.revision ? generatedPreview("lineup/"+JSON.stringify(i.revision.document),()=>compileAssetRevision(i.revision!).bundle)
+                    <AssetThumb alt="" source={i.revision?.kind === "cad" ? cadPreview("lineup/"+JSON.stringify(i.revision.document),i.revision.document)
+                        : i.revision ? generatedPreview("lineup/"+JSON.stringify(i.revision.document),()=>compileAssetRevision(i.revision!).bundle)
                         : rawPreview("lineup/"+i.digest,()=>i.original.arrayBuffer())}/><span>{tidy(i.name)}</span>
                     <small>{i.decision==="keep"?"Accepted":i.decision==="reject"?"Rejected":"Unreviewed"}{i.rank?" · "+i.rank+"★":""}</small></button>
                 <label><input type="checkbox" checked={compared.includes(i.id)} onChange={()=>{

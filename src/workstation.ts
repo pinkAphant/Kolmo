@@ -37,7 +37,7 @@ const stations = {
     marine: domain("Marina", ["watercraft"], "watercraft/tug"),
     architecture: domain("Architecture", ["buildings", "c12"]),
     equipment: domain("Equipment", ["firearms", "blades"]),
-    props: domain("Props", ["props", "furniture"]),
+    props: domain("Props", ["furniture"]),
     screens: domain("Screens", ["screens"]),
     people: domain("People", ["people"]),
 };

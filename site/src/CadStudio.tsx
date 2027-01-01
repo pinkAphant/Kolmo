@@ -76,7 +76,7 @@ const PRESETS: PresetEntry[] = ARCHETYPE_CATALOG.filter(entry => entry.kind === 
   }
   return {
     slug: entry.slug,
-    label: `${entry.slug.replace(/^\d+_/, "").replaceAll("_", " ")} (${entry.domain})`,
+    label: `${entry.slug.includes("/") ? entry.document.name : entry.slug.replace(/^\d+_/, "").replaceAll("_", " ")} (${entry.domain})`,
     domain: entry.domain,
     document: entry.document,
   };
