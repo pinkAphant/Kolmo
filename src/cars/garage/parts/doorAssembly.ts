@@ -1,8 +1,10 @@
 import { boxMassProperties } from '@khr3/cad/mass';
 import * as THREE from 'three';
-import { filletedPlate, finalizeGeometry, loftSections, qMm, type Vec3 } from '@khr3/cad/mesh';
+import type { Vec3 } from '@khr3/cad/mesh';
+import { filletedPlate, loftSections } from '../../../cad/meshSolids.ts';
+import { SolidGeometry, stockChoice, stockClamp, stockMax, stockMin } from '../../../cad/solidRecorder.ts';
 import type { HullPanelId, IndexedHull } from '../indexedHull.ts';
-import { makeChamferBoxPart, r3, type VehicleBuildContext } from './buildContext.ts';
+import { makeChamferBoxPart, type VehicleBuildContext } from './buildContext.ts';
 
 const channelOverlapM = 0.003;
 
@@ -16,7 +18,6 @@ function buildVerticalDoorGlassGeometry(
   glassId: HullPanelId,
   thicknessM: number,
   pivot: readonly [number, number, number],
-  sideSign: 1 | -1,
 ): THREE.BufferGeometry | null {
   const xOuter = hull.doorGlassX[glassId];
   if (xOuter === undefined) return null;
@@ -35,69 +36,34 @@ function buildVerticalDoorGlassGeometry(
       const span = spans.get(z);
       if (!span) spans.set(z, [y, y]);
       else {
-        span[0] = Math.min(span[0], y);
-        span[1] = Math.max(span[1], y);
+        span[0] = stockMin(span[0], y);
+        span[1] = stockMax(span[1], y);
       }
     }
   }
-  const minZ = Math.min(...spans.keys());
-  const maxZ = Math.max(...spans.keys());
-  const xInner = qMm(xOuter - sideSign * thicknessM);
+  const minZ = stockMin(...spans.keys());
+  const maxZ = stockMax(...spans.keys());
 
-  const directed = new Set<string>();
-  for (const [a, b, c] of tris) {
-    directed.add(`${a},${b}`);
-    directed.add(`${b},${c}`);
-    directed.add(`${c},${a}`);
-  }
-
+  // The pane's outer face, thickened inward to its inner face as one shell.
   const projectYZ = ([, y, z]: Vec3): [number, number] => {
     const [bottom, top] = spans.get(z)!;
-    const dy = y === bottom ? -channelOverlapM : y === top ? channelOverlapM : 0;
-    const dz = z === minZ ? -channelOverlapM : z === maxZ ? channelOverlapM : 0;
-    return [qMm(y + dy), qMm(z + dz)];
+    const [dy, dz] = stockChoice([y === bottom ? -channelOverlapM : y === top ? channelOverlapM : 0,
+      z === minZ ? -channelOverlapM : z === maxZ ? channelOverlapM : 0]);
+    return [y + dy, z + dz];
   };
-
-  const pos: number[] = [];
-  const pushTri = (p0: Vec3, p1: Vec3, p2: Vec3) => {
-    pos.push(
-      p0[0] - pivot[0], p0[1] - pivot[1], p0[2] - pivot[2],
-      p1[0] - pivot[0], p1[1] - pivot[1], p1[2] - pivot[2],
-      p2[0] - pivot[0], p2[1] - pivot[1], p2[2] - pivot[2],
-    );
-  };
-
-  for (const [a, b, c] of tris) {
-    const [ya, za] = projectYZ(hull.positions[a]!);
-    const [yb, zb] = projectYZ(hull.positions[b]!);
-    const [yc, zc] = projectYZ(hull.positions[c]!);
-
-    const oa: Vec3 = [xOuter, ya, za];
-    const ob: Vec3 = [xOuter, yb, zb];
-    const oc: Vec3 = [xOuter, yc, zc];
-    const ia: Vec3 = [xInner, ya, za];
-    const ib: Vec3 = [xInner, yb, zb];
-    const ic: Vec3 = [xInner, yc, zc];
-
-    pushTri(oa, ob, oc);
-    pushTri(ia, ic, ib);
-
-    for (const [u, v] of [[a, b], [b, c], [c, a]] as const) {
-      if (directed.has(`${v},${u}`)) continue;
-      const [yu, zu] = projectYZ(hull.positions[u]!);
-      const [yv, zv] = projectYZ(hull.positions[v]!);
-      const ou: Vec3 = [xOuter, yu, zu];
-      const ov: Vec3 = [xOuter, yv, zv];
-      const iu: Vec3 = [xInner, yu, zu];
-      const iv: Vec3 = [xInner, yv, zv];
-      pushTri(ov, ou, iu);
-      pushTri(ov, iu, iv);
+  const local = new Map<number, number>();
+  const positions: [number, number, number][] = [];
+  const at = (vi: number) => {
+    let i = local.get(vi);
+    if (i === undefined) {
+      const [y, z] = projectYZ(hull.positions[vi]!);
+      i = positions.push([xOuter - pivot[0], y - pivot[1], z - pivot[2]]) - 1;
+      local.set(vi, i);
     }
-  }
-
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  return finalizeGeometry(geo, { flatShading: true });
+    return i;
+  };
+  const triangles = tris.map(([a, b, c]) => [at(a), at(b), at(c)] as [number, number, number]);
+  return SolidGeometry.of({ kind: 'shell', positions, triangles, thickness: thicknessM });
 }
 
 /**
@@ -133,12 +99,12 @@ export function buildDoorAssemblies(ctx: VehicleBuildContext): void {
     const z1 = bounds.max.z + pivot.z;
     let pocketFloor = ySill;
     for (const { cz, cy, r } of hull.arches) {
-      const dz = THREE.MathUtils.clamp(cz, z0, z1) - cz;
-      if (Math.abs(dz) <= r) pocketFloor = Math.max(pocketFloor, cy + Math.sqrt(r*r - dz*dz));
+      const dz = stockClamp(cz, z0, z1) - cz;
+      if (stockChoice(Math.abs(dz) <= r)) pocketFloor = stockMax(pocketFloor, cy + Math.sqrt(Math.max(0, r*r - dz*dz)));
     }
     const fullDrop = bounds.max.y + pivot.y - beltY + glassT;
     const available = bounds.min.y + pivot.y - pocketFloor - wallT;
-    const travel = Math.max(0, Math.min(fullDrop, available));
+    const travel = stockMax(0, stockMin(fullDrop, available));
     windowGroup.userData.windowPocket = { fullDrop, available, pocketFloor, clearance: wallT, travel };
     windowGroup.position.copy(origin);
     glassMesh.position.copy(origin).negate();
@@ -162,7 +128,7 @@ export function buildDoorAssemblies(ctx: VehicleBuildContext): void {
     s: 1 | -1,
     pivot: Vec3,
   ): THREE.Mesh | null => {
-    const geo = buildVerticalDoorGlassGeometry(hull, glassId, glassT, pivot, s);
+    const geo = buildVerticalDoorGlassGeometry(hull, glassId, glassT, pivot);
     if (!geo) return null;
     const mesh = new THREE.Mesh(geo, mats.glass);
     mesh.name = meshName;
@@ -218,7 +184,7 @@ export function buildDoorAssemblies(ctx: VehicleBuildContext): void {
     const mw = loadout.mirrorStyle === 'tow' ? 0.21 : loadout.mirrorStyle === 'aero' ? 0.145 : 0.168;
     const mh = loadout.mirrorStyle === 'tow' ? 0.165 : 0.105;
     const mirrorDepth = 0.088;
-    const zMirror = Math.max(planes.zDoorRear + 0.18, planes.zCowl - 0.10);
+    const zMirror = stockMax(planes.zDoorRear + 0.18, planes.zCowl - 0.10);
     const yMirrorBase = beltY - 0.022;
     // Anchor to the triangulated door in hinge-local coordinates.
     const ray = new THREE.Raycaster(new THREE.Vector3(s, yMirrorBase - piv[1], zMirror - piv[2]), new THREE.Vector3(-s, 0, 0));
@@ -299,7 +265,7 @@ export function buildDoorAssemblies(ctx: VehicleBuildContext): void {
     const doorRearMat = mats.panel('door_rear');
     const zRearDoorFront = planes.zDoorRear;
     const zRearDoorBack = planes.zRearDoorRear;
-    const rSpanZ = Math.max(0.28, zRearDoorFront - zRearDoorBack);
+    const rSpanZ = stockMax(0.28, zRearDoorFront - zRearDoorBack);
     const rMidZ = (zRearDoorFront + zRearDoorBack) * 0.5;
     for (const s of [1, -1] as const) {
       const side = s > 0 ? 'rl' : 'rr';
@@ -345,9 +311,9 @@ export function buildDoorAssemblies(ctx: VehicleBuildContext): void {
     const doorSlideMat = mats.panel('door_slide');
     const zSlideFront = planes.zDoorRear;
     const zSlideBack = planes.zRearDoorRear;
-    const slideSpanZ = Math.max(0.42, zSlideFront - zSlideBack);
+    const slideSpanZ = stockMax(0.42, zSlideFront - zSlideBack);
     const slideMidZ = (zSlideFront + zSlideBack) * 0.5;
-    const slideTravel = r3(Math.max(0.55, slideSpanZ * 0.88));
+    const slideTravel = (stockMax(0.55, slideSpanZ * 0.88));
     for (const s of [1, -1] as const) {
       const side = s > 0 ? 'l' : 'r';
       const doorId = s > 0 ? 'door_rl' : 'door_rr';
@@ -364,7 +330,7 @@ export function buildDoorAssemblies(ctx: VehicleBuildContext): void {
       const rail = makeChamferBoxPart(`${carrierName}_rail`, railSize, [-s * 0.018, 0, 0], mats.trim, flatShading, 0.003);
       rail.userData.cadChassis = true;
       carrierGroup.add(rail);
-      ctx.pieceColliders.set(rail.name, [{ shape: { type: 'box', size: railSize }, center: [0, 0, 0] }]);
+      ctx.solidMeshes.set(rail.name, true);
 
       const doorGroup = new THREE.Group();
       doorGroup.name = slideName;

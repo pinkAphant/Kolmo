@@ -9,20 +9,20 @@ import { Mesh, type Object3D } from "three";
 import { wheelExtras } from "./cad/vehicleGlb.ts";
 import { workstationSchema, type WorkstationSchema } from "./cad/workshopSchema.ts";
 import { z } from "zod";
-import { dimensions, constructionSchema, carStations, workshopPatch, type WorkshopSchema } from "./workshopDimensions.ts";
-import { carFitPoints, FIT_VIEWS, type FitProjection } from "./cars/fitting.ts";
+import { dimensions, constructionSchema, workshopPatch, type WorkshopSchema } from "./workshopDimensions.ts";
 import { KOLMO_ARCHETYPES, getWorkshopArchetype } from "./archetypes.ts";
 import {
     disposeRigBundle,
     type VehicleArchetypeId,
 } from "./cars/index.ts";
-import { type CarNumericKey } from "./cars/recipeRanges.ts";
 import { computeAssemblyMassAndCom } from "@khr3/cad/mechanics";
 import { type KolmoAssetBundle } from "./cad/bundle.ts";
 import { DOMAIN_NAMES } from "./assetDomains.ts";
 
 export { workshopEditSchema, workshopPatch, workshopControls, type WorkshopParam, type WorkshopSetting, type WorkshopSchema } from "./workshopDimensions.ts";
-export { carFitPoints, FIT_VIEWS, type FitPoint, type FitView, type FitProjection } from "./cars/fitting.ts";
+export const FIT_VIEWS = ["3D", "Side", "Front", "Top", "Rear", "Sculpt"] as const;
+export type FitProjection = typeof FIT_VIEWS[number];
+export type FitView = Exclude<FitProjection, "3D" | "Sculpt">;
 
 const keys = KOLMO_ARCHETYPES.map((a) => a.key);
 function domain(id: keyof typeof DOMAIN_NAMES, groups: string[], initial?: string) {
@@ -35,7 +35,6 @@ function domain(id: keyof typeof DOMAIN_NAMES, groups: string[], initial?: strin
 }
 // A domain has a Workshop station while the Workshop still builds some of its assets. CAD schemas open in the CAD editor.
 const stations = Object.fromEntries([
-    ...domain("garage", ["chassis"], "chassis/car-4door-trunk"),
     ...domain("people", ["people"]),
 ]);
 
@@ -175,23 +174,6 @@ export function parseWorkshop(value: unknown): WorkshopDocument {
         doc.parameters[field.id] = doc.parameters[alias] * field.stock;
         delete doc.parameters[alias];
     }
-    if (entry.group === "chassis") {
-        const p = doc.parameters;
-        const type = entry.id as VehicleArchetypeId;
-        if (p.wheelbaseScale !== undefined) {
-            if (p.bodyScaleZ !== undefined || p.wheelbaseMm !== undefined) throw new RangeError("Duplicate wheelbase");
-            // Old files stretched the entire body. Retain this as a separate longitudinal scale.
-            p.bodyScaleZ = p.wheelbaseScale;
-            delete p.wheelbaseScale;
-        }
-        if (p.pillarFraction !== undefined) {
-            if (p.pillarFromCowlMm !== undefined) throw new RangeError("Duplicate pillar");
-            const fraction = finite.min(.34).max(.56).parse(p.pillarFraction);
-            if (type === "car-4door-trunk")
-                p.pillarFromCowlMm = Math.round(carStations(type,p).cab * fraction * 1000);
-            delete p.pillarFraction;
-        }
-    }
     if (doc.expressions) {
         doc.parameters = resolveInputs(doc.key, { ...doc.parameters, ...doc.expressions });
     }
@@ -208,14 +190,7 @@ export function parseWorkshop(value: unknown): WorkshopDocument {
     return doc;
 }
 /** Initial values supplied by the caller. The selected entry constrains the allowed subset. */
-export type WorkshopParameters = Partial<Record<
-    | CarNumericKey | "trackM" | "pillarFromCowlMm" | "bodyScaleZ" | "wheelbaseMm" | "frontAxleZ" | "rearAxleZ" | "pillarFraction" | "glassDensity" | "crownSlope" | "waistBowM" | "roofCrownM" | "hoodCrownM" | "hullLod" | "panelSmoothing"
-    | "sillM" | "bayWidthM" | "foundationDepthM" | "storyHeightM" | "rimWidthM"
-    | "lengthM" | "beamM" | "spanM" | "hullDepthM" | "tubeRadiusM" | "thicknessM"
-    | "lengthScale" | "spanScale" | "beamScale" | "widthScale" | "depthScale" | "heightScale"
-    | "diameterM" | "boreM" | "segments" | "widthM" | "depthM" | "openingWidthM" | "openingHeightM"
-    | import("./workshopSettings.ts").AdditionalKey
-    | "gripLengthM" | "gripRakeDeg" | "heightM" | "sizeScale", number>>;
+export type WorkshopParameters = Partial<Record<"heightM" | import("./workshopSettings.ts").AdditionalKey, number>>;
 
 export function newWorkshop(
     station: WorkstationSchema,
@@ -316,26 +291,12 @@ function editedDocument(doc: WorkshopDocument, parameters: Record<string, number
 export function editWorkshopParameter(doc: WorkshopDocument, schema: WorkshopSchema, id:string, value:number) {
     if (doc.key !== schema.key) throw new RangeError("Wrong recipe for edit");
     const parameters = {...doc.parameters, ...workshopPatch(schema,id,value)};
-    if (id === "wheelbaseMm") delete parameters.frontAxleZ;
     return editedDocument(doc, parameters, [id]);
-}
-
-type FitModel = Pick<ReturnType<typeof buildWorkshop>, "indexedHull" | "recipe">;
-
-/** Resolve handles against the current drawing. Some handles disappear as its shape changes. */
-export function workshopFitPoints({ indexedHull, recipe }: FitModel, view: FitProjection) {
-    return indexedHull && recipe ? carFitPoints(indexedHull, recipe, view) : [];
-}
-
-export function workshopFitHandles(model: FitModel) {
-    return FIT_VIEWS.flatMap(view => workshopFitPoints(model, view).map(({id,label,position}) =>
-        ({view,id,label,positionMm:position.map(n => Math.round(n * 1000))})));
 }
 
 /** FitPoint.move returns a coupled patch in generator units, relative to the gesture start. */
 export function applyWorkshopFit(doc: WorkshopDocument, values: Record<string, number>) {
     const parameters = { ...doc.parameters, ...values };
-    if (values.frontAxleZ !== undefined || values.rearAxleZ !== undefined) delete parameters.wheelbaseMm;
     return editedDocument(doc, parameters, Object.keys(values));
 }
 
@@ -410,9 +371,9 @@ export function editNodeExtras(doc: WorkshopDocument, bundle: KolmoAssetBundle, 
 export function buildWorkshop(input: WorkshopDocument) {
     const doc = parseWorkshop(input);
     const entry = getWorkshopArchetype(doc.key);
-    const { recipe, bundle, indexedHull } = entry.construct(doc.parameters, doc.choices);
+    const { bundle } = entry.construct(doc.parameters, doc.choices);
     try {
-        const schema = constructionSchema(doc.key,bundle,doc.parameters,indexedHull);
+        const schema = constructionSchema(doc.key,bundle,doc.parameters);
         for (const [id, extra] of Object.entries(doc.nodeExtras ?? {})) {
             const node = bundle.scene.getObjectByName(id);
             const wheel = bundle.wheels.find((w) => w.nodeName === id);
@@ -443,11 +404,9 @@ export function buildWorkshop(input: WorkshopDocument) {
         bundle.scene.userData.kolmoWorkshop = doc;
         return {
             bundle,
-            indexedHull,
             indexedPanels: panelPartitions(bundle.scene),
             schema,
             landmarks: schema.parameters,
-            recipe,
         };
     } catch (error) {
         disposeRigBundle(bundle);

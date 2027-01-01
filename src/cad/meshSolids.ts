@@ -8,8 +8,8 @@
  * from the same recorded pieces the khr3 builders merge.
  */
 import * as THREE from "three";
-import { ellipseProfile, filletPolygon2D, naca00Profile, makeSocket, type PlaneBasis3D, type SharedCadOptions } from "@khr3/cad/mesh";
-import { SolidGeometry, mergeSolids, stockChoice, stockFrame, type Vec2, type Vec3 } from "./solidRecorder.ts";
+import { ellipseProfile, filletPolygon2D, makePlaneBasis3D, naca00Profile, makeSocket, type LoftSection, type PlaneBasis3D, type SharedCadOptions } from "@khr3/cad/mesh";
+import { SolidGeometry, mergeSolids, stockChoice, stockFrame, stockMax, stockMin, type Vec2, type Vec3 } from "./solidRecorder.ts";
 
 /** khr3 passes points as readonly tuples. */
 type P2 = readonly [number, number];
@@ -108,15 +108,41 @@ const basisMatrix = (plane: PlaneBasis3D) => new THREE.Matrix4().set(
 
 /** `extrudeProfile`: an outline extruded behind a plane basis (`offsetMode: "inward"`), as a mesh. */
 export function extrudeProfile(name: string, outer: readonly P2[], holes: readonly Hole[], basis: PlaneBasis3D, depthM: number,
-    material: THREE.Material, opts?: { cornerRadiusM?: number; cornerSegs?: number; offsetMode?: "inward" | "centered" | "outward" }) {
+    material: THREE.Material, opts?: { cornerRadiusM?: number; cornerSegs?: number; offsetMode?: "inward" | "centered" | "outward"; flatShading?: boolean }) {
     const outline = opts?.cornerRadiusM && opts.cornerRadiusM > 1e-4
         ? filletPolygon2D(outer, opts.cornerRadiusM, opts.cornerSegs ?? 2) as Vec2[] : outer.map(p => [p[0], p[1]] as Vec2);
-    const depth = Math.max(0.002, depthM);
+    const depth = stockMax(0.002, depthM);
     const mode = opts?.offsetMode ?? "inward";
     const centre = mode === "inward" ? -depth / 2 : mode === "centered" ? 0 : depth / 2;
     const geometry = SolidGeometry.of({ kind: "profile", outline, holes: holes.map(holeLoop), depth },
         basisMatrix(basis).multiply(new THREE.Matrix4().makeTranslation(0, 0, centre)));
     const mesh = new THREE.Mesh(geometry, material);
+    mesh.name = name;
+    return mesh;
+}
+
+/** `filletedPlate`: a plate in the XY plane at `pos`, its corners rounded by a fraction of its half size. */
+export function filletedPlate(name: string, size: readonly [number, number, number], pos: readonly [number, number, number], material: THREE.Material,
+    filletFrac = 0.18, _flatShading = true) {
+    const [w, h, d] = size;
+    const hw = w * 0.5, hh = h * 0.5;
+    const r = stockMin(hw, hh) * THREE.MathUtils.clamp(filletFrac, 0.02, 0.45);
+    return extrudeProfile(name, [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]], [], makePlaneBasis3D([pos[0], pos[1], pos[2]], [1, 0, 0], [0, 1, 0]), d, material,
+        { offsetMode: "centered", cornerRadiusM: r, cornerSegs: 2 });
+}
+
+/** `loftSections`: a solid lofted between two trapezoid sections across Z. */
+export function loftSections(name: string, rear: LoftSection, front: LoftSection, material: THREE.Material, _flatShading = true) {
+    const [a, b] = stockChoice(front.z >= rear.z) ? [rear, front] : [front, rear];
+    const ring = (s: LoftSection): Vec3[] => [[s.halfWBot, s.yBot, s.z], [-s.halfWBot, s.yBot, s.z], [-s.halfWTop, s.yTop, s.z], [s.halfWTop, s.yTop, s.z]];
+    const mesh = new THREE.Mesh(SolidGeometry.of({ kind: "loft", rings: [ring(a), ring(b)] }), material);
+    mesh.name = name;
+    return mesh;
+}
+
+/** `quadShellPart`: faces thickened inward as one shell panel. */
+export function quadShellPart(name: string, faces: readonly (readonly P3[])[], thicknessM: number, material: THREE.Material, _role = "static_part", _flatShading = true) {
+    const mesh = new THREE.Mesh(buildQuadShellGeometry(faces, thicknessM), material);
     mesh.name = name;
     return mesh;
 }
@@ -150,15 +176,18 @@ export function makeNacaFoil(opts: NacaFoilOptions) {
 
 /** Quad or triangle faces thickened inward by `thicknessM`, as one shell panel. */
 export function buildQuadShellGeometry(faces: readonly (readonly P3[])[], thicknessM: number, _offsets?: unknown, _origin?: unknown, _options?: unknown) {
-    const positions: Vec3[] = [], index = new Map<string, number>(), triangles: [number, number, number][] = [];
-    const at = (p: P3) => {
+    // Corners that meet in the stock drawing stay one vertex in every drawing of the session.
+    const index = new Map<string, number>();
+    let count = 0;
+    const welded = stockChoice(faces.map(face => face.map(p => {
         const key = p.map(v => v.toFixed(7)).join(",");
         let i = index.get(key);
-        if (i === undefined) { i = positions.push([p[0]!, p[1]!, p[2]!]) - 1; index.set(key, i); }
+        if (i === undefined) { i = count++; index.set(key, i); }
         return i;
-    };
-    for (const face of faces) {
-        const ids = face.map(at);
+    })));
+    const positions: Vec3[] = [], triangles: [number, number, number][] = [];
+    faces.forEach((face, f) => face.forEach((p, k) => { positions[welded[f]![k]!] ??= [p[0]!, p[1]!, p[2]!]; }));
+    for (const ids of welded) {
         for (let k = 1; k + 1 < ids.length; k++) {
             const tri: [number, number, number] = [ids[0]!, ids[k]!, ids[k + 1]!];
             if (new Set(tri).size === 3) triangles.push(tri);

@@ -26,6 +26,8 @@ import { VESSEL_CATALOG } from "../watercraft/vessels/registry.ts";
 import { AIRCRAFT_DOCUMENTS, AIRCRAFT_IDS } from "../aircraft/aircraftDocument.ts";
 import { SPACECRAFT_DOCUMENT } from "../aircraft/spacecraftDocument.ts";
 import { ARCHETYPE_SPECS as AIRCRAFT_SPECS } from "../aircraft/vehicleSpecs.ts";
+import { CAR_DOCUMENTS, CAR_IDS } from "../cars/carDocument.ts";
+import { ARCHETYPE_SPECS as CAR_SPECS } from "../cars/garage/vehicleSpecs.ts";
 import { HOUSE_PRESET_RECIPES } from "../buildings/houseRecipes.ts";
 export { CAR_YAML_RECIPE, parseCadData as parseKolmoRecipe };
 import polyglotPresetsRaw from "./polyglotPresets.json";
@@ -161,6 +163,7 @@ export const DEFAULT_CAD_ARCHETYPES: readonly CatalogArchetype[] = [
   ...VESSEL_CATALOG.map(({ id, label }) => lazyArchetype("watercraft/" + id, "watercraft", label, () => VESSEL_DOCUMENTS[id]!)),
   ...AIRCRAFT_IDS.map(id => lazyArchetype("aircraft/" + id, "aircraft", AIRCRAFT_SPECS[id].label, () => AIRCRAFT_DOCUMENTS[id]!)),
   lazyArchetype("space/spacecraft", "space", "Kolmo Spacecraft", () => SPACECRAFT_DOCUMENT.document),
+  ...CAR_IDS.map(id => lazyArchetype("chassis/" + id, "chassis", CAR_SPECS[id].label, () => CAR_DOCUMENTS[id]!)),
   ...Object.entries(C12_DOCUMENTS).map(([slug, document]) => ({ slug: "c12/" + slug, domain: "c12", document })),
   ...Object.entries(MELEE_DOCUMENTS).map(([id, document]) => ({ slug: "blades/" + id, domain: "blades", document })),
 ].map(labelled);

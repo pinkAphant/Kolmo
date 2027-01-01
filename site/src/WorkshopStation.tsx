@@ -31,7 +31,6 @@ import { exportWorkshopGlb } from "../../src/workshopExport.ts";
 import { disposeRigBundle } from "../../src/cars/index.ts";
 import { loadRawGatePreview } from "../../src/gate.ts";
 import { useStrictModeDispose } from "../../src/cad/useStrictModeDispose.ts";
-import { exportWorkshopComponent } from "../../src/workshopComponent.ts";
 import { watchPinLabels } from "./pinLabels.ts";
 import { WorkshopViewport } from "./WorkshopViewport.tsx";
 import { aroundCenter, panelSamples, referenceDistance } from "./referenceDistance.ts";
@@ -205,7 +204,6 @@ function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localRefer
     useLayoutEffect(() => watchPinLabels(main.current!), []);
     const [selection, select] = useState(project.selection);
     const [mode, setMode] = useState<"Finish" | "Panels" | "Wire">("Finish");
-    const componentSelect = useRef<HTMLSelectElement>(null);
     const [cameraView, setCameraView] = useState<FitProjection | "3D">(project.selectionView ?? "3D");
     const [view, setView] = useState<FitProjection | "3D">(project.selectionView ?? "3D");
     const sidebar = useRef<HTMLElement>(null);
@@ -305,7 +303,7 @@ function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localRefer
     const [fitError, setFitError] = useState<string>();
     useEffect(() => { setFitError(undefined); }, [ghost, doc]);
     function measure() {
-        if (!distance || !r || !model.indexedHull) return;
+        if (!distance || !r) return;
         try {
             const {rms, peak} = distance(panelSamples(bundle.scene), r);
             setFitError("Panel vertices → reference · RMS " + rms.toFixed(2) + " mm · max " + peak.toFixed(2) + " mm");
@@ -506,7 +504,7 @@ function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localRefer
         const id = Object.keys(values)[0];
         let next: WorkshopDocument;
         try {
-            if (Object.keys(values).length === 1 && model.landmarks.some(h => h.id === id) && !model.recipe) {
+            if (Object.keys(values).length === 1 && model.landmarks.some(h => h.id === id)) {
                 next = editWorkshopParameter(d, model.schema, id, values[id]);
             } else {
                 next = applyWorkshopFit(d, values);
@@ -601,15 +599,6 @@ function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localRefer
             suffix);
     }
     const bytes = () => exportWorkshopGlb(doc);
-    const components = useMemo(() => {
-        const names = new Set(bundle.bodies.filter(b => b.joint).map(b => b.nodeName));
-        for (const w of bundle.wheels) names.add(w.nodeName);
-        bundle.scene.traverse(o => {
-            if (o.userData.cadPartMassKg && o.name !== "Chassis" && o.name && o.getObjectByProperty("isMesh", true))
-                names.add(o.name);
-        });
-        return [...names];
-    },[bundle]);
     const fileName = doc.key.replace("/", "-");
     return (
         <section
@@ -697,7 +686,7 @@ function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localRefer
                     <Redo2 />
                 </button>
                 <button disabled={busy} title="Open a Workshop JSON or GLB file" onClick={() => file.current?.click()}>
-                    <Upload /> {model.recipe ? "Import car" : "Open"}
+                    <Upload /> Open
                 </button>
                 <button onClick={() => download(fileName + ".json", JSON.stringify(toWorkshopRecipe(doc), null, 2))}>
                     <FileJson /> Save
@@ -757,17 +746,6 @@ function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localRefer
                 <footer>
                     <span>
                         {budget.total.toLocaleString()} tris · {bodies.length} bodies
-                        {model.recipe && (
-                            <>
-                                <br />
-                                <span className="cad-counts">
-                                    <span>Shell {budget.exterior.toLocaleString()}</span>
-                                    <span title="Underbody, engine and chassis">Chassis {budget.chassis.toLocaleString()}</span>
-                                    <span>Interior {budget.interior.toLocaleString()}</span>
-                                    <span>Wheels {budget.wheels.toLocaleString()}</span>
-                                </span>
-                            </>
-                        )}
                     </span>
                     <select
                         aria-label="Shading"
@@ -790,27 +768,6 @@ function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localRefer
                     })}>Save as new project</button>
                     <button onClick={()=>location.reload()}>Discard draft and reload</button>
                 </section>}
-                {model.indexedHull && !points && (
-                    <div className="cad-views" role="group" aria-label="Projection">
-                        {(["3D", "Sculpt", "Side", "Top", "Front", "Rear"] as const).map(v => (
-                            <button key={v} aria-pressed={cameraView === v} onClick={() => {
-                                setCameraView(v);
-                                setView(v);
-                                fit(x => x + 1);
-                            }}>{v}</button>
-                        ))}
-                        <label>Handles
-                            <select value={view} onChange={e => setView(e.target.value as typeof view)}>
-                                <option value="3D">All handles</option>
-                                <option value="Sculpt">Glass and roof</option>
-                                <option value="Side">Profile and hubs</option>
-                                <option value="Top">Plan and taper</option>
-                                <option value="Front">Roof section</option>
-                                <option value="Rear">Hood section</option>
-                            </select>
-                        </label>
-                    </div>
-                )}
                 {(error || busy || points) && (
                     <div role="status">
                         {error ||
@@ -833,26 +790,17 @@ function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localRefer
                     </details>
                 </section>
                 <section>
-                    <h2>{model.recipe ? "Car import" : "Reference"}</h2>
-                    {model.recipe && !ghost && !r && <p>Drop a car GLB anywhere. Workshop files reopen for editing. Other cars load as fitting references.</p>}
-                    <input hidden type="file" accept={model.recipe && !r ? ".glb,.json,.yml,.yaml" : ".glb"} aria-label="Reference GLB" ref={referenceFile}
+                    <h2>Reference</h2>
+                    <input hidden type="file" accept=".glb" aria-label="Reference GLB" ref={referenceFile}
                         onChange={e => {
                             const f = e.target.files?.[0];
                             e.target.value = "";
-                            if (f) void run(() => open(f, !!r || !model.recipe));
+                            if (f) void run(() => open(f, true));
                         }} />
                     {ghost && r ? (
                         <>
                             <strong className="cad-source-name">{r.name}</strong>
-                            {model.recipe && link && (
-                                <div className="cad-import" aria-live="polite">
-                                    {link.wheels ? <>
-                                        <p>{link.wheels} wheels detected · Original GLB</p>
-                                    </> : <p>Reference only · No wheel rig detected. Align axles to fit the Workshop car to this mesh.</p>}
-                                    <p>Edits and exports apply to the Workshop car. The original file stays unchanged.</p>
-                                </div>
-                            )}
-                            {model.indexedHull && <button onClick={measure}>Measure fit</button>}
+                            <button onClick={measure}>Measure fit</button>
                             {fitError && <output>{fitError}</output>}
                             {range("Opacity", opacity, 0, 1, 0.01, setOpacity)}
                             <div className="cad-row">
@@ -909,7 +857,7 @@ function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localRefer
                                 e.preventDefault();
                                 e.stopPropagation();
                                 const f = e.dataTransfer.files[0];
-                                if (f && !busy) void run(() => open(f, !!r || !model.recipe));
+                                if (f && !busy) void run(() => open(f, true));
                             }}>
                             <Upload />
                             {r ? "Relink " + r.name : "Drop GLB or choose file"}
@@ -917,32 +865,6 @@ function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localRefer
                     )}
                     {!ghost && r && <button onClick={() => commit({...doc,reference:undefined})}>Clear reference</button>}
                 </section>
-                {model.indexedHull && (
-                    <section className="cad-surface">
-                        <h2>Surface</h2>
-                        {recipeSettings.map(settingControl)}
-                    </section>
-                )}
-                {model.indexedHull && view !== "3D" && (
-                    <section>
-                        <h2>Construction · {view}</h2>
-                        <p>Drag a point to fit the outline. Arrows move 10 mm. Shift + arrows move 1 mm.</p>
-                        {view === "Top" && <p>Drag Side bow to bend the waist through both doors. Nose and tail stay fixed.</p>}
-                        {view === "Sculpt" && <p>Orbit the background. Drag either glass corner in the screen plane. Alt-drag vertically for depth.</p>}
-                        {["Sculpt","Front","Rear"].includes(view) && <p>Drag the teal edge to change the {view === "Rear" ? "hood" : "roof"} crown. The orange lever sets the shared tangent.</p>}
-                        <div className="cad-measures">
-                            {Object.entries({
-                                Length: model.indexedHull.spec.lengthM,
-                                Width: model.indexedHull.spec.widthM,
-                                Height: model.indexedHull.frame.roofY - model.indexedHull.frame.contactY,
-                                Wheelbase: model.indexedHull.spec.frontAxleZ - model.indexedHull.spec.rearAxleZ,
-                                "Front overhang": model.indexedHull.planes.zFront - model.indexedHull.spec.frontAxleZ,
-                                "Rear overhang": model.indexedHull.spec.rearAxleZ - model.indexedHull.planes.zRear,
-                                "Tire radius": model.indexedHull.frame.wheelRadius,
-                            }).map(([name, meters]) => <div key={name}>{name}<output>{Math.round(meters * 1000)} mm</output></div>)}
-                        </div>
-                    </section>
-                )}
                 {!!options.length && (
                     <details>
                         <summary>Construction options</summary>
@@ -972,8 +894,8 @@ function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localRefer
                 {!!landmarks.length && (
                     <section>
                         <h2>Landmarks</h2>
-                        <p>{model.recipe ? "Millimeters. Wheelbase moves the front axle. Pillar is measured back from the cowl." : "Drag a point or use arrow keys. Lengths in mm, angles in degrees."}</p>
-                        {!model.indexedHull && recipeSettings.map(settingControl)}
+                        <p>Drag a point or use arrow keys. Lengths in mm, angles in degrees.</p>
+                        {recipeSettings.map(settingControl)}
                         <div className="cad-fields">
                             {landmarks.map((h) => (
                                 <label key={h.id}>
@@ -1008,20 +930,6 @@ function ProjectEditorContent({schema,viewFrom,onDraft,initialHistory,localRefer
                     </section>
                 )}
                 <section>
-                    {model.recipe && <details>
-                        <summary>Export component</summary>
-                        <p>Includes attached parts, local joints and sockets.</p>
-                        <div className="cad-row">
-                            <select key={selectedId} aria-label="Component" ref={componentSelect}
-                                defaultValue={components.includes(selectedId) ? selectedId : components[0]}>
-                                {components.map(id => <option value={id} key={id}>{label(id)}</option>)}
-                            </select>
-                            <button disabled={busy} onClick={() => run(async () => {
-                                const id = componentSelect.current!.value;
-                                download(id+".glb", (await exportWorkshopComponent(doc,id)).slice().buffer);
-                            })}>Part GLB</button>
-                        </div>
-                    </details>}
                     <h2>Physics</h2>
                     <select aria-label="Body" value={selectedId} onChange={(e) => choose(e.target.value)}>
                         {bodies.map((b) => (

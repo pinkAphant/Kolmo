@@ -81,24 +81,13 @@ export function WorkshopPin({ h, doc, edits, selectedPin, dragging, distanceAt, 
         const start = edits.read().drag;
         if (!start || start.id !== h.id) return;
         const q = camera.quaternion;
-        if ("move" in start) {
-            if (depth.current) {
-                const vertical = delta.applyQuaternion(q.clone().invert()).y;
-                delta.set(0, 0, vertical).applyQuaternion(q);
-            }
-            // A stray sub-picometer on an orthogonal axis would edit an unrelated section.
-            const motion = delta.toArray().map(n => Math.abs(n) < 1e-12 ? 0 : n) as Vector3Tuple;
-            target.current.fromArray(start.position).add(delta);
-            onPatch(start.move(motion));
-        } else {
-            // KHR3 expects motion along its 3D tangent. Account for camera foreshortening.
-            const tangent = new Vector3(...start.tangent);
-            const projected = tangent.clone().projectOnPlane(new Vector3(0, 0, 1).applyQuaternion(q));
-            if (projected.lengthSq() < 1e-12) return;
-            const travel = tangent.multiplyScalar(delta.dot(projected) / projected.lengthSq());
-            target.current.fromArray(start.position).add(delta);
-            onPatch({ [start.id]: dragCadParam(start, travel.toArray()) });
-        }
+        // KHR3 expects motion along its 3D tangent. Account for camera foreshortening.
+        const tangent = new Vector3(...start.tangent);
+        const projected = tangent.clone().projectOnPlane(new Vector3(0, 0, 1).applyQuaternion(q));
+        if (projected.lengthSq() < 1e-12) return;
+        const travel = tangent.multiplyScalar(delta.dot(projected) / projected.lengthSq());
+        target.current.fromArray(start.position).add(delta);
+        onPatch({ [start.id]: dragCadParam(start, travel.toArray()) });
     }
 
     return <>
@@ -125,20 +114,13 @@ export function WorkshopPin({ h, doc, edits, selectedPin, dragging, distanceAt, 
         {/* Drei has no keyboard nudging or focusable, named target. Pointer input bubbles to R3F. */}
         <Html portal={portal} center position={h.position} zIndexRange={[6, 1]}>
             <button type="button" className="cad-pin" aria-label={h.label} aria-pressed={selectedPin === h.id}
-                data-guide={"guide" in h && h.guide ? h.id : undefined}
                 onFocus={focusPin} onClick={focusPin}
-                title={h.label + " · " + ("move" in h ? h.position.map(n => Math.round(n * 1000)).join(", ") + " mm" : h.value + " " + h.unit)}
+                title={h.label + " · " + h.value + " " + h.unit}
                 onKeyDown={(e) => {
                     if (!["ArrowUp", "ArrowDown", "ArrowRight", "ArrowLeft"].includes(e.key)) return;
                     e.preventDefault();
                     const step = (e.shiftKey ? 0.001 : 0.01) * (e.key === "ArrowUp" || e.key === "ArrowRight" ? 1 : -1);
-                    if ("move" in h) {
-                        const vertical = e.key === "ArrowUp" || e.key === "ArrowDown";
-                        const delta = new Vector3(vertical ? 0 : step, vertical ? step : 0, 0).applyQuaternion(camera.quaternion);
-                        onPatch(h.move(delta.toArray()));
-                    } else {
-                        onPatch({ [h.id]: Math.min(h.max, Math.max(h.min, h.value + Math.sign(step) * h.step * (e.shiftKey ? 1 : 10))) });
-                    }
+                    onPatch({ [h.id]: Math.min(h.max, Math.max(h.min, h.value + Math.sign(step) * h.step * (e.shiftKey ? 1 : 10))) });
                 }}>
                 <span>{h.label}</span>
             </button>

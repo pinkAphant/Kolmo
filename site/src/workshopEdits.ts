@@ -1,8 +1,8 @@
 import { trait, type World } from "koota";
 import type { CadParamDescriptor } from "../../src/cad/workshopSchema.ts";
-import type { FitPoint, WorkshopDocument } from "../../src/workstation.ts";
+import type { WorkshopDocument } from "../../src/workstation.ts";
 
-export type Pin = CadParamDescriptor | FitPoint;
+export type Pin = CadParamDescriptor;
 
 // Koota tracks the session. Its generic changes have no Workshop gesture or document undo policy.
 export const WorkshopEdits = trait(() => ({

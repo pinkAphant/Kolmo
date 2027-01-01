@@ -4,21 +4,13 @@ import { type CadOverrides } from "@khr3/cad";
 import { readKolmoBundle } from "./cad/vehicleGlb.ts";
 import { personStock } from "./people/bodyArchetypes.ts";
 import { DEFAULT_CAD_ARCHETYPES } from "./cad/schemaAgnostic.ts";
-import { carChoices, personChoices, choiceSchema, type WorkshopChoices } from "./workshopChoices.ts";
-import type { CarRecipe } from "./cars/index.ts";
-import type { IndexedHull } from "./cars/garage/indexedHull.ts";
-import { carInputs } from "./workshopDimensions.ts";
+import { personChoices, choiceSchema, type WorkshopChoices } from "./workshopChoices.ts";
 import { implicitCollider } from "@khr3/cad";
 import type { KolmoAssetBundle } from "./cad/bundle.ts";
-import { compileKolmogorovRecipeBundle as car } from "./cars/index.ts";
 import { BODY_ARCHETYPE_IDS, compilePersonBundle } from "./people/index.ts";
-import { ARCHETYPE_SPECS as chassis } from "./cars/garage/vehicleSpecs.ts";
 
-const keys = <T extends object>(obj: T) => Object.keys(obj) as (keyof T & string)[];
 interface Construction {
     bundle: KolmoAssetBundle;
-    recipe?: CarRecipe;
-    indexedHull?: IndexedHull;
 }
 
 function defineFamily<T extends string>(
@@ -30,13 +22,7 @@ function defineFamily<T extends string>(
         const key = group + "/" + id;
         const drawing = {group,id,key};
         function compile(parameters: CadOverrides = {}, choices?: WorkshopChoices) {
-            const inputs = { ...parameters };
-            if (group === "chassis" && inputs.wheelbaseScale !== undefined) {
-                if (inputs.bodyScaleZ !== undefined) throw new RangeError("Duplicate body length factor");
-                inputs.bodyScaleZ = inputs.wheelbaseScale;
-                delete inputs.wheelbaseScale;
-            }
-            const values = resolveMeasurements(drawing, inputs);
+            const values = resolveMeasurements(drawing, parameters);
             inputSchema(drawing).parse(values);
             return assemble(values, choices);
         }
@@ -54,11 +40,6 @@ function defineFamily<T extends string>(
 
 /** Descriptors only. Each compilation owns a fresh scene, bodies and sockets. */
 export const ARCHETYPE_CATALOG = [
-    ...defineFamily("chassis", keys(chassis), (archetype, params, choices) => {
-        const recipe = { ...carChoices.parse(choices ?? {}), ...carInputs(archetype, params) };
-        const bundle = car(recipe);
-        return { recipe, bundle, indexedHull: bundle.indexedHull };
-    }),
     ...defineFamily("people", ["person", ...BODY_ARCHETYPE_IDS], (id, shape, choices) => {
         const stock = personStock(id);
         const heightM = shape.heightM ?? stock.heightM;

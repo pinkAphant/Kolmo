@@ -1,4 +1,3 @@
-import { panelCells } from '@khr3/cad';
 import * as THREE from 'three';
 import type { KhrColliderShape } from '@khr3/core/bundle';
 import {
@@ -9,15 +8,13 @@ import {
 } from '../carSurface.ts';
 import {
   BUMPER_DEPTH_M,
-  HULL_GLASS_IDS,
-  buildPanelSolid,
-  hullNormalBlender,
-  computeHullPanelBounds,
-  panelSolidToGeometry,
+  HULL_SURFACE,
   type HullPanelId,
   type IndexedHull,
 } from '../indexedHull.ts';
-import { makeChamferBox, qMm, makeSocket } from '@khr3/cad/mesh';
+import { SolidGeometry, stockClamp, stockMax, stockMin } from '../../../cad/solidRecorder.ts';
+import { makeSocket } from '@khr3/cad/mesh';
+import { makeChamferBox } from '../../../cad/meshSolids.ts';
 import { type PartMassItem } from '@khr3/cad/mechanics';
 import type { TruckSpec } from '../truckSpec.ts';
 import {
@@ -29,10 +26,6 @@ import {
   type VehicleLoadout,
 } from '../vehicleSpecs.ts';
 
-export const r3 = (n: number) => Math.round(n * 1000) / 1000;
-
-/** 1 mm lattice snapped down. A sheet that must stay below another sheet uses this, never `r3`. */
-export const qDown = (n: number) => Math.floor(n * 1000 + 1e-9) / 1000;
 
 /** Station-grid unit, tied to the shared body-panel manufacturing gauge. */
 export const U = VEHICLE_GAUGE.bodyPanelThicknessM;
@@ -46,8 +39,8 @@ export function makeChamferBoxPart(
   flatShading = true,
   bevel?: number,
 ): THREE.Mesh {
-  const minDim = Math.min(size[0], size[1], size[2]);
-  const b = bevel ?? Math.min(0.004, Math.max(0.0008, minDim * 0.1));
+  const minDim = stockMin(size[0], size[1], size[2]);
+  const b = bevel ?? stockMin(0.004, stockMax(0.0008, minDim * 0.1));
   const geo = makeChamferBox([size[0], size[1], size[2]], b, {
     snapToLattice: false,
     flatShading,
@@ -90,64 +83,62 @@ export function computePickupBedEnvelope(
   surface: HullSurfaceQuery,
 ): PickupBedEnvelope {
   const { spec, frame, planes, arches } = hull;
-  const clamp = THREE.MathUtils.clamp;
   const lerp = THREE.MathUtils.lerp;
-  const q = r3;
 
-  const tubT = q(Math.min(0.018, spec.panelThicknessM * 0.85));
-  const linerT = q(spec.panelThicknessM * 0.75);
-  const yFloor = q(frame.bedFloorY);
+  const tubT = (stockMin(0.018, spec.panelThicknessM * 0.85));
+  const linerT = (spec.panelThicknessM * 0.75);
+  const yFloor = (frame.bedFloorY);
 
   // Exact inner (+Z) surface of `tailgate_panel` across [-xSeam, +xSeam] including -0.022*(1-u^2) end-bow and rake
   const halfW = spec.widthM * 0.5;
-  const xTailOut = Math.max(0.28, halfW * (1 - clamp(spec.tailTaperRatio, 0, 0.35)));
+  const xTailOut = stockMax(0.28, halfW * (1 - stockClamp(spec.tailTaperRatio, 0, 0.35)));
   const xTgSeam = Math.abs(surface.xSeamAt(planes.zRear));
-  const uTg = clamp(xTgSeam / Math.max(0.2, xTailOut), 0, 1);
+  const uTg = stockClamp(xTgSeam / stockMax(0.2, xTailOut), 0, 1);
   const bowMin = 0.022 * (1 - uTg * uTg);
-  const tailSpanY = Math.max(0.1, frame.yRearBelt - frame.ySill);
+  const tailSpanY = stockMax(0.1, frame.yRearBelt - frame.ySill);
   const tailRun = frame.zRearTop - planes.zRear;
   const cosRake = Math.cos(Math.atan2(tailRun, tailSpanY));
   const tgInnerMaxZAt = (y: number): number => {
-    const frac = clamp((y - frame.ySill) / tailSpanY, 0, 1);
-    return planes.zRear + tailRun * frac - bowMin + spec.panelThicknessM / Math.max(0.5, cosRake);
+    const frac = stockClamp((y - frame.ySill) / tailSpanY, 0, 1);
+    return planes.zRear + tailRun * frac - bowMin + spec.panelThicknessM / stockMax(0.5, cosRake);
   };
 
-  const z0 = q(tgInnerMaxZAt(yFloor) + 0.0035);
-  const z5 = q(Math.max(z0 + 0.12, planes.zCabBack - tubT - 0.002));
+  const z0 = (tgInnerMaxZAt(yFloor) + 0.0035);
+  const z5 = (stockMax(z0 + 0.12, planes.zCabBack - tubT - 0.002));
 
   const railLipYAt = (z: number): number => {
-    const t = clamp((planes.zCabBack - z) / Math.max(0.08, planes.zCabBack - frame.zRearTop), 0, 1);
-    return q(frame.beltY + (frame.yRearBelt - frame.beltY) * t - spec.panelThicknessM - 0.002);
+    const t = stockClamp((planes.zCabBack - z) / stockMax(0.08, planes.zCabBack - frame.zRearTop), 0, 1);
+    return (frame.beltY + (frame.yRearBelt - frame.beltY) * t - spec.panelThicknessM - 0.002);
   };
 
   const innerRailXAt = (z: number): number => {
     const yBot = surface.bottomAt(z);
     const { width: xInner } = surface.sectionAt(z);
-    const xSeamEff = Math.min(surface.xSeamAt(z), xInner);
+    const xSeamEff = stockMin(surface.xSeamAt(z), xInner);
     const maxSafeSillX = surface.wallXAt(z, frame.ySill) - spec.panelThicknessM - tubT - 0.004;
-    const maxSafeArchX = surface.wallXAt(z, Math.max(frame.ySill, yBot)) - spec.panelThicknessM - tubT - 0.012;
-    return Math.min(xSeamEff - 0.002, maxSafeSillX, maxSafeArchX);
+    const maxSafeArchX = surface.wallXAt(z, stockMax(frame.ySill, yBot)) - spec.panelThicknessM - tubT - 0.012;
+    return stockMin(xSeamEff - 0.002, maxSafeSillX, maxSafeArchX);
   };
 
   let minRailX = Infinity;
   const SAMPLES = 8;
   for (let k = 0; k <= SAMPLES; k++) {
     const zk = lerp(z0, z5, k / SAMPLES);
-    minRailX = Math.min(minRailX, innerRailXAt(zk));
+    minRailX = stockMin(minRailX, innerRailXAt(zk));
   }
-  const xWall = q(Math.max(0.18, minRailX));
-  const xWallOuter = q(xWall + tubT);
+  const xWall = (stockMax(0.18, minRailX));
+  const xWallOuter = (xWall + tubT);
 
-  const wxAbs = spec.trackM === undefined ? Math.max(0.14, halfW - frame.wheelWidth * 0.42) : spec.trackM / 2;
+  const wxAbs = spec.trackM === undefined ? stockMax(0.14, halfW - frame.wheelWidth * 0.42) : spec.trackM / 2;
   const tireXMin = wxAbs - frame.wheelWidth * 0.5;
-  const xIn = q(
-    Math.max(
+  const xIn = (
+    stockMax(
       0.11,
-      Math.min(frame.xWellIn - tubT - 0.004, tireXMin - tubT - 0.006, xWall - 0.065),
-    ),
+      stockMin(frame.xWellIn - tubT - 0.004, tireXMin - tubT - 0.006, xWall - 0.065),
+    )
   );
   // Tucks strictly inboard of `xWall` (`xLinerTuck + linerT <= xWall - 0.002`) and outboard of `xIn + tubT`
-  const xLinerTuck = q(Math.max(xIn + tubT + 0.004, xWall - linerT - 0.002));
+  const xLinerTuck = (stockMax(xIn + tubT + 0.004, xWall - linerT - 0.002));
 
   const rearArch = arches.find((a) => a.cz < planes.zCabBack - 0.06 && a.cz > z0 + 0.06);
   let stops: { z: number; y: number }[] = [
@@ -165,7 +156,7 @@ export function computePickupBedEnvelope(
       const r2 = rClear * rClear - dz * dz;
       if (r2 <= 1e-8) return yFloor;
       const y = rearArch.cy + Math.sqrt(r2);
-      return q(Math.max(yFloor, Math.min(railLipYAt(z) - 0.026, y)));
+      return (stockMax(yFloor, stockMin(railLipYAt(z) - 0.026, y)));
     };
     // The angle the hull grid forgot: where the clearance circle meets the bed floor.
     // Snap to the 1 mm lattice, and if a station is already on that millimeter, reuse it.
@@ -175,11 +166,11 @@ export function computePickupBedEnvelope(
     if (Math.abs(dy) < rClear - 1e-6) {
       const dz = Math.sqrt(rClear * rClear - dy * dy);
       const snap1mm = (z: number): number => {
-        const qz = q(Math.max(z0, Math.min(z5, z)));
+        const qz = (stockMax(z0, stockMin(z5, z)));
         let best = qz;
         let bestD = 0.001;
         for (const s of hull.stations) {
-          const sz = q(s);
+          const sz = (s);
           const d = Math.abs(sz - qz);
           if (d < bestD) {
             best = sz;
@@ -194,13 +185,13 @@ export function computePickupBedEnvelope(
     }
     const zArch: number[] = [z0, zLo, zHi, z5];
     for (const z of hull.stations) {
-      const qz = q(z);
+      const qz = (z);
       if (qz > z0 && qz < z5) zArch.push(qz);
     }
     zArch.sort((a, b) => a - b);
     const dedup: number[] = [];
     for (const z of zArch) {
-      const qz = q(z);
+      const qz = (z);
       if (dedup.length === 0 || qz - dedup[dedup.length - 1]! >= 0.001) dedup.push(qz);
     }
     const next = dedup.map((z) => ({ z, y: z <= zLo || z >= zHi ? yFloor : yOnArch(z) }));
@@ -213,7 +204,7 @@ export function computePickupBedEnvelope(
       const a = stops[i]!;
       const b = stops[i + 1]!;
       if (z <= b.z) {
-        const span = Math.max(1e-6, b.z - a.z);
+        const span = stockMax(1e-6, b.z - a.z);
         return lerp(a.y, b.y, (z - a.z) / span);
       }
     }
@@ -226,7 +217,7 @@ export function computePickupBedEnvelope(
       const a = stops[i]!;
       const b = stops[i + 1]!;
       if (z <= b.z) {
-        const span = Math.max(1e-6, b.z - a.z);
+        const span = stockMax(1e-6, b.z - a.z);
         const y = lerp(a.y, b.y, (z - a.z) / span);
         const slope = (b.y - a.y) / span;
         return y - tubT * Math.hypot(1, slope);
@@ -236,10 +227,10 @@ export function computePickupBedEnvelope(
   };
 
   // Exact lower envelope across dihedral miter corners (`±tubT` longitudinal miter shift).
-  // The rear liner crown is `qDown(min(bodyArch, tubBottomYAt(z)) - 4 mm)`.
+  // The rear liner crown is `(min(bodyArch, tubBottomYAt(z)) - 4 mm)`.
   // The seal test needs `whMaxY <= tubMinY - 0.0008`.
   const tubBottomYAt = (z: number): number =>
-    Math.min(rawTubBottomYAt(z), rawTubBottomYAt(z - tubT), rawTubBottomYAt(z + tubT));
+    stockMin(rawTubBottomYAt(z), rawTubBottomYAt(z - tubT), rawTubBottomYAt(z + tubT));
 
   return {
     tubT,
@@ -321,7 +312,8 @@ export interface PieceCollider {
 }
 
 export interface VehicleBuildContext {
-  readonly pieceColliders: Map<string, PieceCollider[]>;
+  /** Meshes the drawing says collide (true) or not (false); a body with any collides only through them and its hull panels. */
+  readonly solidMeshes: Map<string, boolean>;
   readonly spec: ArchetypeSpec;
   readonly hullSpec: TruckSpec;
   readonly loadout: VehicleLoadout;
@@ -405,17 +397,17 @@ export function createVehicleBuildContext(params: {
   const floorT = 0.06;
   const floorInnerTopY = grid.floorY + floorT + 0.022;
   const glassT = VEHICLE_GAUGE.glassThicknessM;
-  const glassChannelInset = Math.max(0.002, (wallT - glassT) * 0.5);
+  const glassChannelInset = stockMax(0.002, (wallT - glassT) * 0.5);
   const bumperDepthM = BUMPER_DEPTH_M;
   const flarePerSideM = loadout.fenderFlares ? 0.07 : 0;
   const flareExtraW = flarePerSideM * 2;
   const bumpWidthScale = grid.W / 1.85;
   const bumpMassScale = spec.baseMassKg / 1400;
-  const bumpImpulseScale = THREE.MathUtils.clamp(0.5 * bumpWidthScale + 0.5 * bumpMassScale, 0.8, 1.25);
-  const fasciaHalfW = Math.max(0.24, Math.min(hull.planes.xSeam, grid.xSeamFront));
+  const bumpImpulseScale = stockClamp(0.5 * bumpWidthScale + 0.5 * bumpMassScale, 0.8, 1.25);
+  const fasciaHalfW = stockMax(0.24, stockMin(hull.planes.xSeam, grid.xSeamFront));
   const grilleHalfW = fasciaHalfW * 0.62;
   const fasciaDepth = 2 * U;
-  const sharedFirewallSlope = THREE.MathUtils.degToRad(THREE.MathUtils.clamp(spec.hoodSlopeDeg, 0, 24));
+  const sharedFirewallSlope = THREE.MathUtils.degToRad(stockClamp(spec.hoodSlopeDeg, 0, 24));
   const firewallCabFaceZ = hull.planes.zCowl - wallT * (1 + Math.sin(sharedFirewallSlope));
 
   const isPickup = isPickupArchetype(spec.id);
@@ -442,92 +434,25 @@ export function createVehicleBuildContext(params: {
     massBuckets.push({ item: { name, massKg, center: [center[0], center[1], center[2]], articulated }, node: obj });
   };
 
-  const blend = loadout.panelSmoothing ?? (flatShading ? 0 : 1);
-  const smoothPanel = blend > 0 ? hullNormalBlender(hull, blend) : undefined;
-  const pieceColliders = new Map<string, PieceCollider[]>();
-  const buildHullPanelMesh: VehicleBuildContext['buildHullPanelMesh'] = (
-    meshName,
-    panelId,
-    material,
-    pivot = [0, 0, 0],
-    thickness = wallT,
-  ) => {
-    const solid = buildPanelSolid(hull, panelId, thickness);
-    if (!solid) return null;
-    // Never convexify across a window. Each Z strip has a lower skin and a
-    // separate header, or a continuous jamb outside the glazed interval.
-    if (panelId.startsWith('door_')) {
-      const spans = new Map<number, number[]>();
-      hull.triangles.forEach((face, i) => {
-        if (hull.faceTags[i] !== 'glass_' + panelId) return;
-        for (const id of face) {
-          const [,y,z] = hull.positions[id];
-          if (!spans.has(z)) spans.set(z, []);
-          spans.get(z)!.push(y);
-        }
-      });
-      if (spans.size) {
-        const cells = panelCells(solid, pivot, face => {
-          const lo = Math.min(...face.map(v => v[2])), hi = Math.max(...face.map(v => v[2]));
-          if (!spans.has(lo) || !spans.has(hi)) return 'post_' + (lo < Math.min(...spans.keys()) ? 'rear' : 'front');
-          const lower = face.every(([,y,z]) => y <= Math.min(...spans.get(z)!));
-          return (lower ? 'skin_' : 'header_') + Math.round(lo * 1000);
-        });
-        pieceColliders.set(meshName, cells.map(({name, vertices}) => ({
-          shape: { type: 'convexHull', vertices, meshNodeName: meshName + '_' + name },
-          center: [0,0,0],
-        })));
-      }
-    }
-    const isGlass = HULL_GLASS_IDS.has(panelId);
-    const beam = panelId === 'bumper_front' || panelId === 'bumper_rear';
-    if (beam) solid.positions = solid.positions.map(([x, y, z]) => [x - pivot[0], y - pivot[1], z - pivot[2]]);
-    const geo = panelSolidToGeometry(solid, beam ? flatShading : !isGlass);
-    if (smoothPanel && !isGlass && !beam) {
-      smoothPanel(solid, geo);
-      // Material.clone omits CAD shader hooks. Keep them in both shading modes.
-      const original = material;
-      material = original.clone();
-      material.onBeforeCompile = original.onBeforeCompile;
-      material.customProgramCacheKey = original.customProgramCacheKey;
-      if ('flatShading' in material) material.flatShading = false;
-    }
-    if (!beam && (pivot[0] !== 0 || pivot[1] !== 0 || pivot[2] !== 0)) {
-      geo.translate(-pivot[0], -pivot[1], -pivot[2]);
-      geo.computeBoundingBox();
-      geo.computeBoundingSphere();
-    }
-    const mesh = new THREE.Mesh(geo, material);
+  const solidMeshes = new Map<string, boolean>();
+  /**
+   * A hull panel is the hull surface's faces with its tag, thickened inward. khr3 draws a panel in
+   * asset coordinates, so the mesh sits at minus the pivot of the frame that holds it.
+   */
+  const hullPanel = (meshName: string, panelId: HullPanelId, material: THREE.Material, pivot: readonly [number, number, number], thickness: number) => {
+    const points: [number, number, number][] = [];
+    hull.triangles.forEach((tri, i) => { if (hull.faceTags[i] === panelId) for (const v of tri) points.push([...hull.positions[v]!]); });
+    if (!points.length) return null;
+    const mesh = new THREE.Mesh(SolidGeometry.of({ kind: 'panel', surface: HULL_SURFACE, tag: panelId, thickness, points }), material);
     mesh.name = meshName;
     mesh.userData.hullPanel = panelId;
-    mesh.castShadow = !isGlass;
-    mesh.receiveShadow = true;
+    mesh.position.set(-pivot[0], -pivot[1], -pivot[2]);
     return mesh;
   };
-
-  const buildInsetHullGlassMesh: VehicleBuildContext['buildInsetHullGlassMesh'] = (
-    meshName,
-    panelId,
-    pivot = [0, 0, 0],
-  ) => {
-    const solid = buildPanelSolid(hull, panelId, glassT);
-    const bounds = computeHullPanelBounds(hull, panelId);
-    if (!solid || !bounds) return null;
-    const geo = panelSolidToGeometry(solid, false);
-    geo.translate(
-      qMm(-bounds.outerAvgNormal[0] * glassChannelInset - pivot[0]),
-      qMm(-bounds.outerAvgNormal[1] * glassChannelInset - pivot[1]),
-      qMm(-bounds.outerAvgNormal[2] * glassChannelInset - pivot[2]),
-    );
-    geo.computeBoundingBox();
-    geo.computeBoundingSphere();
-    const mesh = new THREE.Mesh(geo, mats.glass);
-    mesh.name = meshName;
-    mesh.userData.hullPanel = panelId;
-    mesh.castShadow = false;
-    mesh.receiveShadow = true;
-    return mesh;
-  };
+  const buildHullPanelMesh: VehicleBuildContext['buildHullPanelMesh'] = (meshName, panelId, material, pivot = [0, 0, 0], thickness = wallT) =>
+    hullPanel(meshName, panelId, material, pivot, thickness);
+  const buildInsetHullGlassMesh: VehicleBuildContext['buildInsetHullGlassMesh'] = (meshName, panelId, pivot = [0, 0, 0]) =>
+    hullPanel(meshName, panelId, mats.glass, pivot, glassT);
 
   return {
     spec,
@@ -542,7 +467,7 @@ export function createVehicleBuildContext(params: {
     root,
     chassisGroup,
     partsByName,
-    pieceColliders,
+    solidMeshes,
     massBuckets,
     joints,
     ikDots,

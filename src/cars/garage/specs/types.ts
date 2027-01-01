@@ -197,8 +197,6 @@ export const VEHICLE_GAUGE = {
   moonroofSpanMaxM: 0.68,
 } as const;
 
-const r3Spec = (n: number) => Math.round(n * 1000) / 1000;
-
 /**
  * Canonical KHR/Ecctrl wheel metadata using physical suspension stroke `travel` (`EcctrlWheelMeta.travel`).
  */
@@ -209,9 +207,9 @@ export function buildWheelMeta(
     travel: number;
   },
 ): EcctrlWheelMeta {
-  const radius = r3Spec(opts.radius);
-  const width = r3Spec(opts.width);
-  const travel = r3Spec(Math.max(0.04, opts.travel));
+  const radius = opts.radius;
+  const width = opts.width;
+  const travel = Math.max(0.04, opts.travel);
   return {
     ...opts,
     radius,

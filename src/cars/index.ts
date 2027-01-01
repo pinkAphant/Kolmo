@@ -25,7 +25,6 @@ export {
     loadKhrGlb,
     packGarageGene,
     parseGarageGene,
-    rigToKhrBundle,
     unpackGarageGene,
     type BuiltVehicleRig,
     type CompileKolmogorovCarOptions,
@@ -34,7 +33,8 @@ export {
     type VehicleLoadout,
 } from "./compiler.ts";
 export { ARCHETYPE_SPECS } from "./garage/vehicleSpecs.ts";
-export { disposeRigBundle } from "./garage/rigBundle.ts";
+export { disposeRigBundle } from "./compiler.ts";
+export { CAR_DOCUMENTS, CAR_IDS, carAxes, carDocument, carDrawing, type CarDrawingOptions } from "./carDocument.ts";
 export { RANGES as CAR_RECIPE_RANGES, defaultValue as carRecipeDefault, type CarNumericKey } from "./recipeRanges.ts";
 export * from "./stencil.ts";
 export { createHullSurface, type HullSurfaceQuery } from "./garage/carSurface.ts";

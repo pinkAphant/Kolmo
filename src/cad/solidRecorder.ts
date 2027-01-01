@@ -78,7 +78,16 @@ export function corners(base: BaseSolid): Vec3[] {
         }
         case "loft": return base.rings.flat();
         case "sweep": return base.points;
-        case "shell": return base.positions;
+        case "shell": {
+            // The outer face and, for each face, its corners moved inward by the thickness.
+            const inner: Vec3[] = [];
+            const v = base.positions.map(p => new THREE.Vector3(...p));
+            for (const [a, b, c] of base.triangles) {
+                const n = new THREE.Vector3().subVectors(v[b]!, v[a]!).cross(new THREE.Vector3().subVectors(v[c]!, v[a]!)).normalize();
+                for (const i of [a, b, c]) inner.push(v[i]!.clone().addScaledVector(n, -base.thickness).toArray() as Vec3);
+            }
+            return [...base.positions, ...inner];
+        }
         case "panel": return base.points;
     }
 }

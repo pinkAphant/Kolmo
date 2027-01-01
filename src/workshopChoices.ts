@@ -1,19 +1,5 @@
 import { z } from "zod";
 
-export const carChoices = z.object({
-    finish: z.enum(["cad-harlequin", "factory-gloss", "matte-primer", "kolmo-flat"]),
-    bodyColorHex: z.string().regex(/^#[0-9a-f]{6}$/i),
-    drivetrain: z.enum(["rwd", "fwd", "awd"]),
-    wheelPreset: z.enum(["steelie", "rally", "five-spoke", "turbofan", "beadlock", "lunar-mesh"]),
-    seatStyle: z.enum(["bucket", "bench"]),
-    mirrorStyle: z.enum(["stock", "aero", "tow"]),
-    fourDoor: z.boolean(),
-    fenderFlares: z.boolean(),
-    moonroof: z.boolean(),
-    dualExhaust: z.boolean(),
-    addThrusters: z.boolean(),
-}).partial().strict();
-
 const color = z.string().regex(/^#[a-f0-9]{6}$/i);
 export const personChoices = z.object({
     skinColor: color, hairColor: color, linkChestLR: z.boolean(),
@@ -26,12 +12,10 @@ export const personChoices = z.object({
 
 
 const families: Record<string, z.ZodObject> = {
-    chassis: carChoices,
     people: personChoices,
 };
 const empty = z.object({}).strict();
 export function choiceSchema(group: string) {
     return families[group] ?? empty;
 }
-export type WorkshopChoices = z.infer<typeof carChoices>
-    | z.infer<typeof personChoices>;
+export type WorkshopChoices = z.infer<typeof personChoices>;

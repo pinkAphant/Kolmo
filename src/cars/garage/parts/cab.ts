@@ -1,8 +1,10 @@
 import * as THREE from 'three';
-import { extrudeProfile, filletedPlate, makePlaneBasis3D, type Vec2, type Vec3 } from '@khr3/cad/mesh';
+import { stockChoice, stockClamp, stockMax, stockMin } from '../../../cad/solidRecorder.ts';
+import { makePlaneBasis3D, type Vec2, type Vec3 } from '@khr3/cad/mesh';
+import { extrudeProfile, filletedPlate } from '../../../cad/meshSolids.ts';
 import { type HullSurfaceQuery, type VehicleMaterialPalette } from '../carSurface.ts';
 import type { IndexedHull } from '../indexedHull.ts';
-import { makeChamferBoxPart, r3, type VehicleBuildContext } from './buildContext.ts';
+import { makeChamferBoxPart, type VehicleBuildContext } from './buildContext.ts';
 import { VEHICLE_GAUGE } from '../vehicleSpecs.ts';
 
 /**
@@ -22,18 +24,18 @@ function buildSealedBulkheadMesh(
   const inset = wallT * 0.62;
   const yBotHull = surface.bottomAt(zCenter);
   const { edge: yEdge, width, at, outerHalfWAt } = surface.sectionAt(zCenter);
-  const crownTopYAt = (absX: number) => at(Math.min(absX, width));
+  const crownTopYAt = (absX: number) => at(stockMin(absX, width));
 
   const yCenterBot = grid.floorY + floorT * 0.5;
-  const ySideBot = Math.max(grid.ySill - 0.006, yBotHull - 0.004);
-  const ySideTop = Math.max(ySideBot + 0.06, Math.min(yTopCap, yEdge - inset));
-  const xWell = Math.min(grid.xWellIn, Math.max(0.10, outerHalfWAt(ySideBot) - inset - 0.02));
+  const ySideBot = stockMax(grid.ySill - 0.006, yBotHull - 0.004);
+  const ySideTop = stockMax(ySideBot + 0.06, stockMin(yTopCap, yEdge - inset));
+  const xWell = stockMin(grid.xWellIn, stockMax(0.10, outerHalfWAt(ySideBot) - inset - 0.02));
 
   const sideSamples: Vec2[] = [];
   const N = 8;
   for (let i = 0; i <= N; i++) {
     const y = THREE.MathUtils.lerp(ySideBot, ySideTop, i / N);
-    const x = Math.max(xWell + 0.01, outerHalfWAt(y) - inset);
+    const x = stockMax(xWell + 0.01, outerHalfWAt(y) - inset);
     sideSamples.push([x, y]);
   }
   const xTop = sideSamples[sideSamples.length - 1]![0];
@@ -42,7 +44,8 @@ function buildSealedBulkheadMesh(
     [-xWell, yCenterBot],
     [xWell, yCenterBot],
   ];
-  if (ySideBot > yCenterBot + 1e-3) {
+  const raisedSide = stockChoice(ySideBot > yCenterBot + 1e-3);
+  if (raisedSide) {
     contour.push([xWell, ySideBot]);
   }
   for (const [x, y] of sideSamples) {
@@ -50,14 +53,14 @@ function buildSealedBulkheadMesh(
   }
   for (let j = 1; j <= 3; j++) {
     const xt = THREE.MathUtils.lerp(xTop, -xTop, j / 4);
-    const yt = Math.max(ySideBot + 0.06, Math.min(yTopCap, crownTopYAt(Math.abs(xt)) - inset));
+    const yt = stockMax(ySideBot + 0.06, stockMin(yTopCap, crownTopYAt(Math.abs(xt)) - inset));
     contour.push([xt, yt]);
   }
   for (let i = sideSamples.length - 1; i >= 0; i--) {
     const [x, y] = sideSamples[i]!;
     contour.push([-x, y]);
   }
-  if (ySideBot > yCenterBot + 1e-3) {
+  if (raisedSide) {
     contour.push([-xWell, ySideBot]);
   }
 
@@ -91,41 +94,41 @@ export function buildRearHeaderChmsl(
   const chmslGroup = new THREE.Group();
   chmslGroup.name = 'cab_chmsl';
 
-  if (hull.zBacklightTop < zRoofRear - 0.005) {
-    const isRearStation0 = Math.abs(hull.zBacklightTop - hull.stations[0]!) < 1e-3;
+  if (stockChoice(hull.zBacklightTop < zRoofRear - 0.005)) {
+    const isRearStation0 = stockChoice(Math.abs(hull.zBacklightTop - hull.stations[0]!) < 1e-3);
     const yHeaderBot = surface.topAt(hull.zBacklightTop);
-    const headerSpanY = Math.max(0.024, roofY - yHeaderBot);
+    const headerSpanY = stockMax(0.024, roofY - yHeaderBot);
     const tailRun = frame.zRearTop - planes.zRear;
     const rearZAtY = (y: number): number =>
       planes.zRear +
-      tailRun * THREE.MathUtils.clamp((y - frame.ySill) / Math.max(0.1, frame.yRearBelt - frame.ySill), 0, 1);
+      tailRun * stockClamp((y - frame.ySill) / stockMax(0.1, frame.yRearBelt - frame.ySill), 0, 1);
     const zHeaderBotSkin = isRearStation0 ? rearZAtY(yHeaderBot) - 0.022 : hull.zBacklightTop;
-    const isRoofRearStation0 = Math.abs(zRoofRear - hull.stations[0]!) < 1e-3;
+    const isRoofRearStation0 = stockChoice(Math.abs(zRoofRear - hull.stations[0]!) < 1e-3);
     const zHeaderTopSkin = isRoofRearStation0 ? rearZAtY(roofY) - 0.022 : zRoofRear;
 
     const yMid = 0.5 * (yHeaderBot + roofY);
     const zMid = 0.5 * (zHeaderBotSkin + zHeaderTopSkin) - 0.002;
     const headerSlopeRad = Math.atan2(zHeaderTopSkin - zHeaderBotSkin, headerSpanY);
-    const bezelH = Math.min(0.026, Math.max(0.016, headerSpanY * 0.34));
+    const bezelH = stockMin(0.026, stockMax(0.016, headerSpanY * 0.34));
     const lensH = bezelH * 0.62;
 
     chmslGroup.position.set(0 - pivot[0], yMid - pivot[1], zMid - pivot[2]);
-    chmslGroup.rotation.x = headerSlopeRad;
+    chmslGroup.rotation.x = stockChoice(headerSlopeRad);
     chmslGroup.add(
       filletedPlate('cab_chmsl_bezel', [0.25, bezelH, 0.008], [0, 0, -0.003], mats.trim, 0.35, flatShading),
       filletedPlate('cab_chmsl_lens', [0.22, lensH, 0.005], [0, 0, -0.0065], mats.chmsl, 0.35, flatShading),
     );
   } else {
-    const headerH = Math.max(0.03, hull.cabHeaderHeightM);
-    const bezelH = Math.min(0.026, headerH * 0.34);
+    const headerH = stockMax(0.03, hull.cabHeaderHeightM);
+    const bezelH = stockMin(0.026, headerH * 0.34);
     const yMid = roofY - headerH * 0.5;
-    const isRearTransom = Math.abs(zRoofRear - planes.zRear) < 0.03 || Math.abs(planes.zCabBack - planes.zRear) < 0.03;
+    const isRearTransom = stockChoice(Math.abs(zRoofRear - planes.zRear) < 0.03 || Math.abs(planes.zCabBack - planes.zRear) < 0.03);
     const tailRun = frame.zRearTop - planes.zRear;
     const zTransom =
       planes.zRear +
-      tailRun * THREE.MathUtils.clamp((yMid - frame.ySill) / Math.max(0.1, frame.yRearBelt - frame.ySill), 0, 1) -
+      tailRun * stockClamp((yMid - frame.ySill) / stockMax(0.1, frame.yRearBelt - frame.ySill), 0, 1) -
       0.022;
-    const zSkin = isRearTransom ? Math.min(zRoofRear, zTransom) - 0.002 : Math.min(zRoofRear, planes.zCabBack) - 0.002;
+    const zSkin = isRearTransom ? stockMin(zRoofRear, zTransom) - 0.002 : stockMin(zRoofRear, planes.zCabBack) - 0.002;
 
     chmslGroup.position.set(0 - pivot[0], yMid - pivot[1], zSkin - pivot[2]);
     chmslGroup.add(
@@ -158,15 +161,15 @@ export function buildCabAssembly(ctx: VehicleBuildContext): void {
   }
 
   chassisGroup.add(cabGroup);
-  registerPart('cab_roof', cabGroup, r3(spec.baseMassKg * 0.012 + 3), [0, (beltY + roofY) * 0.5, (zRoofFront + zRoofRear) * 0.5]);
+  registerPart('cab_roof', cabGroup, (spec.baseMassKg * 0.012 + 3), [0, (beltY + roofY) * 0.5, (zRoofFront + zRoofRear) * 0.5]);
 
   // Perimeter-sealed cowl firewall & rear cab bulkhead (0 mm gap to cab sides, beltline, and floor pan)
   const fwZ = planes.zCowl - wallT * 0.65;
-  const fwYTop = Math.min(beltY, surface.topAt(fwZ)) - 0.003;
+  const fwYTop = stockMin(beltY, surface.topAt(fwZ)) - 0.003;
   const firewall = buildSealedBulkheadMesh(ctx, 'cab_frontwall', fwZ, wallT, fwYTop, mats.panel('cab_back'));
   firewall.userData.cadChassis = true;
   chassisGroup.add(firewall);
-  registerPart('cab_frontwall', firewall, r3(spec.baseMassKg * 0.02), [0, (grid.ySill + fwYTop) * 0.5, fwZ]);
+  registerPart('cab_frontwall', firewall, (spec.baseMassKg * 0.02), [0, (grid.ySill + fwYTop) * 0.5, fwZ]);
 
   if (!hasLiftgate) {
     const bwZ = planes.zCabBack + wallT * 0.55;
@@ -174,7 +177,7 @@ export function buildCabAssembly(ctx: VehicleBuildContext): void {
     const backwall = buildSealedBulkheadMesh(ctx, 'cab_backwall', bwZ, wallT, bwYTop, mats.panel('cab_back'));
     backwall.userData.cadChassis = true;
     chassisGroup.add(backwall);
-    registerPart('cab_backwall', backwall, r3(spec.baseMassKg * 0.008), [0, (grid.ySill + bwYTop) * 0.5, bwZ]);
+    registerPart('cab_backwall', backwall, (spec.baseMassKg * 0.008), [0, (grid.ySill + bwYTop) * 0.5, bwZ]);
   }
 
   // Fixed greenhouse glass
@@ -206,7 +209,7 @@ export function buildCabAssembly(ctx: VehicleBuildContext): void {
   const roofLenZ = zRoofFront - zRoofRear;
   if (loadout.moonroof && roofLenZ > VEHICLE_GAUGE.moonroofMinRoofLenM) {
     const mrHalfW = xRoofOut * 0.46;
-    const mrHalfLen = Math.min(0.34, roofLenZ * 0.22);
+    const mrHalfLen = stockMin(0.34, roofLenZ * 0.22);
     const mrCenterZ = (zRoofFront + zRoofRear) * 0.5;
     const moonroof = new THREE.Group();
     moonroof.name = 'moonroof';
@@ -220,7 +223,7 @@ export function buildCabAssembly(ctx: VehicleBuildContext): void {
       role: 'moonroof',
       kind: 'prismatic',
       axis: [0, 0, -1],
-      limits: [0, r3(mrHalfLen * 1.7)],
+      limits: [0, (mrHalfLen * 1.7)],
       stiffness: 40,
       damping: 8,
       massKg: 9,

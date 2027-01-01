@@ -14,6 +14,7 @@ export const v3 = (v: readonly number[]): Vec3 => [fix(v[0]!), fix(v[1]!), fix(v
 export function loop(points: readonly Vec2[]): Vec2[] {
     const out: Vec2[] = [];
     for (const p of points) {
+        if (!Number.isFinite(p[0]) || !Number.isFinite(p[1])) throw new RangeError("An outline point is not a number");
         const last = out.at(-1);
         if (!last || Math.hypot(p[0] - last[0], p[1] - last[1]) > 1e-9) out.push([fix(p[0]), fix(p[1])]);
     }

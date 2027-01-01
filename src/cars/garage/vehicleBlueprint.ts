@@ -207,9 +207,9 @@ export function patchBlueprintParam(
     const c = ov?.cabLenM ?? base.cabLenM;
     const r = ov?.rearLenM ?? base.rearLenM;
     const scale = value / Math.max(0.5, h + c + r);
-    const hoodLenM = r4(h * scale);
-    const cabLenM = r4(c * scale);
-    const rearLenM = r4(Math.max(0.2, value - hoodLenM - cabLenM));
+    const hoodLenM = h * scale;
+    const cabLenM = c * scale;
+    const rearLenM = Math.max(0.2, value - hoodLenM - cabLenM);
     return { shape: { ...ov, lengthM: value, hoodLenM, cabLenM, rearLenM } };
   }
   if (key === 'hoodLenM' || key === 'cabLenM' || key === 'rearLenM') {
@@ -217,7 +217,7 @@ export function patchBlueprintParam(
     const h = nextShape.hoodLenM ?? base.hoodLenM;
     const c = nextShape.cabLenM ?? base.cabLenM;
     const r = nextShape.rearLenM ?? base.rearLenM;
-    return { shape: { ...nextShape, lengthM: r4(h + c + r) } };
+    return { shape: { ...nextShape, lengthM: h + c + r } };
   }
   return { shape: { ...ov, [key]: value } };
 }

@@ -45,6 +45,8 @@ const coefFix = (v: number) => Number(v.toPrecision(9));
 
 /** Fields measured in kilograms. */
 const MASS = /(^|\.)mass$/;
+/** Fields measured in kilogram square metres. */
+const INERTIA = /(^|\.)inertiaDiagonal\.\d+$/;
 
 type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
@@ -164,6 +166,8 @@ export function fitDocument(params: readonly FitParam[], draw: (values: Record<s
                 if (!unit) { misses.push(`${path} is an extra with no unit, so it carries no expression`); return a; }
                 return { $cad: measurement(m, unit), unit } as unknown as Json;
             }
+            // An inertia is kg·m²: the fitted length polynomial times a kilogram metre.
+            if (INERTIA.test(path)) return `kg(1)*m(1)*(${expr(m, path)})`;
             return expr(m, path);
         }
         if (Array.isArray(a)) {
