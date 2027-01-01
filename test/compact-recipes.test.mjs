@@ -3,6 +3,10 @@ import test from "node:test";
 import { ARCHETYPE_CATALOG, resolveAssetRecipe, toWorkshopRecipe, compileAssetRecipe, exportAssetGlb, readAssetInput } from "@pinkaphant/kolmo";
 import { disposeKhrBundle } from "@khr3/core/bundle";
 import { execFileSync } from "node:child_process";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 test("the CLI and minimal recipes resolve the same entire catalog",()=>{
     const names = execFileSync(process.execPath,["bin/kolmo.mjs","archetypes"],{encoding:"utf8"}).trim().split("\n");

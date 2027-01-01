@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import { PIECE_KINDS } from "@khr3/c12";
 import { KOLMO_ARCHETYPES, compileAssetRecipe } from "@pinkaphant/kolmo";
 import { disposeKhrBundle } from "@pinkaphant/kolmo/cad";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 function piece(t, name, parameters={}) {
     const {bundle} = compileAssetRecipe({archetype:"c12/"+name,parameters});

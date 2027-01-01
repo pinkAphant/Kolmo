@@ -3,6 +3,10 @@ import test from "node:test";
 import { ARCHETYPE_CATALOG, compileAssetRecipe, exportAssetGlb, getArchetype,
     workshopInputs, workshopRecipe, parseWorkshop, editWorkshopParameter } from "@pinkaphant/kolmo";
 import { disposeKhrBundle, loadKhrGlb } from "@pinkaphant/kolmo/cad";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 for (const {key,kind,group} of ARCHETYPE_CATALOG) {
     if (kind === "cad") test(key + " compiles and exports through the public catalog", async t => {

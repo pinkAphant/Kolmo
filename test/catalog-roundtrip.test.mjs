@@ -4,6 +4,10 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ARCHETYPE_CATALOG, applyWorkshopFit, buildWorkshop, KOLMO_ARCHETYPES, WORKSTATIONS, exportWorkshopGlb, newWorkshop, parseWorkshop, workshopRecipe } from "@pinkaphant/kolmo";
 import { disposeKhrBundle, loadKhrGlb, validateKhrGlb } from "@pinkaphant/kolmo/cad";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 function checkPhysicalState(source, loaded) {
     const close = (label, a, b) => {

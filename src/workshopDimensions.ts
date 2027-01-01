@@ -15,7 +15,6 @@ import type { KolmoAssetBundle } from "./cad/bundle.ts";
 import { defaultBuildingDimensions } from "./buildings/c12Geometries.ts";
 import { personStock } from "./people/bodyArchetypes.ts";
 import { DEFAULT_LOADOUT } from "./firearms/weaponSpecs.ts";
-import { MELEE_PRESETS } from "./blades/presets.ts";
 
 type Dimension = {
     id: string;
@@ -108,15 +107,6 @@ export function dimensions({ group, id }: { group: string; id: string }): Dimens
         }
         case "people":
             return [field("heightM", "Stature (m)", personStock(id).heightM, "sizeScale")];
-        case "blades":
-            return [
-                field(
-                    "gripLengthM",
-                    "Grip (m)",
-                    MELEE_PRESETS.find((p) => p.id === id)!.params.gripLength,
-                    "sizeScale",
-                ),
-            ];
         case "firearms":
             return [field("gripRakeDeg", "Rake (°)", DEFAULT_LOADOUT.gripRakeDeg, "sizeScale", "deg")];
         default:

@@ -19,6 +19,10 @@ import {
   validateKhrGlb,
 } from "@pinkaphant/kolmo/cad";
 import { admitAsset } from "@pinkaphant/kolmo/gate";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 function findMeshColorHex(root, nameSubstring) {
   let found = null;
@@ -34,8 +38,8 @@ function findMeshColorHex(root, nameSubstring) {
 }
 
 describe("Declarative Schema + Recipe CAD Compiler (schemaAgnostic)", () => {
-  it("falls back cleanly across DEFAULT_CAD_ARCHETYPES (131 presets), kolmo/v1 YAML, raw KhrCadDocument, and JS CadSchemaAdapter", async () => {
-    assert.equal(DEFAULT_CAD_ARCHETYPES.length, 131);
+  it("falls back cleanly across DEFAULT_CAD_ARCHETYPES (144 presets), kolmo/v1 YAML, raw KhrCadDocument, and JS CadSchemaAdapter", async () => {
+    assert.equal(DEFAULT_CAD_ARCHETYPES.length, 144);
 
     // 1. Zero-config default fallback -> parametric_car
     const def = compileWithSchema();

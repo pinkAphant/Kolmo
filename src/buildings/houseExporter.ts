@@ -49,7 +49,7 @@ import { getGlbCatalogItem, type GlbCatalogItem } from './glbCatalog.ts';
 import { cloneForCleanGltfExport } from "@khr3/cad/parts";
 import { C12_SKIN_THEMES } from './c12Themes.ts';
 import { furnitureDocument } from './furnitureDocument.ts';
-import { compileCadDocument } from '@khr3/cad';
+import { compileKolmoCad } from '../cad/compile.ts';
 import {
   C12_PHYSICS_SPEC,
   buildingKit, openingDrawing, type BuildingDimensions,
@@ -196,7 +196,7 @@ export function catalogPropBundle(
   skinTheme: C12SkinThemeId = 'rambler',
   stock: GlbCatalogItem = getGlbCatalogItem(file) ?? unlistedCatalogItem(file),
 ): KolmoAssetBundle {
-  const compiled = compileCadDocument(furnitureDocument(stock, skinTheme));
+  const compiled = compileKolmoCad(furnitureDocument(stock, skinTheme));
   try {
     return readKolmoBundle(compiled.toBundle());
   } catch (error) {

@@ -1,6 +1,7 @@
 import { disposeObjectTree } from "../../src/cad/presentation.ts";
 import { disposeKhrBundle } from "@khr3/core/bundle";
-import { compileCadDocument, isSharedCadMaterial, type KhrCadDocument } from "@khr3/cad";
+import { isSharedCadMaterial, type KhrCadDocument } from "@khr3/cad";
+import { compileKolmoCad } from "../../src/cad/compile.ts";
 import type { Material, Mesh, Object3D } from "three";
 import { loadRawGatePreview } from "../../src/gate.ts";
 import type { KolmoAssetBundle } from "../../src/cad/bundle.ts";
@@ -25,7 +26,7 @@ export function rawPreview(key: string, fetch: (signal: AbortSignal) => Promise<
 /** A CAD asset's picture is the scene its schema compiles to, the same scene <KhrCad> draws. */
 export function cadPreview(key: string, document: KhrCadDocument): Thumbnail {
     return { key, build: () => {
-        const { scene } = compileCadDocument(document);
+        const { scene } = compileKolmoCad(document);
         return { scene, dispose: () => disposeCompiled(scene) };
     } };
 }

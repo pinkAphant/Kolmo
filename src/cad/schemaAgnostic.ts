@@ -1,5 +1,6 @@
+import { compileKolmoCad } from "./compile.ts";
 import {
-  compileCadDocument, type KhrCadBodySpec, type KhrCadDocument, type KhrCadParam, type KhrCadSocketSpec,
+  type KhrCadBodySpec, type KhrCadDocument, type KhrCadParam, type KhrCadSocketSpec,
   type KhrCadSolid, type KhrCadSurfaceSpec, type KhrCadTriggerSpec, type KhrCadVisualStyle,
 } from "@khr3/cad";
 import {
@@ -15,6 +16,7 @@ import { CAR_YAML_RECIPE } from "./carRecipe.ts";
 import { PROP_DOCUMENTS } from "./propDocuments.ts";
 import { furnitureDocument } from "../buildings/furnitureDocument.ts";
 import { CONSTRUCTION_STOCK } from "../buildings/glbCatalog.ts";
+import { MELEE_DOCUMENTS } from "../blades/bladeDocument.ts";
 export { CAR_YAML_RECIPE, parseCadData as parseKolmoRecipe };
 import polyglotPresetsRaw from "./polyglotPresets.json";
 import c12PresetsRaw from "./c12Presets.json";
@@ -126,6 +128,7 @@ export const DEFAULT_CAD_ARCHETYPES: readonly ArchetypeEntry[] = [
   ...Object.entries(PROP_DOCUMENTS).map(([id, document]) => ({ slug: "props/" + id, domain: "props", document })),
   ...[...CONSTRUCTION_STOCK.values()].filter(item => !item.skinPieceKind)
     .map(item => ({ slug: "furniture/" + item.slug, domain: "furniture", document: furnitureDocument(item) })),
+  ...Object.entries(MELEE_DOCUMENTS).map(([id, document]) => ({ slug: "blades/" + id, domain: "blades", document })),
 ];
 
 const SKIP_RECOLOR_SOLID_RE = /(wheel|tire|rim|bumper|glass|window|lamp|axle|exhaust|grille|floor|tub|rubber|blade|rotor)/i;
@@ -333,7 +336,7 @@ export function compileWithSchema<TRecipe = string | Record<string, unknown>>(
   options: CompileWithSchemaOptions<TRecipe> = {},
 ): CompiledSchemaResult {
   const lowered = lowerWithSchema(options);
-  const compiled = compileCadDocument(lowered.document, options.overrides);
+  const compiled = compileKolmoCad(lowered.document, options.overrides);
   return { ...lowered, compiled };
 }
 

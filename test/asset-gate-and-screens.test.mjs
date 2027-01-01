@@ -12,6 +12,10 @@ import {
     stampScreenApertureAtHit,
 } from "@pinkaphant/kolmo/screens";
 import { disposeKhrBundle, exportSceneToRawGlb, validateKhrGlb } from "@pinkaphant/kolmo/cad";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 describe("SI asset validation and screen socket authoring", () => {
     it("normalizes non-unit scale scenes to [1, 1, 1] SI meters, grounds minY = 0, and preserves sockets in gate", () => {

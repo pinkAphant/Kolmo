@@ -4,6 +4,10 @@ import { compileAssetRecipe, exportAssetGlb, readAssetSource, resolveAssetRecipe
 import { disposeKhrBundle } from "@khr3/core/bundle";
 import { packJsonToGlb } from "@khr3/core/glb";
 import { ROVER_KIT_SCHEMA_YAML } from "@pinkaphant/kolmo/cad";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 test("schema defaults, authored units and native graph survive a stale schema and GLB", async t => {
     const kit = resolveAssetRecipe(ROVER_KIT_SCHEMA_YAML);

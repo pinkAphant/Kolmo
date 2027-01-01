@@ -15,6 +15,10 @@ import {
     createWaveSurface,
     resolveBuoyancyOptions,
 } from "@pinkaphant/kolmo/water";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const pkgJson = JSON.parse(fs.readFileSync(path.resolve(__dirname, "../package.json"), "utf8"));

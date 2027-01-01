@@ -6,6 +6,10 @@ import { disposeKhrBundle, loadKhrGlb } from "@pinkaphant/kolmo/cad";
 import { BODY_ARCHETYPE_RECIPES } from "@pinkaphant/kolmo/people";
 import { BUILTIN_GLB_CATALOG_TUPLES } from "@pinkaphant/kolmo/buildings";
 import { WEAPON_CATALOG } from "@pinkaphant/kolmo/firearms";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 function build(t, archetype, parameters = {}, choices = {}) {
     const model = buildWorkshop(workshopRecipe({archetype, parameters, choices}));
@@ -63,5 +67,5 @@ test("socket loadouts and electronics use their family settings", t => {
     assert.equal(monitor.bodies[0].mass,6.5);
     assert.equal(monitor.bodies[0].isKinematic,false);
     assert.throws(() => workshopRecipe({archetype:"watercraft/tug",choices:{waterjet:"high-flow-nozzle"}}));
-    assert.throws(() => workshopRecipe({archetype:"blades/dagger",parameters:{bladeLength:{value:2,unit:"kg"}}}));
+    assert.throws(() => getArchetype("blades/dagger").compile({bladeLengthM:{value:2,unit:"kg"}}));
 });

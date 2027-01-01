@@ -2,6 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { ARCHETYPE_SPECS, buildProceduralVehicle, DEFAULT_LOADOUT, exportAircraftGlb } from "@pinkaphant/kolmo/aircraft";
 import { disposeSceneResources } from "@khr3/core/bundle";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 for (const archetype of Object.keys(ARCHETYPE_SPECS)) {
     test(archetype + " exports the full flight contract on either forward axis", async t => {

@@ -20,6 +20,10 @@ import {
     exportWorkshopComponent,
     newWorkshop,
 } from "@pinkaphant/kolmo";
+import { initRapier } from "@pinkaphant/kolmo";
+
+// Bodies that mix materials take their mass from Rapier.
+await initRapier();
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "..");

@@ -25,12 +25,6 @@ export const personChoices = z.object({
     topColor: color, bottomColor: color,
 }).partial().strict();
 
-export const bladeChoices = z.object({
-    guardStyle: z.enum(["none","slab","cross","disk"]),
-    pommelStyle: z.enum(["none","ring","disk","ball","hook"]),
-    bladeStyle: z.enum(["slab_broadsword","scimitar","dagger","crowbar","hatchet"]),
-    saberColor: color, saberIgnited: z.boolean(),
-}).partial().strict();
 
 export const equipmentChoices = z.object({
     finish: z.enum(["parkerized","stainless","blackout","fde-tan"]),
@@ -61,7 +55,7 @@ const pwcChoices = z.object(Object.fromEntries(VESSEL_PART_CATALOG.pwc.map(socke
 
 const families: Record<string, z.ZodObject> = {
     aircraft: aircraftChoices, screens: screenChoices, chassis: carChoices, furniture: stockChoices, c12: stockChoices, buildings: buildingChoices,
-    people: personChoices, blades: bladeChoices, firearms: equipmentChoices,
+    people: personChoices, firearms: equipmentChoices,
 };
 const empty = z.object({}).strict();
 export function choiceSchema(group: string, id: string) {
@@ -69,4 +63,4 @@ export function choiceSchema(group: string, id: string) {
     return families[group] ?? empty;
 }
 export type WorkshopChoices = z.infer<typeof screenChoices> | z.infer<typeof aircraftChoices> | z.infer<typeof pwcChoices> | z.infer<typeof carChoices> | z.infer<typeof buildingChoices>
-    | z.infer<typeof personChoices> | z.input<typeof equipmentChoices> | z.infer<typeof bladeChoices>;
+    | z.infer<typeof personChoices> | z.input<typeof equipmentChoices>;
