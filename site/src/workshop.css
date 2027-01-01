@@ -411,3 +411,27 @@
     border: 1px solid #304038;
     border-radius: 8px;
 }
+
+.drawing-browser {
+    width: min(1050px, 92vw);
+    max-height: 88dvh;
+    background: #101714;
+    color: #edf3ec;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    padding: 16px;
+}
+.drawing-browser::backdrop { background: #020806bb; }
+.drawing-browser input { flex: 1 1 200px; }
+.drawing-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill,minmax(min(150px,100%),1fr));
+    gap: 10px;
+    margin-top: 14px;
+    max-height: 65dvh;
+    overflow: auto;
+}
+.cad .drawing-grid button { flex-direction: column; justify-content: start; align-items: stretch; text-align: left; overflow-wrap: anywhere; }
+.drawing-grid img { width: 100%; height: auto; border-radius: 5px; }
+.drawing-grid small { color: #afc3b6; }
+.drawing-grid button:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }

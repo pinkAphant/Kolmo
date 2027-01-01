@@ -1,3 +1,4 @@
+import { DrawingBrowser } from "./DrawingBrowser.tsx";
 import {editStep, snapEdits} from "./cadEdits.ts";
 import { lazy, Suspense, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type ComponentRef, type RefObject } from "react";
 import { createRoot } from "react-dom/client";
@@ -639,6 +640,7 @@ export function CadStudio({initial}:{initial?:Session}) {
       }}
     >
       <header>
+        <DrawingBrowser onPick={selectPreset} />
         <button onClick={()=>{retainDrawing();line.show(true);}}>Workstation</button>
         <select aria-label="CAD Preset" value={presetSlug} onChange={(e) => selectPreset(e.target.value)}>
           {PRESETS.map((p) => (
