@@ -1,7 +1,7 @@
 // Kolmo world editor: SimCity-style road drawing where every road is a @khr3/roads spline
 // joined to c12 Street pads at their edge sockets. Event-driven only: the canvas renders on demand
 // and nothing here runs per frame.
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef, type CSSProperties } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { createRoot } from "react-dom/client";
 import { Canvas, useThree, type ThreeEvent } from "@react-three/fiber";
 import { MapControls } from "@pinkaphant/drei/core/MapControls.js";
@@ -45,11 +45,20 @@ export function WorldEditor() {
   const [start, setStart] = useState<RoadEnd | null>(null);
   const [hover, setHover] = useState<RoadEnd | null>(null);
   const [message, setMessage] = useState("");
+  const [saveFailed, setSaveFailed] = useState(false);
   const hoverKey = useRef("");
-  const rightDown = useRef<[number, number] | null>(null);
+  // Pointers held down on the ground, by pointerId; a release only counts as a click without a drag or a pinch.
+  const pointers = useRef(new Map<number, { x: number; y: number; pinch: boolean }>());
   const doc = history.doc;
 
-  useEffect(() => { localStorage.setItem(STORAGE_KEY, JSON.stringify(doc)); }, [doc]);
+  useEffect(() => {
+    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(doc)); setSaveFailed(false); }
+    catch { setSaveFailed(true); }
+  }, [doc]);
+
+  // One Street geometry for the built and the ghost pads, so a preview never rebuilds Kolmo's CAD mesh.
+  const streetGeometry = useMemo(() => createC12SinglePieceGeometry("Street"), []);
+  useEffect(() => () => streetGeometry.dispose(), [streetGeometry]);
 
   const forgetHover = useCallback(() => { hoverKey.current = ""; setHover(null); }, []);
   const apply = useCallback((next: WorldDoc) => { setHistory(h => commit(h, next)); forgetHover(); }, [forgetHover]);
@@ -61,6 +70,7 @@ export function WorldEditor() {
       const mod = e.ctrlKey || e.metaKey;
       if (mod && e.key.toLowerCase() === "z") { e.preventDefault(); cancel(); setHistory(e.shiftKey ? redo : undo); return; }
       if (mod && e.key.toLowerCase() === "y") { e.preventDefault(); cancel(); setHistory(redo); return; }
+      if (mod || e.altKey) return;
       if (e.key === "Escape") return cancel();
       const picked = TOOLS.find(t => t.key === e.key);
       if (picked) { cancel(); setTool(picked.id); return; }
@@ -71,33 +81,49 @@ export function WorldEditor() {
     return () => removeEventListener("keydown", onKey);
   }, [cancel]);
 
+  // A pointer released off the ground plane never reaches its handler, so forget it here.
+  useEffect(() => {
+    const release = (e: PointerEvent) => { pointers.current.delete(e.pointerId); };
+    addEventListener("pointerup", release);
+    addEventListener("pointercancel", release);
+    return () => { removeEventListener("pointerup", release); removeEventListener("pointercancel", release); };
+  }, []);
+
   // Previews are recomputed only when the snapped target changes, never per frame.
   const preview = useMemo(() => {
-    if (tool === "road" && start && hover) return drawRoad(doc, start, hover);
+    if (tool === "road" && start && hover) return endKey(start) === endKey(hover) ? null : drawRoad(doc, start, hover);
     if (tool === "pad" && hover && "ground" in hover) return addPad(doc, padPoseAt(hover, turn));
     return null;
   }, [doc, tool, start, hover, turn]);
+  // Only what the preview adds, memoized so the ghost meshes rebuild only when the preview does.
+  const ghost = useMemo(() => preview?.ok ? {
+    roads: { ...preview.doc, roads: preview.doc.roads.slice(doc.roads.length) },
+    pads: { ...preview.doc, pads: preview.doc.pads.slice(doc.pads.length) },
+  } : null, [preview, doc]);
+
+  /** What the cursor points at for the current tool, snapped as the preview sees it. */
+  const targetAt = (x: number, z: number): RoadEnd =>
+    tool === "road" ? endAt(doc, x, z) : tool === "pad" ? { ground: [snapToModule(x), snapToModule(z)] } : { ground: [x, z] };
 
   const onMove = (e: ThreeEvent<PointerEvent>) => {
-    const end: RoadEnd = tool === "road" ? endAt(doc, e.point.x, e.point.z) : { ground: [e.point.x, e.point.z] };
-    const key = tool === "pad" ? endKey({ ground: [snapToModule(e.point.x), snapToModule(e.point.z)] }) : endKey(end);
+    const end = targetAt(e.point.x, e.point.z), key = endKey(end);
     if (key === hoverKey.current) return;
     hoverKey.current = key;
-    setHover(tool === "pad" ? { ground: [snapToModule(e.point.x), snapToModule(e.point.z)] } : end);
+    setHover(end);
   };
 
   const onDown = (e: ThreeEvent<PointerEvent>) => {
-    if (e.button === 2) rightDown.current = [e.clientX, e.clientY];
+    const held = pointers.current;
+    held.set(e.pointerId, { x: e.clientX, y: e.clientY, pinch: false });
+    if (held.size > 1) for (const p of held.values()) p.pinch = true;
   };
 
   const onUp = (e: ThreeEvent<PointerEvent>) => {
-    if (e.button === 2) {
-      // A right click without a drag cancels the current step; a right drag pans the map.
-      const down = rightDown.current;
-      rightDown.current = null;
-      if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 5) cancel();
-      return;
-    }
+    const down = pointers.current.get(e.pointerId);
+    pointers.current.delete(e.pointerId);
+    // A drag pans or rotates the map and a pinch zooms it; neither is a click.
+    if (!down || down.pinch || Math.hypot(e.clientX - down.x, e.clientY - down.y) > 5) return;
+    if (e.button === 2) return cancel();
     if (e.button !== 0) return;
     const { x, z } = e.point;
     if (tool === "bulldoze") {
@@ -105,14 +131,17 @@ export function WorldEditor() {
       if (road || pad) { apply(bulldoze(doc, road ? { road } : { pad: pad! })); setMessage(""); }
       return;
     }
+    const end = targetAt(x, z);
+    // Commit the preview the user is looking at when the click lands on its target.
+    const seen = hover && endKey(hover) === endKey(end) ? preview : null;
     if (tool === "pad") {
-      const edit = addPad(doc, padPoseAt({ ground: [snapToModule(x), snapToModule(z)] }, turn));
+      const edit = seen ?? addPad(doc, padPoseAt({ ground: [snapToModule(x), snapToModule(z)] }, turn));
       if (edit.ok) { apply(edit.doc); setMessage(""); } else setMessage(`Can't place a pad here: ${edit.reason}.`);
       return;
     }
-    const end = endAt(doc, x, z);
-    if (!start) { setStart(end); setMessage(""); return; }
-    const edit = drawRoad(doc, start, end);
+    if (!start) { setStart(end); setMessage(""); forgetHover(); return; }
+    if (endKey(start) === endKey(end)) return;
+    const edit = seen ?? drawRoad(doc, start, end);
     if (!edit.ok) { setMessage(`Can't build this road: ${edit.reason}.`); return; }
     apply(edit.doc);
     // Keep drawing straight on from the far pad, like a SimCity road chain, until Esc or a right click.
@@ -138,15 +167,16 @@ export function WorldEditor() {
         <color attach="background" args={["#101714"]} />
         <hemisphereLight args={["#ffffff", "#5b6b60", 1.4]} />
         <directionalLight position={[40, 80, 20]} intensity={2} />
-        <gridHelper args={[600, 200, "#304038", "#1c2923"]} position={[0, 0.002, 0]} />
-        <mesh rotation-x={-Math.PI / 2} onPointerMove={onMove} onPointerDown={onDown} onPointerUp={onUp}>
+        {/* The Street roadway top sits at y = 0, so the ground and grid stay below it and never z-fight. */}
+        <gridHelper args={[600, 200, "#304038", "#1c2923"]} position={[0, GRID_Y, 0]} />
+        <mesh rotation-x={-Math.PI / 2} position-y={GROUND_Y} onPointerMove={onMove} onPointerDown={onDown} onPointerUp={onUp}>
           <planeGeometry args={[600, 600]} />
-          <meshStandardMaterial color="#25352c" />
+          <meshStandardMaterial color="#25352c" polygonOffset polygonOffsetFactor={1} polygonOffsetUnits={1} />
         </mesh>
-        <StreetPads doc={doc} />
+        <StreetPads doc={doc} geometry={streetGeometry} />
         <Pavement doc={doc} />
-        {preview?.ok && <Pavement doc={{ ...preview.doc, roads: preview.doc.roads.slice(doc.roads.length) }} ghost />}
-        {preview?.ok && <StreetPads doc={{ ...preview.doc, pads: preview.doc.pads.slice(doc.pads.length) }} ghost />}
+        {ghost && <Pavement doc={ghost.roads} ghost />}
+        {ghost && <StreetPads doc={ghost.pads} geometry={streetGeometry} ghost />}
         {tool === "road" && <SocketMarks doc={doc} hover={hover} start={start} />}
         <MapRig />
       </Canvas>
@@ -158,11 +188,15 @@ export function WorldEditor() {
         <button style={button} disabled={!history.past.length} onClick={() => { cancel(); setHistory(undo); }}>Undo</button>
         <button style={button} disabled={!history.future.length} onClick={() => { cancel(); setHistory(redo); }}>Redo</button>
         <span style={{ opacity: 0.8 }}>{doc.pads.length} pads · {doc.roads.length} roads</span>
+        {saveFailed && <span style={{ color: "#ffb4a2" }}>Couldn't save this world in the browser</span>}
       </div>
       <div style={{ ...hud, top: "auto", bottom: 12 }}>{status}</div>
     </div>
   );
 }
+
+const GROUND_Y = -0.03;
+const GRID_Y = -0.02;
 
 function padPoseAt(end: { ground: readonly [number, number] }, turn: number): PiecePose {
   const base = groundPose(end.ground[0], end.ground[1]);
@@ -172,21 +206,19 @@ function padPoseAt(end: { ground: readonly [number, number] }, turn: number): Pi
 /** Pan with a right drag, rotate with a middle drag, zoom with the wheel; the left button belongs to the tools. */
 function MapRig() {
   const { renderer } = useThree();
-  const ref = useRef<ComponentRef<typeof MapControls>>(null);
-  return <MapControls ref={ref} makeDefault domElement={renderer.domElement} enableDamping={false}
+  return <MapControls makeDefault domElement={renderer.domElement} enableDamping={false}
     maxPolarAngle={Math.PI / 2.3} minDistance={8} maxDistance={400}
     mouseButtons={{ LEFT: -1 as unknown as THREE.MOUSE, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.PAN }} />;
 }
 
 /** c12 Street pads as one instanced mesh from c12's own instance matrices and Kolmo's Street geometry. */
-function StreetPads({ doc, ghost = false }: { doc: WorldDoc; ghost?: boolean }) {
-  const geometry = useMemo(() => createC12SinglePieceGeometry("Street"), []);
+function StreetPads({ doc, geometry, ghost = false }: { doc: WorldDoc; geometry: THREE.BufferGeometry; ghost?: boolean }) {
   const material = useMemo(() => {
     const m = createC12SinglePieceMaterial("Street");
     if (ghost) { m.transparent = true; m.opacity = 0.45; m.depthWrite = false; }
     return m;
   }, [ghost]);
-  useEffect(() => () => { geometry.dispose(); material.dispose(); }, [geometry, material]);
+  useEffect(() => () => material.dispose(), [material]);
   const mesh = useMemo(() => {
     const pieces = doc.pads.map(p => ({ id: p.id, kind: "Street" as const, pose: poseFromJSON(p.pose) }));
     const batch = instanceBatches(pieces).find(b => b.kind === "Street");
@@ -198,6 +230,7 @@ function StreetPads({ doc, ghost = false }: { doc: WorldDoc; ghost?: boolean }) 
     instanced.raycast = () => {}; // the ground plane owns pointer input
     return instanced;
   }, [doc.pads, geometry, material]);
+  // InstancedMesh.dispose frees only its instance buffers; the shared geometry stays with the editor.
   useEffect(() => () => mesh?.dispose(), [mesh]);
   return mesh ? <primitive object={mesh} /> : null;
 }
@@ -215,30 +248,38 @@ function Pavement({ doc, ghost = false }: { doc: WorldDoc; ghost?: boolean }) {
   }, [doc]);
   useEffect(() => () => geometry?.dispose(), [geometry]);
   if (!geometry) return null;
+  // The pavement meets the pad roadway at y = 0; the polygon offset wins any sliver where they touch.
   return (
-    <mesh geometry={geometry} position-y={0.004} raycast={() => {}}>
+    <mesh geometry={geometry} raycast={() => {}}>
       <meshStandardMaterial color={ghost ? "#7fb2ff" : PAVEMENT} transparent={ghost} opacity={ghost ? 0.55 : 1}
-        depthWrite={!ghost} side={THREE.DoubleSide} />
+        depthWrite={!ghost} side={THREE.DoubleSide} polygonOffset polygonOffsetFactor={-1} polygonOffsetUnits={-1} />
     </mesh>
   );
 }
 
 /** Free sockets show where a road can join a pad; the hovered one and the road start are highlighted. */
 function SocketMarks({ doc, hover, start }: { doc: WorldDoc; hover: RoadEnd | null; start: RoadEnd | null }) {
-  const used = usedSockets(doc);
-  const marks = doc.pads.flatMap(pad => [0, 1, 2, 3]
-    .filter(socket => !used.some(u => u.pad === pad.id && u.socket === socket))
-    .map(socket => ({ pad: pad.id, socket, at: socketPoint(doc, { pad: pad.id, socket }) })));
+  const circle = useMemo(() => new THREE.CircleGeometry(1, 20), []);
+  useEffect(() => () => circle.dispose(), [circle]);
+  const marks = useMemo(() => {
+    const used = new Set(usedSockets(doc).map(u => `${u.pad}:${u.socket}`));
+    return doc.pads.flatMap(pad => [0, 1, 2, 3]
+      .filter(socket => !used.has(`${pad.id}:${socket}`))
+      .map(socket => ({ pad: pad.id, socket, at: socketPoint(doc, { pad: pad.id, socket }) })));
+  }, [doc]);
   const is = (end: RoadEnd | null, pad: string, socket: number) =>
     !!end && "socket" in end && end.socket.pad === pad && end.socket.socket === socket;
   return (
     <>
-      {marks.map(m => (
-        <mesh key={`${m.pad}:${m.socket}`} position={[m.at[0], 0.06, m.at[2]]} rotation-x={-Math.PI / 2} raycast={() => {}}>
-          <circleGeometry args={[is(hover, m.pad, m.socket) || is(start, m.pad, m.socket) ? 0.55 : 0.35, 20]} />
-          <meshBasicMaterial color={is(start, m.pad, m.socket) ? "#ffd166" : is(hover, m.pad, m.socket) ? "#7fb2ff" : "#cfe8d8"} />
-        </mesh>
-      ))}
+      {marks.map(m => {
+        const started = is(start, m.pad, m.socket), hovered = is(hover, m.pad, m.socket);
+        return (
+          <mesh key={`${m.pad}:${m.socket}`} geometry={circle} scale={started || hovered ? 0.55 : 0.35}
+            position={[m.at[0], 0.06, m.at[2]]} rotation-x={-Math.PI / 2} raycast={() => {}}>
+            <meshBasicMaterial color={started ? "#ffd166" : hovered ? "#7fb2ff" : "#cfe8d8"} />
+          </mesh>
+        );
+      })}
     </>
   );
 }
