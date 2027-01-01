@@ -58,8 +58,8 @@ function Tree({bundle,part,off,toggle,pick}:{bundle:KolmoAssetBundle;part:string
     return <div className="tree">{branch("")}</div>;
 }
 
-/** The Workstation. Its assets are edited in the one editor: the CAD editor or the Workshop, whichever owns the recipe. */
-export function AssetLineup({line,edit,nav}:{line:Lineup;edit:(row:Entry)=>void;nav:ReactNode}) {
+/** The Workstation reviews and compares the lineup. The Editor tab edits whichever asset is selected here. */
+export function AssetLineup({line,nav}:{line:Lineup;nav:ReactNode}) {
     const {current,items,compared} = line;
     const [panel,setPanel] = useState<"Assets"|"Properties"|"History">("Assets");
     const [part,setPart] = useState("");
@@ -82,8 +82,8 @@ export function AssetLineup({line,edit,nav}:{line:Lineup;edit:(row:Entry)=>void;
     const slot = current && slots.get(current.id), loaded = slot?.loaded, bundle = loaded?.bundle;
     const showGate = current?.glb && !current.revision && !current.bodies && gateOff !== current.id && compared.length < 2;
     const body = bundle?.bodies.find(b=>b.nodeName===part), wheel = bundle?.wheels.find(w=>w.nodeName===part);
-    // A recipe opens in its editor. A mesh without one is oriented and sized through the gate.
-    const editable = !!current && (!!current.revision || (!!current.glb && !current.bodies));
+    // A mesh without a recipe is oriented and sized through the gate into a derived copy the editor can open.
+    const rawMesh = !!current && !current.revision && !!current.glb && !current.bodies;
 
 
     async function run(label:string, action:()=>unknown) {
@@ -102,11 +102,8 @@ export function AssetLineup({line,edit,nav}:{line:Lineup;edit:(row:Entry)=>void;
         void run("",()=>{ compileCheck(revision); line.edit(current.id,revision,label); });
     }
     const pick = (key:string) => run("Opening",async()=>{
-        const file = new File([JSON.stringify({archetype:key})],key.split("/").pop()+".json");
-        const [entry] = await readAssets(file);
-        const old = items.find(i=>i.digest===entry.digest);
         line.setCompared([]);
-        if (old) choose(old.id); else { choose(entry.id); line.add([entry]); }
+        choose((await line.open(key)).id);
     });
     const exportGlb = () => run("Exporting",async()=>save(tidy(current!.name).replaceAll(" ","-")+".glb",
         current!.revision ? new Blob([(await exportAssetRevision(current!.revision)).slice()]) : current!.original));
@@ -122,12 +119,6 @@ export function AssetLineup({line,edit,nav}:{line:Lineup;edit:(row:Entry)=>void;
     return <div className="cad lineup" onDragOver={e=>e.preventDefault()} onDrop={e=>{e.preventDefault();void line.ingest([...e.dataTransfer.files]);}}>
         <header>
             {nav}
-            <nav className="tools" aria-label="Tools">
-                <button disabled={!editable} onClick={()=>{
-                    if (current?.revision) edit(current);
-                    else { setGateOff(""); line.setCompared([]); }
-                }}>Edit</button>
-            </nav>
             <span className="cad-spacer"/>
             <button aria-label="Undo" disabled={!head?.parent} onClick={()=>line.goto(current!.id,head!.parent!)}><Undo2/></button>
             <button aria-label="Redo" disabled={!redo} onClick={()=>line.goto(current!.id,redo!.id)}><Redo2/></button>
@@ -137,7 +128,7 @@ export function AssetLineup({line,edit,nav}:{line:Lineup;edit:(row:Entry)=>void;
         </header>
         <div className="controls">
             {!current ? <p>Pick an asset from the catalog.</p> : <>
-                {!current.revision && <p>{editable ? "This mesh has no recipe. Edit orients and sizes it into a derived copy." : "This mesh has no editable recipe."}</p>}
+                {!current.revision && <p>{rawMesh ? "This mesh has no recipe. Orient and size it into a derived copy." : "This mesh has no editable recipe."}</p>}
                 <h2>Explode</h2>
                 <button className="primary" onClick={()=>setSpread(spread?0:1)}>{spread?"Restore assembly":"Explode"}</button>
                 <label className="cad-range">Spread<output>{Math.round(spread*100)}%</output><input type="range" aria-label="Spread" min={0} max={2} step={.01} value={spread} onChange={e=>setSpread(+e.target.value)}/></label>
@@ -156,7 +147,8 @@ export function AssetLineup({line,edit,nav}:{line:Lineup;edit:(row:Entry)=>void;
             })}/> : <WorkstationStage rows={rows} slots={slots} active={current?.id ?? ""} part={part} off={off} spread={spread} camera={line.camera}
                 pick={(id,name)=>{ if (id!==current?.id) choose(id); setPart(name); if (name) setPanel("Properties"); }}/>}
             {current && <div className="stage-title"><strong>{tidy(current.name)}</strong>{snapshot ? "Previewing "+snapshot.label : head?.label}
-                {showGate && <button onClick={()=>setGateOff(current.id)}>View on stage</button>}
+                {showGate ? <button onClick={()=>setGateOff(current.id)}>View on stage</button>
+                    : rawMesh && <button onClick={()=>{ setGateOff(""); line.setCompared([]); }}>Orient and size</button>}
                 {snapshot && <button onClick={()=>setPeek("")}>Back to current</button>}</div>}
             <div className="strip">{items.map(i=><div key={i.id} data-entry={i.id} data-decision={i.decision} className={i.id===current?.id?"is-current":""}
                 ref={i.id===current?.id ? showCard : undefined}>
