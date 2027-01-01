@@ -32,6 +32,8 @@ const cadRoutePlugin: import("vite").Plugin = {
         const [pathname, query] = req.url.split("?");
         if (pathname === "/cad" || pathname === "/cad/") {
           req.url = `/cad.html${query ? `?${query}` : ""}`;
+        } else if (pathname === "/world" || pathname === "/world/") {
+          req.url = `/world.html${query ? `?${query}` : ""}`;
         }
       }
       next();
@@ -43,6 +45,8 @@ const cadRoutePlugin: import("vite").Plugin = {
         const [pathname, query] = req.url.split("?");
         if (pathname === "/cad" || pathname === "/cad/") {
           req.url = `/cad.html${query ? `?${query}` : ""}`;
+        } else if (pathname === "/world" || pathname === "/world/") {
+          req.url = `/world.html${query ? `?${query}` : ""}`;
         }
       }
       next();
@@ -85,6 +89,7 @@ export default defineConfig({
           input: {
             index: resolve(rootDir, "index.html"),
             cad: resolve(rootDir, "cad.html"),
+            world: resolve(rootDir, "world.html"),
           },
           output: {
             // UI Kit registers R3F elements by constructor name in the station HUDs.
