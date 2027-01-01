@@ -175,6 +175,9 @@
   },
   "allowScripts": {
     "fsevents@2.3.3": true,
-    "workerd@1.20261208.1": true
+    "workerd@1.20261217.1": true
+  },
+  "overrides": {
+    "ws": "8.23.4"
   }
 }
