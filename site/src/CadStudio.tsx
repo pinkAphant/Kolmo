@@ -55,14 +55,15 @@ type PresetEntry = {
   document: KhrCadDocument;
 };
 
+/** One built, validated GLB in pifreak/cubicwave-clean-glbs (its manifest.json `assets`). */
 type HfVaultAsset = {
-  dest_relpath?: string;
-  relpath?: string;
-  path?: string;
-  category?: string;
-  name?: string;
-  id?: string;
-  joints?: number;
+  id: string;
+  vault_path: string;
+  domain: string;
+  category: string;
+  sha256: string;
+  joints: number;
+  has_physics: boolean;
 };
 
 const PRESETS: PresetEntry[] = ARCHETYPE_CATALOG.filter(entry => entry.kind === "cad").filter(entry=>entry.slug!=="parametric_car").map((entry) => {
@@ -565,8 +566,8 @@ export function CadStudio({initial}:{initial?:Session}) {
     try {
       const res = await fetch(`${HF_VAULT_BASE}/manifest.json`);
       if (!res.ok) throw new Error(`HF manifest fetch failed (${res.status})`);
-      const data = (await res.json()) as { assets?: HfVaultAsset[] };
-      setVaultAssets(Array.isArray(data.assets) ? data.assets : []);
+      const data = (await res.json()) as { assets: HfVaultAsset[] };
+      setVaultAssets(data.assets);
       setError("");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
@@ -575,13 +576,12 @@ export function CadStudio({initial}:{initial?:Session}) {
     }
   };
 
-  const loadVaultAsset = async (asset: HfVaultAsset) => {
-    const rel = asset.dest_relpath ?? asset.relpath ?? asset.path;
-    if (!rel) return;
+  /** Open a vault GLB as a lineup asset: the built file, with its own KHR physics, joints and materials. */
+  const openVaultAsset = async (asset: HfVaultAsset) => {
     try {
-      const res = await fetch(`${HF_VAULT_BASE}/${rel.replace(/^\/+/, "")}`);
-      if (!res.ok) throw new Error(`Failed to fetch ${rel} (${res.status})`);
-      await loadGhostBuffer(await res.arrayBuffer(), rel.split("/").pop() ?? rel);
+      const res = await fetch(`${HF_VAULT_BASE}/${asset.vault_path.split("/").map(encodeURIComponent).join("/")}`);
+      if (!res.ok) throw new Error(`Failed to fetch ${asset.vault_path} (${res.status})`);
+      importFiles([new File([await res.arrayBuffer()], `${asset.id}.glb`, { type: "model/gltf-binary" })]);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     }
@@ -601,7 +601,7 @@ export function CadStudio({initial}:{initial?:Session}) {
 
   const vaultCategories = useMemo(() => {
     const set = new Set<string>();
-    for (const a of vaultAssets) if (a.category) set.add(a.category);
+    for (const a of vaultAssets) set.add(a.category || a.domain);
     return ["all", ...Array.from(set).sort()];
   }, [vaultAssets]);
 
@@ -609,10 +609,8 @@ export function CadStudio({initial}:{initial?:Session}) {
     const q = vaultQuery.trim().toLowerCase();
     return vaultAssets
       .filter((a) => {
-        if (vaultCategory !== "all" && a.category !== vaultCategory) return false;
-        if (!q) return true;
-        const label = (a.dest_relpath ?? a.relpath ?? a.name ?? a.id ?? "").toLowerCase();
-        return label.includes(q);
+        if (vaultCategory !== "all" && (a.category || a.domain) !== vaultCategory) return false;
+        return !q || a.id.toLowerCase().includes(q);
       })
       .slice(0, 60);
   }, [vaultAssets, vaultCategory, vaultQuery]);
@@ -1068,7 +1066,7 @@ export function CadStudio({initial}:{initial?:Session}) {
           ) : sideTab === "vault" ? (
             <section>
               <h2>HF Vault ({vaultAssets.length.toLocaleString()})</h2>
-              <p>pifreak/cubicwave-clean-glbs reference ghosts.</p>
+              <p>Built and validated GLBs from pifreak/cubicwave-clean-glbs. Picking one opens it as an asset.</p>
               <input
                 type="text"
                 placeholder="Filter by name…"
@@ -1085,20 +1083,17 @@ export function CadStudio({initial}:{initial?:Session}) {
                 <p>Loading Hugging Face manifest…</p>
               ) : (
                 <div style={{ display: "grid", gap: 6 }}>
-                  {filteredVault.map((a, idx) => {
-                    const rel = a.dest_relpath ?? a.relpath ?? a.path ?? `asset_${idx}`;
-                    return (
-                      <button
-                        key={rel}
-                        type="button"
-                        onClick={() => void loadVaultAsset(a)}
-                        style={{ justifyContent: "flex-start", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-                        title={rel}
-                      >
-                        {rel.split("/").pop()} {a.joints ? `(${a.joints}j)` : ""}
-                      </button>
-                    );
-                  })}
+                  {filteredVault.map((a) => (
+                    <button
+                      key={a.sha256}
+                      type="button"
+                      onClick={() => void openVaultAsset(a)}
+                      style={{ justifyContent: "flex-start", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
+                      title={a.vault_path}
+                    >
+                      {a.id} {a.joints ? `(${a.joints}j)` : ""}
+                    </button>
+                  ))}
                 </div>
               )}
             </section>
