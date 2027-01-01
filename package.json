@@ -98,10 +98,10 @@
     "access": "public"
   },
   "dependencies": {
-    "@khr3/c12": "^0.43.0",
-    "@khr3/cad": "^0.43.0",
-    "@khr3/core": "^0.43.0",
-    "@khr3/r3f": "^0.43.0",
+    "@khr3/c12": "^0.44.0",
+    "@khr3/cad": "^0.44.0",
+    "@khr3/core": "^0.44.0",
+    "@khr3/r3f": "^0.44.0",
     "@pinkaphant/uikit": "^1.0.78",
     "@preact/signals-core": "^1.14.5",
     "three-mesh-bvh": "^0.8.3",
@@ -146,7 +146,7 @@
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^2.0.3",
-    "@khr3/roads": "^0.43.0",
+    "@khr3/roads": "^0.44.0",
     "@pinkaphant/drei": "^10.7.12",
     "@pinkaphant/ecctrl": "2.0.4-beta.30",
     "@pinkaphant/rapier3d-simd-compat": "^0.21.5",
