@@ -73,3 +73,25 @@ test("undo, redo and the saved document round-trip", () => {
     assert.equal(roadOf(back, back.roads[0]).length, roadOf(h.doc, h.doc.roads[0]).length);
     assert.throws(() => parseWorld("{}"), TypeError);
 });
+
+test("parseWorld rejects documents that are only shaped like a world", () => {
+    const { doc } = drawRoad(EMPTY_WORLD, { ground: [0, 0] }, { ground: [0, 30] });
+    const saved = JSON.parse(JSON.stringify(doc));
+    const broken = (change) => { const copy = structuredClone(saved); change(copy); return JSON.stringify(copy); };
+    assert.deepEqual(parseWorld(JSON.stringify(saved)), saved);
+    const cases = [
+        ["{", /not JSON/],
+        [broken(d => { delete d.pads[0].id; }), /a pad needs a string id/],
+        [broken(d => { d.pads[1].id = d.pads[0].id; }), /duplicate id pad1/],
+        [broken(d => { d.pads[0].pose = [[["x"]], 0]; }), /invalid pose/],
+        [broken(d => { d.roads.push({ ...d.roads[0] }); }), /duplicate id road3/],
+        [broken(d => { d.roads[0].to.pad = "pad99"; }), /missing pad/],
+        [broken(d => { d.roads[0].from.socket = 4; }), /sockets 0 to 3/],
+        [broken(d => { d.roads[0].from.socket = 0.5; }), /sockets 0 to 3/],
+        [broken(d => { d.roads.push({ id: "road9", from: d.roads[0].from, to: { pad: "pad2", socket: 0 } }); d.next = 10; }), /has two roads/],
+        [broken(d => { d.pads[1].pose = d.pads[0].pose; }), /can't be routed/],
+        [broken(d => { d.next = 3; }), /next must be greater than 3/],
+        [broken(d => { d.next = 4.5; }), /safe integer/],
+    ];
+    for (const [json, message] of cases) assert.throws(() => parseWorld(json), { name: "TypeError", message });
+});

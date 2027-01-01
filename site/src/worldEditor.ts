@@ -190,11 +190,53 @@ export function roadAt(doc: WorldDoc, x: number, z: number): string | null {
   return doc.roads.find(r => roadOf(doc, r).contains(x, z))?.id ?? null;
 }
 
+/**
+ * Parse a saved world and check it in depth: unique ids, valid c12 poses, roads between existing pads on
+ * distinct sockets 0–3 that still route, and a `next` counter past every numbered id. Throws TypeError otherwise.
+ */
 export function parseWorld(json: string): WorldDoc {
-  const raw = JSON.parse(json) as WorldDoc;
-  if (!Array.isArray(raw?.pads) || !Array.isArray(raw?.roads) || !Number.isSafeInteger(raw?.next))
-    throw new TypeError("Not a Kolmo world document");
-  return raw;
+  let raw: unknown;
+  try { raw = JSON.parse(json); } catch { bad("not JSON"); }
+  if (typeof raw !== "object" || raw === null) bad("expected an object");
+  const { pads, roads, next } = raw as Record<string, unknown>;
+  if (!Array.isArray(pads) || !Array.isArray(roads)) bad("expected pads and roads arrays");
+  if (typeof next !== "number" || !Number.isSafeInteger(next)) bad("next must be a safe integer");
+  let highest = 0;
+  const numbered = (id: string) => { const n = /(\d+)$/.exec(id); if (n) highest = Math.max(highest, Number(n[1])); };
+  const ids = new Set<string>();
+  const uniqueId = (id: unknown, what: string): string => {
+    if (typeof id !== "string" || !id) bad(`${what} needs a string id`);
+    if (ids.has(id)) bad(`duplicate id ${id}`);
+    ids.add(id); numbered(id);
+    return id;
+  };
+  const doc: { pads: WorldPad[]; roads: WorldRoad[]; next: number } = { pads: [], roads: [], next };
+  for (const pad of pads as unknown[]) {
+    const id = uniqueId((pad as WorldPad | null)?.id, "a pad");
+    let pose: PiecePose;
+    try { pose = poseFromJSON((pad as WorldPad).pose); } catch { bad(`pad ${id} has an invalid pose`); }
+    doc.pads.push({ id, pose: poseToJSON(pose) });
+  }
+  const padIds = new Set(doc.pads.map(p => p.id)), sockets = new Set<string>();
+  const end = (ref: unknown, id: string): SocketRef => {
+    const { pad, socket } = (ref ?? {}) as Partial<SocketRef>;
+    if (typeof pad !== "string" || !padIds.has(pad)) bad(`road ${id} ends on a missing pad`);
+    if (typeof socket !== "number" || !Number.isInteger(socket) || socket < 0 || socket > 3)
+      bad(`road ${id} needs sockets 0 to 3`);
+    const key = `${pad}:${socket}`;
+    if (sockets.has(key)) bad(`socket ${key} has two roads`);
+    sockets.add(key);
+    return { pad, socket };
+  };
+  for (const road of roads as unknown[]) {
+    const id = uniqueId((road as WorldRoad | null)?.id, "a road");
+    const record: WorldRoad = { id, from: end((road as WorldRoad).from, id), to: end((road as WorldRoad).to, id) };
+    try { routeCache.set(record, routeBetween(doc, record.from, record.to)); }
+    catch { bad(`road ${id} can't be routed`); }
+    doc.roads.push(record);
+  }
+  if (next <= highest) bad(`next must be greater than ${highest}`);
+  return doc;
 }
 
 export interface History { readonly past: readonly WorldDoc[]; readonly doc: WorldDoc; readonly future: readonly WorldDoc[] }
@@ -204,6 +246,10 @@ export const undo = (h: History): History =>
   h.past.length ? { past: h.past.slice(0, -1), doc: h.past[h.past.length - 1]!, future: [h.doc, ...h.future] } : h;
 export const redo = (h: History): History =>
   h.future.length ? { past: [...h.past, h.doc], doc: h.future[0]!, future: h.future.slice(1) } : h;
+
+function bad(why: string): never {
+  throw new TypeError(`Not a Kolmo world document: ${why}`);
+}
 
 function insidePolygon(poly: readonly XZ[], x: number, z: number): boolean {
   let inside = false;
